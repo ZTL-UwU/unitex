@@ -1,3 +1,4 @@
+import { Badge } from "@unitex/ui/components/badge"
 import { Button } from "@unitex/ui/components/button"
 import {
   ContextMenu,
@@ -11,6 +12,7 @@ import { cn } from "@unitex/ui/lib/utils"
 import {
   ChevronRightIcon,
   EllipsisIcon,
+  FileBracesIcon,
   FileIcon,
   FileTextIcon,
   ImageIcon,
@@ -23,10 +25,25 @@ import { useText } from "../text.ts"
 import { FileName } from "./file-name.tsx"
 import { type ProjectFile, type TreeRow, treeRows } from "./tree-rows.ts"
 
-function iconOf(name: string) {
-  if (/\.(png|jpe?g|gif|svg|webp|pdf|eps)$/i.test(name)) return ImageIcon
-  if (/\.(tex|typ|bib|sty|cls|bst|txt|md)$/i.test(name)) return FileTextIcon
-  return FileIcon
+/** Each kind has its own shape, and a quiet tint that finds it faster. */
+const kinds = [
+  [/\.(tex|typ)$/i, FileTextIcon, "text-kind-document"],
+  [
+    /\.(png|jpe?g|gif|svg|webp|avif|bmp|pdf|eps)$/i,
+    ImageIcon,
+    "text-kind-image",
+  ],
+  [/\.(bib|csv|tsv|json|ya?ml|toml|xml)$/i, FileBracesIcon, "text-kind-data"],
+  [/\.(sty|cls|bst|bbx|cbx|txt|md)$/i, FileTextIcon, "text-muted-foreground"],
+] as const
+
+function KindIcon({ name }: { name: string }) {
+  const [, Icon, color] = kinds.find(([pattern]) => pattern.test(name)) ?? [
+    null,
+    FileIcon,
+    "text-muted-foreground",
+  ]
+  return <Icon className={cn("size-4 shrink-0", color)} />
 }
 
 /** A file, or a folder and all that is in it. */
@@ -148,12 +165,11 @@ export function FileTree({
       ref={list}
       role="tree"
       aria-label={text.files}
-      className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2"
+      className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2"
       onKeyDown={onKeyDown}
     >
       {rows.map((row) => {
         const active = row.kind === "file" && row.id === activeId
-        const Icon = iconOf(row.name)
         return (
           <div
             key={row.path}
@@ -167,12 +183,13 @@ export function FileTree({
             tabIndex={row === tabStop ? 0 : -1}
             title={row.path}
             className={cn(
-              "group/row flex h-7 cursor-default items-center gap-1.5 rounded-md pr-1 text-sm outline-none select-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-              active && "bg-muted font-medium"
+              "group/row flex h-8 shrink-0 cursor-default items-center gap-2 rounded-lg pr-1 text-sm ring-sidebar-ring outline-none select-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-inset pointer-coarse:h-10",
+              active &&
+                "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
             )}
             // Deep folders keep half of the width for the name.
             style={{
-              paddingLeft: `min(${row.depth * 0.75 + 0.25}rem, 50%)`,
+              paddingLeft: `min(${row.depth * 0.875 + 0.5}rem, 50%)`,
             }}
             onFocus={() => setFocused(row.path)}
             onClick={() => activate(row)}
@@ -185,13 +202,16 @@ export function FileTree({
                 )}
               />
             ) : (
-              <Icon className="size-4 shrink-0 text-muted-foreground" />
+              <KindIcon name={row.name} />
             )}
             <FileName name={row.name} />
             {row.kind === "file" && row.id === mainId && (
-              <span className="ml-auto shrink-0 pr-1 pl-1 text-xs font-normal text-muted-foreground">
+              <Badge
+                variant="outline"
+                className="ml-auto bg-background text-muted-foreground dark:bg-transparent"
+              >
                 {text.main}
-              </span>
+              </Badge>
             )}
             {actions && (
               // For the mouse and for touch. The keyboard has the menu key.
@@ -202,7 +222,7 @@ export function FileTree({
                 aria-hidden
                 title={text.fileActions(row.name)}
                 className={cn(
-                  "shrink-0 rounded-md text-muted-foreground opacity-0 group-hover/row:opacity-100 pointer-coarse:opacity-100",
+                  "-ml-1 shrink-0 text-muted-foreground opacity-0 group-hover/row:opacity-100 pointer-coarse:opacity-100",
                   !(row.kind === "file" && row.id === mainId) && "ml-auto"
                 )}
                 onClick={(event) => {

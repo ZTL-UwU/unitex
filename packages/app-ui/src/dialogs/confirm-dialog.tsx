@@ -40,9 +40,7 @@ export function ConfirmDialog({
     <AlertDialog open={open} onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle className="text-base wrap-anywhere">
-            {title}
-          </AlertDialogTitle>
+          <AlertDialogTitle className="wrap-anywhere">{title}</AlertDialogTitle>
           <AlertDialogDescription>{detail}</AlertDialogDescription>
         </AlertDialogHeader>
         {children}

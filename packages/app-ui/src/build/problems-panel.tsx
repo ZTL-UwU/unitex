@@ -93,7 +93,7 @@ export function ProblemsPanel({
                     value={severity}
                     aria-label={countText[severity](count[severity])}
                     title={countText[severity](count[severity])}
-                    className="h-6 min-w-0 gap-1 px-1.5 font-normal tabular-nums not-aria-pressed:text-muted-foreground not-aria-pressed:line-through"
+                    className="h-6 min-w-0 gap-1 px-2 text-xs tabular-nums not-aria-pressed:text-muted-foreground not-aria-pressed:line-through"
                   >
                     <Icon className={cn("size-3.5", color)} />
                     {count[severity]}
@@ -116,14 +116,14 @@ export function ProblemsPanel({
       </PanelHeader>
       <div className="min-h-0 flex-1 overflow-y-auto" inert={!open}>
         {rows.length === 0 ? (
-          <p className="px-3 py-1 text-sm text-muted-foreground">
+          <p className="px-3 py-0.5 text-sm text-muted-foreground">
             {problems.length === 0 ? text.noProblems : text.nothingMatches}
           </p>
         ) : (
           <ul
             role="list"
             aria-label={text.problems}
-            className="px-1.5 pb-1.5"
+            className="px-1 pb-1"
             onKeyDown={moveRowFocus}
           >
             {rows.map((problem, index) => {
@@ -142,7 +142,7 @@ export function ProblemsPanel({
                     aria-disabled={!canOpen}
                     tabIndex={index === tabStop ? 0 : -1}
                     className={cn(
-                      "flex w-full items-start gap-2 rounded-md px-1.5 py-1 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                      "flex w-full items-start gap-2 rounded-lg px-2 py-1 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                       canOpen ? "hover:bg-muted" : "cursor-default"
                     )}
                     onFocus={() => setFocused(index)}

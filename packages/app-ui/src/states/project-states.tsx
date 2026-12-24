@@ -1,6 +1,7 @@
 import { Button } from "@unitex/ui/components/button"
 import {
   FilePlusIcon,
+  FileTextIcon,
   FolderOpenIcon,
   PlusIcon,
   UploadIcon,
@@ -20,6 +21,7 @@ export function NoProjectOpen({
   const text = useText()
   return (
     <Message
+      icon={<FolderOpenIcon />}
       title={text.noProject}
       detail={text.noProjectDetail}
       actions={
@@ -53,6 +55,7 @@ export function EmptyProject({
   const text = useText()
   return (
     <Message
+      icon={<FilePlusIcon />}
       title={text.emptyProject}
       detail={text.emptyProjectDetail}
       actions={
@@ -78,5 +81,11 @@ export function EmptyProject({
 /** For `empty` of `FileTabs`. */
 export function NoFileOpen() {
   const text = useText()
-  return <Message title={text.noFileOpen} detail={text.noFileOpenDetail} />
+  return (
+    <Message
+      icon={<FileTextIcon />}
+      title={text.noFileOpen}
+      detail={text.noFileOpenDetail}
+    />
+  )
 }

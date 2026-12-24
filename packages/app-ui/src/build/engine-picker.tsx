@@ -68,7 +68,7 @@ export function EnginePicker({
           <Button
             variant="ghost"
             size="sm"
-            className="px-2 font-normal max-sm:[&_[data-label]]:sr-only"
+            className="px-2 max-md:[&_[data-label]]:sr-only"
           />
         }
       >
@@ -108,7 +108,7 @@ export function EnginePicker({
                   </span>
                 </span>
                 {engine.unavailable === undefined && (
-                  <MatchLabel match={engine.match} className="text-xs" />
+                  <MatchLabel match={engine.match} />
                 )}
               </DropdownMenuRadioItem>
             ))}

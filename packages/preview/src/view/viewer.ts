@@ -8,6 +8,7 @@ import type {
 
 import type { Drawing, Source } from "../sources/source.ts"
 import {
+  below,
   heightOf,
   knownSizes,
   Layout,
@@ -549,9 +550,10 @@ class Viewer implements PreviewController {
     const { scale } = layout
     const top = layout.tops[page]! + y * scale
     const margin = Math.min(48, view.height / 6)
+    const marginBelow = Math.max(margin, Math.min(below, view.height / 4))
     const isInView =
       top >= this.top + margin &&
-      top + height * scale <= this.top + view.height - margin
+      top + height * scale <= this.top + view.height - marginBelow
     const left = layout.left(page) + x * scale
     const isAcross =
       left >= this.left && left + width * scale <= this.left + view.width

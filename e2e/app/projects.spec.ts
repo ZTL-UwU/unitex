@@ -114,6 +114,22 @@ test("shows projects, newest first, and renames and deletes them", async ({
   await expect(links).toHaveText(["Thesis"])
 })
 
+test("searches once there are more projects than fit a glance", async ({
+  page,
+}) => {
+  const search = page.getByRole("textbox", { name: "Search projects" })
+  const links = page.getByRole("list", { name: "Projects" }).getByRole("link")
+  const names = ["Thesis", "Lab notes", "Reading notes", "Poster", "Talk", "CV"]
+  for (const name of names) await createProject(page, name, "Typst")
+  await page.goto("/")
+  await search.fill("NOTES")
+  await expect(links).toHaveText(["Reading notes", "Lab notes"])
+  await search.fill("nothing")
+  await expect(page.getByText("No project is called “nothing”")).toBeVisible()
+  await page.getByRole("button", { name: "Clear search" }).click()
+  await expect(links).toHaveCount(names.length)
+})
+
 test("does not delete a project that another window has open", async ({
   page,
   context,

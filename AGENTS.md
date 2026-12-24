@@ -1,6 +1,6 @@
 # unitex
 
-Realtime collaborative LaTeX and Typst editor: a web app and an Electron app from one codebase. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) for the tasks.
+Realtime collaborative LaTeX and Typst editor: a web app and an Electron app from one codebase. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) for the tasks, and [docs/DESIGN.md](docs/DESIGN.md) before you change how something looks.
 
 ## Commands
 

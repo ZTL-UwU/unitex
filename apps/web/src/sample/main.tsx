@@ -24,10 +24,12 @@ function Sample({ name }: { name: string | null }) {
 
   if (name === "no-project") {
     return (
-      <div className="flex h-svh flex-col">
+      <div className="flex h-svh flex-col bg-sidebar">
         <TopBar menu={menu} />
-        <main className="min-h-0 flex-1">
-          <NoProjectOpen onNew={() => {}} onOpen={() => {}} />
+        <main className="min-h-0 flex-1 sm:p-2 sm:pt-0">
+          <div className="size-full bg-background max-sm:border-t sm:rounded-xl sm:panel-edge">
+            <NoProjectOpen onNew={() => {}} onOpen={() => {}} />
+          </div>
         </main>
       </div>
     )

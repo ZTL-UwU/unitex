@@ -13,7 +13,8 @@ export const english = {
   noPages: "This document has no pages",
   pageFailed: "This page could not be drawn. The PDF may still show it.",
 
-  // Toolbar
+  // Controls
+  controls: "Page and zoom",
   pageNumber: "Page number",
   ofPages: (count: number) => `of ${count}`,
   zoom: "Zoom",

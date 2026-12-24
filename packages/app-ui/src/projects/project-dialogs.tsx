@@ -9,17 +9,18 @@ import {
   DialogTitle,
 } from "@unitex/ui/components/dialog"
 import { Field, FieldTitle } from "@unitex/ui/components/field"
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@unitex/ui/components/toggle-group"
 import { useState } from "react"
 
 import { PathList } from "../dialogs/confirm-dialog.tsx"
 import { TextDialog, type Refusal } from "../dialogs/text-dialog.tsx"
+import { Segmented } from "../segmented.tsx"
 import { type Text, useText } from "../text.ts"
 
 type Language = "latex" | "typst"
+const languages = [
+  { value: "latex", label: "LaTeX" },
+  { value: "typst", label: "Typst" },
+] as const
 
 export function NewProjectDialog({
   open,
@@ -43,20 +44,12 @@ export function NewProjectDialog({
     >
       <Field>
         <FieldTitle id="new-project-language">{text.language}</FieldTitle>
-        <ToggleGroup
+        <Segmented
           aria-labelledby="new-project-language"
-          variant="outline"
-          value={[language]}
-          onValueChange={([value]) => value && setLanguage(value as Language)}
-          className="w-full"
-        >
-          <ToggleGroupItem value="latex" className="flex-1">
-            LaTeX
-          </ToggleGroupItem>
-          <ToggleGroupItem value="typst" className="flex-1">
-            Typst
-          </ToggleGroupItem>
-        </ToggleGroup>
+          segments={languages}
+          value={language}
+          onChange={setLanguage}
+        />
       </Field>
     </TextDialog>
   )

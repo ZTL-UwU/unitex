@@ -2,6 +2,8 @@ import type { FailureReason, MissingItem } from "@unitex/compiler-api"
 import type { PathProblem } from "@unitex/project-model"
 import { createContext, useContext } from "react"
 
+import { timeAgo } from "./time-ago.ts"
+
 /**
  * All text the components show, in one object. To translate, write a second
  * object of type `Text` and pass it to `TextProvider`. Text that depends on a
@@ -181,6 +183,10 @@ export const english = {
   nameNeeded: "Enter a name.",
   changed: (date: Date) =>
     `Changed ${date.toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}`,
+  timeAgo: (date: Date, now: Date) => timeAgo(date, now, "en"),
+  searchProjects: "Search projects",
+  clearSearch: "Clear search",
+  noProjectFound: (query: string) => `No project is called “${query}”`,
   projectActions: (name: string) => `Actions for ${name}`,
   renameProject: "Rename project",
   downloadProject: "Download project",

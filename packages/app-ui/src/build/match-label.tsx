@@ -1,3 +1,4 @@
+import { Badge } from "@unitex/ui/components/badge"
 import { cn } from "@unitex/ui/lib/utils"
 import { EqualApproximatelyIcon, EqualIcon } from "lucide-react"
 
@@ -17,15 +18,20 @@ export function MatchLabel({
   const text = useText()
   const Icon = match === "exact" ? EqualIcon : EqualApproximatelyIcon
   return (
-    <span
+    <Badge
       className={cn(
-        "inline-flex shrink-0 items-center gap-1",
-        match === "exact" ? "text-exact" : "text-approximate",
+        "gap-0.5 px-1.5",
+        match === "exact"
+          ? "bg-exact/10 text-exact dark:bg-exact/20"
+          : "bg-approximate/10 text-approximate dark:bg-approximate/20",
         className
       )}
     >
-      <Icon className="size-4 text-current!" aria-hidden />
-      <span data-label>{text[match]}</span>
-    </span>
+      {/* Also in a menu, which gives its own colour to what has the focus. */}
+      <Icon className="text-inherit!" aria-hidden />
+      <span data-label className="text-inherit!">
+        {text[match]}
+      </span>
+    </Badge>
   )
 }

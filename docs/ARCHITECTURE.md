@@ -338,7 +338,8 @@ This creates a new `<name>` folder. The parent folder must not contain a `packag
 - **Components:** add them with the shadcn CLI, into `packages/ui`. `app-ui` and `preview` import from there and don't define their own buttons or dialogs.
 - **Tailwind sources:** the generated CSS scans only `apps` and `packages/ui`. Add `@source` lines for `app-ui`, `editor`, `preview` and `workspace`, or their styles will be missing.
 - **Offline:** Inter is installed as a package, so no font is fetched from the internet.
-- **Extra colours:** the preset is almost entirely grey. `globals.css` adds colours for six collaborator cursors, warnings, and exact and approximate builds, and nothing else. It also darkens two of the preset's greys in light mode, `--muted-foreground` and `--ring`, which were too faint. A test in `packages/ui` checks them all in both modes: 4.5:1 for text, 3:1 for cursors and the focus ring, and cursors that differ with each kind of colour blindness.
+- **Extra colours:** the preset is almost entirely grey. `globals.css` adds colours for six collaborator cursors, warnings, exact and approximate builds, and the icons of three kinds of files, and nothing else. It also darkens four of the preset's colours in light mode, `--muted-foreground`, `--ring`, `--destructive` and `--sidebar-accent`, which were too faint. A test in `packages/ui` checks them all in both modes: 4.5:1 for text, 3:1 for icons, cursors and the focus ring, and cursors that differ with each kind of colour blindness.
+- **Look:** [DESIGN.md](DESIGN.md) says which surfaces, sizes and components to use.
 - **Never colour alone:** a symbol or text always says the same. Exact is `=` and approximate is `≈`.
 - **Editor theme:** Monaco doesn't read these CSS variables. Keep one matching Shiki theme each for light and dark, and switch them together with the app.
 
@@ -355,6 +356,7 @@ This creates a new `<name>` folder. The parent folder must not contain a `packag
 - **Slots:** every slot has a fixed size and does not scroll. Its content fills it and scrolls by itself. The editor and the viewer stay mounted when panels close and when the window changes size.
 - **Problems:** a closed panel keeps its header, with the number of errors and warnings.
 - **Messages:** a message fills the preview only if there is no page to show. Otherwise it is a bar above the last good preview.
+- **Preview controls:** page and zoom float over the pages, outside of what scrolls. The viewer leaves space for them under the last page, and "Fit page" and jumps from the source keep clear of them. The PDF is downloaded from the top bar.
 - **Keyboard:** F6 and Shift+F6 move between the panels, because the editor uses Tab itself. Splitters move with the arrow keys and close a panel with Enter. Delete closes a file tab.
 - **Title bar:** in Electron the top bar can be the title bar. It keeps clear of the window's buttons through the `titlebar-area-*` variables of Window Controls Overlay.
 - **Text:** all text is in `packages/app-ui/src/text.ts`, as one object that a translation can replace.
@@ -408,7 +410,7 @@ Checked on 24 December 2026 with all outside requests blocked, in a production b
 | Typst vector | typst.ts, in a worker of its own | A panic ends the worker. A new one starts with a full preview. |
 | PDF | PDF.js, without its annotation, form and scripting parts | Fonts, character maps and decoders come from our own server. |
 
-- **Using it:** `createPreview` makes a controller, and `PreviewPages`, `PreviewToolbar` and `PreviewNotice` show it. The controller takes every preview in order and owns its data from then on. It calls `onNeedFull` when only a full preview can help. After three failures within 30 seconds it stops and offers to try again.
+- **Using it:** `createPreview` makes a controller, and `PreviewPages`, `PreviewControls`, `PreviewNotice` and `DownloadButton` show it. The controller takes every preview in order and owns its data from then on. It calls `onNeedFull` when only a full preview can help. After three failures within 30 seconds it stops and offers to try again.
 - **Steady scroll:** the page that fills most of the view stays where it is when pages above it change. Page numbers don't identify a page, because an added page changes them all. So the viewer compares contents to find where the page went: text for Typst and PDF, markup for SVG, and a small copy of the image for bitmaps.
 - **No flicker:** old pixels stay until the new ones are ready, also when a page has moved.
 - **Memory:** only pages within one screen of the view have a drawing. One drawing has at most 16 million pixels and all of them 64 million (256 MB). Beyond that, Typst and PDF pages get a second drawing of the part in view. Bitmap pages get softer, because `drawPages` only draws whole pages.

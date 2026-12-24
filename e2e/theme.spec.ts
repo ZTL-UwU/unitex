@@ -29,15 +29,17 @@ test("the theme switches and is remembered", async ({ page, openSample }) => {
 test("reduced motion stops the spinner", async ({ page, openSample }) => {
   await page.emulateMedia({ reducedMotion: "reduce" })
   await openSample("first-preview")
-  const running = await page.evaluate(
-    () =>
-      document
-        .getAnimations()
-        // Others follow scrolling, such as the faded ends of the tabs.
-        .filter(({ timeline }) => timeline instanceof DocumentTimeline)
-        .filter(({ playState }) => playState === "running").length
-  )
-  expect(running).toBe(0)
+  const running = () =>
+    page.evaluate(
+      () =>
+        document
+          .getAnimations()
+          // Others follow scrolling, such as the faded ends of the tabs.
+          .filter(({ timeline }) => timeline instanceof DocumentTimeline)
+          .filter(({ playState }) => playState === "running").length
+    )
+  // Those that are cut short can still be there for one frame.
+  await expect.poll(running).toBe(0)
 })
 
 const states = [

@@ -13,10 +13,10 @@ import {
   type MessageLayout,
 } from "@unitex/app-ui"
 import {
+  PreviewControls,
   PreviewNotice,
   PreviewPages,
-  PreviewToolbar,
-  usePreviewState,
+  usePreviewValue,
 } from "@unitex/preview"
 import type { Target } from "@unitex/project-model"
 import { useState, type ReactNode } from "react"
@@ -37,18 +37,19 @@ interface Props {
   onChooseEngine: (key: string | null) => void
   onSettings: () => void
   onDownload: () => void
-  isMakingPdf: boolean
   /** What the last PDF came to. */
   pdfNotice: ReactNode
 }
 
 /** The pages, and in their place or above them what there is to say. */
 export function PreviewSide(props: Props) {
-  const { compile, onDownload, isMakingPdf } = props
+  const { compile, onDownload } = props
+  const { preview } = compile
   const state = useStore(compile)
-  const { kind, failed, incomplete } = usePreviewState(compile.preview)
+  const hasPages = usePreviewValue(preview, ({ kind }) => kind !== null)
+  const failed = usePreviewValue(preview, (state) => state.failed)
+  const incomplete = usePreviewValue(preview, (state) => state.incomplete)
   const [isApproximateSeen, setApproximateSeen] = useState(false)
-  const hasPages = kind !== null
 
   const instead = whatInstead(state, hasPages, props)
   const notice = (): ReactNode => {
@@ -56,7 +57,7 @@ export function PreviewSide(props: Props) {
     const failure = engineFailure(state, props, "bar")
     if (failure) return failure
     if (failed) {
-      return <PreviewNotice preview={compile.preview} onDownload={onDownload} />
+      return <PreviewNotice preview={preview} onDownload={onDownload} />
     }
     if (props.pdfNotice) return props.pdfNotice
     const { live, choice } = state
@@ -64,7 +65,7 @@ export function PreviewSide(props: Props) {
       return <OldPreview errors={countOf(live!.diagnostics.items, "error")} />
     }
     if (incomplete) {
-      return <PreviewNotice preview={compile.preview} onDownload={onDownload} />
+      return <PreviewNotice preview={preview} onDownload={onDownload} />
     }
     const engine = choice?.chosen
     const hasExact = choice?.alternatives.some(({ mismatch }) => !mismatch)
@@ -83,17 +84,9 @@ export function PreviewSide(props: Props) {
   return (
     <PreviewPanel
       notice={notice()}
-      toolbar={
-        !instead && (
-          <PreviewToolbar
-            preview={compile.preview}
-            onDownload={onDownload}
-            isMakingPdf={isMakingPdf}
-          />
-        )
-      }
+      controls={!instead && <PreviewControls preview={preview} />}
     >
-      {instead ?? <PreviewPages preview={compile.preview} />}
+      {instead ?? <PreviewPages preview={preview} />}
     </PreviewPanel>
   )
 }

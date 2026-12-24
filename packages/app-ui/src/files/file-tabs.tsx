@@ -77,7 +77,8 @@ export function FileTabs({
         ref={list}
         variant="line"
         aria-label={text.openFiles}
-        className="no-scrollbar h-[calc(2.25rem+1px)]! w-full shrink-0 scroll-fade-x scroll-px-10 justify-start gap-0 overflow-x-auto overflow-y-hidden border-b p-0"
+        // As high as `PanelHeader`, and a line.
+        className="no-scrollbar h-[calc(2.25rem+1px)]! w-full shrink-0 scroll-fade-x scroll-px-10 justify-start gap-1 overflow-x-auto overflow-y-hidden border-b px-1 py-0"
         // A plain mouse wheel only scrolls up and down.
         onWheel={(event) => {
           if (!event.shiftKey) event.currentTarget.scrollLeft += event.deltaY
@@ -91,14 +92,14 @@ export function FileTabs({
             <div
               key={file.id}
               role="presentation"
-              className="group/tab relative h-full shrink-0 border-r"
+              className="group/tab relative h-7 shrink-0"
             >
               <TabsTrigger
                 value={file.id}
                 data-file={file.id}
                 aria-keyshortcuts="Delete"
                 title={file.path}
-                className="h-full max-w-56 rounded-none pr-8 pl-3 font-normal after:-bottom-px! focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                className="h-full max-w-56 rounded-lg pr-7 pl-2.5 text-muted-foreground after:hidden hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset data-active:bg-muted!"
                 onKeyDown={(event) => {
                   if (event.key !== "Delete") return
                   event.preventDefault()
@@ -124,7 +125,7 @@ export function FileTabs({
                 aria-hidden
                 title={text.closeFile(name)}
                 className={cn(
-                  "absolute top-1.5 right-1 rounded-md text-muted-foreground",
+                  "absolute top-1 right-1 size-5 rounded-md text-muted-foreground hover:bg-foreground/10 dark:hover:bg-foreground/15",
                   !active && "opacity-0 group-hover/tab:opacity-100"
                 )}
                 onClick={() => onClose(file.id)}

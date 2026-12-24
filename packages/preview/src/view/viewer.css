@@ -7,6 +7,9 @@
   overflow-anchor: none;
   /* Leaves pinching to the viewer. */
   touch-action: pan-x pan-y;
+}
+.preview-pages,
+.preview-controls {
   scrollbar-gutter: stable;
 }
 

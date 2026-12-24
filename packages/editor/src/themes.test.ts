@@ -80,6 +80,21 @@ describe.each([
     ["menu.selectionForeground", "menu.selectionBackground"],
     ["quickInputList.focusForeground", "quickInputList.focusBackground"],
     ["list.focusHighlightForeground", "list.focusBackground"],
+    ["list.activeSelectionForeground", "list.activeSelectionBackground"],
+    ["editorSuggestWidget.foreground", "editorSuggestWidget.background"],
+    [
+      "editorSuggestWidget.highlightForeground",
+      "editorSuggestWidget.background",
+    ],
+    [
+      "editorSuggestWidget.selectedForeground",
+      "editorSuggestWidget.selectedBackground",
+    ],
+    [
+      "editorSuggestWidget.focusHighlightForeground",
+      "editorSuggestWidget.selectedBackground",
+    ],
+    ["editorSuggestWidgetStatus.foreground", "editorSuggestWidget.background"],
     ["keybindingLabel.foreground", "keybindingLabel.background"],
     ["pickerGroup.foreground", "quickInput.background"],
   ])("%s is readable on %s", (front, back) => {

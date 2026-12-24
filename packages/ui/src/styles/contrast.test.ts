@@ -41,7 +41,8 @@ const surfaces = [
 ]
 const cursors = cursorColors.map((n) => `cursor-${n}`)
 
-describe.each(Object.entries(themes))("%s", (_, theme) => {
+describe.each(Object.entries(themes))("%s", (type, theme) => {
+  const isDark = type === "dark"
   const value = (name: string) => {
     const text = theme.get(name)
     if (!text) throw new Error(`globals.css has no --${name}`)
@@ -67,6 +68,31 @@ describe.each(Object.entries(themes))("%s", (_, theme) => {
   )("%s is readable text on %s", (text, surface) => {
     expect(contrast(text, surface)).toBeGreaterThanOrEqual(4.5)
   })
+
+  // The tint of a badge, as in MatchLabel.
+  test.each(["exact", "approximate"])("%s is readable on its tint", (name) => {
+    const tint = { ...color(name), alpha: isDark ? 0.2 : 0.1 }
+    for (const surface of ["popover", "sidebar", "accent", "sidebar-accent"]) {
+      const back = blend([color(surface), tint])
+      expect(wcagContrast(color(name), back), surface).toBeGreaterThanOrEqual(
+        4.5
+      )
+    }
+  })
+
+  // Also on a tile in its own colour.
+  test.each(["kind-document", "kind-image", "kind-data"])(
+    "the icon in %s is visible",
+    (name) => {
+      const tint = { ...color(name), alpha: 0.15 }
+      for (const surface of surfaces) {
+        const back = blend([color(surface), tint])
+        expect(wcagContrast(color(name), back), surface).toBeGreaterThanOrEqual(
+          3
+        )
+      }
+    }
+  )
 
   test.each([
     ["primary-foreground", "primary"],
@@ -122,7 +148,9 @@ describe.each(Object.entries(themes))("%s", (_, theme) => {
   )
 
   test("our colours exist in sRGB, so every screen shows them alike", () => {
-    for (const name of ["warning", "exact", "approximate", ...cursors]) {
+    const ours = ["warning", "exact", "approximate"]
+    const kinds = ["kind-document", "kind-image", "kind-data"]
+    for (const name of [...ours, ...kinds, ...cursors]) {
       expect(displayable(color(name)), name).toBe(true)
     }
   })

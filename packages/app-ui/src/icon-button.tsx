@@ -1,4 +1,5 @@
 import { Button } from "@unitex/ui/components/button"
+import { Kbd } from "@unitex/ui/components/kbd"
 import {
   Tooltip,
   TooltipContent,
@@ -11,6 +12,7 @@ export function IconButton({
   label,
   hint,
   children,
+  side = "bottom",
   size = "icon-sm",
   variant = "ghost",
   ...props
@@ -18,6 +20,8 @@ export function IconButton({
   label: string
   /** Only in the tooltip, such as the keys that do the same. */
   hint?: string
+  /** Where the tooltip opens. */
+  side?: "top" | "bottom"
   children: ReactNode
 }) {
   return (
@@ -29,9 +33,9 @@ export function IconButton({
       >
         {children}
       </TooltipTrigger>
-      <TooltipContent side="bottom">
+      <TooltipContent side={side}>
         {label}
-        {hint && <span className="opacity-70">{hint}</span>}
+        {hint && <Kbd>{hint}</Kbd>}
       </TooltipContent>
     </Tooltip>
   )

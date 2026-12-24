@@ -4,7 +4,7 @@ import { CircleXIcon, TypeIcon } from "lucide-react"
 
 import { usePreviewText } from "./text.ts"
 import type { PreviewController } from "./view/viewer.ts"
-import { usePreviewState } from "./viewer.tsx"
+import { usePreviewValue } from "./viewer.tsx"
 
 /**
  * For the `notice` slot of `PreviewPanel`: says that text may be missing, or
@@ -19,7 +19,8 @@ export function PreviewNotice({
   onDownload?: () => void
 }) {
   const text = usePreviewText()
-  const { incomplete, failed } = usePreviewState(preview)
+  const incomplete = usePreviewValue(preview, (state) => state.incomplete)
+  const failed = usePreviewValue(preview, (state) => state.failed)
   const download = onDownload && (
     <Button size="xs" variant="outline" onClick={onDownload}>
       {text.downloadPdf}

@@ -8,6 +8,9 @@ export default defineConfig({
   // Each worker runs the tests of a file one after another. Several engines at
   // once take much memory, so not more.
   workers: Number(process.env.E2E_WORKERS ?? 2),
+  // An engine takes a while to load on CI, where two tests share two cores.
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
   reporter: "list",
   use: { baseURL: url },
   projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],

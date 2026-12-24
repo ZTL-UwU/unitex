@@ -181,7 +181,7 @@ test("names an approximate engine before its PDF is kept", async ({ page }) => {
   await expect(drawing(page)).toBeVisible()
   const click = () =>
     page
-      .getByRole("region", { name: "Preview" })
+      .getByRole("banner")
       .getByRole("button", { name: "Download PDF" })
       .click()
   await click()

@@ -1,9 +1,13 @@
 import { baseName, Message, useText } from "@unitex/app-ui"
-import { createPreview } from "@unitex/preview"
+import {
+  createPreview,
+  PreviewControls,
+  type PreviewController,
+} from "@unitex/preview"
 import type { BinaryFile, BlobStore, Bytes } from "@unitex/project-model"
 import { Button } from "@unitex/ui/components/button"
-import { DownloadIcon } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { DownloadIcon, FileIcon, FileXIcon } from "lucide-react"
+import { useCallback, useEffect, useState } from "react"
 
 import { saveFile } from "../device-files.ts"
 
@@ -46,7 +50,13 @@ export function BinaryView({
   if (loaded?.hash !== hash) return null
   const { bytes } = loaded
   if (!bytes) {
-    return <Message title={text.fileMissing} detail={text.fileMissingDetail} />
+    return (
+      <Message
+        icon={<FileXIcon />}
+        title={text.fileMissing}
+        detail={text.fileMissingDetail}
+      />
+    )
   }
   const name = baseName(file.path)
   const extension = name.slice(name.lastIndexOf(".") + 1).toLowerCase()
@@ -65,6 +75,7 @@ export function BinaryView({
   }
   return (
     <Message
+      icon={<FileIcon />}
       title={text.notText}
       detail={text.notShown}
       actions={
@@ -102,7 +113,7 @@ function Picture({
     return () => reader.abort()
   }, [bytes, type])
   return (
-    <div className="flex size-full overflow-auto bg-muted p-4 dark:bg-sidebar">
+    <div className="flex size-full overflow-auto bg-muted p-4 dark:bg-background">
       {url && (
         <img
           src={url}
@@ -117,17 +128,26 @@ function Picture({
 }
 
 function PdfView({ data }: { data: Bytes }) {
-  const box = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    // The viewer owns what it gets, and the file is still needed.
-    const show = () => preview.show({ kind: "pdf", data: data.slice() })
-    const preview = createPreview({ onNeedFull: show })
-    const unmount = preview.mount(box.current!)
-    show()
-    return () => {
-      unmount()
-      preview.dispose()
-    }
-  }, [data])
-  return <div ref={box} className="size-full bg-muted dark:bg-sidebar" />
+  const [preview, setPreview] = useState<PreviewController | null>(null)
+  const mount = useCallback(
+    (box: HTMLDivElement) => {
+      // The viewer owns what it gets, and the file is still needed.
+      const show = () => preview.show({ kind: "pdf", data: data.slice() })
+      const preview = createPreview({ onNeedFull: show })
+      const unmount = preview.mount(box)
+      show()
+      setPreview(preview)
+      return () => {
+        unmount()
+        preview.dispose()
+      }
+    },
+    [data]
+  )
+  return (
+    <div className="relative size-full bg-muted dark:bg-background">
+      {preview && <PreviewControls preview={preview} />}
+      <div ref={mount} className="size-full" />
+    </div>
+  )
 }

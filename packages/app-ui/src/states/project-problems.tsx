@@ -1,6 +1,12 @@
 import { Button } from "@unitex/ui/components/button"
 import { Spinner } from "@unitex/ui/components/spinner"
-import { SaveOffIcon, Trash2Icon } from "lucide-react"
+import {
+  CircleAlertIcon,
+  CircleXIcon,
+  FolderXIcon,
+  SaveOffIcon,
+  Trash2Icon,
+} from "lucide-react"
 
 import { useText } from "../text.ts"
 import { Message } from "./message.tsx"
@@ -37,6 +43,7 @@ export function CannotOpen({
   return (
     <div role="alert" className="size-full">
       <Message
+        icon={problem === "not-found" ? <FolderXIcon /> : <CircleAlertIcon />}
         title={title}
         detail={detail}
         actions={
@@ -67,7 +74,8 @@ export function OpeningProject() {
   return (
     <div
       role="status"
-      className="flex size-full items-center justify-center gap-2 text-sm text-muted-foreground"
+      // Most projects open at once, and a text that flashes would be in the way.
+      className="flex size-full animate-in items-center justify-center gap-2 text-sm text-muted-foreground delay-300 fade-in-0 fill-mode-backwards"
     >
       <Spinner role="presentation" aria-label={undefined} aria-hidden />
       {text.openingProject}
@@ -141,6 +149,7 @@ export function EditorNotLoaded({ onRetry }: { onRetry: () => void }) {
   const text = useText()
   return (
     <Message
+      icon={<CircleXIcon className="text-destructive" />}
       title={text.editorFailed}
       detail={text.editorFailedDetail}
       actions={

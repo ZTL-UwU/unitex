@@ -8,6 +8,7 @@ import {
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
+  EmptyMedia,
   EmptyTitle,
 } from "@unitex/ui/components/empty"
 import { XIcon } from "lucide-react"
@@ -18,7 +19,8 @@ import { useText } from "../text.ts"
 
 /**
  * - `fill`: takes the place of content that is not there.
- * - `bar`: a strip above content that is, such as the last good preview.
+ * - `bar`: an alert above content that is, such as the last good preview. What
+ *   holds it gives it a margin.
  */
 export type MessageLayout = "fill" | "bar"
 
@@ -33,7 +35,6 @@ export function Message({
   onClose,
 }: {
   layout?: MessageLayout
-  /** Shown only in a bar, to set it apart from the content. */
   icon?: ReactNode
   title: string
   detail?: ReactNode
@@ -51,12 +52,14 @@ export function Message({
     return (
       <Alert
         role="status"
-        className="shrink-0 rounded-none border-0 border-b bg-background px-3 py-2 *:[svg]:translate-y-1"
+        className="shrink-0 rounded-xl px-3 py-2 *:[svg]:translate-y-1"
       >
         {icon}
-        <div className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1.5">
-          <AlertTitle className="mr-auto">{title}</AlertTitle>
-          {!more && buttons}
+        <div className="flex items-start gap-x-3">
+          <div className="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
+            <AlertTitle className="mr-auto">{title}</AlertTitle>
+            {!more && buttons}
+          </div>
           {onClose && (
             <IconButton
               label={text.close}
@@ -82,7 +85,8 @@ export function Message({
     <div className="flex size-full overflow-y-auto">
       <Empty className="m-auto h-fit flex-none p-6">
         <EmptyHeader>
-          <EmptyTitle className="text-base">{title}</EmptyTitle>
+          {icon && <EmptyMedia variant="icon">{icon}</EmptyMedia>}
+          <EmptyTitle>{title}</EmptyTitle>
           {detail && <EmptyDescription>{detail}</EmptyDescription>}
         </EmptyHeader>
         {(children || actions) && (

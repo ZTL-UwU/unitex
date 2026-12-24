@@ -77,9 +77,7 @@ export function Collaborators({ people }: { people: readonly Person[] }) {
         </AvatarGroup>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-60 gap-2">
-        <PopoverTitle className="text-sm">
-          {text.people(people.length)}
-        </PopoverTitle>
+        <PopoverTitle>{text.people(people.length)}</PopoverTitle>
         <ul className="flex max-h-72 flex-col gap-1.5 overflow-y-auto">
           {people.map((person) => (
             <li key={person.id} className="flex items-center gap-2">

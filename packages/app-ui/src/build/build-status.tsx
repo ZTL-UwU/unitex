@@ -55,7 +55,11 @@ function describe(build: BuildState, text: Text) {
             label: text.warnings(build.warnings),
             color: "text-warning",
           }
-        : { Icon: CheckIcon, label: text.upToDate }
+        : {
+            Icon: CheckIcon,
+            label: text.upToDate,
+            color: "text-muted-foreground",
+          }
   }
 }
 
@@ -76,7 +80,7 @@ export function BuildStatus({ build }: { build: BuildState }) {
       size="sm"
       aria-label={label}
       title={text.showProblems}
-      className="px-2 font-normal"
+      className="px-2"
       onClick={frame?.showProblems}
     >
       {Icon ? (

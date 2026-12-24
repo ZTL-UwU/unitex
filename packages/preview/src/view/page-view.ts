@@ -30,7 +30,7 @@ export class PageView {
     this.element.setAttribute("role", "group")
     // White in dark mode too, because it stands for paper.
     this.element.className =
-      "absolute overflow-hidden bg-white text-black shadow-sm ring-1 ring-black/10 select-none"
+      "absolute overflow-hidden bg-white text-black ring-1 ring-black/10 select-none"
     this.overlay.className = "absolute top-0 left-0"
     this.element.append(this.drawings, this.overlay)
   }

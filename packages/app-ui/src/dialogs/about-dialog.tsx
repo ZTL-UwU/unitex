@@ -58,7 +58,7 @@ function Notices({ load }: { load: () => Promise<string> }) {
       <pre
         tabIndex={0}
         aria-labelledby="notices"
-        className="overflow-y-auto rounded-md bg-muted p-3 text-xs wrap-anywhere whitespace-pre-wrap outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="overflow-y-auto rounded-xl bg-muted p-3 text-xs wrap-anywhere whitespace-pre-wrap outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {notices}
       </pre>

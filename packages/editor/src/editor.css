@@ -2,11 +2,21 @@
   width: 100%;
   height: 100%;
 
-  /* Monaco's boxes use these names but does not define them itself. */
-  --vscode-cornerRadius-small: 0.25rem;
-  --vscode-cornerRadius-medium: 0.375rem;
-  --vscode-cornerRadius-large: 0.5rem;
-  --vscode-cornerRadius-xLarge: 0.625rem;
+  /*
+   * Monaco's boxes use these names, but the editor alone does not define them.
+   * The values are those of the app's popovers.
+   */
+  --vscode-strokeThickness: 1px;
+  --vscode-cornerRadius-small: 0.375rem;
+  --vscode-cornerRadius-medium: 0.5rem;
+  --vscode-cornerRadius-large: 0.625rem;
+  --vscode-cornerRadius-xLarge: 0.875rem;
+  --vscode-shadow-md:
+    0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --vscode-shadow-lg:
+    0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --vscode-shadow-xl:
+    0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
 }
 
 /* The app's font, except in the text. */
@@ -18,6 +28,52 @@
 
 .unitex-editor .monaco-hover {
   border-radius: var(--vscode-cornerRadius-large);
+}
+
+/*
+ * The menu is in a shadow root, where only these names reach. A little rounder
+ * than the other boxes, as the app's menus are.
+ */
+.unitex-editor .shadow-root-host {
+  --vscode-cornerRadius-medium: 0.625rem;
+  --vscode-cornerRadius-large: 0.875rem;
+}
+
+/* Scroll bars like the app's. */
+.unitex-editor .monaco-scrollable-element > .scrollbar > .slider {
+  border-radius: 9999px;
+}
+
+/* The list of suggestions. */
+.unitex-editor .suggest-widget,
+.unitex-editor .suggest-details-container {
+  border-radius: var(--vscode-cornerRadius-large);
+  box-shadow: var(--vscode-shadow-lg);
+}
+.unitex-editor .suggest-widget .monaco-list .monaco-list-row {
+  align-items: center;
+  padding: 0 0.5rem;
+  border-radius: var(--vscode-cornerRadius-medium);
+}
+
+/* The find box. Its height is fixed in Monaco. */
+.unitex-editor .find-widget {
+  margin-top: 0.5rem;
+}
+/* It waits just above the text, where its shadow would still be seen. */
+.unitex-editor .find-widget:not(.visible) {
+  box-shadow: none;
+}
+.unitex-editor .find-widget .monaco-inputbox {
+  border-radius: var(--vscode-cornerRadius-small);
+}
+.unitex-editor .find-widget .button,
+.unitex-editor .monaco-custom-toggle {
+  border-radius: 0.25rem;
+}
+/* What Monaco counts with. The app's reset has border-box. */
+.unitex-editor .find-widget .button {
+  box-sizing: content-box;
 }
 
 /* "No quick fixes available". Remove this when there are quick fixes. */

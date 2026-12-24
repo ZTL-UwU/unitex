@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest"
 
 import {
-  gap,
+  below,
   heightOf,
   knownSizes,
   Layout,
@@ -62,7 +62,8 @@ describe("Layout", () => {
     expect(layout.pagesBetween(300, 400)).toBeNull()
     expect(layout.mainPage(100, 250)).toBe(2)
     expect(layout.mainPage(20, 200)).toBe(0)
-    expect(layout.height).toBe(298 + gap)
+    // The controls float over the last of it.
+    expect(layout.height).toBe(298 + below)
   })
 
   test("centres pages, and is wider than the view if they are", () => {

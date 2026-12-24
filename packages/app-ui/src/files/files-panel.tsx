@@ -3,7 +3,6 @@ import { FilePlusIcon, UploadIcon, XIcon } from "lucide-react"
 import type { ComponentProps } from "react"
 
 import { useFrame } from "../frame/frame-context.ts"
-import { PanelHeader } from "../frame/panel-header.tsx"
 import { IconButton } from "../icon-button.tsx"
 import { useText } from "../text.ts"
 import { FileTree } from "./file-tree.tsx"
@@ -21,8 +20,9 @@ export function FilesPanel({
   const text = useText()
   const inSheet = useFrame()?.size !== "wide"
   return (
-    <div className="flex h-full flex-col">
-      <PanelHeader title={text.files}>
+    <div className="flex h-full flex-col on-window">
+      <div className="flex h-9 shrink-0 items-center pr-2 pl-4 text-muted-foreground">
+        <h2 className="mr-auto text-xs font-medium">{text.files}</h2>
         {onNewFile && (
           <IconButton label={text.newFile} onClick={onNewFile}>
             <FilePlusIcon />
@@ -42,11 +42,11 @@ export function FilesPanel({
             }
           />
         )}
-      </PanelHeader>
+      </div>
       {tree.files.length > 0 ? (
         <FileTree {...tree} />
       ) : (
-        <p className="px-3 py-1 text-sm text-muted-foreground">
+        <p className="px-4 py-1 text-sm text-muted-foreground">
           {text.noFiles}
         </p>
       )}

@@ -1,8 +1,4 @@
 import { Button } from "@unitex/ui/components/button"
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@unitex/ui/components/toggle-group"
 import { cn } from "@unitex/ui/lib/utils"
 import {
   ArrowLeftIcon,
@@ -15,6 +11,7 @@ import {
 import type { ReactNode } from "react"
 
 import { IconButton } from "../icon-button.tsx"
+import { Segmented } from "../segmented.tsx"
 import { useText } from "../text.ts"
 import { type FrameView, useFrame } from "./frame-context.ts"
 
@@ -26,47 +23,27 @@ const viewIcons = {
 
 function ViewSwitch({
   views,
-  labels,
+  iconsOnly,
   className,
 }: {
   views: readonly FrameView[]
-  /** Show the names, and not only icons. */
-  labels?: boolean
+  iconsOnly?: boolean
   className?: string
 }) {
   const text = useText()
   const frame = useFrame()!
   return (
-    <ToggleGroup
+    <Segmented
       aria-label={text.view}
-      size="sm"
-      spacing={0.5}
-      value={[frame.view]}
-      onValueChange={([view]) => {
-        // Pressing the pressed one gives nothing, but a view is always chosen.
-        if (view) frame.setView(view as FrameView)
-      }}
-      className={className}
-    >
-      {views.map((view) => {
+      segments={views.map((view) => {
         const Icon = viewIcons[view]
-        return (
-          <ToggleGroupItem
-            key={view}
-            value={view}
-            aria-label={text[view]}
-            title={labels ? undefined : text[view]}
-            className={cn(
-              "text-muted-foreground aria-pressed:text-foreground",
-              labels ? "flex-1" : "px-1.5"
-            )}
-          >
-            <Icon />
-            {labels && text[view]}
-          </ToggleGroupItem>
-        )
+        return { value: view, label: text[view], icon: <Icon /> }
       })}
-    </ToggleGroup>
+      value={frame.view}
+      onChange={frame.setView}
+      iconsOnly={iconsOnly}
+      className={className}
+    />
   )
 }
 
@@ -83,6 +60,7 @@ export function TopBar({
   engine,
   people,
   onShare,
+  download,
   menu,
 }: {
   /** Without it there is no button to go back. */
@@ -98,6 +76,8 @@ export function TopBar({
   people?: ReactNode
   /** Without it there is no share button. */
   onShare?: () => void
+  /** What the project is made for: the button that gives the PDF. */
+  download?: ReactNode
   /** Last in the bar, such as `ThemeMenu`. */
   menu?: ReactNode
 }) {
@@ -105,7 +85,7 @@ export function TopBar({
   const frame = useFrame()
   const narrow = frame?.size === "narrow"
   return (
-    <header className="shrink-0 border-b">
+    <header className="shrink-0 on-window">
       <div
         className={cn(
           "flex h-[max(2.75rem,var(--titlebar-height,env(titlebar-area-height,0px)))] items-center gap-1 sm:gap-2",
@@ -139,7 +119,11 @@ export function TopBar({
           {status}
           {engine}
           {frame && !narrow && (
-            <ViewSwitch views={["editor", "split", "preview"]} />
+            <ViewSwitch
+              iconsOnly
+              views={["editor", "split", "preview"]}
+              className="h-7 p-0.5"
+            />
           )}
           {people}
           {onShare && (
@@ -150,18 +134,19 @@ export function TopBar({
               onClick={onShare}
             >
               <UserPlusIcon data-icon="inline-start" />
-              {!narrow && text.share}
+              {!narrow && <span className="max-lg:hidden">{text.share}</span>}
             </Button>
           )}
-          {menu}
+          {!narrow && download}
+          {/* No gap between them: they have no edges to keep apart. */}
+          <div className="flex">{menu}</div>
         </div>
       </div>
       {narrow && (
-        <ViewSwitch
-          labels
-          views={["editor", "preview"]}
-          className="w-full px-2 pb-1.5"
-        />
+        <div className="flex items-center gap-2 px-2 pb-2">
+          <ViewSwitch views={["editor", "preview"]} className="flex-1" />
+          {download}
+        </div>
       )}
     </header>
   )

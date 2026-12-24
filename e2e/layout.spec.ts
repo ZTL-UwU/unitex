@@ -150,6 +150,26 @@ test("a narrow window shows one panel and slides the files in", async ({
   expect(overflow).toBe(0)
 })
 
+test("the top bar has space for everything at every width", async ({
+  page,
+  openSample,
+}) => {
+  // With the longest names there are, and more people than fit.
+  await openSample("crowded")
+  for (const width of [320, 640, 768, 1024]) {
+    await page.setViewportSize({ width, height: 700 })
+    const buttons = page.getByRole("banner").getByRole("button")
+    await expect
+      .poll(async () => {
+        const boxes = await Promise.all(
+          (await buttons.all()).map((button) => button.boundingBox())
+        )
+        return Math.max(...boxes.map((box) => box!.x + box!.width))
+      }, `at ${width} px`)
+      .toBeLessThanOrEqual(width)
+  }
+})
+
 test("the top bar keeps clear of the window's own buttons", async ({
   page,
   openSample,

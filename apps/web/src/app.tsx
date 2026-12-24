@@ -14,7 +14,7 @@ const reload = () => location.reload()
 
 const root = createRootRoute({
   component: () => (
-    <div className="h-svh">
+    <div className="h-svh bg-sidebar">
       <Outlet />
     </div>
   ),
@@ -22,7 +22,7 @@ const root = createRootRoute({
     <CannotOpen problem="address" onAllProjects={goHome} />
   ),
   errorComponent: () => (
-    <div className="h-svh">
+    <div className="h-svh bg-sidebar">
       <CannotOpen problem="crashed" onReload={reload} />
     </div>
   ),
@@ -53,7 +53,7 @@ export function App() {
   // Without it, browsers have no storage locks and no hashes for us.
   if (!isSecureContext) {
     return (
-      <div className="h-svh">
+      <div className="h-svh bg-sidebar">
         <CannotOpen problem="insecure" />
       </div>
     )

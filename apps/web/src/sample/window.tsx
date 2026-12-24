@@ -14,7 +14,12 @@ import {
   TopBar,
 } from "@unitex/app-ui"
 import type { Diagnostic } from "@unitex/compiler-api"
-import { PreviewNotice, PreviewPages, PreviewToolbar } from "@unitex/preview"
+import {
+  DownloadButton,
+  PreviewControls,
+  PreviewNotice,
+  PreviewPages,
+} from "@unitex/preview"
 import { type CSSProperties, type ReactNode, useState } from "react"
 
 import * as data from "./data.ts"
@@ -119,6 +124,13 @@ export function SampleWindow({
               />
             }
             onShare={ignore}
+            download={
+              <DownloadButton
+                preview={preview}
+                onDownload={ignore}
+                disabled={Boolean(state.previewMessage)}
+              />
+            }
             menu={menu}
           />
         }
@@ -155,10 +167,8 @@ export function SampleWindow({
                 <PreviewNotice preview={preview} onDownload={ignore} />
               )
             }
-            toolbar={
-              !state.previewMessage && (
-                <PreviewToolbar preview={preview} onDownload={ignore} />
-              )
+            controls={
+              !state.previewMessage && <PreviewControls preview={preview} />
             }
           >
             {state.previewMessage ?? <PreviewPages preview={preview} />}

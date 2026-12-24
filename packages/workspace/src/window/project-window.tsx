@@ -27,6 +27,7 @@ import {
   type OpenProblemKind,
 } from "@unitex/app-ui"
 import type { Diagnostic } from "@unitex/compiler-api"
+import { DownloadButton } from "@unitex/preview"
 import type { FileId, ProjectId, ProjectStorage } from "@unitex/project-model"
 import { DownloadIcon, Settings2Icon, TriangleAlertIcon } from "lucide-react"
 import {
@@ -233,6 +234,14 @@ function OpenProject({
                 />
               )
             }
+            download={
+              <DownloadButton
+                preview={compile.preview}
+                onDownload={pdf.download}
+                isMakingPdf={pdf.isMaking}
+                disabled={state.problem !== null || !choice?.chosen}
+              />
+            }
             menu={
               <>
                 {themeMenu}
@@ -317,19 +326,21 @@ function OpenProject({
             ) : (
               <div className="flex h-full flex-col">
                 {active?.isDeleted && (
-                  <FileDeleted
-                    name={baseName(active.path)}
-                    onAddAgain={() => {
-                      const problem = files.addAgain(active.id)
-                      if (problem) {
-                        setReport({
-                          title: text.filesNotAdded,
-                          detail: describeProblem(problem, text),
-                        })
-                      }
-                    }}
-                    onCloseFile={() => files.close(active.id)}
-                  />
+                  <div className="p-2">
+                    <FileDeleted
+                      name={baseName(active.path)}
+                      onAddAgain={() => {
+                        const problem = files.addAgain(active.id)
+                        if (problem) {
+                          setReport({
+                            title: text.filesNotAdded,
+                            detail: describeProblem(problem, text),
+                          })
+                        }
+                      }}
+                      onCloseFile={() => files.close(active.id)}
+                    />
+                  </div>
                 )}
                 <EditorBox files={files} />
               </div>
@@ -356,7 +367,6 @@ function OpenProject({
               onChooseEngine={chooseEngine}
               onSettings={() => showSettings(true)}
               onDownload={pdf.download}
-              isMakingPdf={pdf.isMaking}
               pdfNotice={pdf.notice}
             />
           </>

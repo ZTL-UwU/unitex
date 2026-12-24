@@ -2,10 +2,13 @@ import type { FailureReason, MissingItem } from "@unitex/compiler-api"
 import { Button } from "@unitex/ui/components/button"
 import { Spinner } from "@unitex/ui/components/spinner"
 import {
+  CircleSlashIcon,
   CircleXIcon,
   EqualApproximatelyIcon,
+  FileTextIcon,
   HistoryIcon,
   PackageXIcon,
+  Settings2Icon,
 } from "lucide-react"
 
 import { type EngineOption, placeText } from "../build/engine-picker.tsx"
@@ -16,7 +19,7 @@ import { Message, type MessageLayout } from "./message.tsx"
 
 /** Before the project has a main file to build. */
 export function NothingToPreview() {
-  return <Message title={useText().nothingToPreview} />
+  return <Message icon={<FileTextIcon />} title={useText().nothingToPreview} />
 }
 
 /** Nothing can be built before someone chooses. */
@@ -31,6 +34,7 @@ export function CannotBuild({
   const isMain = reason === "main"
   return (
     <Message
+      icon={isMain ? <FileTextIcon /> : <Settings2Icon />}
       title={isMain ? text.noMain : text.noTarget}
       detail={isMain ? text.noMainDetail : text.noTargetDetail}
       actions={
@@ -58,6 +62,7 @@ export function NoEngine({
   const text = useText()
   return (
     <Message
+      icon={<CircleSlashIcon />}
       title={onAutomatic ? text.chosenEngineGone : text.noEngineFor(language)}
       detail={
         onAutomatic ? text.chosenEngineGoneDetail : text.noEngineForDetail
@@ -88,6 +93,7 @@ export function NoPreviewYet({ errors }: { errors: number }) {
   const frame = useFrame()
   return (
     <Message
+      icon={<CircleXIcon className="text-destructive" />}
       title={text.noPreviewYet(errors)}
       actions={
         frame && (
@@ -109,8 +115,9 @@ export function FirstPreview({
   const text = useText()
   const step = { queued: text.queued, loading: text.loading, running: null }
   return (
-    <div className="flex size-full justify-center overflow-hidden p-6">
-      <div className="flex aspect-[1/1.414] h-fit w-full max-w-2xl items-center justify-center bg-background shadow-xs ring-1 ring-foreground/10">
+    // As wide as the page that comes, which leaves space for a scroll bar.
+    <div className="flex size-full justify-center overflow-hidden p-4 [scrollbar-gutter:stable]">
+      <div className="flex aspect-[1/1.414] h-fit w-full items-center justify-center bg-card ring-1 ring-foreground/10">
         <div role="status" className="flex flex-col items-center gap-1 text-sm">
           <Spinner
             role="presentation"
@@ -178,7 +185,7 @@ function EngineActions({
 function OfferedEngine({ engine }: { engine: EngineOption }) {
   const text = useText()
   return (
-    <p className="inline-flex flex-wrap items-center gap-x-2 text-sm">
+    <p className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
       {engine.name}
       <MatchLabel match={engine.match} />
       <span className="text-muted-foreground">

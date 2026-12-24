@@ -37,7 +37,14 @@ export function baseOptions({
     acceptSuggestionOnCommitCharacter: false,
     suggest: { showWords: false, snippetsPreventQuickSuggestions: false },
     overviewRulerBorder: false,
-    scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
+    scrollbar: {
+      verticalScrollbarSize: 10,
+      horizontalScrollbarSize: 10,
+      verticalSliderSize: 6,
+      horizontalSliderSize: 6,
+    },
+    // As high as the rows of the app's menus.
+    suggestLineHeight: 28,
   }
 }
 

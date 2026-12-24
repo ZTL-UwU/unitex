@@ -540,7 +540,7 @@ test("gives up after some failures, and tries again when asked", async ({
   await expect.poll(tries).toBeGreaterThan(first)
 })
 
-test("the toolbar shows and changes page and zoom", async ({ openPreview }) => {
+test("the controls show and change page and zoom", async ({ openPreview }) => {
   const preview = await openPreview("svg")
   const { page } = preview
   const number = page.getByRole("textbox", { name: "Page number" })
@@ -554,19 +554,32 @@ test("the toolbar shows and changes page and zoom", async ({ openPreview }) => {
   await number.press("Enter")
   await expect(number).toHaveValue("100")
 
-  const zoom = page.getByRole("button", { name: /^Zoom:/ })
-  await page.getByRole("button", { name: "Zoom in" }).click()
+  const controls = page.getByRole("group", { name: "Page and zoom" })
+  const zoom = controls.getByRole("button", { name: /^Zoom:/ })
+  const fitWidth = controls.getByRole("button", { name: "Fit width" })
+  await expect(fitWidth).toHaveAttribute("aria-pressed", "true")
+  await controls.getByRole("button", { name: "Zoom in" }).click()
   await expect(zoom).toHaveText("75%")
-  await page.getByRole("button", { name: "Zoom out" }).click()
+  await expect(fitWidth).toHaveAttribute("aria-pressed", "false")
+  await controls.getByRole("button", { name: "Zoom out" }).click()
   await expect(zoom).toHaveText("50%")
   await zoom.click()
   await page.getByRole("menuitemradio", { name: "Fit page" }).click()
+  await page.evaluate(() => samplePreview.preview.goToPage(99))
   const view = (await preview.pages.boundingBox())!
   const sheet = await preview.box(100)
+  // The last page ends above the controls.
+  const free = (await controls.boundingBox())!.y - view.y
   expect(
-    Math.max(sheet.height / view.height, sheet.width / view.width)
+    Math.max(sheet.height / free, sheet.width / view.width)
   ).toBeGreaterThan(0.9)
-  expect(sheet.height).toBeLessThan(view.height)
+  expect(sheet.y).toBeGreaterThan(view.y)
+  expect(sheet.y + sheet.height).toBeLessThan(view.y + free)
+  await expect(fitWidth).toHaveAttribute("aria-pressed", "false")
+
+  await fitWidth.click()
+  await expect(fitWidth).toHaveAttribute("aria-pressed", "true")
+  expect((await preview.box(100)).width / view.width).toBeGreaterThan(0.9)
 
   await preview.pages.focus()
   await page.keyboard.press("Control+0")
