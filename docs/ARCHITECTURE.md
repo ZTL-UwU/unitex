@@ -384,25 +384,31 @@ Checked on 24 December 2026 with all outside requests blocked, in a production b
 `monaco-yjs` keeps a Monaco model identical to a `Y.Text`, except while remote edits are held during IME input.
 
 ```ts
-const binding = new MonacoBinding({ text, model, awareness, undoManager });
-binding.attach(editor);
+const binding = new MonacoBinding({
+  text, model,
+  awareness, undoManager, onMismatch, onTextDeleted, // all optional
+});
+const detach = binding.attach(editor);
 binding.dispose();
 ```
 
 | Area | Decision |
 |---|---|
-| Undo | Replace the model's public `undo`, `redo`, `canUndo` and `canRedo` methods with Yjs's `UndoManager`. Monaco's undo command calls these on the model. Users undo only their own edits. |
-| Undo steps | Monaco calls `pushStackElement` where a step ends. The binding ends the Yjs step there too, except during IME input, which is always exactly one step. |
-| Local edits | Replay changes in the order Monaco lists them. Sorting by offset, as `y-monaco` does, is wrong when one event merges several rounds of edits. |
+| Undo | Replace the model's public `undo`, `redo`, `canUndo` and `canRedo` methods with Yjs's `UndoManager`. Monaco's undo command calls these on the model. Users undo only their own edits. Several bindings of one text can share the manager. |
+| Undo steps | Monaco calls `pushStackElement` where a step ends. The binding ends the Yjs step there too, except during IME input, which is always exactly one step. An edit by someone else ends no step. It makes Monaco forget which key came last, so the binding puts that back, through a method outside Monaco's public types. Steps are then the same as when the user types alone, in every attached editor. |
+| Local edits | Replay changes in the order Monaco lists them. Sorting by offset, as `y-monaco` does, is wrong when one event merges several rounds of edits. For a replacement, insert the new text before deleting the old. Otherwise undo can put the old text back on the wrong side of what others typed next to it. |
+| Large edits | Monaco reports 1,000 edits or more, such as Replace All, as one replacement of everything between them. The binding compares the two texts and sends only what changed: line by line if the number of lines is the same, otherwise by looking for the next place where both agree. Without that, the carets of the others jump and what they type ends up elsewhere. The same goes for `setValue`. |
 | Remote edits | Apply each update as one batch, then correct the caret. Monaco otherwise pushes a caret along when text is inserted exactly at it. |
 | IME input | While the user composes, hold remote edits back from the model and send local edits out at once, shifted past the held ones. Applied at once, remote edits damage the text for everyone. [S3](spikes/S3-ime.md) has the exact rules. |
-| Carets | While edits are held, convert local and remote caret positions too. |
-| Line endings | Always LF. Convert on import and repair carriage returns that arrive later. |
-| Remote names and colours | Untrusted. Validate them so they cannot inject CSS or load URLs. |
-| Safety net | If the model plus the held edits differs in length from the shared text, the shared text wins. |
+| Carets | Shared through awareness as Yjs relative positions. While edits are held, convert local and remote caret positions too. A name shows for 2 seconds after its owner typed or moved, or while the pointer is on the caret. |
+| Line endings | Always LF. Convert on import and repair carriage returns that arrive later. Every client with the file open does this. For a carriage return on its own each adds a line break, and then all but one of those are deleted again. A repair marks its line breaks, so that it never deletes what someone typed there. If the server refuses a viewer's repairs, that viewer can keep a line break that everyone else has deleted. |
+| Emoji and objects | Yjs turns an emoji that is split into two U+FFFD without reporting it, so the binding does the same in the model. Formatting half an emoji splits it too, and so does text or an object in the middle that is deleted before the editor gets it. So the binding compares the texts whenever something arrived that the editor will not see. Embedded objects are deleted. Formatting is otherwise ignored. |
+| Remote names and colours | Untrusted. Validate them so they cannot inject CSS or load URLs. `@unitex/monaco-yjs/awareness` has the check, also for the server. A name needs a letter, a number or an emoji. At most 50 people are drawn in a file, those who came first. |
+| Safety net | If the model plus the held edits differs in length from the shared text, the shared text wins. `onMismatch` reports it, because it is always a bug. |
+| Deleted files | The model keeps its text, `onTextDeleted` tells the app, and nothing is shared any more. |
 | Dependencies | No import of Monaco, so a new Monaco version rarely needs a change here. |
 
-Tests run in a real browser: random concurrent edits and undo across several clients, mixed line endings, and text input through an IME during remote edits, in both of Monaco's input modes (EditContext and textarea).
+Tests run in a real browser: random concurrent edits and undo across several clients, a writer without the binding, mixed line endings, and text input through an IME during remote edits, in both of Monaco's input modes (EditContext and textarea).
 
 ## Language features
 

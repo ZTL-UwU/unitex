@@ -70,11 +70,13 @@ Turning EditContext off is not a fix. The textarea fails less often, but it does
 
 ## Rules for the binding (C2)
 
+C2 built these rules with `monaco-editor` 0.58.0 and changed five of them: 3, 9, 10, 12 and 14. [The reasons](#what-c2-changed) are below.
+
 **Held edits**
 
 1. Keep the held remote edits as one list of changes, `pending`. At all times: shared text = editor text + `pending`.
 2. Apply remote updates to the Yjs document at once, as usual. Hold them only between the shared text and the Monaco model.
-3. Every change to the shared text that did not come from this binding goes into `pending` first. If nobody is composing, empty `pending` into the model at once. This is then the normal path for remote edits.
+3. Every change to the shared text that did not come from this binding goes into `pending` first. If nobody is composing, empty `pending` into the model at once. This is then the normal path for remote edits. The exception is a change that arrives while Monaco is still reporting an edit. Then empty it in a `setTimeout` of 0, as in rule 7.
 
 **When to hold**
 
@@ -86,15 +88,15 @@ Turning EditContext off is not a fix. The textarea fails less often, but it does
 
 **Local edits while holding**
 
-9. Send local edits out at once. Take the changes in the order Monaco lists them. For each one, shift it past `pending` to get its place in the shared text, and shift `pending` past it.
-10. If a held insert and a local change are at the same offset, a plain local insert goes before the held text. A local replacement goes after it.
+9. Send local edits out at once. Take the changes in the order Monaco lists them. For each one, shift it past `pending` to get its place in the shared text, and shift `pending` past it. For a replacement, insert the new text first and then delete the old.
+10. If a held insert and a local change are at the same offset, a plain local insert goes before the held text. A local replacement goes after it, also when the held edit is itself a replacement that starts there.
 11. One local change can become several changes in the shared text, when held text sits inside the range it replaces.
-12. Convert positions through `pending` as well: the local caret before publishing it, and remote carets before drawing them.
+12. Convert positions through `pending` as well: the local caret before publishing it, and remote carets before drawing them. After emptying `pending`, publish the local caret again if its relative position changed.
 
 **Emptying `pending`**
 
 13. Apply it as one batch, then set the selections. An empty caret stays before text inserted exactly at it. A selection keeps the text it covered.
-14. After 2 seconds of holding, and every 2 seconds after that, apply the held edits that do not touch the lines with a caret or selection. An insert at the very start or end of those lines counts as touching. Never apply the others before composing ends.
+14. After 2 seconds of holding, and every 2 seconds after that, apply the held edits that do not touch the lines with a caret or selection. An insert at the very start or end of those lines counts as touching. An edit further up that adds or removes lines has to wait as well. Never apply the others before composing ends.
 
 **Undo**
 
@@ -102,7 +104,17 @@ Turning EditContext off is not a fix. The textarea fails less often, but it does
 16. `undo` and `redo` do nothing while composing.
 17. The safety net that compares lengths must add the length change of `pending` first. Otherwise it fires on every composition.
 
-Rules 9 to 11 match the `transform` operation of the `quill-delta` package, which uses the same format as Yjs's `event.delta`. The prototype uses that package. C2 may write its own.
+Rules 9 to 11 match the `transform` operation of the `quill-delta` package, which uses the same format as Yjs's `event.delta`. The prototype uses that package. C2 wrote its own: about 200 lines without dependencies, with rule 10 spelled out. In 80,000 random sequences with about 600,000 local changes, both gave the same results.
+
+### What C2 changed
+
+| Rule | Found with 0.58.0 |
+|---|---|
+| 3 | Changing the model while Monaco is still reporting an edit can misplace the caret. |
+| 9 | Yjs puts inserted text after text that was deleted at the same place. With the deletion first, someone selects `AABB` in `AAABBB` and composes over it, and another person types `X` right before the new word. Undo then gave `AAABBXB` and not `AXAABBB`. |
+| 10 | Someone replaces the first letter of the composed text. Their letter has to stay in front of the word. |
+| 12 | An edit can replace the text next to the caret without moving the caret. The others then saw it a character or two off, in about 1 of 400 random sequences. |
+| 14 | With a textarea, Monaco remembers the number of the composing line and goes on drawing there. When someone removed a line above, it threw `Illegal value for lineNumber` at every step until composing ended. The text stayed right. |
 
 ### Tests for C2
 
@@ -112,6 +124,8 @@ Rules 9 to 11 match the `transform` operation of the `quill-delta` package, whic
 - Several words with no pause between them, with an edit held for each.
 - Several carets, and composing over a selection.
 - The position arithmetic without a browser, with random edits and repeatable seeds.
+
+Rule 7 matters more than S3 found. When the binding released edits in the event itself, Monaco's completions threw `Illegal value for lineNumber`, because they hear of the same event and still use the old position.
 
 ## Risks of holding
 
@@ -244,7 +258,7 @@ Under **Open risks**, item 2 is answered. In the text about tests, add "in both 
 - **The candidate window.** Headless browsers have none, and the manual test did not record whether it moves.
 - **A tab that is really hidden.** Our test only produced a window blur, not a `visibilitychange`.
 - **Firefox with a real keyboard.** The scripted path starts inside Firefox, after the system's input method. We also did not test another tab coming to the front there.
-- **Detaching an editor in the middle of a composition** without disposing it. Rule 5 covers it, but the prototype does not.
+- **Attaching an editor in the middle of a composition.** The binding cannot tell that one is going on (rule 6), so it does not hold edits until the next one starts.
 - **Not run at all:** Electron, `modern-monaco`, Safari, Windows, macOS, phones, screen reader mode, and real Korean input.
 
 ## Prototype

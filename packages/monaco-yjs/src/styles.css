@@ -1,0 +1,72 @@
+/*
+ * Carets, selections and names of the other people in a file. The colours are
+ * the --cursor-* variables of packages/ui.
+ */
+
+.remote-color-1 {
+  --remote-color: var(--cursor-1);
+}
+.remote-color-2 {
+  --remote-color: var(--cursor-2);
+}
+.remote-color-3 {
+  --remote-color: var(--cursor-3);
+}
+.remote-color-4 {
+  --remote-color: var(--cursor-4);
+}
+.remote-color-5 {
+  --remote-color: var(--cursor-5);
+}
+.remote-color-6 {
+  --remote-color: var(--cursor-6);
+}
+
+/* Without a size in the line, so that the text does not move. */
+.remote-caret {
+  position: absolute;
+  height: 100%;
+  margin-left: -1px;
+  border-left: 2px solid var(--remote-color);
+  pointer-events: none;
+}
+
+.remote-selection {
+  background: color-mix(
+    in srgb,
+    var(--remote-color) var(--cursor-selection-opacity),
+    transparent
+  );
+}
+
+.remote-label-box {
+  pointer-events: none;
+}
+
+.remote-label {
+  box-sizing: border-box;
+  max-width: 12rem;
+  height: 1.5em;
+  padding: 0 0.4em;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--remote-color);
+  color: var(--cursor-foreground);
+  font-size: 11px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: isolate;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .remote-label {
+    animation: remote-label-in 120ms ease-out;
+  }
+}
+
+@keyframes remote-label-in {
+  from {
+    opacity: 0;
+  }
+}

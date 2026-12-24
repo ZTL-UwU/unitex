@@ -1,2 +1,8 @@
-/** Yjs binding for Monaco. Stub: replace this when the package gets its first feature. */
-export const packageName = "@unitex/monaco-yjs"
+export {
+  awarenessStateSchema,
+  parseAwarenessState,
+  type AwarenessState,
+  type CursorColor,
+} from "./awareness.ts"
+export { MonacoBinding, type MonacoBindingOptions } from "./binding.ts"
+export type { Editor, Model } from "./monaco.ts"

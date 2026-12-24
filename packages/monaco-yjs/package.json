@@ -6,10 +6,20 @@
   "description": "Yjs binding for Monaco",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./awareness": "./src/awareness.ts",
+    "./styles.css": "./src/styles.css"
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts",
     "typecheck": "tsc"
+  },
+  "dependencies": {
+    "y-protocols": "catalog:",
+    "yjs": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "monaco-editor": "catalog:"
   }
 }

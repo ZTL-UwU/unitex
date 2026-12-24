@@ -16,7 +16,7 @@
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc && turbo run typecheck",
-    "test": "vitest run",
+    "test": "playwright install --only-shell chromium && vitest run",
     "test:e2e": "playwright install --only-shell chromium && playwright test"
   },
   "devDependencies": {
@@ -24,9 +24,11 @@
     "@eslint/js": "catalog:",
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
     "eslint": "catalog:",
     "eslint-plugin-react-hooks": "catalog:",
     "globals": "catalog:",
+    "playwright": "catalog:",
     "prettier": "catalog:",
     "prettier-plugin-tailwindcss": "catalog:",
     "turbo": "catalog:",
