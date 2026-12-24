@@ -1,4 +1,9 @@
-import { badUrls, hostilePdf, hostileSvg } from "./preview-files.ts"
+import {
+  badUrls,
+  helveticaPdf,
+  hostilePdf,
+  hostileSvg,
+} from "./preview-files.ts"
 import { expect, kinds, type PreviewPage, test } from "./preview.ts"
 
 const state = ({ page }: PreviewPage) =>
@@ -424,6 +429,29 @@ test("a PDF cannot run or send anything", async ({ openPreview }) => {
   expect(await page.evaluate(() => "hacked" in globalThis)).toBe(false)
   // The fixture has checked that this is our own origin.
   expect(fonts.length).toBeGreaterThan(0)
+})
+
+test("a PDF without its fonts gets ours", async ({ openPreview }) => {
+  const preview = await openPreview("pdf")
+  const { page } = preview
+  const fonts = new Set<string>()
+  page.on("request", (request) => {
+    const font = /(Liberation\w+-[A-Za-z]+)-[\w-]+\.ttf$/.exec(request.url())
+    if (font) fonts.add(font[1]!)
+  })
+  await page.evaluate(
+    (data) =>
+      samplePreview.preview.show({ kind: "pdf", data: new Uint8Array(data) }),
+    helveticaPdf()
+  )
+  await expect(preview.pages.getByText("Größe 0.25 fig")).toHaveCount(4)
+  await preview.settled()
+  expect([...fonts].sort()).toEqual([
+    "LiberationSans-Bold",
+    "LiberationSans-BoldItalic",
+    "LiberationSans-Italic",
+    "LiberationSans-Regular",
+  ])
 })
 
 test("text in a PDF can be selected, which is not a jump", async ({

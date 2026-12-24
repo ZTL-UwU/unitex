@@ -6,8 +6,7 @@
  *   node packages/preview/samples/record.ts
  */
 import { readFileSync, writeFileSync } from "node:fs"
-import { createRequire } from "node:module"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 
 import init, {
   TypstCompilerBuilder,
@@ -15,10 +14,7 @@ import init, {
 } from "@myriaddreamin/typst-ts-web-compiler"
 
 const here = import.meta.dirname
-const fonts = join(
-  dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json")),
-  "standard_fonts"
-)
+const fonts = join(here, "../fonts")
 const source = readFileSync(join(here, "document.typ"), "utf8")
 const steps = ["start", "edit", "grow", "insert"]
 

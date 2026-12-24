@@ -18,6 +18,7 @@ const notices = [
   "compiler-typst/fonts/LICENSES.txt",
   "compiler-texyon/THIRD_PARTY_NOTICES.txt",
   "editor/THIRD_PARTY_NOTICES.txt",
+  "preview/fonts/LICENSES.txt",
 ]
 
 export function checkNotices(root: string) {
