@@ -1,1 +1,6 @@
-{ "extends": "../../tsconfig.browser.json", "include": ["src", "test"] }
+{
+  "extends": "../../tsconfig.browser.json",
+  // The tests read files and make archives with Node.
+  "compilerOptions": { "types": ["vite/client", "node"] },
+  "include": ["src", "test"]
+}

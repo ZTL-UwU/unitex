@@ -6,13 +6,16 @@
   "description": "typst.ts driver",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./policy": "./src/policy.ts"
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts",
     "typecheck": "tsc"
   },
   "dependencies": {
-    "@unitex/compiler-api": "workspace:*"
+    "@myriaddreamin/typst-ts-web-compiler": "catalog:",
+    "@unitex/compiler-api": "workspace:*",
+    "@unitex/project-model": "workspace:*"
   }
 }

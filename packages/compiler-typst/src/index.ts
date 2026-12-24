@@ -1,2 +1,1 @@
-/** typst.ts driver. Stub: replace this when the package gets its first feature. */
-export const packageName = "@unitex/compiler-typst"
+export { createTypstDriver, type TypstDriverOptions } from "./driver.ts"

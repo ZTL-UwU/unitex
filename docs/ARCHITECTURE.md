@@ -445,7 +445,7 @@ The default install is a Docker Compose file with two containers: our server and
 - **Compile worker:** an optional third container for LaTeX and Typst CLI builds.
 - **Sign-in:** email and password, plus OIDC.
 - **HTTPS:** needed except on localhost, because browsers offer the hashing we use for files only there.
-- **Packages and fonts:** the app contains the text and maths fonts that Typst needs. The server fetches and caches Texyon's files and Typst's packages and fonts, so browsers never contact another site. A full mirror of Texyon's files is about 1.9 GB.
+- **Packages and fonts:** the app contains the text and maths fonts that Typst needs, 17 files of 9.6 MB. They are those of the Typst 0.15.1 command line, except New Computer Modern Regular, which is an older version because the newer one is under the GPL. Fonts for Chinese, Japanese and Korean are extra. A project can bring its own fonts: the browser finds every `.ttf`, `.otf`, `.ttc` and `.otc` file in it, and the Typst command line does the same with `--font-path` set to the project's folder. The server fetches and caches Texyon's files and Typst's packages and fonts, so browsers never contact another site. A full mirror of Texyon's files is about 1.9 GB.
 - **No required cloud services.**
 
 A local desktop project has no server in between, so it downloads missing packages directly from Texyon's site or Typst's package registry. The app asks first and offers Texyon's full download for offline use.
@@ -504,7 +504,7 @@ Also watch:
 
 - **`monaco-editor` in Electron** works: C4 ran it in Electron 45.8.2 on Linux. macOS and Windows are untested.
 - **Texyon and bibliographies.** BibTeX runs in the browser, beside Texyon. Documents that need Biber or MakeIndex need a local or server build at first.
-- **typst.ts is a release candidate.** Move to 0.8.0 when it is out. It needs `'unsafe-eval'`, which C7 tries to allow for its worker only. Jumps between source and page wait for L2, because its bindings do not have them.
+- **typst.ts is a release candidate.** Move to 0.8.0 when it is out. It needs `'unsafe-eval'`, which only its worker gets. The server and the desktop app send that one script with its own policy, from `@unitex/compiler-typst/policy`. The worker may then connect to nothing, and the page hands it everything. Jumps between source and page wait for L2, because its bindings do not have them.
 
 ## References
 
