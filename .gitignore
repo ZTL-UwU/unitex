@@ -1,0 +1,22 @@
+# Dependencies and output
+node_modules/
+dist/
+.turbo/
+.eslintcache
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+
+# Secrets
+.env*
+!.env.example
+
+# Logs and local files
+*.log
+*.local
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.sw?

@@ -1,0 +1,153 @@
+import path from "node:path"
+
+/**
+ * Package boundaries, from "Editor setup" and "Licensing" in
+ * docs/ARCHITECTURE.md. tooling/boundaries.test.ts proves each rule.
+ */
+
+const root = path.resolve(import.meta.dirname, "../..")
+const scope = "@unitex/"
+const appNames = ["web", "desktop", "server", "compile-worker"]
+
+/** The one file that may load the Texyon driver, and only on demand. */
+const texyonLoader = "apps/web/src/load-texyon.ts"
+
+/** Matches a package by bare name, subpath, CDN address or node_modules path. */
+const refersTo = (name) => new RegExp(`(^|/)${name}(?=[@/?#]|$)`)
+const modernMonaco = refersTo("modern-monaco")
+const monacoEditor = refersTo("monaco-editor(-core)?")
+const texyonEngine = /@texyon\/wasm/
+
+/** "packages/editor/src/a.ts" -> "packages/editor" */
+function ownerOf(file) {
+  return /^(apps|packages)\/[^/]+/.exec(file)?.[0]
+}
+
+/** The workspace package a specifier points at, such as "packages/editor". */
+function workspaceTarget(file, specifier) {
+  if (specifier.startsWith(scope)) {
+    const name = specifier.slice(scope.length).split("/")[0]
+    return `${appNames.includes(name) ? "apps" : "packages"}/${name}`
+  }
+  if (specifier.startsWith(".")) {
+    return ownerOf(path.posix.join(path.posix.dirname(file), specifier))
+  }
+}
+
+/** Returns what is wrong with an import, or undefined. */
+function checkImport(file, specifier, isDynamic) {
+  const owner = ownerOf(file)
+  const isBindingTest = /^packages\/monaco-yjs\/(test\/|.*\.test\.tsx?$)/.test(
+    file
+  )
+
+  if (
+    modernMonaco.test(specifier) &&
+    owner !== "packages/editor" &&
+    !isBindingTest
+  ) {
+    return "Only packages/editor may import modern-monaco."
+  }
+  if (monacoEditor.test(specifier) && !isBindingTest) {
+    return "Only tests in packages/monaco-yjs may import monaco-editor."
+  }
+
+  const target = workspaceTarget(file, specifier)
+  if (!target || target === owner) return
+
+  if (specifier.startsWith(".")) {
+    return `Import ${target} by its package name, not by a relative path.`
+  }
+  if (owner === "packages/ui") {
+    return "packages/ui may not import other workspace packages."
+  }
+  if (owner?.startsWith("packages/") && target.startsWith("apps/")) {
+    return "Packages may not import apps."
+  }
+  if (
+    target === "packages/compiler-texyon" &&
+    !(file === texyonLoader && isDynamic)
+  ) {
+    return `Only ${texyonLoader} may load compiler-texyon, with a dynamic import().`
+  }
+}
+
+/** The value of a string or of a template without placeholders. */
+function textOf(node) {
+  if (node?.type === "Literal" && typeof node.value === "string") {
+    return node.value
+  }
+  if (node?.type === "TemplateLiteral" && node.quasis.length === 1) {
+    return node.quasis[0].value.cooked
+  }
+}
+
+const isImportMeta = (node) => node?.type === "MetaProperty"
+
+/** @type {import("eslint").Rule.RuleModule} */
+const boundaries = {
+  meta: {
+    type: "problem",
+    schema: [],
+    messages: { boundary: "{{reason}}" },
+  },
+  create(context) {
+    const file = path
+      .relative(root, context.filename)
+      .split(path.sep)
+      .join(path.posix.sep)
+
+    const report = (node, reason) =>
+      context.report({ node, messageId: "boundary", data: { reason } })
+
+    const check = (source, isDynamic = false) => {
+      const specifier = textOf(source)
+      if (specifier === undefined) return
+      const reason = checkImport(file, specifier, isDynamic)
+      if (reason) report(source, reason)
+    }
+
+    const checkText = (node, text) => {
+      if (
+        typeof text === "string" &&
+        texyonEngine.test(text) &&
+        ownerOf(file) !== "packages/compiler-texyon"
+      ) {
+        report(node, "Only packages/compiler-texyon may refer to @texyon/wasm.")
+      }
+    }
+
+    return {
+      ImportDeclaration: (node) => check(node.source),
+      ExportNamedDeclaration: (node) => check(node.source),
+      ExportAllDeclaration: (node) => check(node.source),
+      TSExternalModuleReference: (node) => check(node.expression),
+      TSImportType: (node) => check(node.source),
+      ImportExpression: (node) => check(node.source, true),
+      CallExpression(node) {
+        const { callee } = node
+        const loads =
+          (callee.type === "Identifier" && callee.name === "require") ||
+          (callee.type === "MemberExpression" &&
+            isImportMeta(callee.object) &&
+            callee.property.name === "resolve")
+        if (loads) check(node.arguments[0])
+      },
+      // new URL("modern-monaco/worker", import.meta.url), as bundlers read it.
+      NewExpression(node) {
+        const base = node.arguments[1]
+        if (
+          node.callee.name === "URL" &&
+          base?.type === "MemberExpression" &&
+          isImportMeta(base.object)
+        ) {
+          check(node.arguments[0])
+        }
+      },
+      Literal: (node) => checkText(node, node.value),
+      TemplateElement: (node) => checkText(node, node.value.cooked),
+    }
+  },
+}
+
+export default { rules: { boundaries } }

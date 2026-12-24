@@ -1,0 +1,15 @@
+{
+  "name": "@unitex/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Electron shell",
+  "type": "module",
+  "scripts": {
+    "build": "vite build --ssr src/main.ts",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
+  }
+}

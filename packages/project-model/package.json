@@ -1,0 +1,15 @@
+{
+  "name": "@unitex/project-model",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Project format, file tree and storage interface",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "vite build --ssr src/index.ts",
+    "typecheck": "tsc"
+  }
+}

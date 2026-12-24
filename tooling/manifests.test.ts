@@ -1,0 +1,79 @@
+import { globSync, readFileSync } from "node:fs"
+import { basename, dirname } from "node:path"
+
+import { describe, expect, test } from "vitest"
+
+type Manifest = {
+  name: string
+  dependencies?: Record<string, string>
+  devDependencies?: Record<string, string>
+  peerDependencies?: Record<string, string>
+  optionalDependencies?: Record<string, string>
+}
+
+const root = new URL("..", import.meta.url).pathname
+const read = (file: string) => readFileSync(root + file, "utf8")
+const load = (file: string) => JSON.parse(read(file)) as Manifest
+const files = globSync("{apps,packages}/*/package.json", { cwd: root })
+
+const runtime = (m: Manifest) => ({
+  ...m.dependencies,
+  ...m.peerDependencies,
+  ...m.optionalDependencies,
+})
+
+/** Packages whose manifest lists a dependency. */
+const users = (name: string, pick: (m: Manifest) => object | undefined) =>
+  files.filter((file) => name in (pick(load(file)) ?? {})).map(dirname)
+
+test("finds the workspace packages", () => {
+  expect(files.length).toBeGreaterThanOrEqual(14)
+})
+
+describe.each(["package.json", ...files])("%s", (file) => {
+  const manifest = load(file)
+
+  test("is named after its folder", () => {
+    if (file === "package.json") return
+    expect(manifest.name).toBe(`@unitex/${basename(dirname(file))}`)
+  })
+
+  test("takes versions from the catalog or the workspace", () => {
+    const all = { ...runtime(manifest), ...manifest.devDependencies }
+    const loose = Object.entries(all).filter(
+      ([, version]) => version !== "catalog:" && version !== "workspace:*"
+    )
+    expect(loose).toEqual([])
+  })
+})
+
+test("the catalog pins exact versions", () => {
+  const catalog = /^catalog:\n((?: {2}.*\n?)+)/m.exec(
+    read("pnpm-workspace.yaml")
+  )![1]!
+  const lines = catalog
+    .split("\n")
+    .filter((line) => line.trim() && !line.trim().startsWith("#"))
+  expect(lines.length).toBeGreaterThan(20)
+  for (const line of lines) {
+    expect(line).toMatch(/^ {2}\S+: "?\d+\.\d+\.\d+(-[\w.]+)?"?$/)
+  }
+})
+
+test("only the approved packages depend on Monaco and Texyon", () => {
+  const without = (name: string, ...allowed: string[]) =>
+    users(name, (m) => ({ ...runtime(m), ...m.devDependencies })).filter(
+      (folder) => !allowed.includes(folder)
+    )
+
+  expect(
+    without("modern-monaco", "packages/editor", "packages/monaco-yjs")
+  ).toEqual([])
+  expect(without("monaco-editor", "packages/monaco-yjs")).toEqual([])
+  expect(without("@texyon/wasm", "packages/compiler-texyon")).toEqual([])
+  expect(without("@unitex/compiler-texyon", "apps/web")).toEqual([])
+
+  const binding = runtime(load("packages/monaco-yjs/package.json"))
+  expect(binding).not.toHaveProperty("modern-monaco")
+  expect(binding).not.toHaveProperty("monaco-editor")
+})

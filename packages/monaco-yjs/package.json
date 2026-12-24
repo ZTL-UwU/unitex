@@ -1,0 +1,15 @@
+{
+  "name": "@unitex/monaco-yjs",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Yjs binding for Monaco",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "vite build --ssr src/index.ts",
+    "typecheck": "tsc"
+  }
+}

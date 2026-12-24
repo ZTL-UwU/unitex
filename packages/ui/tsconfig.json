@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.browser.json",
+  "compilerOptions": { "paths": { "@unitex/ui/*": ["./src/*"] } },
+  "include": ["src", "test"]
+}

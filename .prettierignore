@@ -1,0 +1,7 @@
+dist/
+.turbo/
+coverage/
+playwright-report/
+test-results/
+pnpm-lock.yaml
+docs/

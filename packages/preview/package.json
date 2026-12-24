@@ -1,0 +1,24 @@
+{
+  "name": "@unitex/preview",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Page viewer for every output format",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "vite build --ssr src/index.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@unitex/ui": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:"
+  }
+}

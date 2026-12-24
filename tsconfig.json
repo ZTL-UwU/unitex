@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "allowJs": true
+  },
+  "include": [
+    "*.ts",
+    "*.js",
+    "tooling",
+    "e2e",
+    "apps/*/*.ts",
+    "packages/*/*.ts"
+  ]
+}

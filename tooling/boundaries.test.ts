@@ -1,0 +1,87 @@
+import { ESLint } from "eslint"
+import tseslint from "typescript-eslint"
+import { describe, expect, test } from "vitest"
+
+// Runs the repository's real ESLint config on code that is not on disk. Rules
+// that need type information are off, because they only accept existing files.
+const eslint = new ESLint({
+  cwd: new URL("..", import.meta.url).pathname,
+  overrideConfig: tseslint.configs.disableTypeChecked,
+})
+
+async function brokenRules(filePath: string, code: string) {
+  const [result] = await eslint.lintText(code, { filePath })
+  expect(result, `${filePath} is linted`).toBeDefined()
+  const fatal = result!.messages.filter((message) => message.fatal)
+  expect(fatal, "the sample parses").toEqual([])
+  return result!.messages
+    .map((message) => message.ruleId)
+    .filter(
+      (id) => id === "unitex/boundaries" || id === "no-restricted-globals"
+    )
+}
+
+const boundary = ["unitex/boundaries"]
+
+describe("rejected", () => {
+  test.each([
+    // modern-monaco, in every form that loads a module
+    ["apps/web/src/x.ts", `import { init } from "modern-monaco/core"`],
+    ["apps/web/src/x.ts", `import "modern-monaco"`],
+    ["apps/web/src/x.ts", `import type { M } from "modern-monaco"`],
+    ["apps/web/src/x.ts", `export * from "modern-monaco"`],
+    ["apps/web/src/x.ts", `export { init } from "modern-monaco"`],
+    ["apps/web/src/x.ts", `void import("modern-monaco")`],
+    ["apps/web/src/x.ts", "void import(`modern-monaco`)"],
+    ["apps/web/src/x.ts", `void import("https://esm.sh/modern-monaco@0.5.0")`],
+    ["apps/web/src/x.ts", `export type M = import("modern-monaco").M`],
+    ["apps/web/src/x.ts", `import.meta.resolve("modern-monaco")`],
+    ["apps/web/src/x.ts", `new URL("modern-monaco/w.js", import.meta.url)`],
+    ["packages/app-ui/src/x.tsx", `import "modern-monaco"`],
+    ["packages/monaco-yjs/src/x.ts", `import "modern-monaco"`],
+    ["packages/monaco-yjs/src/x.ts", `import "monaco-editor"`],
+    ["packages/editor/src/x.ts", `import "monaco-editor"`],
+    // Texyon
+    ["apps/web/src/x.ts", `import "@texyon/wasm"`],
+    ["apps/web/src/load-texyon.ts", `void import("@texyon/wasm")`],
+    ["packages/compiler-api/src/x.ts", `export const id = "@texyon/wasm"`],
+    ["apps/web/src/x.ts", "export const u = `/npm/@texyon/wasm/a.wasm`"],
+    ["apps/web/src/x.ts", `import "@unitex/compiler-texyon"`],
+    ["apps/web/src/x.ts", `void import("@unitex/compiler-texyon")`],
+    ["apps/web/src/load-texyon.ts", `import "@unitex/compiler-texyon"`],
+    [
+      "apps/web/src/load-texyon.ts",
+      `import type { T } from "@unitex/compiler-texyon"`,
+    ],
+    ["packages/app-ui/src/x.ts", `void import("@unitex/compiler-texyon")`],
+    // Workspace structure
+    ["packages/ui/src/x.ts", `import "@unitex/project-model"`],
+    ["packages/ui/src/x.ts", `import "../../app-ui/src/index.ts"`],
+    ["packages/editor/src/x.ts", `import "@unitex/web"`],
+    ["apps/web/src/x.ts", `import "../../../packages/compiler-texyon/src"`],
+  ])("%s: %s", async (file, code) => {
+    expect(await brokenRules(file, code)).toEqual(boundary)
+  })
+
+  test("app logic in packages/ui", async () => {
+    expect(
+      await brokenRules("packages/ui/src/x.ts", `void fetch("/api")`)
+    ).toEqual(["no-restricted-globals"])
+  })
+})
+
+describe("allowed", () => {
+  test.each([
+    ["packages/editor/src/x.ts", `import "modern-monaco/core"`],
+    ["packages/monaco-yjs/src/x.test.ts", `import "modern-monaco"`],
+    ["packages/monaco-yjs/test/x.ts", `import "monaco-editor"`],
+    ["packages/compiler-texyon/src/x.ts", `import "@texyon/wasm"`],
+    ["apps/web/src/load-texyon.ts", `void import("@unitex/compiler-texyon")`],
+    ["packages/app-ui/src/x.ts", `import "@unitex/ui/components/button"`],
+    ["packages/ui/src/components/x.tsx", `import "@unitex/ui/lib/utils"`],
+    ["packages/ui/src/components/x.tsx", `import "../lib/utils.ts"`],
+    ["apps/web/src/x.ts", `import "./monaco-editor-panel.ts"`],
+  ])("%s: %s", async (file, code) => {
+    expect(await brokenRules(file, code)).toEqual([])
+  })
+})

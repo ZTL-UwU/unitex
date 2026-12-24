@@ -1,0 +1,21 @@
+{
+  "name": "@unitex/compiler-node",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Runs command-line compilers",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "vite build --ssr src/index.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@unitex/compiler-api": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
+  }
+}

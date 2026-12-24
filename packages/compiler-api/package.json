@@ -1,0 +1,15 @@
+{
+  "name": "@unitex/compiler-api",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Compiler interfaces, engine selection and scheduling",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "vite build --ssr src/index.ts",
+    "typecheck": "tsc"
+  }
+}

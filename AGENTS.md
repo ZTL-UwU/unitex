@@ -1,0 +1,70 @@
+# unitex
+
+Realtime collaborative LaTeX and Typst editor: a web app and an Electron app from one codebase. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) for the tasks.
+
+## Commands
+
+Needs the Node version in `.node-version` and pnpm. pnpm switches itself to the version in `package.json`.
+
+| Command                          | Does                                                              |
+| -------------------------------- | ----------------------------------------------------------------- |
+| `pnpm install`                   | Install                                                           |
+| `pnpm build`                     | Build everything into each `dist/`                                |
+| `pnpm check`                     | Everything CI runs: format, lint, types, unit tests, build, e2e   |
+| `pnpm dev --filter @unitex/web`  | Web app with live reload                                          |
+| `pnpm format`                    | Fix formatting                                                    |
+| `pnpm test --project @unitex/ui` | Unit tests of one package                                         |
+| `pnpm test:e2e`                  | Playwright against the last `pnpm build`; downloads Chromium once |
+
+## Layout
+
+Packages are named `@unitex/<folder>`.
+
+```
+apps/web              browser shell
+apps/desktop          Electron shell
+apps/server           API, collaboration and static files
+apps/compile-worker   sandboxed LaTeX and Typst builds
+packages/ui               shadcn components and theme, no app logic
+packages/app-ui           screens shared by both shells, built from ui
+packages/editor           Monaco setup and language features
+packages/monaco-yjs       Yjs binding for Monaco
+packages/project-model    project format, file tree, storage interface
+packages/compiler-api     interfaces, engine selection, scheduling
+packages/compiler-typst   typst.ts driver
+packages/compiler-texyon  Texyon driver
+packages/compiler-node    runs command-line compilers
+packages/preview          page viewer for every output format
+e2e                       Playwright tests
+tooling                   lint rules and tests of the repository itself
+```
+
+## Conventions
+
+- **Packages export TypeScript source.** Apps bundle it with Vite. A package's own `build` only checks that it bundles; nothing reads its `dist/`.
+- **Dependencies:** `pnpm add --filter @unitex/<package> <name>`. The exact version goes into `catalog` in `pnpm-workspace.yaml`, and the package refers to it as `catalog:`. Never write `^` or `~`. Tools used everywhere (TypeScript, Vite, Vitest, ESLint) are installed at the root only.
+- **TypeScript:** extend `tsconfig.browser.json` for browser code, or `tsconfig.base.json` otherwise, which has no DOM or Node types. Relative imports include the extension: `./file.ts`.
+- **Unit tests** sit beside the code as `*.test.ts`, or in the package's `test/`. A package that needs a real browser adds its own `vitest.config.ts`.
+- **End-to-end tests** import `test` from `e2e/fixtures.ts`, which fails a test on any request to another origin.
+- **shadcn components:** `pnpm dlx shadcn@4.24.1 add <name> -c apps/web`. They go into `packages/ui`. Then run `pnpm lint --fix && pnpm format`.
+
+## Package boundaries
+
+`pnpm lint` enforces these through `tooling/eslint/boundaries.js`, and `pnpm test` proves that violations fail. Don't disable them.
+
+- Only `packages/editor` imports `modern-monaco`. Tests in `packages/monaco-yjs` may import `modern-monaco` and `monaco-editor`; its runtime code may import neither, not even types.
+- Only `packages/compiler-texyon` refers to `@texyon/wasm`, because its engine is AGPL.
+- Only `apps/web/src/load-texyon.ts` loads `@unitex/compiler-texyon`, with a dynamic `import()`. Everything else uses the types in `@unitex/compiler-api`.
+- `packages/ui` imports no other workspace package and does no fetching, storage or worker setup.
+- Packages don't import apps, and nothing imports another package by relative path.
+
+## Working rules
+
+- **Only Opus agents edit UI:** `packages/ui`, `packages/app-ui`, `packages/preview`, page code in `apps/web` and `apps/desktop`, editor themes, and all text users see. If another agent's task needs a UI change, stop and report it.
+- **Shared interfaces change in one place.** If you need a change to the types in `packages/project-model` or `packages/compiler-api`, stop and report it instead of making it.
+- **One task, one worktree, one pull request.** Edit only the packages your task names, plus `pnpm-workspace.yaml` and `pnpm-lock.yaml` when you add a dependency.
+- **Check each library's current documentation.** Don't rely on memory for APIs or versions.
+- **Lockfile conflict:** rebase, take the base branch's `pnpm-lock.yaml`, run `pnpm install`, and commit the result. Never merge it by hand.
+- **No secrets in the repository,** including in tests and examples.
+- **Memory is limited.** Only one agent at a time runs browsers or Docker builds. Stop dev servers when you finish.
+- **Done** means `pnpm check` passes and the task's "done when" is shown by a test or recorded output.

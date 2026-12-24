@@ -1,0 +1,24 @@
+{
+  "name": "@unitex/app-ui",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Screens shared by both shells, built from ui",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "vite build --ssr src/index.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@unitex/ui": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:"
+  }
+}

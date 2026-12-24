@@ -1,0 +1,15 @@
+{
+  "name": "@unitex/server",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "API, collaboration and static files in one process",
+  "type": "module",
+  "scripts": {
+    "build": "vite build --ssr src/main.ts",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
+  }
+}
