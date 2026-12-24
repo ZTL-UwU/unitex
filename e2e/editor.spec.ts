@@ -530,3 +530,92 @@ test("the diff view is computed in the worker and leaves nothing behind", async 
     }, "still in memory")
     .toEqual([])
 })
+
+test.describe("language services", () => {
+  const suggestions = (page: Page) =>
+    page.locator(".suggest-widget.visible .monaco-list-row")
+  /** Types on a new line, and says what is on it later. */
+  async function typeLine(page: Page, typed: string) {
+    await reveal(page, 5)
+    // Twice, because the first only goes to the end of the wrapped line.
+    await page.keyboard.press("End")
+    await page.keyboard.press("End")
+    await page.keyboard.press("Enter")
+    await page.keyboard.type(typed)
+  }
+  const line = async (page: Page) => (await text(page)).split("\n")[5]
+
+  test("completions fill in places and ask for the next", async ({
+    page,
+    openSample,
+  }) => {
+    await openSample("main")
+    await expect(editorText(page)).toContainText("Methods")
+    await typeLine(page, "Then \\zz")
+    await expect(suggestions(page)).toHaveCount(3)
+    await expect(suggestions(page).first()).toContainText("\\zzcite")
+    await page.keyboard.type("fr")
+    await expect(suggestions(page)).toHaveCount(1)
+    await expect(suggestions(page)).toContainText("sample")
+    await page.keyboard.press("Tab")
+    expect(await line(page)).toBe("Then \\zzfrac{a}{b}")
+    await page.keyboard.type("x")
+    await page.keyboard.press("Tab")
+    await page.keyboard.type("y")
+    await page.keyboard.press("Tab")
+
+    await page.keyboard.type(" \\zzci")
+    await expect(suggestions(page)).toHaveCount(1)
+    await page.keyboard.press("Enter")
+    await expect(suggestions(page)).toHaveText(/doe-2020:a/)
+    await page.keyboard.type("doe")
+    await expect(suggestions(page)).toHaveCount(1)
+    await page.keyboard.press("Enter")
+    expect(await line(page)).toBe("Then \\zzfrac{x}{y} \\zzcite{doe-2020:a}")
+  })
+
+  test("nothing opens in prose, and Enter stays Enter", async ({
+    page,
+    openSample,
+  }) => {
+    await openSample("main")
+    await expect(editorText(page)).toContainText("Methods")
+    await typeLine(page, "We measured the salin")
+    // Longer than Monaco waits before it asks.
+    await page.waitForTimeout(500)
+    await expect(suggestions(page)).toHaveCount(0)
+    await page.keyboard.press("Enter")
+    expect(await line(page)).toBe("We measured the salin")
+  })
+
+  test("explains what is under the pointer, without HTML", async ({
+    page,
+    openSample,
+  }) => {
+    await openSample("main")
+    await expect(editorText(page)).toContainText("Methods")
+    await typeLine(page, "\\zzz(1, ")
+    const call = page.locator(".parameter-hints-widget.visible")
+    await expect(call).toContainText("zz(one, two)")
+    await expect(call.locator(".parameter.active")).toHaveText("two")
+    await page.keyboard.press("Escape")
+    await editorText(page).getByText("\\zzz").first().hover()
+    const hover = page.locator(".monaco-hover:visible")
+    await expect(hover).toContainText("Column")
+    await expect(hover.locator("b")).toHaveCount(0)
+  })
+
+  test("goes on after a service has failed", async ({ page, openSample }) => {
+    await openSample("main")
+    await expect(editorText(page)).toContainText("Methods")
+    const warning = page.waitForEvent("console", {
+      predicate: (message) => message.text().includes("service failed"),
+    })
+    await typeLine(page, "\\zzfail")
+    await page.keyboard.press("Escape")
+    await editorText(page).getByText("\\zzfail").first().hover()
+    await warning
+    await page.keyboard.type(" \\zz")
+    await expect(suggestions(page)).toHaveCount(3)
+  })
+})

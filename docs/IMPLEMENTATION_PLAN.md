@@ -178,7 +178,9 @@ Result: several people edit one project on a server installed with two container
 
 **L1. Label and citation index.** Finds labels, references, citations and included files, and updates as files change. No UI.
 
-**L2. Typst language features.** Build Tinymist to WASM (the npm build is from January 2025) and connect completion, hover and diagnostics to Monaco. Its build also has to offer jumps between source and page, for C7's driver.
+After trying phase 1, the user asked for completion, so L1 to L3 come before the rest of phase 2, and L3 includes L1. `LanguageService` in `packages/editor` is what both implement.
+
+**L2. Typst language features.** Connect completion, hover and signatures of Tinymist's web build, which is attached to its releases since npm only has one from January 2025. Jumps between source and page, for C7's driver, need a build of our own and stay open.
 
 **L3. LaTeX completion.** Connects L1 and Texyon's command list to Monaco.
 

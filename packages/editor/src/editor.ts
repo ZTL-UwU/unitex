@@ -6,6 +6,7 @@ import { languageOf, languageRules } from "./languages.ts"
 import { createModel, monaco, setLanguage } from "./monaco.ts"
 import { baseOptions, createElement } from "./options.ts"
 import { rememberPlaces } from "./places.ts"
+import { connectServices } from "./connect-services.ts"
 import { caretPosition, markerRange } from "./ranges.ts"
 import { english } from "./text.ts"
 import type {
@@ -59,7 +60,13 @@ monaco.editor.addKeybindingRules([
 let count = 0
 
 export function createEditor(options: EditorOptions): ProjectEditor {
-  const { bind, onShowInPreview, text = english, ...given } = options
+  const {
+    bind,
+    onShowInPreview,
+    services = [],
+    text = english,
+    ...given
+  } = options
   const settings: EditorSettings = given
   /** Two editors can have files with the same ID. */
   const name = `editor-${++count}`
@@ -67,6 +74,9 @@ export function createEditor(options: EditorOptions): ProjectEditor {
   let shown: File | null = null
   let hide: (() => void) | void
   let diagnostics: readonly Diagnostic[] = []
+  const disconnect = connectServices(services, (model) =>
+    [...files.values()].find((file) => file.model === model)
+  )
 
   const element = createElement()
   const editor = monaco.editor.create(element, {
@@ -238,6 +248,7 @@ export function createEditor(options: EditorOptions): ProjectEditor {
     },
     focus: () => editor.focus(),
     dispose() {
+      disconnect()
       for (const id of [...files.keys()]) closeFile(id)
       editor.dispose()
       element.remove()

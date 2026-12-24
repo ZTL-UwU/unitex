@@ -29,6 +29,13 @@ export function baseOptions({
     "bracketPairColorization.enabled": false,
     // For new files. In others, Monaco finds out what they use.
     tabSize: 2,
+    // The services in `EditorOptions` decide where there is something to offer.
+    // Monaco's own guess is every word of the file, which is noise in prose.
+    quickSuggestions: { other: true, comments: true, strings: true },
+    wordBasedSuggestions: "off",
+    // Brackets and full stops are text here, and must not choose anything.
+    acceptSuggestionOnCommitCharacter: false,
+    suggest: { showWords: false, snippetsPreventQuickSuggestions: false },
     overviewRulerBorder: false,
     scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
   }

@@ -452,7 +452,9 @@ Tests run in a real browser: random concurrent edits and undo across several cli
 
 We connect language servers through Monaco's own completion, hover and diagnostics APIs.
 
-- **Typst:** Tinymist. A local process on desktop, and a WASM build in the browser. The npm build we found dates from January 2025, so we probably need to build it ourselves.
+A package that knows a language implements `LanguageService` from `packages/editor`, and the app passes it to `createEditor`. So those packages do not depend on Monaco, and the editor does not know which language server is behind them.
+
+- **Typst:** Tinymist. A local process on desktop, and in the browser the WASM build that Tinymist attaches to each release. The one on npm dates from January 2025. The version must have the same Typst version as our typst.ts.
 - **LaTeX on desktop:** TexLab, as a separate process.
 - **LaTeX in the browser:** completions from Texyon's command list, plus our own index of labels and citations.
 

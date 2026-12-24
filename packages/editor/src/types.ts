@@ -2,6 +2,7 @@ import type { Diagnostic, SourceLocation } from "@unitex/compiler-api"
 import type { FileId, ProjectPath } from "@unitex/project-model"
 import type { editor } from "monaco-editor/editor"
 
+import type { LanguageService } from "./services.ts"
 import type { EditorText } from "./text.ts"
 
 /** Monaco's model of one open file. Named here so that nobody imports Monaco. */
@@ -80,6 +81,8 @@ export interface EditorOptions extends EditorSettings {
    * `canShowInPreview`.
    */
   onShowInPreview?: (location: SourceLocation) => void
+  /** What completes and explains the text, at most one for each language. */
+  services?: readonly LanguageService[]
   text?: EditorText
 }
 

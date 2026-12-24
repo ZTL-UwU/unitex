@@ -3,6 +3,7 @@ import type { Diagnostic, SourceLocation } from "@unitex/compiler-api"
 import {
   createDiffView,
   createEditor,
+  type LanguageService,
   type ProjectEditor,
   type TextModel,
 } from "@unitex/editor"
@@ -21,6 +22,60 @@ export interface SampleTestHooks {
 }
 const hooks: SampleTestHooks = { calls: [], models: [], places: [] }
 Object.assign(globalThis, { sample: hooks })
+
+/** Only knows commands with `\zz`, and so does not disturb the other tests. */
+const service: LanguageService = {
+  language: "latex",
+  triggers: "\\{",
+  callTriggers: "(",
+  async complete({ path, lineText, column }) {
+    const before = lineText.slice(0, column - 1)
+    if (/\\z*$/.test(before)) {
+      return {
+        items: [
+          {
+            label: "\\zzfrac",
+            kind: "command",
+            hint: "sample",
+            documentation: `A *fraction* in ${path}`,
+            insert: "\\zzfrac{${1:a}}{${2:b}}$0",
+            isSnippet: true,
+          },
+          {
+            label: "\\zzcite",
+            kind: "command",
+            insert: "\\zzcite{$1}",
+            isSnippet: true,
+            asksAgain: true,
+          },
+          { label: "\\zzfail", kind: "command" },
+        ],
+      }
+    }
+    const key = /\\zzcite\{([^}]*)$/.exec(before)
+    if (!key) return null
+    return {
+      from: column - key[1]!.length,
+      items: [{ label: "doe-2020:a", kind: "citation" }],
+    }
+  },
+  async explain({ lineText, column }) {
+    if (!lineText.includes("\\zz")) return null
+    if (lineText.includes("zzfail")) throw new Error("No explanation")
+    return { blocks: [`Column ${column}`, "<b>no HTML</b>"] }
+  },
+  async describeCall({ lineText, column }) {
+    if (!/\\zz\w*\([^)]*$/.test(lineText.slice(0, column - 1))) return null
+    return {
+      label: "zz(one, two)",
+      parameters: [
+        { start: 3, end: 6 },
+        { start: 8, end: 11, documentation: "The second" },
+      ],
+      active: 1,
+    }
+  },
+}
 
 const open = (editor: ProjectEditor, { id, path }: ProjectFile) =>
   editor.openFile({
@@ -48,6 +103,7 @@ export function useSampleEditor({
     let gone = false
     void createEditor({
       onShowInPreview: (place) => hooks.places.push(place),
+      services: [service],
       bind(id, model) {
         hooks.calls.push(`bind ${id}`)
         hooks.models.push(model)
