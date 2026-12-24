@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { createFakeDriver, fakePdf } from "../src/fake.ts"
 import { CompilerError, type Preview, type Session } from "../src/index.ts"
 import { createScheduler, type PreviewUpdate } from "../src/scheduler.ts"
-import { latexProject, options as build, write } from "./samples.ts"
+import { latexProject, main, options as build, write } from "./samples.ts"
 import { crash, offer } from "./scheduler-harness.ts"
 
 /** To look at one failure, put only its seed here. */
@@ -217,6 +217,7 @@ async function play(seed: number) {
     [1, attach],
     [1, () => (detach(), (shown = []))],
     [1, () => scheduler.setView({ viewport: { first: 1, last: 1 } })],
+    [1, () => void scheduler.prepare({ path: main, line: 1 })],
   ]
   const total = actions.reduce((sum, [weight]) => sum + weight, 0)
   const steps = 10 + random.below(40)

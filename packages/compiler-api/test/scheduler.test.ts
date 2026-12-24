@@ -59,7 +59,7 @@ describe("compiling", () => {
       revision: 0,
       result: { revision: 0, ok: true, late: false },
       previewRevision: 0,
-      methods: ["sourceToPage", "pageToSource", "commands"],
+      methods: ["sourceToPage", "pageToSource", "commands", "prepare"],
     })
     run.scheduler.edit([write("a")])
     expect(run.state.result?.late).toBe(true)
@@ -194,6 +194,135 @@ describe("compiling", () => {
     gates[0]!.open()
     await settle()
     expect(run.state).toMatchObject({ status: "idle", stage: null })
+  })
+})
+
+describe("pages out of view", () => {
+  const pages = "a\n\\newpage\nb\n\\newpage\nc"
+  const inView = { viewport: { first: 1, last: 1 } }
+
+  /** Waits before each preview, once `isSlow`. The page in view comes first. */
+  async function begin(
+    preview: "svg-pages" | "pdf" = "svg-pages",
+    incremental = true
+  ) {
+    const gates: ReturnType<typeof gate>[] = []
+    const slow = { is: false }
+    const run = start({
+      text: "",
+      incremental,
+      fake: {
+        preview,
+        async *script(build) {
+          for (const event of build.events()) {
+            if (slow.is && event.type === "preview") {
+              const next = gate()
+              gates.push(next)
+              await next.opened
+            }
+            yield event
+          }
+        },
+      },
+    })
+    run.scheduler.setView(inView)
+    await settle()
+    slow.is = true
+    run.scheduler.edit([write(pages)])
+    run.scheduler.compile()
+    await settle()
+    const next = async () => {
+      gates.shift()!.open()
+      await settle()
+    }
+    const calls = () => run.calls.slice(4)
+    return { ...run, scheduler: run.scheduler, run, next, calls }
+  }
+
+  test("wait for newer text", async () => {
+    const { scheduler, run, next, calls } = await begin()
+    await next()
+    expect(run.previews.at(-1)).toMatchObject({
+      revision: 1,
+      output: { complete: false },
+    })
+    expect(calls()).toEqual([])
+    scheduler.edit([write(`${pages}c`)])
+    scheduler.edit([write(`${pages}cc`)])
+    await settle()
+    expect(calls()).toEqual(["cancel 1", "update 1", "compile 1:2"])
+    expect(run.state.failure).toBeNull()
+
+    // They come in the end.
+    run.previews.length = 0
+    while (run.state.status !== "idle") {
+      // One gate can be left of the compile that was stopped.
+      await next()
+    }
+    expect(run.state.result).toEqual({ revision: 3, ok: true, late: false })
+    expect(run.previews.at(-1)).toMatchObject({ output: { complete: true } })
+    expect(JSON.stringify(run.previews)).toContain("ccc")
+  })
+
+  test("are given up only once those in view are shown", async () => {
+    const { scheduler, run, next, calls } = await begin()
+    scheduler.edit([write(`${pages}c`)])
+    await settle()
+    expect(calls()).toEqual([])
+    const before = run.previews.length
+    await next()
+    expect(run.previews).toHaveLength(before + 1)
+    expect(calls()).toEqual(["cancel 1", "update 1", "compile 1:2"])
+  })
+
+  test("are finished for an export of the same text", async () => {
+    const { scheduler, next, calls } = await begin()
+    await next()
+    const exporting = scheduler.export()
+    await settle()
+    expect(calls()).toEqual([])
+    await next()
+    expect(await exporting).toMatchObject({ revision: 1 })
+    expect(calls()).toEqual(["export 1"])
+  })
+
+  test.each([
+    ["an incremental engine", true],
+    ["one that waits for a pause in typing", false],
+  ])(
+    "do not hold up an export of newer text by %s",
+    async (_, isIncremental) => {
+      const { run, next, calls } = await begin("svg-pages", isIncremental)
+      const { scheduler } = run
+      await next()
+      scheduler.edit([write(`${pages}c`)])
+      const exporting = scheduler.export()
+      await settle()
+      const started = ["cancel 1", "update 1", "compile 1:2"]
+      expect(calls()).toEqual(started)
+      // Nor does an edit stop the compile that the export needs.
+      scheduler.edit([write("newer")])
+      while (!calls().includes("export 1")) await next()
+      expect(await exporting).toMatchObject({ revision: 2 })
+      expect(calls().slice(0, 4)).toEqual([...started, "export 1"])
+    }
+  )
+
+  test("are not there with a PDF, so nothing is stopped", async () => {
+    const { scheduler, next, calls } = await begin("pdf")
+    scheduler.edit([write("newer")])
+    await next()
+    expect(calls()).toEqual(["update 1", "compile 1:2"])
+  })
+
+  test("cancel by the user still wins", async () => {
+    const { scheduler, run, next, calls } = await begin()
+    await next()
+    scheduler.edit([write("newer")])
+    scheduler.cancel()
+    await settle()
+    expect(calls()).toEqual(["cancel 1", "cancel 1"])
+    expect(run.state.status).toBe("idle")
   })
 })
 
@@ -849,6 +978,20 @@ describe("finished builds", () => {
     expect(run.calls.at(-1)).toBe("export 1")
   })
 
+  test("are not reused for another toolchain of the same version", async () => {
+    const cache = createMemoryCache()
+    const builds: boolean[] = []
+    for (const fingerprint of ["a", "b", "b"]) {
+      const run = start({ mode: "manual", cache })
+      const { engine } = run.state
+      const info = { ...engine.info, fingerprint }
+      run.scheduler.restart({ engine: { ...engine, info } })
+      await run.scheduler.export()
+      builds.push(run.calls.includes("export 1"))
+    }
+    expect(builds).toEqual([true, true, false])
+  })
+
   test("are ignored by a rebuild and by a clean build", async () => {
     const cache = createMemoryCache()
     const run = start({ mode: "manual", cache })
@@ -1193,9 +1336,19 @@ describe("questions to the session", () => {
     expect(await scheduler.pageToSource(box!)).toMatchObject({ line: 2 })
     expect(await scheduler.drawPages([1], 2)).toMatchObject([{ page: 1 }])
 
-    const without = start({ fake: { without: ["pageToSource", "commands"] } })
+    await scheduler.prepare({ path: at, line: 2 })
+    expect(run.driver.calls.at(-1)).toMatchObject({
+      call: "prepare",
+      location: { path: at, line: 2 },
+    })
+    expect(run.state.status).toBe("idle")
+
+    const without = start({
+      fake: { without: ["pageToSource", "commands", "prepare"] },
+    })
     await settle()
     expect(without.state.methods).toEqual(["sourceToPage"])
+    await without.scheduler.prepare({ path: at, line: 2 })
     expect(await without.scheduler.pageToSource(box!)).toBeNull()
     expect(await without.scheduler.commands()).toEqual([])
   })

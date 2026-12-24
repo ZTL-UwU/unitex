@@ -89,6 +89,12 @@ export const sessionRequestSchema = z.discriminatedUnion("type", [
     pages: z.array(z.int().min(0)),
     scale: z.number().positive(),
   }),
+  z.strictObject({
+    type: z.literal("prepare"),
+    id,
+    session,
+    location: sourceLocationSchema,
+  }),
 ])
 export type SessionRequest = z.infer<typeof sessionRequestSchema>
 
@@ -109,6 +115,7 @@ export const sessionResponseSchema = z.discriminatedUnion("type", [
     reply("pageToSource", sourceLocationSchema.nullable()),
     reply("commands", z.array(commandInfoSchema)),
     reply("drawPages", z.array(pageImageSchema)),
+    reply("prepare", z.null()),
   ]),
   /** `id` is the compile's. */
   z.object({ type: z.literal("event"), id, event: compileEventSchema }),

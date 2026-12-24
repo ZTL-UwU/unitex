@@ -157,6 +157,7 @@ describe("with a script", () => {
         full: true,
         complete: true,
         pageCount: 0,
+        incomplete: false,
         pages: [],
       },
       { kind: "typst-vector", full: true, data: new Uint8Array([1]) },

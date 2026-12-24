@@ -133,7 +133,8 @@ test("session requests survive every transport", async () => {
     },
     { type: "commands", id: 6, session: 1 },
     { type: "drawPages", id: 7, session: 1, pages: [0], scale: 2 },
-    { type: "close", id: 8, session: 1 },
+    { type: "prepare", id: 8, session: 1, location: { path: main, line: 1 } },
+    { type: "close", id: 9, session: 1 },
   ]
   for (const request of requests) {
     expect(sessionRequestSchema.parse(structuredClone(request))).toEqual(
@@ -242,6 +243,7 @@ describe("server builds", () => {
         full: true,
         complete: true,
         pageCount: 0,
+        incomplete: false,
         pages: [],
       },
     }

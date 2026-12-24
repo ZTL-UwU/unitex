@@ -36,6 +36,7 @@ import type { BitmapPage, PageImage, Preview, SvgPage } from "./preview.ts"
  *   Typst shows none, as the real engines do.
  * - `fake-crash: text`, and the same with `timeout`, `memory` and `missing`,
  *   make the build fail.
+ * - `fake-incomplete` makes the preview say that it lacks something.
  */
 export interface FakeDriverOptions {
   id?: string
@@ -79,6 +80,7 @@ export type FakeCall =
   | { call: "open"; session: number; options: BuildOptions }
   | { call: "compile"; session: number; request: CompileRequest }
   | { call: "update"; session: number; changes: FileChange[] }
+  | { call: "prepare"; session: number; location: SourceLocation }
   | { call: "cancel" | "export" | "close"; session: number }
 
 export interface FakeDriver extends CompilerDriver {
@@ -138,6 +140,7 @@ export function createFakeDriver(options: FakeDriverOptions = {}): FakeDriver {
 type CallWithoutSession =
   | { call: "compile"; request: CompileRequest }
   | { call: "update"; changes: FileChange[] }
+  | { call: "prepare"; location: SourceLocation }
   | { call: "cancel" | "export" | "close" }
 
 type Line = { text: string; number: number }
@@ -328,6 +331,11 @@ class FakeSession implements Session {
     })
   }
 
+  async prepare(location: SourceLocation): Promise<void> {
+    this.record({ call: "prepare", location })
+    this.checkUsable()
+  }
+
   private checkUsable() {
     if (this.ended) throw usage(`The session has ${this.ended}`)
   }
@@ -447,6 +455,9 @@ class FakeSession implements Session {
     const sources = pages.map((lines) =>
       lines.map(({ text }) => text).join("\n")
     )
+    const incomplete = sources.some((source) =>
+      source.includes("fake-incomplete")
+    )
     const changed = sources.flatMap((source, page) =>
       full || this.shown[page]?.source !== source ? [page] : []
     )
@@ -472,6 +483,7 @@ class FakeSession implements Session {
         full: full && i === 0,
         complete,
         pageCount: pages.length,
+        incomplete,
       }
       const shape = (page: number) => ({
         page,

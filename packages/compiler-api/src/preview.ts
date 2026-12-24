@@ -81,11 +81,15 @@ export type BitmapPage = z.infer<typeof bitmapPageSchema>
  * - `pageCount`: pages in the document as far as the engine has got.
  * - `complete`: the engine has got to the end. Only then are pages from
  *   `pageCount` on gone. Until then they may just not have been reached.
+ * - `incomplete`: the engine knows that it could not draw something, such as
+ *   text in a font it does not support. It may not know where. The exported PDF
+ *   can still be right, so offer that. Holds until the next preview.
  */
 const pagesShape = {
   full: z.boolean(),
   complete: z.boolean(),
   pageCount: z.int().min(0),
+  incomplete: z.boolean(),
 }
 const svgPagesSchema = z.object({
   kind: z.literal("svg-pages"),

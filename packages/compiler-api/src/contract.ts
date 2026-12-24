@@ -330,6 +330,20 @@ export function compilerDriverContract(harness: DriverHarness): ContractCase[] {
     expect(events.at(-1)).toEqual({ type: "done", revision: 1, ok: true })
   })
 
+  add("goes on after it was stopped in the middle", async (checked) => {
+    // What the scheduler does while someone types. `checked` applies every
+    // preview, and at the end no page may be missing.
+    const viewport = { first: 0, last: 0 }
+    for (const [i, changes] of [broken.changes, fix].entries()) {
+      await checked.compile({ revision: i, viewport }, ({ type }) => {
+        if (type === "preview") checked.session.cancel()
+      })
+      checked.update(changes)
+    }
+    const events = await checked.compile({ revision: 2, viewport })
+    expect(events.at(-1)).toMatchObject({ type: "done", ok: true })
+  })
+
   add("exports a PDF of the latest compile", async (checked) => {
     await expectUsageError(() => checked.session.export("pdf"))
     await checked.compile({ revision: 3 })
@@ -373,6 +387,7 @@ export function compilerDriverContract(harness: DriverHarness): ContractCase[] {
       "pageToSource",
       "commands",
       "drawPages",
+      "prepare",
     ]
     const present = all.filter((method) => session[method] !== undefined)
     expect(present.sort()).toEqual([...methods].sort())
@@ -416,6 +431,23 @@ export function compilerDriverContract(harness: DriverHarness): ContractCase[] {
       expect(images.map(({ page }) => page).sort()).toEqual([0, last])
       for (const { scale } of images) expect(scale).toBe(3)
       checked.checkImages(images)
+    })
+  }
+
+  if (methods.includes("prepare")) {
+    add("prepares for typing without a visible effect", async (checked) => {
+      const { session } = checked
+      const location = harness.visible
+      if (!location) throw new Error("The harness needs `visible`")
+      const elsewhere = { path: projectPath("no-such-file.tex"), line: 1e6 }
+      await checked.compile({ revision: 0 })
+      await session.prepare!(location)
+      await session.prepare!(elsewhere)
+      const during = session.prepare!(location)
+      const request = { revision: 1 }
+      const events = await checked.read(session.compile(request), request)
+      await during
+      expect(events.at(-1)).toMatchObject({ type: "done", ok: true })
     })
   }
 

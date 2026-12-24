@@ -2,7 +2,7 @@
 
 How we build [the architecture](ARCHITECTURE.md), split into tasks for coding agents. Written 23 December 2026.
 
-Status: approved 23 December 2026. Phase 0 is starting.
+Status: approved 23 December 2026. Phase 0 is done, and phase 1 has started. Opus runs at `high` effort at most.
 
 ## Who does what
 
@@ -118,9 +118,9 @@ Result: a web page where one person edits a LaTeX or Typst project with live pre
 **C6. Engine choice and scheduling.** Selection order, exact or approximate result, one running and one waiting compile, retry once after a crash, cache keys.
 *Done when:* tests with the fake compiler cover every row of the engine and error tables.
 
-**C7. Typst driver.** typst.ts in a worker, with incremental preview, diagnostics, source jumps, packages, fonts and PDF export.
+**C7. Typst driver.** typst.ts in a worker, with incremental preview, diagnostics, packages, fonts and PDF export. Source jumps moved to L2, because typst.ts does not offer them. Start with the content security policy: try to allow `'unsafe-eval'` for the worker only.
 
-**C8. Texyon driver.** `@texyon/wasm` in its own worker, loaded on demand, with visible pages first, source jumps, command list and PDF export, plus S2's bibliography plan.
+**C8. Texyon driver.** `@texyon/wasm` in its own worker, loaded on demand, with visible pages first, source jumps, command list and PDF export, plus S2's bibliography plan. Follow "For C8" in [S2](spikes/S2-texyon.md): bitmap pages, preparing for typing where the caret rests, and BibTeX in the same worker.
 
 *C7 and C8 are done when:* they pass F2's contract tests and build the matching sample projects.
 
@@ -178,7 +178,7 @@ Result: several people edit one project on a server installed with two container
 
 **L1. Label and citation index.** Finds labels, references, citations and included files, and updates as files change. No UI.
 
-**L2. Typst language features.** Build Tinymist to WASM (the npm build is from January 2025) and connect completion, hover and diagnostics to Monaco.
+**L2. Typst language features.** Build Tinymist to WASM (the npm build is from January 2025) and connect completion, hover and diagnostics to Monaco. Its build also has to offer jumps between source and page, for C7's driver.
 
 **L3. LaTeX completion.** Connects L1 and Texyon's command list to Monaco.
 
@@ -202,7 +202,7 @@ Result: an app that works without an account and uses the compilers on your comp
 |---|---|---|---|---|
 | D1 | Electron shell | Opus | high | C11 |
 | D2 | Local project storage | Astra | medium | D1 |
-| D3 | Project folder writer | Opus | xhigh | D1 |
+| D3 | Project folder writer | Opus | high | D1 |
 | D4 | Command-line compiler runner | Opus | high | C6, C10, D1 |
 | D5 | latexmk, Tectonic and Typst presets | Neon | medium | D4 |
 | D6 | SyncTeX reader | Astra | medium | F2, Q1 |
@@ -248,12 +248,12 @@ Result: web users get exact pdfLaTeX, XeLaTeX and LuaLaTeX builds. It can run al
 
 | ID | Task | Agent | Effort | Needs |
 |---|---|---|---|---|
-| W1 | Build sandbox | Opus | xhigh | S4, D4 |
+| W1 | Build sandbox | Opus | high | S4, D4 |
 | W2 | Job queue and build service | Opus | high | B2, W1 |
 | W3 | Pinned TeX Live and Typst images | Neon | medium | W1 |
 | W4 | Build cache | Opus | medium | W2 |
 | W5 | Server builds in the app | Opus | medium | W2, W3 |
-| W6 | Sandbox attack tests | Opus | xhigh | W1, W3 |
+| W6 | Sandbox attack tests | Opus | high | W1, W3 |
 | W7 | Worker setup guide | Neon | low | W5, W6 |
 
 **W1. Build sandbox.** The design chosen in S4: no internet, no app secrets, no Docker socket, limits on time, memory, disk and processes.

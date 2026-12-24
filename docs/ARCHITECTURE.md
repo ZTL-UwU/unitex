@@ -26,8 +26,8 @@ Not in the first version: two-way sync with a project folder, Git integration, a
 | Editor | `monaco-editor` 0.58.0 with Shiki 4, exact versions pinned | Works in Vite without workarounds and never loads from a CDN. Chosen over `modern-monaco` and CodeMirror 6. |
 | Collaboration | Yjs 13, Hocuspocus 4 | Mature. Loro's CodeMirror and Monaco bindings are both older than a year. |
 | Monaco binding | Our own | `y-monaco` was last released in July 2024 and has open bugs that affect us. |
-| Typst in the browser | typst.ts, 0.7.0 or 0.8.0-rc4 | Incremental compilation in WASM. Only the release candidate has Typst 0.15.1. A prototype decides between them. |
-| LaTeX in the browser | Texyon | Keeps the document open and redraws only changed pages. |
+| Typst in the browser | typst.ts 0.8.0-rc4 | Incremental compilation in WASM. Only the release candidate has Typst 0.15.1. Tested in [S5](spikes/S5-typst.md). |
+| LaTeX in the browser | Texyon 0.4.0 | Keeps the document open and redraws only changed pages. Tested in [S2](spikes/S2-texyon.md), which found a [release blocker](#open-risks). |
 | LaTeX on a server | latexmk with pinned TeX Live images | Exact pdfLaTeX, XeLaTeX and LuaLaTeX output. |
 | API | Hono 5, Zod, Better Auth | Hono 4 only if Better Auth or Hocuspocus does not support 5. |
 | Data | Postgres through Drizzle | Metadata, Yjs state and the job queue. |
@@ -168,6 +168,7 @@ interface Session {
   pageToSource?(location: PageLocation): Promise<SourceLocation | null>;
   commands?(): Promise<CommandInfo[]>; // for LaTeX completion
   drawPages?(pages: number[], scale: number): Promise<PageImage[]>; // bitmaps
+  prepare?(location: SourceLocation): Promise<void>; // the caret rests here
 }
 
 interface CompileRequest {
@@ -188,8 +189,8 @@ type CompileEvent =
   | { type: "done"; revision: number; ok: boolean };
 
 type Preview =
-  | { kind: "svg-pages"; full: boolean; complete: boolean; pageCount: number; pages: SvgPage[] }
-  | { kind: "bitmap-pages"; full: boolean; complete: boolean; pageCount: number; pages: BitmapPage[] }
+  | { kind: "svg-pages"; full: boolean; complete: boolean; incomplete: boolean; pageCount: number; pages: SvgPage[] }
+  | { kind: "bitmap-pages"; full: boolean; complete: boolean; incomplete: boolean; pageCount: number; pages: BitmapPage[] }
   | { kind: "typst-vector"; full: boolean; data: Uint8Array }
   | { kind: "pdf"; data: Uint8Array; synctex?: { data: Uint8Array; root: string } };
 ```
@@ -198,13 +199,15 @@ The full types, with their rules, are in `packages/compiler-api`. The main ones:
 
 - **Events:** `done`, `failed` or `cancelled` ends every compile. `done` with `ok: false` means the document has errors. `failed` means the engine could not judge it, and the session must be closed.
 - **Diagnostics:** each list replaces the one before it. A file is either a path in the project or, for a package inside TeX Live, a name that is only for showing. Drivers translate, so no sandbox path gets out.
-- **Previews:** one compile can send several, such as visible pages first. All but PDFs contain only what changed, so the viewer applies every one in order. `complete` says that no more pages follow.
+- **Previews:** one compile can send several, such as visible pages first. All but PDFs contain only what changed, so the viewer applies every one in order. `complete` says that no more pages follow. `incomplete` says that the engine knows it left something out of a page.
 - **Revision:** the session's owner, the scheduler, counts its updates. `compile` builds the files as they are when it is called, and its events repeat the number. A result with a lower number than the current one is late: it is shown, but not stored or exported.
 - **Units:** lines and columns count from 1 and pages from 0. Places on a page are in big points (1/72 inch) from the top-left corner.
 - **Working folder:** every engine runs in the project's root folder, so `\input` paths mean the same everywhere.
 - **Binary data** is `Uint8Array`. A `Blob` does not cross Electron IPC or a WebSocket.
 
 Texyon's live pages are images without text. To select or search text, the viewer switches to the full PDF from `export`.
+
+Those pages can also lack text that the PDF has, because Texyon cannot draw some fonts yet. The preview is then `incomplete`. The app says so, and offers the PDF and any exact local or server engine.
 
 `@unitex/compiler-api/fake` is a scripted driver for tests. Every driver passes the same tests, `@unitex/compiler-api/contract`.
 
@@ -254,7 +257,7 @@ A server build request carries a Yjs snapshot of the client's document: its stat
 
 Each session has at most one compile running and one waiting, and newer edits replace the waiting one. Engines that start from scratch, such as latexmk, run after a pause in typing or on demand.
 
-The scheduler, `@unitex/compiler-api/scheduler`, sees to this and is what the screens talk to. The live preview and the final build each have one. An edit does not stop a running compile, or steady typing would never show a preview.
+The scheduler, `@unitex/compiler-api/scheduler`, sees to this and is what the screens talk to. The live preview and the final build each have one. A running compile is not stopped before it has shown the pages in view, or steady typing would never show a preview. After that, newer text goes first, and the other pages wait for a pause.
 
 An export is of the text at the moment its work starts. Edits made meanwhile wait until it is ready, so it is never late, and other people's typing cannot hold it up.
 
@@ -416,7 +419,7 @@ The default install is a Docker Compose file with two containers: our server and
 - **Compile worker:** an optional third container for LaTeX and Typst CLI builds.
 - **Sign-in:** email and password, plus OIDC.
 - **HTTPS:** needed except on localhost, because browsers offer the hashing we use for files only there.
-- **Packages and fonts:** the server fetches and caches Texyon's files and Typst's packages and fonts, so browsers never contact another site. A full mirror of Texyon's files is about 1.9 GB.
+- **Packages and fonts:** the app contains the text and maths fonts that Typst needs. The server fetches and caches Texyon's files and Typst's packages and fonts, so browsers never contact another site. A full mirror of Texyon's files is about 1.9 GB.
 - **No required cloud services.**
 
 A local desktop project has no server in between, so it downloads missing packages directly from Texyon's site or Typst's package registry. The app asks first and offers Texyon's full download for offline use.
@@ -465,15 +468,17 @@ This structure is not legal advice. Whether shipping Texyon with the app puts th
 
 Prototype these first, because the results could change the plan:
 
-1. **Texyon on a long, real document.** Measure speed and memory. It was first published in November 2026, and its README warns of large code changes. Pin the version.
+1. **Texyon on a long, real document.** Measured in [S2](spikes/S2-texyon.md). It is fast enough in the median (26 to 43 ms), but the first edit at a new place can take seconds, and memory reaches about 1 GB. We keep it, with these rules:
+   - **Release blocker:** its live pages leave out every character of a TeX virtual font, as with `times` or `mathpazo`. No web release until Texyon draws them or server builds work.
+   - Its version is pinned. Before an update, run S2's tests again.
 2. **IME input during remote edits.** Answered by [S3](spikes/S3-ime.md): the binding must hold remote edits. Scripted tests and a manual test with ibus-rime agree.
-3. **Isolating LaTeX jobs without gVisor** on an ordinary self-hosted server.
+3. **Isolating LaTeX jobs without gVisor** on an ordinary self-hosted server. [S4](spikes/S4-latex-isolation.md) has a design that worked. It is decided before phase 4.
 
 Also watch:
 
-- **`monaco-editor` in Electron.** Confirm it at the start of C4. `modern-monaco`, which contains the same editor, worked there.
-- **Texyon and bibliographies.** LibrePaper, which already integrates Texyon, runs Biber and MakeIndex separately. We need a plan for both in the browser.
-- **Typst versions.** Stable typst.ts 0.7.0 contains Typst 0.14.2, while Typst itself is at 0.15.1. A 0.8.0 release candidate contains 0.15.1.
+- **`monaco-editor` in Electron** works: C4 ran it in Electron 45.8.2 on Linux. macOS and Windows are untested.
+- **Texyon and bibliographies.** BibTeX runs in the browser, beside Texyon. Documents that need Biber or MakeIndex need a local or server build at first.
+- **typst.ts is a release candidate.** Move to 0.8.0 when it is out. It needs `'unsafe-eval'`, which C7 tries to allow for its worker only. Jumps between source and page wait for L2, because its bindings do not have them.
 
 ## References
 

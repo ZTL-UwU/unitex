@@ -19,7 +19,7 @@ const latex: DriverHarness = {
     changes: [write(`${latexText}\nfake-error: Oops`)],
     at: { path: main, line: 5 },
   },
-  methods: ["sourceToPage", "pageToSource", "commands"],
+  methods: ["sourceToPage", "pageToSource", "commands", "prepare"],
   visible: { path: main, line: 4 },
   command: "half",
 }
@@ -32,7 +32,7 @@ const typst: DriverHarness = {
     changes: [write("Hello\n// fake-error: Oops", typstMain)],
     at: { path: typstMain, line: 2 },
   },
-  methods: ["sourceToPage", "pageToSource"],
+  methods: ["sourceToPage", "pageToSource", "prepare"],
   visible: { path: typstMain, line: 1 },
 }
 
@@ -237,6 +237,53 @@ describe("broken drivers fail", () => {
     })
     expect(await failures(harness)).toEqual([
       "stops when cancelled, and builds again",
+      "goes on after it was stopped in the middle",
+    ])
+  })
+
+  test("a driver that forgets pages it did not send", async () => {
+    const harness = breaking((session) => {
+      let wasStopped = false
+      return {
+        compile(request) {
+          const isNext = wasStopped
+          wasStopped = false
+          const events = session.compile(request)
+          return (async function* () {
+            for await (const event of events) {
+              wasStopped ||= event.type === "cancelled"
+              if (isNext && event.type === "preview") {
+                const output = { ...event.output, full: false, pages: [] }
+                yield { ...event, output } as CompileEvent
+              } else yield event
+            }
+          })()
+        },
+      }
+    })
+    expect(await failures(harness)).toEqual([
+      "stops when cancelled, and builds again",
+      "goes on after it was stopped in the middle",
+    ])
+  })
+
+  test("a driver that refuses to compile while it prepares", async () => {
+    const harness = breaking((session) => {
+      let isPreparing = false
+      return {
+        async prepare() {
+          isPreparing = true
+          await Promise.resolve()
+          isPreparing = false
+        },
+        compile(request) {
+          if (isPreparing) throw new Error("busy")
+          return session.compile(request)
+        },
+      }
+    })
+    expect(await failures(harness)).toEqual([
+      "prepares for typing without a visible effect",
     ])
   })
 

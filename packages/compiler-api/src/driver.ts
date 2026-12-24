@@ -43,6 +43,12 @@ export const engineInfoSchema = z.object({
   /** The tool's own version, for people. Null if unknown. */
   version: z.string().nullable(),
   /**
+   * Differs whenever the same project could come out differently, for a reason
+   * that `version` and `provides` do not show, such as an edited manifest. Part
+   * of the key of a finished build.
+   */
+  fingerprint: z.string().optional(),
+  /**
    * A project whose target is listed gets an exact result. Any other project
    * in the driver's language gets an approximate one, if it builds at all.
    */
@@ -150,7 +156,13 @@ export interface Session {
    */
   export(format: ExportFormat): Promise<ExportResult>
 
-  /** Stops what runs now. Nothing happens if nothing does. */
+  /**
+   * Stops what runs now. Nothing happens if nothing does. An engine that cannot
+   * be interrupted finishes its present step first, which can take seconds.
+   *
+   * The scheduler does this whenever newer text waits and the pages in view are
+   * done. So the next compile goes on from what was sent, and need not be full.
+   */
   cancel(): void
 
   /** Stops everything and frees the engine. Safe to call twice. */
@@ -171,6 +183,13 @@ export interface Session {
    * out pages that no longer exist. `scale` is pixels per big point.
    */
   drawPages?(pages: number[], scale: number): Promise<PageImage[]>
+  /**
+   * The user will probably type here next, because the caret rests there. The
+   * engine can use the time to make the first key as fast as the next ones. It
+   * changes no page and sends no event. If a compile runs, or starts meanwhile,
+   * that goes first. Resolves when nothing is left to do.
+   */
+  prepare?(location: SourceLocation): Promise<void>
 }
 
 export const optionalSessionMethodSchema = z.enum([
@@ -178,6 +197,7 @@ export const optionalSessionMethodSchema = z.enum([
   "pageToSource",
   "commands",
   "drawPages",
+  "prepare",
 ])
 export type OptionalSessionMethod = z.infer<typeof optionalSessionMethodSchema>
 

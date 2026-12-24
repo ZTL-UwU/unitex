@@ -33,7 +33,8 @@ import { limitTime, startTimer, stopTimer, type Timer } from "./time.ts"
  *
  * **Compiles.** One runs and at most one waits. A newer edit joins the waiting
  * one, so the last compile always has the last edit. A running compile is not
- * stopped by an edit, or steady typing would never show a preview.
+ * stopped before its first preview, or steady typing would never show one. After
+ * that, only pages out of view are left. Then newer text goes first.
  *
  * **Revisions.** `revision` counts the edits given to this scheduler and goes on
  * when a session is replaced. The numbers a session gets are different: they
@@ -118,6 +119,8 @@ export interface Scheduler {
   pageToSource(location: PageLocation): Promise<SourceLocation | null>
   commands(): Promise<CommandInfo[]>
   drawPages(pages: number[], scale: number): Promise<PageImage[]>
+  /** Call it when the caret has moved and rests. Does nothing if it cannot. */
+  prepare(location: SourceLocation): Promise<void>
 }
 
 /** What a session is opened with. */
@@ -208,9 +211,23 @@ interface Run {
   /** Whether the user stopped the present piece of work. */
   cancelled: boolean
   /** The running compile. */
-  building: { revision: number; full: boolean; started: boolean } | null
+  building: Building | null
   /** The session's latest finished compile. */
   built: { revision: number; date: string } | null
+}
+
+interface Building {
+  revision: number
+  /** Asked for a full preview. */
+  full: boolean
+  /** Has sent a preview. */
+  started: boolean
+  /** Only pages out of view are left. */
+  inTail: boolean
+  /** An export needs all of it. */
+  forExport: boolean
+  /** We stopped it, because newer text waits. */
+  superseded: boolean
 }
 
 interface ExportJob {
@@ -279,6 +296,28 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   function want() {
     wanted = true
     wake()
+    makeWay()
+  }
+
+  /** Stops the running compile if other work waits and the pages in view are done. */
+  function makeWay() {
+    const run = current
+    const building = activeBuild()
+    if (!run || !building?.inTail) return
+    if (building.forExport || building.superseded) return
+    // An export of the same text needs the rest of it.
+    const isOld = building.revision < revision()
+    if (!wanted && !(exports.length > 0 && isOld)) return
+    building.superseded = true
+    stopWork(run)
+  }
+
+  function stopWork(run: Run) {
+    try {
+      run.session!.cancel()
+    } catch (error) {
+      fail(run, error)
+    }
   }
 
   function wake() {
@@ -351,7 +390,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   }
 
   /** Compiles what was sent. Says whether it got to the end. */
-  async function compile(run: Run): Promise<boolean> {
+  async function compile(run: Run, forExport = false): Promise<boolean> {
     const at = run.sent
     if (at === revision()) {
       // This compile is the one that was waiting.
@@ -362,7 +401,14 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     if (isStopped(run)) return false
 
     const date = calendarDate()
-    const building = { revision: at, full: needsFull, started: false }
+    const building: Building = {
+      revision: at,
+      full: needsFull,
+      started: false,
+      inTail: false,
+      forExport,
+      superseded: false,
+    }
     run.building = building
     const stream = run.session!.compile({
       revision: run.updates,
@@ -396,7 +442,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           break
         case "preview":
           building.started = true
+          building.inTail = "complete" in event.output && !event.output.complete
           show({ revision: at, late: at < revision(), output: event.output })
+          makeWay()
           break
         case "failed":
           throw new CompilerError(
@@ -410,7 +458,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           )
         case "cancelled":
           // Otherwise the last edit would be lost without a word.
-          if (!run.cancelled) throw broken("A compile stopped by itself")
+          if (!run.cancelled && !building.superseded) {
+            throw broken("A compile stopped by itself")
+          }
           run.building = null
           void expectEnd(run, events)
           return false
@@ -474,7 +524,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       // Yesterday's compile of the same text can show yesterday's date.
       const { built } = run
       if (rebuild || built?.revision !== at || built.date !== date) {
-        if (!(await compile(run))) return
+        if (!(await compile(run, true))) return
         set({ status: "exporting", stage: null })
         if (isStopped(run)) return
       }
@@ -666,6 +716,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         exports.push({ rebuild, resolve, reject })
         startAfresh()
         wake()
+        makeWay()
       })
     },
 
@@ -679,11 +730,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         return rest()
       }
       run.cancelled = true
-      try {
-        run.session.cancel()
-      } catch (error) {
-        fail(run, error)
-      }
+      stopWork(run)
     },
 
     restart(changes = {}) {
@@ -732,6 +779,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     commands: () => ask((session) => session.commands?.(), []),
     drawPages: (pages, scale) =>
       ask((session) => session.drawPages?.(pages, scale), [], closeImages),
+    prepare: (location) =>
+      ask((session) => session.prepare?.(location), undefined),
   }
 
   /** After a switch, the engine from before is one to offer. */
@@ -750,6 +799,7 @@ const optionalMethods: OptionalSessionMethod[] = [
   "pageToSource",
   "commands",
   "drawPages",
+  "prepare",
 ]
 
 const toMap = (project: ProjectSnapshot) =>
@@ -761,6 +811,7 @@ const toolchainOf = ({ driver, place, info }: EngineOffer) => [
   place,
   driver.id,
   info.version ?? "",
+  info.fingerprint ?? "",
   JSON.stringify(info.provides),
 ]
 
