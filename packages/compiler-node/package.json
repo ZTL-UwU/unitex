@@ -6,7 +6,8 @@
   "description": "Runs command-line compilers",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./latex-log": "./src/latex-log.ts"
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts",

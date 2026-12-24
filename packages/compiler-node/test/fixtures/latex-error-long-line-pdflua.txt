@@ -1,0 +1,11 @@
+(./main.tex
+This is an intentionally very long log line that exceeds the seventy-nine chara
+cter limit enforced by TeX when writing its transcript file.
+! Undefined control sequence.
+l.4 \undefinedafterlongline
+
+The control sequence at the end of the top line
+of your error message was never \def'ed. If you have
+misspelled it (e.g., `\hobx'), type `I' and the correct
+spelling (e.g., `I\hbox'). Otherwise just continue,
+and I'll forget about whatever was undefined.

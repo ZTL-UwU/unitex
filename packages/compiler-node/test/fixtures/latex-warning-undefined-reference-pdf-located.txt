@@ -1,0 +1,3 @@
+(./main.tex
+LaTeX Warning: Reference `sec:does-not-exist' on page 1 undefined on input line
+ 3.

@@ -1,0 +1,13 @@
+(./main.tex
+LaTeX Warning: File `assets/missing.png' not found on input line 4.
+
+! Unable to load picture or PDF file 'assets/missing.png'.
+<to be read again>
+                   }
+l.4 \includegraphics{assets/missing.png}
+
+The requested image couldn't be read because
+it was not a recognized image format.
+
+File: assets/missing.png Graphic file (type bmp)
+<assets/missing.png>

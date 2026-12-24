@@ -1,0 +1,13 @@
+(./main.tex
+./main.tex:5: LaTeX Error: \begin{itemize} on input line 3 ended by \end{docume
+nt}.
+
+See the LaTeX manual or LaTeX Companion for explanation.
+Type  H <return>  for immediate help.
+ ...
+
+l.5 \end{document}
+
+Your command was ignored.
+Type  I <command> <return>  to replace it with another command,
+or  <return>  to continue without it.

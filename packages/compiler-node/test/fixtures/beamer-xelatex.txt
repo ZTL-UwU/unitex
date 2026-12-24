@@ -1,0 +1,56 @@
+(./main.tex
+(./chapters/one.tex [1
+
+] (./chapters/deep/inner.tex [2
+
+
+]
+
+LaTeX Warning: Reference `inner:none' on page 3 undefined on input line 8.
+
+! Undefined control sequence.
+\beamer@doifinframe ...ef {inner:none}. \badinner
+                                                  \end {beamer@frameslide}
+l.8 \end{frame}
+
+The control sequence at the end of the top line
+of your error message was never \def'ed. If you have
+misspelled it (e.g., `\hobx'), type `I' and the correct
+spelling (e.g., `I\hbox'). Otherwise just continue,
+and I'll forget about whatever was undefined.
+
+[3
+
+
+])
+
+LaTeX Warning: Reference `one:none' on page 4 undefined on input line 8.
+
+! Undefined control sequence.
+\beamer@doifinframe ...e \ref {one:none}. \badone
+                                                  \end {beamer@frameslide}
+l.8 \end{frame}
+
+The control sequence at the end of the top line
+of your error message was never \def'ed. If you have
+misspelled it (e.g., `\hobx'), type `I' and the correct
+spelling (e.g., `I\hbox'). Otherwise just continue,
+and I'll forget about whatever was undefined.
+
+[4
+
+
+])
+
+LaTeX Warning: Reference `main:none' on page 5 undefined on input line 7.
+
+! Undefined control sequence.
+\beamer@doifinframe ...\ref {main:none}. \badmain
+                                                  \end {beamer@frameslide}
+l.7 \end{frame}
+
+The control sequence at the end of the top line
+of your error message was never \def'ed. If you have
+misspelled it (e.g., `\hobx'), type `I' and the correct
+spelling (e.g., `I\hbox'). Otherwise just continue,
+and I'll forget about whatever was undefined.
