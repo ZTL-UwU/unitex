@@ -1,0 +1,4 @@
+## fpga2 161.0.8219.4 load 3.17 3.26 4.34
+cancel asked at 302 ms, answered at 7047 ms; compile resolved at 7047 ms with 263 pages, outcome warnings, aborted null
+next compile after cancel: 263 pages, spotless
+

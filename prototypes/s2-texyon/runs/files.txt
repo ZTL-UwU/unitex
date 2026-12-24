@@ -1,0 +1,10 @@
+## files 161.0.8219.4 load 3.75 3.59 4.08
+with part.tex                                  spotless, 1p, shipped 1, 8392 bytes svg; warning main.tex:3 No file main.aux
+part.tex deleted                               spotless, 1p, shipped 1, 8392 bytes svg; 
+then a word typed after the \input             spotless, 1p, shipped 1, 9949 bytes svg; 
+then a word typed before the \input            spotless, 1p, shipped 1, 12614 bytes svg; 
+then the preamble changed                      spotless, 1p, shipped 1, 8392 bytes svg; 
+part.tex back                                  spotless, 1p, shipped 1, 8392 bytes svg; 
+with a.png                                     spotless, 1p, shipped 1, 4657 bytes svg; warning main.tex:3 No file main.aux
+a.png deleted                                  errors, 1p, shipped 1, 4350 bytes svg; warning main.tex:3 No file main.aux | warning main.tex:5 File `a.png' not found
+a.png back                                     spotless, 1p, shipped 1, 4657 bytes svg; warning main.tex:3 No file main.aux

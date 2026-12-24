@@ -1,0 +1,65 @@
+--- x/crates/bridge_core/Cargo.toml
++++ x/crates/bridge_core/Cargo.toml
+@@ -17,10 +17,9 @@
+ readme = "README.md"
+ license = "MIT"
+ edition = "2024"
+-links = "texyon_bridge_core"
+ 
+ [dependencies]
+-flate2 = { version = "^1.0", default-features = false, features = ["zlib"] }
++flate2 = { version = "^1.0", default-features = false, features = ["rust_backend"] }
+ lazy_static = "^1.4"
+ libc = "^0.2"
+ md-5 = "^0.10"
+@@ -28,6 +27,3 @@
+ texyon_io_base = { path = "../io_base", version = "0.0.0-dev.0" }
+ texyon_status_base = { path = "../status_base", version = "0.0.0-dev.0" }
+ 
+-[build-dependencies]
+-cc = "^1.0.66"
+-
+--- x/crates/bridge_core/src/lib.rs
++++ x/crates/bridge_core/src/lib.rs
+@@ -222,14 +222,14 @@
+     }
+ }
+ 
+-// Function defined in the C support code:
+-unsafe extern "C" {
+-    fn _ttbc_get_error_message() -> *const libc::c_char;
+-    fn _ttbc_set_error_message(message: *const libc::c_char);
+-    #[allow(improper_ctypes)]
+-    fn ttbc_global_engine_enter(api: *mut CoreBridgeState<'_>) -> *mut libc::c_void;
+-    fn ttbc_global_engine_exit();
++// Stand-ins for the C support code, which BibTeX does not use.
++unsafe fn _ttbc_get_error_message() -> *const libc::c_char { c"aborted".as_ptr() }
++unsafe fn _ttbc_set_error_message(_message: *const libc::c_char) {}
++unsafe fn ttbc_global_engine_enter(_api: *mut CoreBridgeState<'_>) -> *mut libc::c_void {
++    static mut BUFFER: [u64; 64] = [0; 64];
++    &raw mut BUFFER as *mut libc::c_void
+ }
++unsafe fn ttbc_global_engine_exit() {}
+ 
+ /// Sets the message the next [`EngineAbortedError`] reports, for engines that
+ /// abort by returning rather than through `_tt_abort`. A message with a NUL is
+--- x/crates/engine_bibtex/Cargo.toml
++++ x/crates/engine_bibtex/Cargo.toml
+@@ -25,6 +25,3 @@
+ texyon_bridge_core = { path = "../bridge_core", version = "0.0.0-dev.0" }
+ texyon_errors = { path = "../errors", version = "0.0.0-dev.0" }
+ 
+-[dev-dependencies]
+-texyon_status_base = { path = "../status_base", version = "0.0.0-dev.0" }
+-
+--- x/crates/io_base/Cargo.toml
++++ x/crates/io_base/Cargo.toml
+@@ -18,7 +18,7 @@
+ 
+ [dependencies]
+ app_dirs2 = "^2.3"
+-flate2 = { version = "^1.0.19", default-features = false, features = ["zlib"] }
++flate2 = { version = "^1.0.19", default-features = false, features = ["rust_backend"] }
+ libc = "^0.2" # for EISDIR :-(
+ sha2 = "^0.10" # for digest computations
+ thiserror = "2.0"

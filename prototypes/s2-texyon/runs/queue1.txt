@@ -1,0 +1,103 @@
+## fpga2 raster run 1  throttle 1 dpr 1 live false tailDelay 1500 161.0.8219.4; load 22.45 16.81 14.91 14.19 12.33 11.31 10.56 9.47 8.49 7.97 7.13 6.9 6.22 5.8 5.29 6.55 6.23 5.58 5.3 4.63
+first 8763 ms, 255 pages; bench 162 s; crashed null; missed 0; errors 0; aborted 0; problems  
+all                    n=555 median     34 p95    233 worst   5081 | <100ms 93% | wait      0 engine     30 tex     24 render      1 paint      1 visible 376
+delete                 n=108 median     30 p95     67 worst    233 | <100ms 98% | wait      0 engine     26 tex     21 render      1 paint      1 visible 80
+line-add               n= 27 median     44 p95    167 worst    441 | <100ms 89% | wait      0 engine     39 tex     21 render      3 paint      1 visible 23
+line-remove            n= 27 median     37 p95     70 worst     72 | <100ms 100% | wait      0 engine     30 tex     21 render      2 paint      1 visible 22
+math                   n=126 median     48 p95     89 worst    120 | <100ms 98% | wait      0 engine     45 tex     40 render      0 paint      1 visible 61
+preamble               n=  6 median   2403 p95   5081 worst   5081 | <100ms 0% | wait      0 engine   2399 tex   2351 render      0 paint      1 visible 3
+shift-add              n=  9 median     50 p95   1839 worst   1839 | <100ms 67% | wait      0 engine     46 tex     40 render      3 paint      3 visible 8
+shift-remove           n=  9 median     56 p95     73 worst     73 | <100ms 100% | wait      0 engine     52 tex     40 render      3 paint      1 visible 8
+type                   n=243 median     31 p95    422 worst   1246 | <100ms 91% | wait      0 engine     27 tex     22 render      1 paint      1 visible 171
+@early                 n=183 median     30 p95     78 worst    664 | <100ms 95% | wait      0 engine     27 tex     22 render      1 paint      1 visible 98
+@middle                n=183 median     45 p95     98 worst    704 | <100ms 95% | wait      0 engine     39 tex     36 render      2 paint      1 visible 146
+@late                  n=183 median     42 p95    354 worst   1839 | <100ms 92% | wait      0 engine     39 tex     36 render      1 paint      1 visible 129
+first at a station     n=  9 median    515 p95   1839 worst   1839 | <100ms 0% | wait      0 engine    514 tex    501 render      2 paint      3 visible 6
+not first, no preamble n=540 median     33 p95     86 worst   1195 | <100ms 96% | wait      0 engine     29 tex     24 render      1 paint      1 visible 367
+engine was idle        n=534 median     33 p95     85 worst   5081 | <100ms 96% | wait      0 engine     29 tex     24 render      1 paint      1 visible 357
+tail chunks 175: median 186 p95 244 worst 349
+rest of the document after a move, s: 0.0 5.0 7.2 1.6 0.4 2.7 4.3 7.2 5.2
+memory edits:wasm/js/pss MB 0:364/60/789 33:377/61/845 62:395/60/907 82:418/60/889 122:418/61/824 126:418/61/827 152:418/61/826 187:424/61/857 242:424/61/828 264:428/60/881 305:428/61/830 310:436/61/839 329:436/61/843 372:436/61/864 394:436/61/872 433:436/61/851 442:436/61/834 478:436/62/844 494:436/61/834 540:436/61/843 555:436/61/843
+## fpga2 svg run 1  throttle 1 dpr 1 live false tailDelay 1500 161.0.8219.4; load 4.12 4.08 4 3.78 3.63 3.62 3.61 3.4 3.27 3.25 3.21 3.03 3.02 3.33 3.23 3.36 3.41 3.27 3.14 3.05 4.79 5.07
+first 9624 ms, 255 pages; bench 179 s; crashed null; missed 0; errors 0; aborted 0; problems  
+all                    n=555 median    124 p95    228 worst   5387 | <100ms 39% | wait      0 engine     33 tex     25 render      3 paint     77 visible 376
+delete                 n=108 median    111 p95    190 worst    197 | <100ms 39% | wait      0 engine     29 tex     22 render      3 paint     74 visible 80
+line-add               n= 27 median    136 p95    255 worst    773 | <100ms 11% | wait      0 engine     40 tex     23 render      5 paint    103 visible 23
+line-remove            n= 27 median    139 p95    264 worst    266 | <100ms 11% | wait      0 engine     33 tex     22 render      4 paint    102 visible 22
+math                   n=126 median     81 p95    199 worst    230 | <100ms 56% | wait      0 engine     48 tex     41 render      0 paint      7 visible 61
+preamble               n=  6 median   2504 p95   5387 worst   5387 | <100ms 0% | wait      0 engine   2368 tex   2313 render      7 paint    109 visible 3
+shift-add              n=  9 median    158 p95   1826 worst   1826 | <100ms 22% | wait      0 engine     49 tex     42 render      3 paint    107 visible 8
+shift-remove           n=  9 median    149 p95    270 worst    270 | <100ms 11% | wait      0 engine     52 tex     40 render      6 paint    109 visible 8
+type                   n=243 median    118 p95    218 worst    689 | <100ms 38% | wait      0 engine     30 tex     22 render      3 paint     75 visible 171
+@early                 n=183 median    131 p95    270 worst    773 | <100ms 40% | wait      0 engine     30 tex     23 render      3 paint     95 visible 98
+@middle                n=183 median    136 p95    230 worst    812 | <100ms 42% | wait      0 engine     43 tex     38 render      3 paint    102 visible 146
+@late                  n=183 median    107 p95    154 worst   1826 | <100ms 36% | wait      0 engine     40 tex     34 render      3 paint     70 visible 129
+first at a station     n=  9 median    507 p95   1826 worst   1826 | <100ms 11% | wait      0 engine    505 tex    424 render      5 paint     79 visible 6
+not first, no preamble n=540 median    121 p95    207 worst    689 | <100ms 40% | wait      0 engine     32 tex     25 render      3 paint     76 visible 367
+engine was idle        n=543 median    122 p95    209 worst   5387 | <100ms 40% | wait      0 engine     33 tex     25 render      3 paint     77 visible 367
+tail chunks 176: median 194 p95 250 worst 411
+rest of the document after a move, s: 0.0 5.0 7.6 1.6 0.3 2.7 4.4 8.2 5.2
+memory edits:wasm/js/pss MB 0:501/132/973 28:501/133/1382 61:501/153/1571 63:501/137/1439 106:501/134/1453 126:501/149/1535 128:501/134/1436 167:501/132/1434 208:507/133/1440 245:507/140/1471 269:507/133/1453 307:507/137/1483 310:537/165/1509 324:537/132/1477 357:537/132/1509 372:543/133/1506 415:543/139/1548 433:543/141/1616 448:543/141/1554 481:543/146/1578 500:543/143/1576 533:543/136/1578 555:543/140/1576
+## howell raster run 1  throttle 1 dpr 1 live false tailDelay 1500 161.0.8219.4; load 4.32 4.24 3.98 3.98 3.6 3.36 3.3 3.2 3.4 3.81 3.68 3.63 3.53 3.36 3.15 2.89 2.82 3.09 3.73 4.18 3.92 3.7 3.36 3.41 3.04 2.88 2.97 3.14 3.56 3.35 3.29 3.17 3.07 2.9 2.84 4.13 5.61 5.13 5.44 4.83 4.55 4.08 3.83
+first 26147 ms, 172 pages; bench NaN s; crashed Error: page.evaluate: Target page, context or browser has been closed; missed undefined; errors 0; aborted 0; problems  
+memory edits:wasm/js/pss MB 0:403/67/846 19:418/67/864 61:-/-/856 62:437/67/863 62:445/67/864 63:457/67/876 63:467/67/882 103:467/67/901 126:467/66/893 126:467/66/891 126:467/67/892 126:467/67/892 126:467/67/892 126:-/-/899 126:476/67/887 166:476/67/885 187:489/67/892 187:-/-/915 187:503/67/921 243:503/66/933 248:517/67/939 248:-/-/942 248:517/67/922 288:517/68/941 309:-/-/932 309:517/67/930 310:-/-/937 311:517/68/935 311:-/-/943 333:517/68/934 372:517/68/934 372:517/67/931 392:517/67/941 431:517/67/931 433:517/67/929 433:517/67/928 433:517/67/928 433:517/67/928 433:-/-/928 476:517/67/928 494:517/67/928 494:517/67/924 514:517/68/974 0:-/-/-
+## hott raster run 1  throttle 1 dpr 1 live false tailDelay 1500 161.0.8219.4; load 3.89 5.15 5.04 4.64 4.34 3.91 3.68 3.43 3.14 3.05 3.67 4.43 4.31 4.03 3.72 3.5 3.19 3.1 2.86 3.19 3.33
+first 9508 ms, 490 pages; bench 167 s; crashed null; missed 0; errors 0; aborted 0; problems  
+all                    n=555 median     29 p95    202 worst   5454 | <100ms 95% | wait      0 engine     24 tex     18 render      1 paint      1 visible 429
+delete                 n=108 median     27 p95     43 worst     50 | <100ms 100% | wait      0 engine     23 tex     17 render      1 paint      1 visible 90
+line-add               n= 27 median     36 p95    512 worst    641 | <100ms 93% | wait      0 engine     28 tex     23 render      2 paint      1 visible 26
+line-remove            n= 27 median     30 p95     44 worst     49 | <100ms 100% | wait      0 engine     24 tex     17 render      2 paint      1 visible 25
+math                   n=126 median     28 p95    328 worst   1008 | <100ms 94% | wait      0 engine     25 tex     19 render      1 paint      1 visible 79
+preamble               n=  6 median   2453 p95   5454 worst   5454 | <100ms 0% | wait      0 engine   2452 tex   2387 render      0 paint      1 visible 3
+shift-add              n=  9 median     48 p95   1154 worst   1154 | <100ms 67% | wait      0 engine     39 tex     31 render      2 paint      3 visible 9
+shift-remove           n=  9 median     29 p95     45 worst     45 | <100ms 100% | wait      0 engine     24 tex     17 render      2 paint      1 visible 9
+type                   n=243 median     28 p95     82 worst    567 | <100ms 95% | wait      0 engine     24 tex     18 render      1 paint      1 visible 188
+@early                 n=183 median     23 p95    322 worst   1008 | <100ms 94% | wait      0 engine     20 tex     15 render      1 paint      1 visible 127
+@middle                n=183 median     27 p95     43 worst    567 | <100ms 96% | wait      0 engine     23 tex     17 render      1 paint      1 visible 139
+@late                  n=183 median     37 p95     52 worst   1154 | <100ms 97% | wait      0 engine     33 tex     26 render      1 paint      1 visible 160
+first at a station     n=  9 median    512 p95   1154 worst   1154 | <100ms 0% | wait      0 engine    506 tex    501 render      1 paint      4 visible 7
+not first, no preamble n=540 median     29 p95     48 worst    929 | <100ms 97% | wait      0 engine     24 tex     18 render      1 paint      1 visible 419
+engine was idle        n=538 median     28 p95     48 worst   5454 | <100ms 97% | wait      0 engine     24 tex     18 render      1 paint      1 visible 415
+tail chunks 217: median 174 p95 197 worst 232
+rest of the document after a move, s: 0.0 5.7 7.8 2.1 1.1 2.8 4.7 7.9 5.7
+memory edits:wasm/js/pss MB 0:375/114/902 34:382/110/927 62:411/111/962 76:457/111/986 117:457/115/972 126:457/113/969 140:457/115/1015 187:457/112/957 230:457/114/1020 249:457/112/958 288:457/112/951 309:464/115/967 311:471/114/982 343:471/113/979 372:471/117/995 408:481/115/978 433:481/113/991 450:481/113/1014 491:481/113/969 494:481/114/1016 540:481/114/993 555:481/117/988
+## fpga2 raster run 2  throttle 1 dpr 1 live false tailDelay 1500 161.0.8219.4; load 4.02 3.93 3.93 3.56 3.44 3.06 2.98 2.9 3.79 3.65 3.62 3.37 3.34 3.95 3.41 3.3 3.25 3.53 3.52 3.32
+first 8709 ms, 255 pages; bench 161 s; crashed null; missed 0; errors 0; aborted 0; problems  
+all                    n=555 median     45 p95    533 worst   5486 | <100ms 90% | wait      0 engine     40 tex     35 render      1 paint      1 visible 412
+delete                 n=108 median     40 p95     92 worst   1012 | <100ms 96% | wait      0 engine     37 tex     32 render      1 paint      1 visible 81
+line-add               n= 27 median     44 p95    533 worst    997 | <100ms 93% | wait      0 engine     40 tex     33 render      2 paint      1 visible 25
+line-remove            n= 27 median     35 p95     59 worst     71 | <100ms 100% | wait      0 engine     32 tex     23 render      2 paint      1 visible 24
+math                   n=126 median     55 p95    269 worst    856 | <100ms 86% | wait      0 engine     51 tex     45 render      1 paint      1 visible 78
+preamble               n=  6 median   2360 p95   5486 worst   5486 | <100ms 0% | wait      0 engine   2355 tex   2349 render      3 paint      1 visible 5
+shift-add              n=  9 median     37 p95     80 worst     80 | <100ms 100% | wait      0 engine     33 tex     22 render      2 paint      1 visible 9
+shift-remove           n=  9 median     45 p95     71 worst     71 | <100ms 100% | wait      0 engine     38 tex     32 render      2 paint      1 visible 9
+type                   n=243 median     43 p95    571 worst   2019 | <100ms 89% | wait      0 engine     39 tex     33 render      2 paint      1 visible 181
+@early                 n=183 median     42 p95    204 worst    997 | <100ms 93% | wait      0 engine     39 tex     33 render      2 paint      1 visible 125
+@middle                n=183 median     44 p95     96 worst    629 | <100ms 95% | wait      0 engine     40 tex     36 render      1 paint      1 visible 135
+@late                  n=183 median     49 p95   1012 worst   2019 | <100ms 84% | wait      0 engine     46 tex     40 render      1 paint      1 visible 147
+first at a station     n=  9 median    629 p95   2019 worst   2019 | <100ms 11% | wait      0 engine    627 tex    616 render      2 paint      3 visible 5
+not first, no preamble n=540 median     44 p95    255 worst   1973 | <100ms 92% | wait      0 engine     40 tex     34 render      1 paint      1 visible 402
+engine was idle        n=511 median     43 p95     93 worst   5486 | <100ms 96% | wait      0 engine     40 tex     34 render      1 paint      1 visible 380
+tail chunks 170: median 187 p95 250 worst 358
+rest of the document after a move, s: 0.0 4.8 0.2 0.5 7.8 5.0 4.6 7.3 2.4
+memory edits:wasm/js/pss MB 0:364/60/788 39:381/60/826 61:395/62/851 99:420/61/824 136:420/63/868 176:420/60/841 218:420/60/862 244:420/61/840 259:420/60/862 295:420/61/819 307:420/61/832 323:428/60/908 366:428/61/834 386:435/61/855 426:435/60/830 431:435/61/835 466:438/62/840 492:-/-/869 494:451/61/864 526:451/60/858 555:451/61/861
+## fpga2 raster run 3  throttle 1 dpr 1 live false tailDelay 1500 161.0.8219.4; load 3.5 3.62 3.36 3.15 2.98 2.82 2.94 3.19 3.3 3.25 3.15 2.89 2.98 2.83 2.7 2.53 2.54 2.65 2.86 2.95 2.79
+first 8961 ms, 255 pages; bench 169 s; crashed null; missed 0; errors 0; aborted 0; problems  
+all                    n=555 median     45 p95    178 worst   5204 | <100ms 93% | wait      0 engine     41 tex     36 render      2 paint      1 visible 405
+delete                 n=108 median     40 p95     79 worst     82 | <100ms 100% | wait      0 engine     36 tex     30 render      2 paint      1 visible 85
+line-add               n= 27 median     78 p95   1389 worst   2015 | <100ms 70% | wait      0 engine     73 tex     61 render      3 paint      1 visible 25
+line-remove            n= 27 median     33 p95     82 worst     83 | <100ms 100% | wait      0 engine     28 tex     21 render      2 paint      1 visible 24
+math                   n=126 median     43 p95    186 worst    273 | <100ms 87% | wait      0 engine     41 tex     37 render      1 paint      1 visible 67
+preamble               n=  6 median   2149 p95   5204 worst   5204 | <100ms 0% | wait      0 engine   2148 tex   2144 render      4 paint      2 visible 5
+shift-add              n=  9 median     57 p95   1369 worst   1369 | <100ms 67% | wait      0 engine     52 tex     45 render      3 paint      3 visible 7
+shift-remove           n=  9 median     47 p95     80 worst     80 | <100ms 100% | wait      0 engine     46 tex     43 render      3 paint      1 visible 6
+type                   n=243 median     40 p95     81 worst    214 | <100ms 98% | wait      0 engine     35 tex     29 render      2 paint      1 visible 186
+@early                 n=183 median     33 p95     73 worst   1039 | <100ms 98% | wait      0 engine     29 tex     24 render      2 paint      1 visible 118
+@middle                n=183 median     33 p95     92 worst   1389 | <100ms 96% | wait      0 engine     29 tex     23 render      2 paint      1 visible 136
+@late                  n=183 median     74 p95    189 worst   2015 | <100ms 87% | wait      0 engine     70 tex     63 render      2 paint      1 visible 146
+first at a station     n=  9 median    728 p95   2015 worst   2015 | <100ms 0% | wait      0 engine    718 tex    699 render      5 paint      5 visible 8
+not first, no preamble n=540 median     44 p95     92 worst    273 | <100ms 96% | wait      0 engine     39 tex     33 render      2 paint      1 visible 392
+engine was idle        n=540 median     44 p95     93 worst   5204 | <100ms 95% | wait      0 engine     40 tex     35 render      2 paint      1 visible 395
+tail chunks 184: median 186 p95 245 worst 342
+rest of the document after a move, s: 0.0 5.2 4.9 7.1 6.4 7.5 2.6 0.6 1.3
+memory edits:wasm/js/pss MB 0:364/60/788 42:377/61/845 62:390/60/840 79:410/61/846 114:410/60/882 128:420/61/876 175:420/61/840 187:420/61/829 207:427/60/878 248:427/61/827 250:427/60/885 294:427/61/828 309:427/62/835 341:427/61/832 370:-/-/832 372:444/61/851 393:444/61/847 433:444/61/897 472:444/63/851 496:444/62/855 542:444/61/851 555:444/62/849

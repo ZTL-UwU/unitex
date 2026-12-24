@@ -1,0 +1,53 @@
+// What happens without the bundle server, with a bad one, and with missing packages or files.
+import { args, load, start } from "../lib.mjs";
+const s = await start({ browser: args().browser });
+s.page.on("console", (message) => { if (message.type() === "log") console.log(message.text()); });
+console.log(`## bundle ${s.version} load`, load().join(" "));
+const run = (label, bundle, keep) => s.page.evaluate(async ([label, bundle, keep]) => {
+  if (!keep) for (const name of await caches.keys()) await caches.delete(name);
+  const doc = (preamble, body = "Hello.") => ({ "main.tex": `\\documentclass{article}\n${preamble}\n\\begin{document}\n${body}\n\\end{document}\n` });
+  const log = []; const seen = {}; let recompile = 0; let settled;
+  const answer = new Promise((resolve) => (settled = resolve));
+  let t = performance.now();
+  const engine = await s2.TexyonEngine.create({ raster: true, bundleUrl: bundle && location.origin + bundle, onLog: (l) => { log.push(l.message.split("\n")[0]); if (/bundle/.test(l.message) && !seen.first) { seen.first = Math.round(performance.now() - t); } if (/bundle ready|could not load/.test(l.message)) settled(); }, onRecompileNeeded: () => recompile++ });
+  const created = Math.round(performance.now() - t);
+  const show = (r) => `${r.outcome}${r.provisional ? " provisional" : ""}${r.aborted ? " aborted" : ""} ${r.preview.pages.length}p; ${r.preview.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.path}:${d.line} ${d.message.split("\n")[0]}`).slice(0, 2).join(" | ")}`;
+  const build = async (name, files) => { const at = performance.now(); const r = await engine.compile(files, undefined, 1).catch((e) => e); console.log(`  ${name.padEnd(30)} ${Math.round(performance.now() - at)} ms: ${r instanceof Error ? "REJECTED " + r : show(r)}`); };
+  console.log(`${label}: engine ready in ${created} ms`);
+  await build("at once, cleveref", doc("\\usepackage{cleveref}"));
+  await Promise.race([answer, s2.sleep(8000)]);
+  await s2.sleep(200);
+  console.log(`  bundle answer after ${Math.round(performance.now() - t)} ms, recompile asked ${recompile}: ${log.filter((l) => /bundle/i.test(l)).slice(0, 3).join(" / ").slice(0, 300)}`);
+  await build("only starter pack", doc("\\usepackage{amsmath,graphicx,hyperref}"));
+  await build("cleveref (bundle)", doc("\\usepackage{cleveref}"));
+  await build("no such package", doc("\\usepackage{nosuchpackage}"));
+  await build("siunitx (bundle)", doc("\\usepackage{siunitx}", "\\qty{3}{m}"));
+  await build("cleveref again", doc("\\usepackage{cleveref}"));
+  await engine.close();
+}, [label, bundle, keep]);
+const B = "/bundle/ok/texlive2026.ttb";
+await run("own server", B);
+await run("own server, second visit", B, true);
+await run("own server, +100 ms", B.replace("ok", "slow"));
+await run("no bundleUrl", null);
+await run("server down", B.replace("ok", "down"));
+await run("404", B.replace("ok", "404"));
+await run("answers 200 to ranges", B.replace("ok", "whole"));
+s.server.stats.requests = 0;
+await run("index only, then down", B.replace("ok", "index-only"));
+await s.page.evaluate(async () => {
+  // A file that was missing, added later; a main file in a folder.
+  const engine = await s2.TexyonEngine.create({ raster: true });
+  const show = (r) => `${r.outcome}${r.aborted ? " aborted" : ""} ${r.preview.pages.length}p; ${r.preview.diagnostics.map((d) => `${d.severity} ${d.path}:${d.line} ${d.message.split("\n")[0]}`).slice(0, 2).join(" | ")}`;
+  const main = "\\documentclass{article}\\begin{document}Hello\n\\input{part}\n\\end{document}";
+  console.log("missing \\input:", show(await engine.compile({ "main.tex": main }, undefined, 1)));
+  console.log("then added:", show(await engine.compile({ "main.tex": main, "part.tex": "Part." }, undefined, 1)));
+  console.log("then removed:", show(await engine.compile({ "main.tex": main }, undefined, 1)));
+  await engine.close();
+  const nested = await s2.TexyonEngine.create({ raster: true, primary: "paper/main.tex" });
+  console.log("main in paper/, \\input{part}, part in paper/:", show(await nested.compile({ "paper/main.tex": main, "paper/part.tex": "Part." }, undefined, 1)));
+  console.log("main in paper/, \\input{part}, part at the root:", show(await nested.compile({ "paper/main.tex": main, "part.tex": "Part." }, undefined, 1)));
+  await nested.close();
+});
+console.log(s.problems.join("\n"));
+await s.close();

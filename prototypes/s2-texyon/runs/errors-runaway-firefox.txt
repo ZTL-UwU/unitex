@@ -1,0 +1,6 @@
+## hott 162.0.1 load 1.92 2.76 3.59
+[JavaScript Warning: "The WebAssembly exception handling 'try' instruction is deprecated and should no longer be used. Please recompile to use the 'try_table' instruction instead."]
+nested worker: {"pages":1,"rasters":0,"outcome":"spotless","aborted":null}
+[JavaScript Warning: "The WebAssembly exception handling 'try' instruction is deprecated and should no longer be used. Please recompile to use the 'try_table' instruction instead."]
+endless loop: "no answer in 3 s"; killed, new engine built the document in 279 ms: {"pages":1,"rasters":0,"outcome":"spotless","aborted":null}
+

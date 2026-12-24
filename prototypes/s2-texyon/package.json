@@ -1,0 +1,16 @@
+{
+  "name": "s2-texyon-prototype",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Throwaway prototype for spike S2. Never merge.",
+  "type": "module",
+  "scripts": {
+    "fetch": "sh fetch.sh"
+  },
+  "dependencies": {
+    "@texyon/wasm": "0.4.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

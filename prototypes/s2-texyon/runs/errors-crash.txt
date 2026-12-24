@@ -1,0 +1,19 @@
+## hott 161.0.8219.4 load 2.75 3.84 5.67
+token bomb     engine ready in 297 ms; 171 ms: warnings, 0 pages, aborted XeTeX aborted; resident state rewound to rung zero, ; same engine afterwards: spotless, 1 pages, aborted no, ; close: closed; log: 
+memory bomb    engine ready in 169 ms; 588 ms: warnings, 0 pages, aborted XeTeX aborted; resident state rewound to rung zero, ; same engine afterwards: spotless, 1 pages, aborted no, ; close: closed; log: 
+deep groups    engine ready in 195 ms; 156 ms: warnings, 0 pages, aborted XeTeX aborted; resident state rewound to rung zero, ; same engine afterwards: spotless, 1 pages, aborted no, ; close: closed; log: 
+\input itself  engine ready in 168 ms; 172 ms: warnings, 0 pages, aborted XeTeX aborted; resident state rewound to rung zero, ; same engine afterwards: spotless, 1 pages, aborted no, ; close: closed; log: 
+endless pages  engine ready in 180 ms; 25000 ms: NO ANSWER in 25000 ms; same engine afterwards: not asked; close: NO ANSWER in 2000 ms; log: 
+bad png        engine ready in 178 ms; 104 ms: errors, 1 pages, aborted no, Unable to load picture or PDF file 'a.png'; same engine afterwards: spotless, 1 pages, aborted no, ; close: closed; log: 
+cut png        engine ready in 178 ms; 89 ms: REJECTED TexyonError: unreachable; same engine afterwards: REJECTED TexyonError: unreachable; close: closed; log: 
+thread '<unnamed>' (1) panicked at /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/thread/local.rs:706:38:
+RefCell already borrowed
+ / 
+thread '<unnamed>' (1) panicked at /rustc/8bab2
+bad pdf        engine ready in 184 ms; 100 ms: errors, 1 pages, aborted no, Unable to load picture or PDF file 'a.pdf' | Unable to load picture or PDF file 'a.pdf'; same engine afterwards: spotless, 1 pages, aborted no, ; close: closed; log: 
+no main file   engine ready in 203 ms; 1 ms: REJECTED TexyonError: the project does not contain its primary file main.tex; same engine afterwards: spotless, 1 pages, aborted no, ; close: closed; log: 
+empty main     engine ready in 199 ms; 65 ms: warnings, 0 pages, aborted XeTeX aborted; resident state rewound to rung zero, ; same engine afterwards: spotless, 1 pages, aborted no, ; close: closed; log: 
+\write18       engine ready in 214 ms; 86 ms: warnings, 0 pages, aborted XeTeX aborted; resident state rewound to rung zero, ; same engine afterwards: spotless, 1 pages, aborted no, ; close: closed; log: 
+nested worker: {"pages":1,"rasters":0,"outcome":"spotless","aborted":null}
+endless loop: "no answer in 3 s"; killed, new engine built the document in 275 ms: {"pages":1,"rasters":0,"outcome":"spotless","aborted":null}
+

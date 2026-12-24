@@ -1,0 +1,764 @@
+{"doc":"fpga2","mode":"raster","browser":"161.0.8219.4","load":[1.44,1.62,2.19],"created":365.40000000596046,"bundleReady":366.59999999403954,"firstReply":7346.5,"firstVisible":7356.9000000059605,"outcome":"warnings","provisional":false,"aborted":null,"pages":255,"tail":false,"svgBytes":0,"svgMax":0,"files":656,"textBytes":2765620,"binaryBytes":57200616,"stats":{"elapsedMs":7293.5,"texMs":7030.9,"analyzeMs":222.89999999999998,"renderMs":19.3,"checkpointRungs":18,"checkpointBytes":48774058,"replayRung":0,"replayCommands":285699153,"reusedPrefix":false,"shipouts":255,"pagesChanged":255,"pagesFingerprinted":255,"pagesRendered":3,"unsupportedPages":1,"supportFiles":467,"supportBytes":41421829},"phases":[{"phase":"fetching-module","at":14},{"phase":"instantiating","at":137.40000000596046},{"phase":"fetching-pack","at":229.59999999403954},{"phase":"ready","at":364.79999999701977},{"phase":"indexing-bundle","at":364.79999999701977},{"phase":"ready","at":750.0999999940395}],"wasmMB":364,"jsMB":60,"pssMB":782,"bundle":{"requests":79,"bytes":8824173,"upstream":0}}
+[] 747 [] []
+{"doc":"hott","mode":"raster","browser":"161.0.8219.4","load":[1.38,1.6,2.18],"created":325.09999999403954,"bundleReady":333.20000000298023,"firstReply":8067.20000000298,"firstVisible":8079.5,"outcome":"errors","provisional":false,"aborted":null,"pages":490,"tail":false,"svgBytes":0,"svgMax":0,"files":98,"textBytes":1923643,"binaryBytes":109303789,"stats":{"elapsedMs":7913.9000000059605,"texMs":7531.900000000001,"analyzeMs":346.5,"renderMs":6.5,"checkpointRungs":22,"checkpointBytes":49265456,"replayRung":0,"replayCommands":256033402,"reusedPrefix":false,"shipouts":490,"pagesChanged":490,"pagesFingerprinted":490,"pagesRendered":3,"unsupportedPages":455,"supportFiles":252,"supportBytes":29278265},"phases":[{"phase":"fetching-module","at":10.200000002980232},{"phase":"instantiating","at":106.09999999403954},{"phase":"fetching-pack","at":194.09999999403954},{"phase":"ready","at":324.70000000298023},{"phase":"indexing-bundle","at":324.70000000298023},{"phase":"ready","at":748.0999999940395}],"wasmMB":375,"jsMB":114,"pssMB":904,"bundle":{"requests":121,"bytes":8329576,"upstream":0}}
+[
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Undefined control sequence',
+    help: [
+      'The control sequence at the end of the top line',
+      "of your error message was never \\def'ed. If you have",
+      "misspelled it (e.g., `\\hobx'), type `I' and the correct",
+      "spelling (e.g., `I\\hbox'). Otherwise just continue,",
+      "and I'll forget about whatever was undefined."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Undefined control sequence',
+    help: [
+      'The control sequence at the end of the top line',
+      "of your error message was never \\def'ed. If you have",
+      "misspelled it (e.g., `\\hobx'), type `I' and the correct",
+      "spelling (e.g., `I\\hbox'). Otherwise just continue,",
+      "and I'll forget about whatever was undefined."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Undefined control sequence',
+    help: [
+      'The control sequence at the end of the top line',
+      "of your error message was never \\def'ed. If you have",
+      "misspelled it (e.g., `\\hobx'), type `I' and the correct",
+      "spelling (e.g., `I\\hbox'). Otherwise just continue,",
+      "and I'll forget about whatever was undefined."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Argument of \\@bmpsize@cleanup@end has an extra }',
+    help: [
+      "I've run across a `}' that doesn't seem to match anything.",
+      "For example, `\\def\\a#1{...}' and `\\a}' would produce",
+      "this error. If you simply proceed now, the `\\par' that",
+      "I've just inserted will cause me to report a runaway",
+      'argument that might be the root of the problem. But if',
+      "your `}' was spurious, just type `2' and it will go away."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Paragraph ended before \\@bmpsize@cleanup@end was complete',
+    help: [
+      "I suspect you've forgotten a `}', causing me to apply this",
+      'control sequence to too much text. How can we recover?',
+      'My plan is to forget the whole thing and hope for the best.'
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Extra }, or forgotten \\endgroup',
+    help: [
+      "I've deleted a group-closing symbol because it seems to be",
+      "spurious, as in `$x}$'. But perhaps the } is legitimate and",
+      "you forgot something else, as in `\\hbox{$x}'. In such cases",
+      'the way to recover is to insert both the forgotten and the',
+      "deleted material, e.g., by typing `I$}'."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Extra }, or forgotten \\endgroup',
+    help: [
+      "I've deleted a group-closing symbol because it seems to be",
+      "spurious, as in `$x}$'. But perhaps the } is legitimate and",
+      "you forgot something else, as in `\\hbox{$x}'. In such cases",
+      'the way to recover is to insert both the forgotten and the',
+      "deleted material, e.g., by typing `I$}'."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Extra }, or forgotten \\endgroup',
+    help: [
+      "I've deleted a group-closing symbol because it seems to be",
+      "spurious, as in `$x}$'. But perhaps the } is legitimate and",
+      "you forgot something else, as in `\\hbox{$x}'. In such cases",
+      'the way to recover is to insert both the forgotten and the',
+      "deleted material, e.g., by typing `I$}'."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Missing } inserted',
+    help: [
+      "I've inserted something that you may have forgotten.",
+      '(See the <inserted text> above.)',
+      'With luck, this will get me unwedged. But if you',
+      "really didn't forget anything, try typing `2' now; then",
+      'my insertion and my current dilemma will both disappear.'
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Missing } inserted',
+    help: [
+      "I've inserted something that you may have forgotten.",
+      '(See the <inserted text> above.)',
+      'With luck, this will get me unwedged. But if you',
+      "really didn't forget anything, try typing `2' now; then",
+      'my insertion and my current dilemma will both disappear.'
+    ],
+    source: null
+  }
+] 2957 [
+  {
+    level: 'error',
+    message: 'front.tex:14: Undefined control sequence'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Undefined control sequence'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Undefined control sequence'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Argument of \\@bmpsize@cleanup@end has an extra }'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Paragraph ended before \\@bmpsize@cleanup@end was complete'
+  }
+] []
+{"doc":"howell","mode":"raster","browser":"161.0.8219.4","load":[1.47,1.61,2.18],"created":273,"bundleReady":360.29999999701977,"firstReply":24224.5,"firstVisible":24233.5,"outcome":"warnings","provisional":false,"aborted":null,"pages":172,"tail":false,"svgBytes":0,"svgMax":0,"files":171,"textBytes":2035610,"binaryBytes":64699334,"stats":{"elapsedMs":24111.5,"texMs":23786.100000000002,"analyzeMs":298.8,"renderMs":7.7,"checkpointRungs":11,"checkpointBytes":47989864,"replayRung":0,"replayCommands":832680620,"reusedPrefix":false,"shipouts":172,"pagesChanged":172,"pagesFingerprinted":172,"pagesRendered":3,"unsupportedPages":1,"supportFiles":334,"supportBytes":81123181},"phases":[{"phase":"fetching-module","at":11.700000002980232},{"phase":"instantiating","at":86.29999999701977},{"phase":"fetching-pack","at":154.5},{"phase":"ready","at":272.59999999403954},{"phase":"indexing-bundle","at":272.59999999403954},{"phase":"ready","at":703.9000000059605}],"wasmMB":403,"jsMB":67,"pssMB":846,"bundle":{"requests":109,"bytes":8951577,"upstream":0}}
+[] 938 [] []
+{"doc":"fpga2","mode":"raster","browser":"161.0.8219.4","load":[1.58,1.63,2.17],"created":284.1000000089407,"bundleReady":363.3999999910593,"firstReply":7435,"firstVisible":7445.800000011921,"outcome":"warnings","provisional":false,"aborted":null,"pages":255,"tail":false,"svgBytes":0,"svgMax":0,"files":656,"textBytes":2765620,"binaryBytes":57200616,"stats":{"elapsedMs":7341.0999999940395,"texMs":7084.5,"analyzeMs":213.79999999999998,"renderMs":20.299999999999997,"checkpointRungs":18,"checkpointBytes":48774058,"replayRung":0,"replayCommands":285699153,"reusedPrefix":false,"shipouts":255,"pagesChanged":255,"pagesFingerprinted":255,"pagesRendered":3,"unsupportedPages":1,"supportFiles":467,"supportBytes":41421829},"phases":[{"phase":"fetching-module","at":10.300000011920929},{"phase":"instantiating","at":79.5},{"phase":"fetching-pack","at":156.5},{"phase":"ready","at":283.70000000298023},{"phase":"indexing-bundle","at":283.70000000298023},{"phase":"ready","at":698.6000000089407}],"wasmMB":364,"jsMB":60,"pssMB":786,"bundle":{"requests":79,"bytes":8824173,"upstream":0}}
+[] 747 [] []
+{"doc":"hott","mode":"raster","browser":"161.0.8219.4","load":[1.8,1.67,2.17],"created":269.90000000596046,"bundleReady":341.3999999910593,"firstReply":7911.100000008941,"firstVisible":7921.20000000298,"outcome":"errors","provisional":false,"aborted":null,"pages":490,"tail":false,"svgBytes":0,"svgMax":0,"files":98,"textBytes":1923643,"binaryBytes":109303789,"stats":{"elapsedMs":7754.0999999940395,"texMs":7406.6,"analyzeMs":311.90000000000003,"renderMs":6.5,"checkpointRungs":22,"checkpointBytes":49265456,"replayRung":0,"replayCommands":256033402,"reusedPrefix":false,"shipouts":490,"pagesChanged":490,"pagesFingerprinted":490,"pagesRendered":3,"unsupportedPages":455,"supportFiles":252,"supportBytes":29278265},"phases":[{"phase":"fetching-module","at":10.400000005960464},{"phase":"instantiating","at":81.90000000596046},{"phase":"fetching-pack","at":144.70000000298023},{"phase":"ready","at":269.5},{"phase":"indexing-bundle","at":269.5},{"phase":"ready","at":704.6000000089407}],"wasmMB":375,"jsMB":114,"pssMB":905,"bundle":{"requests":121,"bytes":8329576,"upstream":0}}
+[
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Undefined control sequence',
+    help: [
+      'The control sequence at the end of the top line',
+      "of your error message was never \\def'ed. If you have",
+      "misspelled it (e.g., `\\hobx'), type `I' and the correct",
+      "spelling (e.g., `I\\hbox'). Otherwise just continue,",
+      "and I'll forget about whatever was undefined."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Undefined control sequence',
+    help: [
+      'The control sequence at the end of the top line',
+      "of your error message was never \\def'ed. If you have",
+      "misspelled it (e.g., `\\hobx'), type `I' and the correct",
+      "spelling (e.g., `I\\hbox'). Otherwise just continue,",
+      "and I'll forget about whatever was undefined."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Undefined control sequence',
+    help: [
+      'The control sequence at the end of the top line',
+      "of your error message was never \\def'ed. If you have",
+      "misspelled it (e.g., `\\hobx'), type `I' and the correct",
+      "spelling (e.g., `I\\hbox'). Otherwise just continue,",
+      "and I'll forget about whatever was undefined."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Argument of \\@bmpsize@cleanup@end has an extra }',
+    help: [
+      "I've run across a `}' that doesn't seem to match anything.",
+      "For example, `\\def\\a#1{...}' and `\\a}' would produce",
+      "this error. If you simply proceed now, the `\\par' that",
+      "I've just inserted will cause me to report a runaway",
+      'argument that might be the root of the problem. But if',
+      "your `}' was spurious, just type `2' and it will go away."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Paragraph ended before \\@bmpsize@cleanup@end was complete',
+    help: [
+      "I suspect you've forgotten a `}', causing me to apply this",
+      'control sequence to too much text. How can we recover?',
+      'My plan is to forget the whole thing and hope for the best.'
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Extra }, or forgotten \\endgroup',
+    help: [
+      "I've deleted a group-closing symbol because it seems to be",
+      "spurious, as in `$x}$'. But perhaps the } is legitimate and",
+      "you forgot something else, as in `\\hbox{$x}'. In such cases",
+      'the way to recover is to insert both the forgotten and the',
+      "deleted material, e.g., by typing `I$}'."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Extra }, or forgotten \\endgroup',
+    help: [
+      "I've deleted a group-closing symbol because it seems to be",
+      "spurious, as in `$x}$'. But perhaps the } is legitimate and",
+      "you forgot something else, as in `\\hbox{$x}'. In such cases",
+      'the way to recover is to insert both the forgotten and the',
+      "deleted material, e.g., by typing `I$}'."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Extra }, or forgotten \\endgroup',
+    help: [
+      "I've deleted a group-closing symbol because it seems to be",
+      "spurious, as in `$x}$'. But perhaps the } is legitimate and",
+      "you forgot something else, as in `\\hbox{$x}'. In such cases",
+      'the way to recover is to insert both the forgotten and the',
+      "deleted material, e.g., by typing `I$}'."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Missing } inserted',
+    help: [
+      "I've inserted something that you may have forgotten.",
+      '(See the <inserted text> above.)',
+      'With luck, this will get me unwedged. But if you',
+      "really didn't forget anything, try typing `2' now; then",
+      'my insertion and my current dilemma will both disappear.'
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Missing } inserted',
+    help: [
+      "I've inserted something that you may have forgotten.",
+      '(See the <inserted text> above.)',
+      'With luck, this will get me unwedged. But if you',
+      "really didn't forget anything, try typing `2' now; then",
+      'my insertion and my current dilemma will both disappear.'
+    ],
+    source: null
+  }
+] 2957 [
+  {
+    level: 'error',
+    message: 'front.tex:14: Undefined control sequence'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Undefined control sequence'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Undefined control sequence'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Argument of \\@bmpsize@cleanup@end has an extra }'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Paragraph ended before \\@bmpsize@cleanup@end was complete'
+  }
+] []
+{"doc":"howell","mode":"raster","browser":"161.0.8219.4","load":[1.82,1.68,2.17],"created":258.70000000298023,"bundleReady":323.8999999910593,"firstReply":24025.10000000894,"firstVisible":24033,"outcome":"warnings","provisional":false,"aborted":null,"pages":172,"tail":false,"svgBytes":0,"svgMax":0,"files":171,"textBytes":2035610,"binaryBytes":64699334,"stats":{"elapsedMs":23923.09999999404,"texMs":23608.899999999998,"analyzeMs":290.4,"renderMs":5.8,"checkpointRungs":11,"checkpointBytes":47989864,"replayRung":0,"replayCommands":832680620,"reusedPrefix":false,"shipouts":172,"pagesChanged":172,"pagesFingerprinted":172,"pagesRendered":3,"unsupportedPages":1,"supportFiles":334,"supportBytes":81123181},"phases":[{"phase":"fetching-module","at":10.099999994039536},{"phase":"instantiating","at":76.59999999403954},{"phase":"fetching-pack","at":139.3999999910593},{"phase":"ready","at":258.3999999910593},{"phase":"indexing-bundle","at":258.3999999910593},{"phase":"ready","at":645.3999999910593}],"wasmMB":403,"jsMB":67,"pssMB":845,"bundle":{"requests":109,"bytes":8951577,"upstream":0}}
+[] 938 [] []
+{"doc":"fpga2","mode":"raster","browser":"161.0.8219.4","load":[2.27,1.78,2.19],"created":334.29999999701977,"bundleReady":369.80000001192093,"firstReply":7883.29999999702,"firstVisible":7894.699999988079,"outcome":"warnings","provisional":false,"aborted":null,"pages":255,"tail":false,"svgBytes":0,"svgMax":0,"files":656,"textBytes":2765620,"binaryBytes":57200616,"stats":{"elapsedMs":7788.79999999702,"texMs":7513.3,"analyzeMs":231.8,"renderMs":20.7,"checkpointRungs":18,"checkpointBytes":48774058,"replayRung":0,"replayCommands":285699153,"reusedPrefix":false,"shipouts":255,"pagesChanged":255,"pagesFingerprinted":255,"pagesRendered":3,"unsupportedPages":1,"supportFiles":467,"supportBytes":41421829},"phases":[{"phase":"fetching-module","at":13},{"phase":"instantiating","at":108.5},{"phase":"fetching-pack","at":203.90000000596046},{"phase":"ready","at":333.90000000596046},{"phase":"indexing-bundle","at":333.90000000596046},{"phase":"ready","at":757.5}],"wasmMB":364,"jsMB":60,"pssMB":786,"bundle":{"requests":79,"bytes":8824173,"upstream":0}}
+[] 747 [] []
+{"doc":"hott","mode":"raster","browser":"161.0.8219.4","load":[2.41,1.81,2.2],"created":371.59999999403954,"bundleReady":403.5,"firstReply":7912.0999999940395,"firstVisible":7922.29999999702,"outcome":"errors","provisional":false,"aborted":null,"pages":490,"tail":false,"svgBytes":0,"svgMax":0,"files":98,"textBytes":1923643,"binaryBytes":109303789,"stats":{"elapsedMs":7746,"texMs":7398.1,"analyzeMs":313.5,"renderMs":6.5,"checkpointRungs":22,"checkpointBytes":49265456,"replayRung":0,"replayCommands":256033402,"reusedPrefix":false,"shipouts":490,"pagesChanged":490,"pagesFingerprinted":490,"pagesRendered":3,"unsupportedPages":455,"supportFiles":252,"supportBytes":29278265},"phases":[{"phase":"fetching-module","at":13.699999988079071},{"phase":"instantiating","at":132.69999998807907},{"phase":"fetching-pack","at":237.29999999701977},{"phase":"ready","at":371.09999999403954},{"phase":"indexing-bundle","at":371.19999998807907},{"phase":"ready","at":876.0999999940395}],"wasmMB":375,"jsMB":114,"pssMB":902,"bundle":{"requests":121,"bytes":8329576,"upstream":0}}
+[
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Undefined control sequence',
+    help: [
+      'The control sequence at the end of the top line',
+      "of your error message was never \\def'ed. If you have",
+      "misspelled it (e.g., `\\hobx'), type `I' and the correct",
+      "spelling (e.g., `I\\hbox'). Otherwise just continue,",
+      "and I'll forget about whatever was undefined."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Undefined control sequence',
+    help: [
+      'The control sequence at the end of the top line',
+      "of your error message was never \\def'ed. If you have",
+      "misspelled it (e.g., `\\hobx'), type `I' and the correct",
+      "spelling (e.g., `I\\hbox'). Otherwise just continue,",
+      "and I'll forget about whatever was undefined."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Undefined control sequence',
+    help: [
+      'The control sequence at the end of the top line',
+      "of your error message was never \\def'ed. If you have",
+      "misspelled it (e.g., `\\hobx'), type `I' and the correct",
+      "spelling (e.g., `I\\hbox'). Otherwise just continue,",
+      "and I'll forget about whatever was undefined."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Argument of \\@bmpsize@cleanup@end has an extra }',
+    help: [
+      "I've run across a `}' that doesn't seem to match anything.",
+      "For example, `\\def\\a#1{...}' and `\\a}' would produce",
+      "this error. If you simply proceed now, the `\\par' that",
+      "I've just inserted will cause me to report a runaway",
+      'argument that might be the root of the problem. But if',
+      "your `}' was spurious, just type `2' and it will go away."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Paragraph ended before \\@bmpsize@cleanup@end was complete',
+    help: [
+      "I suspect you've forgotten a `}', causing me to apply this",
+      'control sequence to too much text. How can we recover?',
+      'My plan is to forget the whole thing and hope for the best.'
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Extra }, or forgotten \\endgroup',
+    help: [
+      "I've deleted a group-closing symbol because it seems to be",
+      "spurious, as in `$x}$'. But perhaps the } is legitimate and",
+      "you forgot something else, as in `\\hbox{$x}'. In such cases",
+      'the way to recover is to insert both the forgotten and the',
+      "deleted material, e.g., by typing `I$}'."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Extra }, or forgotten \\endgroup',
+    help: [
+      "I've deleted a group-closing symbol because it seems to be",
+      "spurious, as in `$x}$'. But perhaps the } is legitimate and",
+      "you forgot something else, as in `\\hbox{$x}'. In such cases",
+      'the way to recover is to insert both the forgotten and the',
+      "deleted material, e.g., by typing `I$}'."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Extra }, or forgotten \\endgroup',
+    help: [
+      "I've deleted a group-closing symbol because it seems to be",
+      "spurious, as in `$x}$'. But perhaps the } is legitimate and",
+      "you forgot something else, as in `\\hbox{$x}'. In such cases",
+      'the way to recover is to insert both the forgotten and the',
+      "deleted material, e.g., by typing `I$}'."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Missing } inserted',
+    help: [
+      "I've inserted something that you may have forgotten.",
+      '(See the <inserted text> above.)',
+      'With luck, this will get me unwedged. But if you',
+      "really didn't forget anything, try typing `2' now; then",
+      'my insertion and my current dilemma will both disappear.'
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Missing } inserted',
+    help: [
+      "I've inserted something that you may have forgotten.",
+      '(See the <inserted text> above.)',
+      'With luck, this will get me unwedged. But if you',
+      "really didn't forget anything, try typing `2' now; then",
+      'my insertion and my current dilemma will both disappear.'
+    ],
+    source: null
+  }
+] 2957 [
+  {
+    level: 'error',
+    message: 'front.tex:14: Undefined control sequence'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Undefined control sequence'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Undefined control sequence'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Argument of \\@bmpsize@cleanup@end has an extra }'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Paragraph ended before \\@bmpsize@cleanup@end was complete'
+  }
+] []
+{"doc":"howell","mode":"raster","browser":"161.0.8219.4","load":[3.23,2.02,2.26],"created":279.6000000089407,"bundleReady":342.20000000298023,"firstReply":23679.19999998808,"firstVisible":23688.29999999702,"outcome":"warnings","provisional":false,"aborted":null,"pages":172,"tail":false,"svgBytes":0,"svgMax":0,"files":171,"textBytes":2035610,"binaryBytes":64699334,"stats":{"elapsedMs":23580,"texMs":23269.600000000002,"analyzeMs":287.2,"renderMs":6.8,"checkpointRungs":11,"checkpointBytes":47989864,"replayRung":0,"replayCommands":832680628,"reusedPrefix":false,"shipouts":172,"pagesChanged":172,"pagesFingerprinted":172,"pagesRendered":3,"unsupportedPages":1,"supportFiles":334,"supportBytes":81123181},"phases":[{"phase":"fetching-module","at":10.400000005960464},{"phase":"instantiating","at":81.5},{"phase":"fetching-pack","at":154.20000000298023},{"phase":"ready","at":279.30000001192093},{"phase":"indexing-bundle","at":279.30000001192093},{"phase":"ready","at":682.3000000119209}],"wasmMB":403,"jsMB":67,"pssMB":847,"bundle":{"requests":109,"bytes":8951577,"upstream":0}}
+[] 938 [] []
+{"doc":"fpga2","mode":"svg","browser":"161.0.8219.4","load":[2.67,1.98,2.24],"created":274.79999999701977,"bundleReady":353,"firstReply":8482.10000000894,"firstVisible":8490.40000000596,"outcome":"warnings","provisional":false,"aborted":null,"pages":255,"tail":false,"svgBytes":74171139,"svgMax":2454182,"files":656,"textBytes":2765620,"binaryBytes":57200616,"stats":{"elapsedMs":8218.39999999106,"texMs":7099.599999999999,"analyzeMs":224.70000000000002,"renderMs":841.7,"checkpointRungs":18,"checkpointBytes":48774058,"replayRung":0,"replayCommands":285699161,"reusedPrefix":false,"shipouts":255,"pagesChanged":255,"pagesFingerprinted":255,"pagesRendered":255,"unsupportedPages":1,"supportFiles":467,"supportBytes":41421829},"phases":[{"phase":"fetching-module","at":10.5},{"phase":"instantiating","at":78.40000000596046},{"phase":"fetching-pack","at":151.29999999701977},{"phase":"ready","at":274.40000000596046},{"phase":"indexing-bundle","at":274.40000000596046},{"phase":"ready","at":680.0999999940395}],"wasmMB":501,"jsMB":132,"pssMB":967,"bundle":{"requests":79,"bytes":8824173,"upstream":0}}
+[] 747 [
+  {
+    level: 'error',
+    message: 'warning: invalid marked content and clip nesting\n'
+  }
+] []
+{"doc":"hott","mode":"svg","browser":"161.0.8219.4","load":[2.48,1.97,2.24],"created":315.59999999403954,"bundleReady":356,"firstReply":9124.800000011921,"firstVisible":9130.90000000596,"outcome":"errors","provisional":false,"aborted":null,"pages":490,"tail":false,"svgBytes":103351529,"svgMax":367529,"files":98,"textBytes":1923643,"binaryBytes":109303789,"stats":{"elapsedMs":8751.800000011921,"texMs":7435.4,"analyzeMs":299.3,"renderMs":948.1,"checkpointRungs":22,"checkpointBytes":49265456,"replayRung":0,"replayCommands":256033410,"reusedPrefix":false,"shipouts":490,"pagesChanged":490,"pagesFingerprinted":490,"pagesRendered":490,"unsupportedPages":455,"supportFiles":252,"supportBytes":29278265},"phases":[{"phase":"fetching-module","at":10.099999994039536},{"phase":"instantiating","at":107.79999999701977},{"phase":"fetching-pack","at":192.40000000596046},{"phase":"ready","at":315.20000000298023},{"phase":"indexing-bundle","at":315.29999999701977},{"phase":"ready","at":766.5}],"wasmMB":564,"jsMB":211,"pssMB":1473,"bundle":{"requests":121,"bytes":8329576,"upstream":0}}
+[
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Undefined control sequence',
+    help: [
+      'The control sequence at the end of the top line',
+      "of your error message was never \\def'ed. If you have",
+      "misspelled it (e.g., `\\hobx'), type `I' and the correct",
+      "spelling (e.g., `I\\hbox'). Otherwise just continue,",
+      "and I'll forget about whatever was undefined."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Undefined control sequence',
+    help: [
+      'The control sequence at the end of the top line',
+      "of your error message was never \\def'ed. If you have",
+      "misspelled it (e.g., `\\hobx'), type `I' and the correct",
+      "spelling (e.g., `I\\hbox'). Otherwise just continue,",
+      "and I'll forget about whatever was undefined."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Undefined control sequence',
+    help: [
+      'The control sequence at the end of the top line',
+      "of your error message was never \\def'ed. If you have",
+      "misspelled it (e.g., `\\hobx'), type `I' and the correct",
+      "spelling (e.g., `I\\hbox'). Otherwise just continue,",
+      "and I'll forget about whatever was undefined."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Argument of \\@bmpsize@cleanup@end has an extra }',
+    help: [
+      "I've run across a `}' that doesn't seem to match anything.",
+      "For example, `\\def\\a#1{...}' and `\\a}' would produce",
+      "this error. If you simply proceed now, the `\\par' that",
+      "I've just inserted will cause me to report a runaway",
+      'argument that might be the root of the problem. But if',
+      "your `}' was spurious, just type `2' and it will go away."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Paragraph ended before \\@bmpsize@cleanup@end was complete',
+    help: [
+      "I suspect you've forgotten a `}', causing me to apply this",
+      'control sequence to too much text. How can we recover?',
+      'My plan is to forget the whole thing and hope for the best.'
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Extra }, or forgotten \\endgroup',
+    help: [
+      "I've deleted a group-closing symbol because it seems to be",
+      "spurious, as in `$x}$'. But perhaps the } is legitimate and",
+      "you forgot something else, as in `\\hbox{$x}'. In such cases",
+      'the way to recover is to insert both the forgotten and the',
+      "deleted material, e.g., by typing `I$}'."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Extra }, or forgotten \\endgroup',
+    help: [
+      "I've deleted a group-closing symbol because it seems to be",
+      "spurious, as in `$x}$'. But perhaps the } is legitimate and",
+      "you forgot something else, as in `\\hbox{$x}'. In such cases",
+      'the way to recover is to insert both the forgotten and the',
+      "deleted material, e.g., by typing `I$}'."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Extra }, or forgotten \\endgroup',
+    help: [
+      "I've deleted a group-closing symbol because it seems to be",
+      "spurious, as in `$x}$'. But perhaps the } is legitimate and",
+      "you forgot something else, as in `\\hbox{$x}'. In such cases",
+      'the way to recover is to insert both the forgotten and the',
+      "deleted material, e.g., by typing `I$}'."
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Missing } inserted',
+    help: [
+      "I've inserted something that you may have forgotten.",
+      '(See the <inserted text> above.)',
+      'With luck, this will get me unwedged. But if you',
+      "really didn't forget anything, try typing `2' now; then",
+      'my insertion and my current dilemma will both disappear.'
+    ],
+    source: null
+  },
+  {
+    severity: 'error',
+    path: 'front.tex',
+    line: 14,
+    message: 'Missing } inserted',
+    help: [
+      "I've inserted something that you may have forgotten.",
+      '(See the <inserted text> above.)',
+      'With luck, this will get me unwedged. But if you',
+      "really didn't forget anything, try typing `2' now; then",
+      'my insertion and my current dilemma will both disappear.'
+    ],
+    source: null
+  }
+] 2957 [
+  {
+    level: 'error',
+    message: 'front.tex:14: Undefined control sequence'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Undefined control sequence'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Undefined control sequence'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Argument of \\@bmpsize@cleanup@end has an extra }'
+  },
+  {
+    level: 'error',
+    message: 'front.tex:14: Paragraph ended before \\@bmpsize@cleanup@end was complete'
+  }
+] []
+## fpga2 raster load 1.95 1.89 2.2; 263 pages, approximated 1
+## hott raster load 2.6 2.02 2.24; 490 pages, approximated 455
+export: 500 pages, 2 passes, 20064 ms
+## howell raster load 2.78 2.19 2.28; 177 pages, approximated 1
+export: 177 pages, 1 passes, 32751 ms
+## howell raster run 1 warm throttle 1 dpr 1 live false tailDelay 1500 161.0.8219.4; load 2.66 3.17 2.99 3.27 3.24 3.14 2.97 2.82 2.84 3.02 2.7 2.75 2.48 2.36 2.08 1.84 2.08 1.99 1.76 1.72 1.61 1.43 1.45 2.09 2.48 2.92 2.85 2.7 2.67 3.34 3.23 2.89 2.89 3.14 3.56 3.32 3.19 3.07 2.83 2.54 2.39 2.27
+first 26535 ms, 172 pages; bench 384 s; crashed null; missed 0; errors 0; aborted 0; problems  
+all but the warm-up    n=555 median     35 p95     89 worst  15989 | <100ms 99% | wait      0 engine     32 tex     29 render      1 paint      1 visible 410
+all                    n=564 median     35 p95     91 worst  17088 | <100ms 97% | wait      0 engine     32 tex     29 render      1 paint      1 visible 413
+delete                 n=108 median     34 p95     87 worst     90 | <100ms 100% | wait      0 engine     30 tex     27 render      1 paint      1 visible 85
+line-add               n= 27 median     39 p95     97 worst    100 | <100ms 100% | wait      0 engine     34 tex     30 render      2 paint      1 visible 26
+line-remove            n= 27 median     36 p95     91 worst     95 | <100ms 100% | wait      0 engine     31 tex     26 render      2 paint      1 visible 26
+math                   n=126 median     37 p95     82 worst    113 | <100ms 98% | wait      0 engine     34 tex     32 render      1 paint      1 visible 68
+preamble               n=  6 median   9009 p95  15989 worst  15989 | <100ms 0% | wait      0 engine   9005 tex   8972 render      3 paint      2 visible 6
+shift-add              n=  9 median     43 p95     50 worst     50 | <100ms 100% | wait      0 engine     35 tex     28 render      2 paint      3 visible 8
+shift-remove           n=  9 median     42 p95     48 worst     48 | <100ms 100% | wait      0 engine     35 tex     29 render      2 paint      1 visible 8
+type                   n=243 median     34 p95     87 worst    100 | <100ms 100% | wait      0 engine     31 tex     26 render      1 paint      1 visible 183
+warm                   n=  9 median  10291 p95  17088 worst  17088 | <100ms 0% | wait      0 engine  10290 tex  10284 render      0 paint      1 visible 3
+@early                 n=186 median     34 p95     44 worst    975 | <100ms 98% | wait      0 engine     31 tex     28 render      1 paint      1 visible 133
+@middle                n=186 median     42 p95     94 worst  11280 | <100ms 98% | wait      0 engine     39 tex     34 render      1 paint      1 visible 142
+@late                  n=186 median     34 p95     52 worst  17088 | <100ms 98% | wait      0 engine     31 tex     26 render      1 paint      1 visible 132
+first at a station     n= 18 median     59 p95  17088 worst  17088 | <100ms 50% | wait      0 engine     47 tex     43 render      1 paint      3 visible 7
+not first, no preamble n=540 median     35 p95     87 worst    113 | <100ms 100% | wait      0 engine     32 tex     28 render      1 paint      1 visible 400
+engine was idle        n=564 median     35 p95     91 worst  17088 | <100ms 97% | wait      0 engine     32 tex     29 render      1 paint      1 visible 413
+tail chunks 202: median 214 p95 2706 worst 7104
+rest of the document after a move, s: 0.0 16.1 38.4 4.5 6.4 6.8 17.6 40.2 16.0
+memory edits:wasm/js/pss MB 0:403/67/846 20:416/66/862 62:-/-/859 63:-/-/868 64:451/67/868 64:451/67/878 89:461/67/924 125:461/67/875 128:461/66/882 128:461/67/882 128:461/67/884 128:461/67/884 128:-/-/898 130:473/67/881 170:473/67/880 190:501/67/946 190:-/-/931 207:501/67/913 249:501/68/933 252:-/-/910 252:-/-/913 283:501/67/933 314:-/-/925 314:501/67/923 315:-/-/930 316:501/68/928 316:-/-/935 344:501/67/923 378:501/68/924 378:501/67/918 380:501/67/960 428:501/67/915 440:501/67/917 440:-/-/923 440:501/67/917 440:501/67/917 440:-/-/961 468:501/67/924 502:501/67/940 502:501/67/936 510:501/67/920 549:501/67/919 564:501/68/922
+## fpga2 raster run 1 warm throttle 1 dpr 1 live false tailDelay 1500 161.0.8219.4; load 4.46 5.58 5.11 4.71 5.21 5.5 5.14 4.82 7.97 10.21 12.22 11.4 9.54 9.26 9.71 9.09 8.29 7.55 7.18 6.31 5.89
+first 8685 ms, 255 pages; bench 172 s; crashed null; missed 0; errors 0; aborted 0; problems  
+all but the warm-up    n=555 median     40 p95    187 worst   5104 | <100ms 86% | wait      0 engine     36 tex     29 render      2 paint      1 visible 374
+all                    n=564 median     41 p95    216 worst   5104 | <100ms 85% | wait      0 engine     37 tex     30 render      2 paint      1 visible 376
+delete                 n=108 median     34 p95    204 worst    294 | <100ms 93% | wait      0 engine     30 tex     25 render      2 paint      1 visible 80
+line-add               n= 27 median     45 p95    136 worst    164 | <100ms 81% | wait      0 engine     38 tex     22 render      3 paint      1 visible 22
+line-remove            n= 27 median     45 p95     84 worst    172 | <100ms 96% | wait      0 engine     41 tex     24 render      3 paint      1 visible 22
+math                   n=126 median     51 p95    188 worst    261 | <100ms 72% | wait      0 engine     49 tex     44 render      0 paint      1 visible 61
+preamble               n=  6 median   2458 p95   5104 worst   5104 | <100ms 0% | wait      0 engine   2453 tex   2377 render      0 paint      1 visible 3
+shift-add              n=  9 median     42 p95    103 worst    103 | <100ms 89% | wait      0 engine     32 tex     23 render      3 paint      3 visible 8
+shift-remove           n=  9 median     66 p95     85 worst     85 | <100ms 100% | wait      0 engine     60 tex     48 render      3 paint      1 visible 8
+type                   n=243 median     36 p95    146 worst    311 | <100ms 92% | wait      0 engine     32 tex     27 render      2 paint      1 visible 170
+warm                   n=  9 median    577 p95   2593 worst   2593 | <100ms 0% | wait      0 engine    576 tex    566 render      0 paint      1 visible 2
+@early                 n=186 median     30 p95     60 worst    641 | <100ms 98% | wait      0 engine     27 tex     22 render      1 paint      1 visible 98
+@middle                n=186 median     41 p95    150 worst    577 | <100ms 89% | wait      0 engine     39 tex     34 render      2 paint      1 visible 146
+@late                  n=186 median     57 p95    251 worst   2593 | <100ms 70% | wait      0 engine     51 tex     41 render      2 paint      1 visible 129
+first at a station     n= 18 median    143 p95   2593 worst   2593 | <100ms 39% | wait      0 engine    140 tex    132 render      0 paint      1 visible 6
+not first, no preamble n=540 median     39 p95    177 worst    311 | <100ms 87% | wait      0 engine     35 tex     29 render      2 paint      1 visible 367
+engine was idle        n=514 median     37 p95    131 worst   5104 | <100ms 93% | wait      0 engine     33 tex     26 render      2 paint      1 visible 340
+tail chunks 184: median 186 p95 246 worst 374
+rest of the document after a move, s: 0.0 5.6 7.8 2.8 0.4 3.0 4.3 7.0 5.0
+memory edits:wasm/js/pss MB 0:364/60/782 34:381/61/842 63:396/60/902 78:415/60/883 116:415/60/818 128:415/60/818 135:415/60/877 183:415/61/833 199:424/61/863 243:424/61/836 268:431/61/873 307:431/62/887 315:-/-/825 329:431/60/832 375:431/61/855 394:431/61/860 437:431/61/840 440:431/60/822 475:431/61/836 502:431/61/835 534:437/62/882 564:437/61/839
+## fpga2 raster run 2 warm throttle 1 dpr 1 live false tailDelay 1500 161.0.8219.4; load 7.6 6.27 5.46 5.02 4.4 3.8 3.49 3.33 3.3 2.88 2.51 2.39 2.57 2.44 2.22 1.95 1.79 1.83 1.78 1.64
+first 7549 ms, 255 pages; bench 157 s; crashed null; missed 0; errors 0; aborted 0; problems  
+all but the warm-up    n=555 median     37 p95     81 worst   4598 | <100ms 97% | wait      0 engine     33 tex     29 render      1 paint      1 visible 404
+all                    n=564 median     37 p95     89 worst   4598 | <100ms 96% | wait      0 engine     34 tex     29 render      1 paint      1 visible 407
+delete                 n=108 median     35 p95     70 worst     74 | <100ms 100% | wait      0 engine     32 tex     28 render      1 paint      1 visible 80
+line-add               n= 27 median     36 p95     72 worst     95 | <100ms 100% | wait      0 engine     33 tex     27 render      1 paint      1 visible 24
+line-remove            n= 27 median     36 p95     62 worst     85 | <100ms 100% | wait      0 engine     31 tex     25 render      1 paint      1 visible 24
+math                   n=126 median     46 p95    103 worst    213 | <100ms 94% | wait      0 engine     43 tex     37 render      1 paint      1 visible 76
+preamble               n=  6 median   1935 p95   4598 worst   4598 | <100ms 0% | wait      0 engine   1931 tex   1927 render      3 paint      1 visible 5
+shift-add              n=  9 median     29 p95     71 worst     71 | <100ms 100% | wait      0 engine     25 tex     18 render      2 paint      1 visible 9
+shift-remove           n=  9 median     38 p95     62 worst     62 | <100ms 100% | wait      0 engine     31 tex     26 render      1 paint      1 visible 9
+type                   n=243 median     35 p95     69 worst     86 | <100ms 100% | wait      0 engine     32 tex     28 render      1 paint      1 visible 177
+warm                   n=  9 median    641 p95   1687 worst   1687 | <100ms 0% | wait      0 engine    626 tex    609 render      0 paint      1 visible 3
+@early                 n=186 median     35 p95     74 worst    828 | <100ms 98% | wait      0 engine     33 tex     28 render      1 paint      1 visible 124
+@middle                n=186 median     36 p95     77 worst   1188 | <100ms 98% | wait      0 engine     33 tex     30 render      1 paint      1 visible 135
+@late                  n=186 median     41 p95    100 worst   1687 | <100ms 95% | wait      0 engine     37 tex     32 render      1 paint      1 visible 143
+first at a station     n= 18 median     97 p95   1687 worst   1687 | <100ms 50% | wait      0 engine     91 tex     85 render      0 paint      1 visible 5
+not first, no preamble n=540 median     37 p95     75 worst    213 | <100ms 99% | wait      0 engine     33 tex     28 render      1 paint      1 visible 397
+engine was idle        n=558 median     37 p95     86 worst   4598 | <100ms 97% | wait      0 engine     33 tex     29 render      1 paint      1 visible 403
+tail chunks 146: median 183 p95 228 worst 294
+rest of the document after a move, s: 0.0 4.0 0.1 0.4 6.6 4.2 3.7 6.0 2.1
+memory edits:wasm/js/pss MB 0:364/60/786 37:381/60/825 62:395/62/850 101:420/61/826 138:420/63/838 173:420/61/839 213:420/62/845 248:420/60/828 257:420/60/868 293:420/61/825 312:420/61/837 334:423/61/828 374:423/61/844 400:427/62/852 436:427/62/830 438:430/61/872 479:430/61/841 500:434/62/848 504:443/61/906 548:443/62/858 564:443/61/870
+## fpga2 raster run 3 warm throttle 1 dpr 1 live false tailDelay 1500 161.0.8219.4; load 3.6 3.25 2.91 3.95 3.71 3.21 2.96 3.12 2.96 2.8 2.44 2.33 2.28 1.93 1.85 1.79 1.68 1.62 1.68 1.56
+first 7569 ms, 255 pages; bench 162 s; crashed null; missed 0; errors 0; aborted 0; problems  
+all but the warm-up    n=555 median     38 p95     97 worst   4583 | <100ms 95% | wait      0 engine     36 tex     30 render      1 paint      1 visible 402
+all                    n=564 median     40 p95    130 worst   4583 | <100ms 94% | wait      0 engine     37 tex     32 render      1 paint      1 visible 404
+delete                 n=108 median     37 p95     66 worst     82 | <100ms 100% | wait      0 engine     36 tex     29 render      1 paint      1 visible 85
+line-add               n= 27 median     45 p95    195 worst    211 | <100ms 93% | wait      0 engine     41 tex     37 render      3 paint      1 visible 24
+line-remove            n= 27 median     33 p95     74 worst     75 | <100ms 100% | wait      0 engine     29 tex     21 render      2 paint      1 visible 24
+math                   n=126 median     39 p95    184 worst    213 | <100ms 87% | wait      0 engine     36 tex     32 render      1 paint      1 visible 66
+preamble               n=  6 median   1791 p95   4583 worst   4583 | <100ms 0% | wait      0 engine   1790 tex   1787 render      4 paint      1 visible 5
+shift-add              n=  9 median     37 p95    102 worst    102 | <100ms 89% | wait      0 engine     36 tex     35 render      3 paint      2 visible 6
+shift-remove           n=  9 median     38 p95     71 worst     71 | <100ms 100% | wait      0 engine     37 tex     36 render      3 paint      1 visible 6
+type                   n=243 median     35 p95     66 worst    139 | <100ms 100% | wait      0 engine     31 tex     24 render      1 paint      1 visible 186
+warm                   n=  9 median    644 p95   1801 worst   1801 | <100ms 0% | wait      0 engine    643 tex    633 render      0 paint      1 visible 2
+@early                 n=186 median     29 p95     63 worst    875 | <100ms 98% | wait      0 engine     25 tex     20 render      1 paint      1 visible 118
+@middle                n=186 median     27 p95     91 worst   1072 | <100ms 96% | wait      0 engine     23 tex     18 render      1 paint      1 visible 136
+@late                  n=186 median     60 p95    195 worst   1801 | <100ms 89% | wait      0 engine     57 tex     50 render      1 paint      1 visible 145
+first at a station     n= 18 median     90 p95   1801 worst   1801 | <100ms 50% | wait      0 engine     81 tex     68 render      1 paint      2 visible 8
+not first, no preamble n=540 median     38 p95     89 worst    213 | <100ms 96% | wait      0 engine     35 tex     30 render      1 paint      1 visible 391
+engine was idle        n=552 median     38 p95     97 worst   4583 | <100ms 95% | wait      0 engine     36 tex     30 render      1 paint      1 visible 399
+tail chunks 170: median 183 p95 228 worst 355
+rest of the document after a move, s: 0.0 5.1 4.3 7.1 5.4 6.3 2.2 0.5 1.0
+memory edits:wasm/js/pss MB 0:364/60/783 43:377/60/839 63:391/60/833 81:410/60/892 115:410/60/882 137:417/60/874 180:417/61/839 190:417/61/830 215:420/60/831 252:420/61/820 266:424/61/881 312:424/60/825 316:434/61/883 358:434/61/840 376:434/61/875 378:445/61/896 418:445/61/851 450:445/61/977 495:445/62/889 523:445/61/853 564:445/61/850

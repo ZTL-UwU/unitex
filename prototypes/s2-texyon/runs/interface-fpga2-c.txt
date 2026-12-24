@@ -1,0 +1,4 @@
+## fpga2 raster load 2.99 3.18 4.27
+search: tried 200 prose lines in several files, found 174, back to same file 174, same line 167, within 2 lines 172; median 1.1 / 0.1 ms
+one image replaced by a copy: 7560 ms, shipped 255, pages 255, tail false, "undefined" warnings 537
+

@@ -1,0 +1,5 @@
+## hott 161.0.8219.4 load 2.83 3.18 4.29
+clean: 490 pages, 283 errors
+half \begin{equation     visible 419 ms, all 6279 ms, 490 pages, outcome errors, aborted no, first error induction.tex:1188 Bad math environment delimiter. See the LaTeX manual or LaTeX Companio (5); fixed in 20 ms -> 490 pages, errors 283
+the broken text was put at induction.tex:1187
+

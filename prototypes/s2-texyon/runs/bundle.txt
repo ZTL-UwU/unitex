@@ -1,0 +1,71 @@
+## bundle 161.0.8219.4 load 2.99 3.24 4.36
+own server: engine ready in 287 ms
+  at once, cleveref              183 ms: errors provisional 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+  bundle answer after 1026 ms, recompile asked 1: bundle ready: 158,151 files available on demand
+  only starter pack              148 ms: spotless 1p; 
+  cleveref (bundle)              49 ms: spotless 1p; 
+  no such package                19 ms: errors 1p; main.tex:3 ! LaTeX Error: File `nosuchpackage.sty' not found | main.tex:3 Undefined control sequence
+  siunitx (bundle)               188 ms: spotless 1p; 
+  cleveref again                 39 ms: spotless 1p; 
+own server, second visit: engine ready in 158 ms
+  at once, cleveref              196 ms: spotless provisional 1p; 
+  bundle answer after 884 ms, recompile asked 1: bundle ready: 158,151 files available on demand
+  only starter pack              152 ms: spotless 1p; 
+  cleveref (bundle)              38 ms: spotless 1p; 
+  no such package                18 ms: errors 1p; main.tex:3 ! LaTeX Error: File `nosuchpackage.sty' not found | main.tex:3 Undefined control sequence
+  siunitx (bundle)               178 ms: spotless 1p; 
+  cleveref again                 38 ms: spotless 1p; 
+own server, +100 ms: engine ready in 285 ms
+  at once, cleveref              165 ms: errors provisional 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+  bundle answer after 1074 ms, recompile asked 1: bundle ready: 158,151 files available on demand
+  only starter pack              151 ms: spotless 1p; 
+  cleveref (bundle)              146 ms: spotless 1p; 
+  no such package                18 ms: errors 1p; main.tex:3 ! LaTeX Error: File `nosuchpackage.sty' not found | main.tex:3 Undefined control sequence
+  siunitx (bundle)               691 ms: spotless 1p; 
+  cleveref again                 37 ms: spotless 1p; 
+no bundleUrl: engine ready in 282 ms
+  at once, cleveref              173 ms: errors 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+  bundle answer after 8655 ms, recompile asked 0: 
+  only starter pack              129 ms: spotless 1p; 
+  cleveref (bundle)              24 ms: errors 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+  no such package                19 ms: errors 1p; main.tex:3 ! LaTeX Error: File `nosuchpackage.sty' not found | main.tex:3 Undefined control sequence
+  siunitx (bundle)               19 ms: errors 1p; main.tex:3 ! LaTeX Error: File `siunitx.sty' not found | main.tex:3 Undefined control sequence
+  cleveref again                 19 ms: errors 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+server down: engine ready in 287 ms
+  at once, cleveref              170 ms: errors provisional 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+  bundle answer after 658 ms, recompile asked 1: could not load the bundle index from http://127.0.0.1:35953/bundle/down/texlive2026.ttb (Failed to fetch), only the pack is available
+  only starter pack              149 ms: spotless 1p; 
+  cleveref (bundle)              20 ms: errors 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+  no such package                19 ms: errors 1p; main.tex:3 ! LaTeX Error: File `nosuchpackage.sty' not found | main.tex:3 Undefined control sequence
+  siunitx (bundle)               19 ms: errors 1p; main.tex:3 ! LaTeX Error: File `siunitx.sty' not found | main.tex:3 Undefined control sequence
+  cleveref again                 18 ms: errors 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+404: engine ready in 286 ms
+  at once, cleveref              173 ms: errors provisional 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+  bundle answer after 659 ms, recompile asked 1: could not load the bundle index from http://127.0.0.1:35953/bundle/404/texlive2026.ttb (expected 206 for a range request, got HTTP 404), only the pack is available
+  only starter pack              152 ms: spotless 1p; 
+  cleveref (bundle)              19 ms: errors 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+  no such package                17 ms: errors 1p; main.tex:3 ! LaTeX Error: File `nosuchpackage.sty' not found | main.tex:3 Undefined control sequence
+  siunitx (bundle)               20 ms: errors 1p; main.tex:3 ! LaTeX Error: File `siunitx.sty' not found | main.tex:3 Undefined control sequence
+  cleveref again                 18 ms: errors 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+answers 200 to ranges: engine ready in 284 ms
+  at once, cleveref              164 ms: errors provisional 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+  bundle answer after 649 ms, recompile asked 1: could not load the bundle index from http://127.0.0.1:35953/bundle/whole/texlive2026.ttb (expected 206 for a range request, got HTTP 200), only the pack is available
+  only starter pack              152 ms: spotless 1p; 
+  cleveref (bundle)              21 ms: errors 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+  no such package                20 ms: errors 1p; main.tex:3 ! LaTeX Error: File `nosuchpackage.sty' not found | main.tex:3 Undefined control sequence
+  siunitx (bundle)               22 ms: errors 1p; main.tex:3 ! LaTeX Error: File `siunitx.sty' not found | main.tex:3 Undefined control sequence
+  cleveref again                 18 ms: errors 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+index only, then down: engine ready in 289 ms
+  at once, cleveref              172 ms: errors provisional 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+  bundle answer after 1007 ms, recompile asked 1: bundle ready: 158,151 files available on demand
+  only starter pack              151 ms: spotless 1p; 
+  cleveref (bundle)              29 ms: errors 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+  no such package                18 ms: errors 1p; main.tex:3 ! LaTeX Error: File `nosuchpackage.sty' not found | main.tex:3 Undefined control sequence
+  siunitx (bundle)               26 ms: errors 1p; main.tex:3 ! LaTeX Error: File `siunitx.sty' not found | main.tex:3 Undefined control sequence
+  cleveref again                 19 ms: errors 1p; main.tex:3 ! LaTeX Error: File `cleveref.sty' not found | main.tex:3 Undefined control sequence
+missing \input: warnings aborted 0p; warning main.tex:1 No file main.aux | info main.tex:1 Checking defaults for OML/cmm/m/it
+then added: spotless 1p; info main.tex:1 Checking defaults for OML/cmm/m/it | info main.tex:1 ... okay
+then removed: spotless 1p; info main.tex:1 Checking defaults for OML/cmm/m/it | info main.tex:1 ... okay
+main in paper/, \input{part}, part in paper/: warnings aborted 0p; warning paper/main.tex:1 No file main.aux | info paper/main.tex:1 Checking defaults for OML/cmm/m/it
+main in paper/, \input{part}, part at the root: spotless 1p; info paper/main.tex:1 Checking defaults for OML/cmm/m/it | info paper/main.tex:1 ... okay
+

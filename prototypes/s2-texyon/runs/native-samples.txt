@@ -1,0 +1,19 @@
+latex-article                      manifest 1  native xelatex 1 (exit 0)  texyon 1  
+latex-multi-file                   manifest 1  native xelatex 1 (exit 0)  texyon 1  
+latex-bibliography-bibtex          manifest 1  native xelatex 1 (exit 0)  texyon 1  
+latex-bibliography-biber           manifest 1  native xelatex 1 (exit 12)  texyon 1  
+latex-images                       manifest 1  native xelatex 0 (exit 12)  texyon 0  
+latex-cjk                          manifest 1  native xelatex 0 (exit 12)  texyon 1  ! LaTeX Error: File `xeCJK.sty' not found. | ./main.tex:4: Emergency stop.
+latex-index                        manifest 2  native xelatex 2 (exit 0)  texyon 1  
+latex-engine-xelatex               manifest 1  native xelatex 1 (exit 0)  texyon 1  
+latex-engine-lualatex              manifest 1  native xelatex 1 (exit 12)  texyon 1  ./main.tex:4: Undefined control sequence. | ./main.tex:4: Missing $ inserted.
+latex-error-undefined-command      manifest -  native xelatex 1 (exit 12)  texyon 1  ./main.tex:4: Undefined control sequence.
+latex-error-missing-dollar         manifest -  native xelatex 1 (exit 12)  texyon 1  ./main.tex:3: Missing $ inserted. | ./main.tex:4: Missing $ inserted.
+latex-error-missing-end            manifest -  native xelatex 1 (exit 12)  texyon 1  ./main.tex:5: LaTeX Error: \begin{itemize} on input line 3 ended by \end{docume
+latex-error-missing-package        manifest -  native xelatex 0 (exit 12)  texyon 1  ! LaTeX Error: File `unitexnonexistentpkg.sty' not found. | ./main.tex:3: Emergency stop.
+latex-error-missing-input          manifest -  native xelatex 0 (exit 12)  texyon 0  ! LaTeX Error: File `chapters/does-not-exist.tex' not found. | ./main.tex:3: Emergency stop.
+latex-warning-undefined-reference  manifest 1  native xelatex 1 (exit 0)  texyon 1  
+latex-error-missing-image          manifest -  native xelatex 0 (exit 12)  texyon 0  ./main.tex:4: Unable to load picture or PDF file 'assets/missing.png'.
+latex-error-included-file          manifest -  native xelatex 1 (exit 12)  texyon 1  ./chapters/broken.tex:3: Undefined control sequence.
+latex-error-long-line              manifest -  native xelatex 1 (exit 12)  texyon 1  ./main.tex:4: Undefined control sequence.
+latex-error-unicode-path           manifest -  native xelatex 1 (exit 12)  texyon 1  

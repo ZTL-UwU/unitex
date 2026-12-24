@@ -1,0 +1,11 @@
+## fpga2 svg load 2.81 3.18 4.61
+pages before 255; page-adding edit on page 19, viewport [19,19]: pages 255, tail true, changed 4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19, shipped 20
+tail in 41 chunks, page count (changed): 255(+10) 255(+9) 255(+4) 255(+4) 255(+4) 255(+10) 255(+9) 255(+6) 255(+10) 255(+6) 255(+7) 255(+12) … 257(+2) 263(+6)
+changed in total 259 of 263; versions 1..514, unique 263
+undo: pages 263, same svg as at first 4, reused versions 4
+\end{document} in the middle: pages 22, tail false
+then restored with viewport [19,19]: pages 22, tail true
+commands 52971 in 69 ms; only letters 6718; kinds {"macro":40819,"protected":6410,"builtin":5742}; empty names 0; environments 132
+[{"name":"section","arity":0,"optional":false,"kind":"macro"},{"name":"includegraphics","arity":0,"optional":false,"kind":"protected"},{"name":"frac","arity":2,"optional":false,"kind":"macro"},{"name":"newcommand","arity":0,"optional":false,"kind":"macro"},{"name":"cite","arity":0,"optional":false,"kind":"macro"},{"name":"vivado","arity":0,"optional":false,"kind":"macro"}]
+search: tried 28 prose lines in several files, found 2, back to same file 2, same line 0, within 2 lines 0; median 0.0 / 0.2 ms
+

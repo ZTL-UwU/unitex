@@ -1,0 +1,15 @@
+(node:1144360) ExperimentalWarning: WASI is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+## fpga2 load 7.2 6.2 8.74
+first build with 3 aux files from another build: 9130 ms, 263 pages, 0 undefined references or citations
+after a second pass: 7902 ms, 263 pages, 0 undefined references or citations
+first build, no aux files: 255 pages, 535 undefined references or citations
+nudge 1 (a comment before \begin{document}): page 30 after 548 ms, all after 7903 ms, 263 pages, 0 undefined references or citations
+nudge 2 (a comment before \begin{document}): page 30 after 484 ms, all after 7815 ms, 263 pages, 0 undefined references or citations
+nudge 3 (a comment before \begin{document}): page 30 after 472 ms, all after 7818 ms, 263 pages, 0 undefined references or citations
+without a .bbl: 249 pages, 535 undefined references or citations
+Ok(Warnings)
+50 citations from the log, style plainnat; BibTeX 25 ms; .bbl same as TeX Live's: true
+.bbl added: 168 ms, shipped 7, 255 pages, 535 undefined references or citations
+one nudge: 8530 ms, 263 pages, 0 undefined references or citations
+

@@ -1,0 +1,6 @@
+## cjk 161.0.8219.4 load 3.24 3.15 3.22
+ctexart, no options                5014 ms, spotless, approximated 0; No file main.aux
+xeCJK, no font set                 285 ms, spotless, approximated 0; Fandol is being set as the default font for CJK text. Please make sure it has been properly installed | No file main.aux
+xeCJK, FandolSong-Regular.otf      268 ms, spotless, approximated 0; No file main.aux
+xeCJK, name FandolSong             244 ms, errors, approximated 0; The font "FandolSong" cannot be found; this may be but usually is not a fontspec bug. Either there is a typo in the font name/file, the font is not installed (correctly), or there is a bug in the underlying font loading engine (XeTeX/luaotfload). For immediate help type H <re
+xeCJK, font file in the project    254 ms, spotless, approximated 0; No file main.aux

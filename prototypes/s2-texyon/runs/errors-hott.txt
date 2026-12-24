@@ -1,0 +1,21 @@
+## hott 161.0.8219.4 load 5.05 4.46 6.56
+clean: 490 pages, 283 errors
+undefined command        visible 407 ms, all 6222 ms, 490 pages, outcome errors, aborted no, first error induction.tex:1187 Undefined control sequence (1); fixed in 19 ms -> 490 pages, errors 283
+open brace               visible 13 ms, all 5227 ms, 486 pages, outcome errors, aborted no, first error main.tex:215 File ended while scanning use of \textbf (4); fixed in 21 ms -> 490 pages, errors 283
+open environment         visible 22 ms, all 5236 ms, 486 pages, outcome errors, aborted no, first error induction.tex:1189 Missing $ inserted (9); fixed in 21 ms -> 490 pages, errors 283
+open maths               visible 21 ms, all 5269 ms, 490 pages, outcome errors, aborted no, first error induction.tex:1187 Display math should end with $$ (4); fixed in 20 ms -> 490 pages, errors 283
+extra brace              visible 22 ms, all 5274 ms, 490 pages, outcome errors, aborted no, first error induction.tex:1187 Extra }, or forgotten $ (1); fixed in 21 ms -> 490 pages, errors 283
+wrong end                visible 21 ms, all 4659 ms, 396 pages, outcome errors, aborted no, first error induction.tex:1188 \begin{equation*} on input line 1187 ended by \end{theorem}. See the L (8); fixed in 21 ms -> 490 pages, errors 283
+half begin               visible 23 ms, all 5327 ms, 488 pages, outcome errors, aborted no, first error induction.tex:1196 Paragraph ended before \begin was complete (6); fixed in 21 ms -> 490 pages, errors 283
+missing input            visible 12 ms, all 12 ms, 490 pages, outcome warnings, aborted XeTeX aborted; resident state rewound to rung zero, first error induction.tex:1188 ! LaTeX Error: File `nothing-here.tex' not found (100); fixed in 18 ms -> 490 pages, errors 283
+unbalanced \left         visible 21 ms, all 5204 ms, 490 pages, outcome errors, aborted no, first error induction.tex:1187 Display math should end with $$ (6); fixed in 21 ms -> 490 pages, errors 283
+node:internal/modules/run_main:111
+    triggerUncaughtException(
+    ^
+
+page.evaluate: Target page, context or browser has been closed
+    at ./prototypes/s2-texyon/test/errors.mjs:9:33 {
+  log: []
+}
+
+Node.js v26.15.1

@@ -1,0 +1,87 @@
+load 4.08 7.78 10.14
+
+latex-article [pdflatex] expect ok 1p -> spotless 1p, first 318 ms; export 1p in 1 passes
+
+latex-multi-file [pdflatex] expect ok 1p -> spotless 1p, first 188 ms; export 1p in 1 passes
+
+latex-bibliography-bibtex [pdflatex] expect ok 1p -> spotless 1p, first 199 ms; export 1p in 1 passes
+  texyon warning main.tex:10 Citation `alpha2024' on page 1 undefined
+  texyon warning main.tex:11 Citation `beta2025' on page 1 undefined
+  texyon warning main.tex:14 No file main.bbl
+  texyon warning main.tex:16 There were undefined references
+
+latex-bibliography-biber [pdflatex] expect ok 1p -> spotless 1p, first 3724 ms; export 1p in 2 passes
+  texyon warning main.tex:9 No file main.bbl
+  texyon warning main.tex:12 Citation 'alpha2024' on page 1 undefined
+  texyon warning main.tex:13 Citation 'beta2025' on page 1 undefined
+  texyon warning main.tex:16 Empty bibliography
+
+latex-images [pdflatex] expect ok 1p -> spotless 1p, first 212 ms; export TexyonError: could not write the PDF: pdf: image inclusion failed for "assets/diagram.pdf" (page=0).
+  texyon warning main.tex:8 No file main.aux
+
+latex-cjk [xelatex] expect ok 1p -> errors 1p, first 2124 ms; export 1p in 1 passes
+  texyon error main.tex:6 The font "Noto Sans CJK SC" cannot be found; this may be but usually is not a fontspec bug. Either there is a 
+  texyon error main.tex:6 The font "Noto Sans CJK SC" cannot be found; this may be but usually is not a fontspec bug. Either there is a 
+  texyon error main.tex:6 The font "Noto Sans CJK SC" cannot be found; this may be but usually is not a fontspec bug. Either there is a 
+  texyon error main.tex:16 Font TU/NotoSansCJKSC(0)/m/n/10="Noto Sans CJK SC/OT" at 10.0pt not loadable: Metric (TFM) file or installed f
+
+latex-index [pdflatex] expect ok 2p -> spotless 1p, first 181 ms; export 1p in 1 passes
+  texyon warning main.tex:16 No file main.ind
+
+latex-engine-xelatex [xelatex] expect ok 1p -> spotless 1p, first 284 ms; export 1p in 1 passes
+
+latex-engine-lualatex [lualatex] expect ok 1p -> errors 1p, first 240 ms; export 1p in 1 passes
+  texyon error main.tex:4 Undefined control sequence
+  texyon error main.tex:4 Missing $ inserted
+  texyon error main.tex:4 Extra }, or forgotten $
+  texyon error main.tex:5 Missing $ inserted
+
+latex-error-undefined-command [pdflatex] expect error -p -> errors 1p, first 161 ms; export 1p in 1 passes
+  manifest error main.tex:4 Undefined control sequence -> exact
+  texyon error main.tex:4 Undefined control sequence
+
+latex-error-missing-dollar [pdflatex] expect error -p -> errors 1p, first 257 ms; export 1p in 1 passes
+  manifest error main.tex:3 Missing $ inserted -> exact
+  texyon error main.tex:3 Missing $ inserted
+  texyon error main.tex:4 Missing $ inserted
+
+latex-error-missing-end [pdflatex] expect error -p -> errors 1p, first 164 ms; export 1p in 1 passes
+  manifest error main.tex:5 \begin{itemize} on input line 3 ended by \end{document} -> exact
+  texyon error main.tex:5 \begin{itemize} on input line 3 ended by \end{document}. See the LaTeX manual or LaTeX Companion for explanati
+
+latex-error-missing-package [pdflatex] expect error -p -> errors 1p, first 166 ms; export 1p in 1 passes
+  manifest error main.tex:3 File `unitexnonexistentpkg.sty' not found -> exact
+  texyon error main.tex:3 ! LaTeX Error: File `unitexnonexistentpkg.sty' not found
+  texyon error main.tex:3 Undefined control sequence
+  texyon error main.tex:3 Undefined control sequence
+  texyon error main.tex:3 Undefined control sequence
+
+latex-error-missing-input [pdflatex] expect error -p -> warnings aborted: XeTeX aborted; resident state rewound to rung zero 0p, first 167 ms; export TexyonError: the document did not finish: XeTeX aborted; resident state rewound to rung zero
+  manifest error main.tex:3 File `chapters/does-not-exist.tex' not found -> exact
+  texyon warning main.tex:2 No file main.aux
+  texyon error main.tex:3 ! LaTeX Error: File `chapters/does-not-exist.tex' not found
+  texyon error main.tex:3 Undefined control sequence
+  texyon error main.tex:3 Undefined control sequence
+
+latex-warning-undefined-reference [pdflatex] expect ok 1p -> spotless 1p, first 169 ms; export 1p in 1 passes
+  manifest warning main.tex:3 Reference `sec:does-not-exist' on page 1 undefined -> exact
+  texyon warning main.tex:3 Reference `sec:does-not-exist' on page 1 undefined
+  texyon warning main.tex:4 There were undefined references
+
+latex-error-missing-image [pdflatex] expect error -p -> errors 1p, first 226 ms; export TexyonError: could not write the PDF: Image inclusion failed for "assets/missing.png".
+  manifest error main.tex:4 File `assets/missing.png' not found -> message only
+  texyon warning main.tex:3 No file main.aux
+  texyon warning main.tex:4 File `assets/missing.png' not found
+  texyon error main.tex:4 Unable to load picture or PDF file 'assets/missing.png'
+
+latex-error-included-file [pdflatex] expect error -p -> errors 1p, first 173 ms; export 1p in 1 passes
+  manifest error chapters/broken.tex:3 Undefined control sequence -> exact
+  texyon error chapters/broken.tex:3 Undefined control sequence
+
+latex-error-long-line [pdflatex] expect error -p -> errors 1p, first 171 ms; export 1p in 1 passes
+  manifest error main.tex:4 Undefined control sequence -> exact
+  texyon error main.tex:4 Undefined control sequence
+
+latex-error-unicode-path [pdflatex] expect error -p -> errors 1p, first 165 ms; export 1p in 1 passes
+  manifest error chapters/café notes.tex:3 Undefined control sequence -> exact
+  texyon error chapters/café notes.tex:3 Undefined control sequence

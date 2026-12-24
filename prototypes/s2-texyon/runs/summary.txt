@@ -1,0 +1,271 @@
+
+fpga-raster-chromium:    51 edits, median 5148, p95 9870, worst 10110, over 100 ms 76%, over 300 ms 72.5%; each run 5148/9870/10110
+  delete          12 edits, median 8307, p95 9148, worst 9148, over 100 ms 67%, over 300 ms 66.7%
+  line-add         3 edits, median 4841, p95 4992, worst 4992, over 100 ms 100%, over 300 ms 100.0%
+  line-remove      3 edits, median 4914, p95 4922, worst 4922, over 100 ms 67%, over 300 ms 66.7%
+  preamble         6 edits, median 5006, p95 5610, worst 5610, over 100 ms 100%, over 300 ms 100.0%
+  type            27 edits, median 8907, p95 9990, worst 10110, over 100 ms 74%, over 300 ms 66.7%
+  early           15 edits, median 8667, p95 9508, worst 9508, over 100 ms 100%, over 300 ms 100.0%
+  middle          15 edits, median 9269, p95 10110, worst 10110, over 100 ms 100%, over 300 ms 100.0%
+  late            15 edits, median 91, p95 663, worst 663, over 100 ms 20%, over 300 ms 6.7%
+  first            3 edits, median 4841, p95 5148, worst 5148, over 100 ms 100%, over 300 ms 100.0%
+  the others      42 edits, median 8427, p95 9870, worst 10110, over 100 ms 71%, over 300 ms 66.7%
+  memory MB: start 830, first half 938, second half 898, highest 959; WASM 384 to 463; JS 63
+
+fpga2-raster-chromium:  1665 edits, median 42, p95 253, worst 5486, over 100 ms 8%, over 300 ms 4.5%; each run 34/233/5081 45/533/5486 45/178/5204
+  delete         324 edits, median 36, p95 80, worst 1012, over 100 ms 2%, over 300 ms 1.2%
+  line-add        81 edits, median 46, p95 728, worst 2015, over 100 ms 16%, over 300 ms 11.1%
+  line-remove     81 edits, median 35, p95 80, worst 83, over 100 ms 0%, over 300 ms 0.0%
+  math           378 edits, median 50, p95 181, worst 856, over 100 ms 10%, over 300 ms 1.6%
+  preamble        18 edits, median 2360, p95 5486, worst 5486, over 100 ms 100%, over 300 ms 88.9%
+  shift-add       27 edits, median 49, p95 1369, worst 1839, over 100 ms 22%, over 300 ms 14.8%
+  shift-remove    27 edits, median 51, p95 79, worst 80, over 100 ms 0%, over 300 ms 0.0%
+  type           729 edits, median 39, p95 276, worst 2019, over 100 ms 7%, over 300 ms 4.9%
+  early          549 edits, median 34, p95 93, worst 1039, over 100 ms 4%, over 300 ms 2.9%
+  middle         549 edits, median 38, p95 95, worst 1389, over 100 ms 5%, over 300 ms 2.0%
+  late           549 edits, median 56, p95 501, worst 2019, over 100 ms 12%, over 300 ms 5.8%
+  first           27 edits, median 629, p95 2015, worst 2019, over 100 ms 96%, over 300 ms 77.8%
+  the others    1620 edits, median 41, p95 116, worst 1973, over 100 ms 6%, over 300 ms 2.3%
+  memory MB: start 828, first half 895, second half 886, highest 951; WASM 382 to 457; JS 64
+  memory MB: start 826, first half 888, second half 892, highest 952; WASM 382 to 473; JS 64
+  memory MB: start 826, first half 896, second half 889, highest 941; WASM 382 to 465; JS 64
+
+fpga2-raster-chromium-dpr2:   189 edits, median 50, p95 267, worst 4795, over 100 ms 13%, over 300 ms 4.8%; each run 50/267/4795
+  delete          36 edits, median 39, p95 74, worst 74, over 100 ms 0%, over 300 ms 0.0%
+  line-add         9 edits, median 60, p95 2294, worst 2294, over 100 ms 33%, over 300 ms 22.2%
+  line-remove      9 edits, median 52, p95 94, worst 94, over 100 ms 0%, over 300 ms 0.0%
+  math            42 edits, median 83, p95 186, worst 385, over 100 ms 36%, over 300 ms 4.8%
+  preamble         6 edits, median 2164, p95 4795, worst 4795, over 100 ms 100%, over 300 ms 83.3%
+  shift-add        3 edits, median 36, p95 47, worst 47, over 100 ms 0%, over 300 ms 0.0%
+  shift-remove     3 edits, median 55, p95 67, worst 67, over 100 ms 0%, over 300 ms 0.0%
+  type            81 edits, median 40, p95 73, worst 99, over 100 ms 0%, over 300 ms 0.0%
+  early           61 edits, median 36, p95 60, worst 385, over 100 ms 5%, over 300 ms 3.3%
+  middle          61 edits, median 40, p95 94, worst 2294, over 100 ms 5%, over 300 ms 1.6%
+  late            61 edits, median 71, p95 125, worst 527, over 100 ms 20%, over 300 ms 1.6%
+  first            3 edits, median 527, p95 2294, worst 2294, over 100 ms 100%, over 300 ms 100.0%
+  the others     180 edits, median 48, p95 107, worst 306, over 100 ms 8%, over 300 ms 0.6%
+  memory MB: start 902, first half 1049, second half 1106, highest 1124; WASM 416 to 532; JS 64
+
+fpga2-raster-chromium-live:   189 edits, median 31, p95 208, worst 4526, over 100 ms 10%, over 300 ms 3.2%; each run 31/208/4526
+  delete          36 edits, median 27, p95 67, worst 70, over 100 ms 0%, over 300 ms 0.0%
+  line-add         9 edits, median 37, p95 2202, worst 2202, over 100 ms 33%, over 300 ms 22.2%
+  line-remove      9 edits, median 34, p95 78, worst 78, over 100 ms 0%, over 300 ms 0.0%
+  math            42 edits, median 74, p95 132, worst 299, over 100 ms 19%, over 300 ms 0.0%
+  preamble         6 edits, median 2011, p95 4526, worst 4526, over 100 ms 100%, over 300 ms 66.7%
+  shift-add        3 edits, median 25, p95 28, worst 28, over 100 ms 0%, over 300 ms 0.0%
+  shift-remove     3 edits, median 33, p95 63, worst 63, over 100 ms 0%, over 300 ms 0.0%
+  type            81 edits, median 29, p95 68, worst 101, over 100 ms 1%, over 300 ms 0.0%
+  early           61 edits, median 26, p95 39, worst 299, over 100 ms 3%, over 300 ms 0.0%
+  middle          61 edits, median 30, p95 82, worst 2202, over 100 ms 2%, over 300 ms 1.6%
+  late            61 edits, median 64, p95 111, worst 529, over 100 ms 15%, over 300 ms 1.6%
+  first            3 edits, median 529, p95 2202, worst 2202, over 100 ms 100%, over 300 ms 66.7%
+  the others     180 edits, median 31, p95 99, worst 208, over 100 ms 5%, over 300 ms 0.0%
+  memory MB: start 820, first half 883, second half 898, highest 924; WASM 382 to 461; JS 64
+
+fpga2-raster-chromium-slow:   567 edits, median 208, p95 4690, worst 15560, over 100 ms 67%, over 300 ms 31.7%; each run 158/838/13698 229/5949/15560 228/5051/12095
+  delete         108 edits, median 172, p95 738, worst 4450, over 100 ms 57%, over 300 ms 25.9%
+  line-add        27 edits, median 174, p95 1686, worst 6613, over 100 ms 74%, over 300 ms 25.9%
+  line-remove     27 edits, median 137, p95 291, worst 292, over 100 ms 67%, over 300 ms 0.0%
+  math           126 edits, median 289, p95 5828, worst 6429, over 100 ms 78%, over 300 ms 49.2%
+  preamble        18 edits, median 6330, p95 15560, worst 15560, over 100 ms 100%, over 300 ms 100.0%
+  shift-add        9 edits, median 233, p95 6050, worst 6050, over 100 ms 67%, over 300 ms 22.2%
+  shift-remove     9 edits, median 162, p95 301, worst 301, over 100 ms 78%, over 300 ms 11.1%
+  type           243 edits, median 189, p95 1580, worst 5411, over 100 ms 61%, over 300 ms 25.5%
+  early          183 edits, median 90, p95 317, worst 1429, over 100 ms 45%, over 300 ms 6.6%
+  middle         183 edits, median 179, p95 492, worst 6613, over 100 ms 60%, over 300 ms 25.1%
+  late           183 edits, median 328, p95 4450, worst 5411, over 100 ms 92%, over 300 ms 56.8%
+  first            9 edits, median 1760, p95 6613, worst 6613, over 100 ms 100%, over 300 ms 100.0%
+  the others     540 edits, median 192, p95 859, worst 6429, over 100 ms 65%, over 300 ms 28.3%
+  memory MB: start 807, first half 853, second half 890, highest 909; WASM 382 to 465; JS 63
+  memory MB: start 784, first half 857, second half 914, highest 958; WASM 382 to 464; JS 64
+  memory MB: start 779, first half 831, second half 873, highest 915; WASM 382 to 463; JS 64
+
+fpga2-raster-chromium-tail300:   555 edits, median 48, p95 633, worst 5159, over 100 ms 28%, over 300 ms 8.3%; each run 48/633/5159
+  delete         108 edits, median 31, p95 67, worst 217, over 100 ms 1%, over 300 ms 0.0%
+  line-add        27 edits, median 165, p95 327, worst 466, over 100 ms 85%, over 300 ms 11.1%
+  line-remove     27 edits, median 145, p95 253, worst 262, over 100 ms 100%, over 300 ms 0.0%
+  math           126 edits, median 55, p95 1130, worst 1422, over 100 ms 33%, over 300 ms 14.3%
+  preamble         6 edits, median 2579, p95 5159, worst 5159, over 100 ms 100%, over 300 ms 100.0%
+  shift-add        9 edits, median 237, p95 1469, worst 1469, over 100 ms 89%, over 300 ms 22.2%
+  shift-remove     9 edits, median 158, p95 224, worst 224, over 100 ms 100%, over 300 ms 0.0%
+  type           243 edits, median 32, p95 436, worst 1231, over 100 ms 16%, over 300 ms 7.0%
+  early          183 edits, median 34, p95 227, worst 633, over 100 ms 22%, over 300 ms 3.3%
+  middle         183 edits, median 61, p95 214, worst 719, over 100 ms 23%, over 300 ms 1.1%
+  late           183 edits, median 55, p95 1130, worst 1469, over 100 ms 36%, over 300 ms 17.5%
+  first            9 edits, median 466, p95 1469, worst 1469, over 100 ms 100%, over 300 ms 66.7%
+  the others     540 edits, median 45, p95 436, worst 1422, over 100 ms 26%, over 300 ms 6.3%
+  memory MB: start 829, first half 889, second half 901, highest 951; WASM 382 to 461; JS 65
+
+fpga2-raster-chromium-warm:  1665 edits, median 37, p95 145, worst 5104, over 100 ms 7%, over 300 ms 1.0%; each run 40/187/5104 37/81/4598 38/97/4583
+  delete         324 edits, median 35, p95 71, worst 294, over 100 ms 2%, over 300 ms 0.0%
+  line-add        81 edits, median 40, p95 135, worst 211, over 100 ms 9%, over 300 ms 0.0%
+  line-remove     81 edits, median 37, p95 76, worst 172, over 100 ms 1%, over 300 ms 0.0%
+  math           378 edits, median 49, p95 178, worst 261, over 100 ms 16%, over 300 ms 0.0%
+  preamble        18 edits, median 1935, p95 5104, worst 5104, over 100 ms 100%, over 300 ms 83.3%
+  shift-add       27 edits, median 36, p95 102, worst 103, over 100 ms 7%, over 300 ms 0.0%
+  shift-remove    27 edits, median 45, p95 84, worst 85, over 100 ms 0%, over 300 ms 0.0%
+  type           729 edits, median 35, p95 73, worst 311, over 100 ms 3%, over 300 ms 0.1%
+  early          549 edits, median 32, p95 63, worst 103, over 100 ms 0%, over 300 ms 0.0%
+  middle         549 edits, median 32, p95 92, worst 175, over 100 ms 4%, over 300 ms 0.0%
+  late           549 edits, median 56, p95 191, worst 311, over 100 ms 14%, over 300 ms 0.2%
+  first           27 edits, median 38, p95 103, worst 143, over 100 ms 7%, over 300 ms 0.0%
+  the others    1620 edits, median 37, p95 123, worst 311, over 100 ms 6%, over 300 ms 0.1%
+  warm-up         27 edits, median 641, p95 2129, worst 2593, over 100 ms 100%, over 300 ms 85.2%
+  memory MB: start 820, first half 896, second half 888, highest 945; WASM 382 to 458; JS 64
+  memory MB: start 824, first half 881, second half 892, highest 950; WASM 382 to 464; JS 64
+  memory MB: start 821, first half 894, second half 916, highest 1025; WASM 382 to 466; JS 64
+
+fpga2-raster-chromium-x4:   567 edits, median 60, p95 1037, worst 4727, over 100 ms 18%, over 300 ms 8.5%; each run 38/267/4680 57/1593/4727 68/1399/4317
+  delete         108 edits, median 52, p95 320, worst 796, over 100 ms 11%, over 300 ms 5.6%
+  line-add        27 edits, median 57, p95 518, worst 2158, over 100 ms 26%, over 300 ms 11.1%
+  line-remove     27 edits, median 57, p95 113, worst 119, over 100 ms 11%, over 300 ms 0.0%
+  math           126 edits, median 74, p95 1472, worst 2126, over 100 ms 25%, over 300 ms 6.3%
+  preamble        18 edits, median 2137, p95 4727, worst 4727, over 100 ms 100%, over 300 ms 88.9%
+  shift-add        9 edits, median 99, p95 2176, worst 2176, over 100 ms 44%, over 300 ms 22.2%
+  shift-remove     9 edits, median 63, p95 111, worst 111, over 100 ms 11%, over 300 ms 0.0%
+  type           243 edits, median 53, p95 325, worst 1813, over 100 ms 11%, over 300 ms 5.3%
+  early          183 edits, median 32, p95 65, worst 454, over 100 ms 3%, over 300 ms 1.6%
+  middle         183 edits, median 66, p95 144, worst 2176, over 100 ms 8%, over 300 ms 4.9%
+  late           183 edits, median 75, p95 796, worst 1813, over 100 ms 36%, over 300 ms 10.9%
+  first            9 edits, median 621, p95 2176, worst 2176, over 100 ms 100%, over 300 ms 100.0%
+  the others     540 edits, median 57, p95 155, worst 2075, over 100 ms 14%, over 300 ms 4.3%
+  memory MB: start 828, first half 944, second half 931, highest 985; WASM 382 to 452; JS 63
+  memory MB: start 825, first half 915, second half 902, highest 935; WASM 382 to 456; JS 63
+  memory MB: start 822, first half 893, second half 913, highest 962; WASM 382 to 463; JS 63
+
+fpga2-raster-firefox:   567 edits, median 66, p95 1023, worst 5434, over 100 ms 21%, over 300 ms 8.5%; each run 44/279/5434 60/1959/5386 79/1384/4803
+  delete         108 edits, median 56, p95 201, worst 782, over 100 ms 12%, over 300 ms 3.7%
+  line-add        27 edits, median 75, p95 639, worst 2676, over 100 ms 26%, over 300 ms 11.1%
+  line-remove     27 edits, median 69, p95 123, worst 124, over 100 ms 11%, over 300 ms 0.0%
+  math           126 edits, median 86, p95 1839, worst 2500, over 100 ms 36%, over 300 ms 6.3%
+  preamble        18 edits, median 2424, p95 5434, worst 5434, over 100 ms 100%, over 300 ms 100.0%
+  shift-add        9 edits, median 94, p95 2480, worst 2480, over 100 ms 33%, over 300 ms 22.2%
+  shift-remove     9 edits, median 66, p95 126, worst 126, over 100 ms 11%, over 300 ms 0.0%
+  type           243 edits, median 56, p95 389, worst 1797, over 100 ms 12%, over 300 ms 5.3%
+  early          183 edits, median 36, p95 64, worst 499, over 100 ms 3%, over 300 ms 1.6%
+  middle         183 edits, median 77, p95 183, worst 2676, over 100 ms 11%, over 300 ms 4.9%
+  late           183 edits, median 86, p95 782, worst 1797, over 100 ms 41%, over 300 ms 9.8%
+  first            9 edits, median 673, p95 2676, worst 2676, over 100 ms 100%, over 300 ms 100.0%
+  the others     540 edits, median 59, p95 227, worst 2440, over 100 ms 17%, over 300 ms 3.9%
+
+fpga2-svg-chromium:  1665 edits, median 130, p95 378, worst 6067, over 100 ms 67%, over 300 ms 6.2%; each run 124/228/5387 141/843/6067 129/270/5744
+  delete         324 edits, median 124, p95 196, worst 1158, over 100 ms 66%, over 300 ms 2.5%
+  line-add        81 edits, median 149, p95 773, worst 2013, over 100 ms 88%, over 300 ms 11.1%
+  line-remove     81 edits, median 139, p95 214, worst 266, over 100 ms 85%, over 300 ms 0.0%
+  math           378 edits, median 112, p95 299, worst 1067, over 100 ms 51%, over 300 ms 4.8%
+  preamble        18 edits, median 2504, p95 6067, worst 6067, over 100 ms 100%, over 300 ms 100.0%
+  shift-add       27 edits, median 151, p95 1416, worst 1826, over 100 ms 78%, over 300 ms 18.5%
+  shift-remove    27 edits, median 149, p95 244, worst 270, over 100 ms 81%, over 300 ms 0.0%
+  type           729 edits, median 128, p95 428, worst 2119, over 100 ms 69%, over 300 ms 6.2%
+  early          549 edits, median 132, p95 251, worst 1293, over 100 ms 62%, over 300 ms 4.4%
+  middle         549 edits, median 135, p95 264, worst 1451, over 100 ms 64%, over 300 ms 4.6%
+  late           549 edits, median 125, p95 369, worst 2119, over 100 ms 73%, over 300 ms 6.6%
+  first           27 edits, median 673, p95 2013, worst 2081, over 100 ms 96%, over 300 ms 85.2%
+  the others    1620 edits, median 128, p95 263, worst 2119, over 100 ms 66%, over 300 ms 3.8%
+  memory MB: start 1021, first half 1532, second half 1617, highest 1694; WASM 526 to 569; JS 147
+  memory MB: start 1030, first half 1537, second half 1732, highest 1918; WASM 526 to 583; JS 148
+  memory MB: start 1025, first half 1572, second half 1878, highest 1962; WASM 526 to 591; JS 147
+
+fpga2-svg-chromium-img:   189 edits, median 42, p95 286, worst 5466, over 100 ms 14%, over 300 ms 4.8%; each run 42/286/5466
+  delete          36 edits, median 32, p95 73, worst 74, over 100 ms 0%, over 300 ms 0.0%
+  line-add         9 edits, median 56, p95 2769, worst 2769, over 100 ms 33%, over 300 ms 22.2%
+  line-remove      9 edits, median 35, p95 89, worst 89, over 100 ms 0%, over 300 ms 0.0%
+  math            42 edits, median 87, p95 222, worst 359, over 100 ms 38%, over 300 ms 4.8%
+  preamble         6 edits, median 2283, p95 5466, worst 5466, over 100 ms 100%, over 300 ms 83.3%
+  shift-add        3 edits, median 28, p95 28, worst 28, over 100 ms 0%, over 300 ms 0.0%
+  shift-remove     3 edits, median 37, p95 64, worst 64, over 100 ms 0%, over 300 ms 0.0%
+  type            81 edits, median 34, p95 73, worst 107, over 100 ms 1%, over 300 ms 0.0%
+  early           61 edits, median 28, p95 122, worst 359, over 100 ms 7%, over 300 ms 3.3%
+  middle          61 edits, median 32, p95 87, worst 2769, over 100 ms 2%, over 300 ms 1.6%
+  late            61 edits, median 72, p95 156, worst 575, over 100 ms 25%, over 300 ms 1.6%
+  first            3 edits, median 575, p95 2769, worst 2769, over 100 ms 100%, over 300 ms 100.0%
+  the others     180 edits, median 37, p95 116, worst 342, over 100 ms 9%, over 300 ms 0.6%
+  memory MB: start 1032, first half 1652, second half 2192, highest 2399; WASM 526 to 545; JS 161
+
+hott-raster-chromium:  1665 edits, median 26, p95 114, worst 5454, over 100 ms 5%, over 300 ms 3.8%; each run 29/202/5454 26/327/4659 25/40/4661
+  delete         324 edits, median 25, p95 40, worst 66, over 100 ms 0%, over 300 ms 0.0%
+  line-add        81 edits, median 34, p95 509, worst 1194, over 100 ms 11%, over 300 ms 8.6%
+  line-remove     81 edits, median 28, p95 45, worst 69, over 100 ms 0%, over 300 ms 0.0%
+  math           378 edits, median 24, p95 217, worst 1008, over 100 ms 5%, over 300 ms 4.5%
+  preamble        18 edits, median 2005, p95 5454, worst 5454, over 100 ms 100%, over 300 ms 100.0%
+  shift-add       27 edits, median 33, p95 378, worst 1154, over 100 ms 19%, over 300 ms 14.8%
+  shift-remove    27 edits, median 28, p95 45, worst 48, over 100 ms 0%, over 300 ms 0.0%
+  type           729 edits, median 26, p95 65, worst 960, over 100 ms 5%, over 300 ms 2.3%
+  early          549 edits, median 21, p95 40, worst 1008, over 100 ms 5%, over 300 ms 3.5%
+  middle         549 edits, median 26, p95 64, worst 832, over 100 ms 3%, over 300 ms 1.3%
+  late           549 edits, median 32, p95 62, worst 1194, over 100 ms 5%, over 300 ms 3.5%
+  first           27 edits, median 407, p95 1154, worst 1194, over 100 ms 93%, over 300 ms 70.4%
+  the others    1620 edits, median 26, p95 52, worst 929, over 100 ms 3%, over 300 ms 1.6%
+  memory MB: start 946, first half 1021, second half 1033, highest 1069; WASM 394 to 504; JS 123
+  memory MB: start 948, first half 998, second half 1030, highest 1075; WASM 394 to 496; JS 118
+  memory MB: start 945, first half 1020, second half 1028, highest 1076; WASM 394 to 502; JS 118
+
+hott-raster-chromium-warm:   555 edits, median 26, p95 38, worst 4787, over 100 ms 1%, over 300 ms 1.1%; each run 26/38/4787
+  delete         108 edits, median 25, p95 35, worst 38, over 100 ms 0%, over 300 ms 0.0%
+  line-add        27 edits, median 29, p95 43, worst 43, over 100 ms 0%, over 300 ms 0.0%
+  line-remove     27 edits, median 26, p95 37, worst 39, over 100 ms 0%, over 300 ms 0.0%
+  math           126 edits, median 23, p95 37, worst 50, over 100 ms 0%, over 300 ms 0.0%
+  preamble         6 edits, median 2026, p95 4787, worst 4787, over 100 ms 100%, over 300 ms 100.0%
+  shift-add        9 edits, median 32, p95 72, worst 72, over 100 ms 0%, over 300 ms 0.0%
+  shift-remove     9 edits, median 28, p95 50, worst 50, over 100 ms 0%, over 300 ms 0.0%
+  type           243 edits, median 26, p95 36, worst 44, over 100 ms 0%, over 300 ms 0.0%
+  early          183 edits, median 20, p95 31, worst 37, over 100 ms 0%, over 300 ms 0.0%
+  middle         183 edits, median 24, p95 34, worst 44, over 100 ms 0%, over 300 ms 0.0%
+  late           183 edits, median 31, p95 40, worst 72, over 100 ms 0%, over 300 ms 0.0%
+  first            9 edits, median 27, p95 72, worst 72, over 100 ms 0%, over 300 ms 0.0%
+  the others     540 edits, median 26, p95 37, worst 50, over 100 ms 0%, over 300 ms 0.0%
+  warm-up          9 edits, median 361, p95 937, worst 937, over 100 ms 89%, over 300 ms 66.7%
+  memory MB: start 948, first half 1026, second half 1048, highest 1143; WASM 394 to 500; JS 121
+
+howell-raster-chromium:   933 edits, median 43, p95 10120, worst 19079, over 100 ms 13%, over 300 ms 10.0%; each run 42/10120/19079 53/9300/14778 37/14236/15171
+  delete         180 edits, median 41, p95 9759, worst 17094, over 100 ms 11%, over 300 ms 8.9%
+  line-add        45 edits, median 44, p95 103, worst 19079, over 100 ms 7%, over 300 ms 4.4%
+  line-remove     45 edits, median 40, p95 86, worst 95, over 100 ms 0%, over 300 ms 0.0%
+  math           210 edits, median 43, p95 485, worst 9986, over 100 ms 8%, over 300 ms 5.7%
+  preamble        18 edits, median 10061, p95 16050, worst 16050, over 100 ms 100%, over 300 ms 100.0%
+  shift-add       15 edits, median 52, p95 17773, worst 17773, over 100 ms 27%, over 300 ms 26.7%
+  shift-remove    15 edits, median 43, p95 93, worst 93, over 100 ms 0%, over 300 ms 0.0%
+  type           405 edits, median 42, p95 10721, worst 18116, over 100 ms 15%, over 300 ms 10.1%
+  early          305 edits, median 28, p95 179, worst 846, over 100 ms 6%, over 300 ms 3.6%
+  middle         305 edits, median 75, p95 9759, worst 11831, over 100 ms 14%, over 300 ms 7.5%
+  late           305 edits, median 42, p95 15171, worst 19079, over 100 ms 14%, over 300 ms 13.4%
+  first           15 edits, median 9986, p95 19079, worst 19079, over 100 ms 100%, over 300 ms 86.7%
+  the others     900 edits, median 42, p95 8217, worst 18055, over 100 ms 10%, over 300 ms 6.9%
+  memory MB: start 890, first half 945, second half 986, highest 1034; WASM 423 to 532; JS 71
+  memory MB: start 886, first half 955, second half 954, highest 999; WASM 423 to 509; JS 70
+  memory MB: start 882, first half 909, second half 944, highest 955; WASM 423 to 498; JS 70
+
+howell-raster-chromium-warm:   933 edits, median 36, p95 91, worst 15989, over 100 ms 3%, over 300 ms 1.9%; each run 35/89/15989 51/101/15908 35/84/14791
+  delete         180 edits, median 34, p95 88, worst 101, over 100 ms 1%, over 300 ms 0.0%
+  line-add        45 edits, median 40, p95 97, worst 100, over 100 ms 0%, over 300 ms 0.0%
+  line-remove     45 edits, median 37, p95 84, worst 95, over 100 ms 0%, over 300 ms 0.0%
+  math           210 edits, median 36, p95 81, worst 170, over 100 ms 2%, over 300 ms 0.0%
+  preamble        18 edits, median 9386, p95 15989, worst 15989, over 100 ms 100%, over 300 ms 100.0%
+  shift-add       15 edits, median 40, p95 100, worst 100, over 100 ms 0%, over 300 ms 0.0%
+  shift-remove    15 edits, median 39, p95 94, worst 94, over 100 ms 0%, over 300 ms 0.0%
+  type           405 edits, median 35, p95 87, worst 124, over 100 ms 1%, over 300 ms 0.0%
+  early          305 edits, median 31, p95 42, worst 57, over 100 ms 0%, over 300 ms 0.0%
+  middle         305 edits, median 50, p95 91, worst 170, over 100 ms 1%, over 300 ms 0.0%
+  late           305 edits, median 36, p95 68, worst 113, over 100 ms 1%, over 300 ms 0.0%
+  first           15 edits, median 40, p95 59, worst 59, over 100 ms 0%, over 300 ms 0.0%
+  the others     900 edits, median 36, p95 88, worst 170, over 100 ms 1%, over 300 ms 0.0%
+  warm-up         15 edits, median 9831, p95 17088, worst 17088, over 100 ms 100%, over 300 ms 86.7%
+  memory MB: start 887, first half 937, second half 973, highest 1008; WASM 423 to 525; JS 71
+  memory MB: start 883, first half 947, second half 941, highest 979; WASM 423 to 514; JS 70
+  memory MB: start 887, first half 913, second half 935, highest 955; WASM 423 to 494; JS 70
+
+howell-svg-chromium:   189 edits, median 112, p95 272, worst 16043, over 100 ms 57%, over 300 ms 3.7%; each run 112/272/16043
+  delete          36 edits, median 108, p95 171, worst 178, over 100 ms 58%, over 300 ms 0.0%
+  line-add         9 edits, median 128, p95 10874, worst 10874, over 100 ms 78%, over 300 ms 22.2%
+  line-remove      9 edits, median 131, p95 174, worst 174, over 100 ms 78%, over 300 ms 0.0%
+  math            42 edits, median 91, p95 174, worst 190, over 100 ms 45%, over 300 ms 0.0%
+  preamble         6 edits, median 9296, p95 16043, worst 16043, over 100 ms 100%, over 300 ms 83.3%
+  shift-add        3 edits, median 89, p95 130, worst 130, over 100 ms 33%, over 300 ms 0.0%
+  shift-remove     3 edits, median 21, p95 113, worst 113, over 100 ms 33%, over 300 ms 0.0%
+  type            81 edits, median 119, p95 176, worst 272, over 100 ms 57%, over 300 ms 0.0%
+  early           61 edits, median 81, p95 121, worst 275, over 100 ms 11%, over 300 ms 0.0%
+  middle          61 edits, median 166, p95 190, worst 10874, over 100 ms 79%, over 300 ms 1.6%
+  late            61 edits, median 116, p95 151, worst 8921, over 100 ms 77%, over 300 ms 1.6%
+  first            3 edits, median 8921, p95 10874, worst 10874, over 100 ms 100%, over 300 ms 66.7%
+  the others     180 edits, median 109, p95 174, worst 272, over 100 ms 55%, over 300 ms 0.0%
+  memory MB: start 1427, first half 1473, second half 1575, highest 1923; WASM 640 to 662; JS 189

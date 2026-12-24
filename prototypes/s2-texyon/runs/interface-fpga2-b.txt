@@ -1,0 +1,8 @@
+## fpga2 raster load 3.49 3.3 4.6
+sorting.tex of 58 kB: whole 0.20 ms before sending, 14.00 ms in all; LiveText 0.20 ms before sending, 9.20 ms in all
+sorting.tex of 1058 kB: whole 0.80 ms before sending, 10.30 ms in all; LiveText 0.60 ms before sending, 10.00 ms in all
+sorting.tex of 4058 kB: whole 2.80 ms before sending, 15.50 ms in all; LiveText 2.10 ms before sending, 14.50 ms in all
+export 26017 ms, passes 3, unsettled false, xdvipdfmx 1952 ms, 2815592 bytes, pages 263; steps pass1@0 pass2@7747 pass3@15718 writing@24064; "undefined" warnings 537 -> 0
+export again 9640 ms, passes 1
+memory after export {"wasm":497025024,"js":73640164,"rss":1022996480,"pss":920128512,"private":880349184}
+
