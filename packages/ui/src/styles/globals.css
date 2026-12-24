@@ -52,9 +52,21 @@
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
   --font-sans: "Inter Variable", sans-serif;
+  --color-warning: var(--warning);
+  --color-exact: var(--exact);
+  --color-approximate: var(--approximate);
 }
 
+/*
+ * The colours below the preset's own are ours. contrast.test.ts checks them,
+ * and both greys marked "darker than the preset".
+ *
+ * Cursors have no utility classes: use lib/cursor-colors.ts, which turns a
+ * number into a colour. --cursor-foreground is the text of a name label.
+ */
+
 :root {
+  color-scheme: light;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -66,13 +78,15 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  /* Darker than the preset, which has 4.3:1 on --muted. */
+  --muted-foreground: oklch(0.54 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  /* Darker than the preset, which has 2.6:1 on --background. */
+  --ring: oklch(0.62 0 0);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -86,10 +100,24 @@
   --sidebar-accent: oklch(0.97 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar-ring: oklch(0.62 0 0);
+
+  --warning: oklch(0.52 0.105 75);
+  --exact: oklch(0.5 0.1 165);
+  --approximate: oklch(0.5 0.17 300);
+
+  --cursor-foreground: oklch(1 0 0);
+  --cursor-1: oklch(0.4 0.16 260);
+  --cursor-2: oklch(0.42 0.12 45);
+  --cursor-3: oklch(0.48 0.08 145);
+  --cursor-4: oklch(0.4 0.1 345);
+  --cursor-5: oklch(0.55 0.2 290);
+  --cursor-6: oklch(0.55 0.08 205);
+  --cursor-selection-opacity: 18%;
 }
 
 .dark {
+  color-scheme: dark;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -121,6 +149,19 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+
+  --warning: oklch(0.8 0.14 80);
+  --exact: oklch(0.8 0.12 165);
+  --approximate: oklch(0.76 0.12 300);
+
+  --cursor-foreground: oklch(0.145 0 0);
+  --cursor-1: oklch(0.78 0.1 265);
+  --cursor-2: oklch(0.66 0.16 55);
+  --cursor-3: oklch(0.74 0.12 160);
+  --cursor-4: oklch(0.66 0.14 350);
+  --cursor-5: oklch(0.66 0.16 290);
+  --cursor-6: oklch(0.9 0.08 200);
+  --cursor-selection-opacity: 28%;
 }
 
 @layer base {
@@ -129,5 +170,15 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

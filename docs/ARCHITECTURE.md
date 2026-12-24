@@ -330,8 +330,27 @@ This creates a new `<name>` folder. The parent folder must not contain a `packag
 - **Components:** add them with the shadcn CLI, into `packages/ui`. `app-ui` and `preview` import from there and don't define their own buttons or dialogs.
 - **Tailwind sources:** the generated CSS scans only `apps` and `packages/ui`. Add `@source` lines for `app-ui`, `editor` and `preview`, or their styles will be missing.
 - **Offline:** Inter is installed as a package, so no font is fetched from the internet.
-- **Extra colours:** the preset is almost entirely grey. Add our own CSS variables for collaborator cursors, warnings, and the exact and approximate build labels, each checked in light and dark mode.
+- **Extra colours:** the preset is almost entirely grey. `globals.css` adds colours for six collaborator cursors, warnings, and exact and approximate builds, and nothing else. It also darkens two of the preset's greys in light mode, `--muted-foreground` and `--ring`, which were too faint. A test in `packages/ui` checks them all in both modes: 4.5:1 for text, 3:1 for cursors and the focus ring, and cursors that differ with each kind of colour blindness.
+- **Never colour alone:** a symbol or text always says the same. Exact is `=` and approximate is `≈`.
 - **Editor theme:** Monaco doesn't read these CSS variables. Keep one matching Shiki theme each for light and dark, and switch them together with the app.
+
+### Layout
+
+`EditorFrame` in `packages/app-ui` is the window of an open project. Files are on the left, the editor and the preview share the rest, and problems lie below the editor, so that the preview keeps its full height.
+
+| Window | Files | Editor and preview |
+|---|---|---|
+| From 960 px | Panel | Side by side, or one of them |
+| From 640 px | Slide in over the editor | Side by side, or one of them |
+| Narrower | Slide in over the editor | One at a time |
+
+- **Slots:** every slot has a fixed size and does not scroll. Its content fills it and scrolls by itself. The editor and the viewer stay mounted when panels close and when the window changes size.
+- **Problems:** a closed panel keeps its header, with the number of errors and warnings.
+- **Messages:** a message fills the preview only if there is no page to show. Otherwise it is a bar above the last good preview.
+- **Keyboard:** F6 and Shift+F6 move between the panels, because the editor uses Tab itself. Splitters move with the arrow keys and close a panel with Enter. Delete closes a file tab.
+- **Title bar:** in Electron the top bar can be the title bar. It keeps clear of the window's buttons through the `titlebar-area-*` variables of Window Controls Overlay.
+- **Text:** all text is in `packages/app-ui/src/text.ts`, as one object that a translation can replace.
+- **Sample page:** `/sample.html` of the development server shows the layout and every state with made-up data. The production build does not contain it.
 
 ## Editor setup
 

@@ -13,9 +13,13 @@
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@unitex/compiler-api": "workspace:*",
+    "@unitex/project-model": "workspace:*",
     "@unitex/ui": "workspace:*",
+    "lucide-react": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "react-resizable-panels": "catalog:"
   },
   "devDependencies": {
     "@types/react": "catalog:",

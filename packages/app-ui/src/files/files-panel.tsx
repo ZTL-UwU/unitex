@@ -1,0 +1,54 @@
+import { SheetClose } from "@unitex/ui/components/sheet"
+import { FilePlusIcon, UploadIcon, XIcon } from "lucide-react"
+import type { ComponentProps } from "react"
+
+import { useFrame } from "../frame/frame-context.ts"
+import { PanelHeader } from "../frame/panel-header.tsx"
+import { IconButton } from "../icon-button.tsx"
+import { useText } from "../text.ts"
+import { FileTree } from "./file-tree.tsx"
+
+/** For the `files` slot of `EditorFrame`. */
+export function FilesPanel({
+  onNewFile,
+  onAddFiles,
+  ...tree
+}: ComponentProps<typeof FileTree> & {
+  onNewFile?: () => void
+  onAddFiles?: () => void
+}) {
+  const text = useText()
+  const inSheet = useFrame()?.size !== "wide"
+  return (
+    <div className="flex h-full flex-col">
+      <PanelHeader title={text.files}>
+        {onNewFile && (
+          <IconButton label={text.newFile} onClick={onNewFile}>
+            <FilePlusIcon />
+          </IconButton>
+        )}
+        {onAddFiles && (
+          <IconButton label={text.addFiles} onClick={onAddFiles}>
+            <UploadIcon />
+          </IconButton>
+        )}
+        {inSheet && (
+          <SheetClose
+            render={
+              <IconButton label={text.close}>
+                <XIcon />
+              </IconButton>
+            }
+          />
+        )}
+      </PanelHeader>
+      {tree.files.length > 0 ? (
+        <FileTree {...tree} />
+      ) : (
+        <p className="px-3 py-1 text-sm text-muted-foreground">
+          {text.noFiles}
+        </p>
+      )}
+    </div>
+  )
+}
