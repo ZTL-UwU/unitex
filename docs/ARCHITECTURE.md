@@ -26,10 +26,10 @@ Not in the first version: two-way sync with a project folder, Git integration, a
 | Editor | `modern-monaco` 0.5.0, exact version pinned | Monaco 0.57 with Shiki highlighting and worker setup built in. Chosen over `monaco-editor` and CodeMirror 6. |
 | Collaboration | Yjs 13, Hocuspocus 4 | Mature. Loro's CodeMirror and Monaco bindings are both older than a year. |
 | Monaco binding | Our own | `y-monaco` was last released in July 2024 and has open bugs that affect us. |
-| Typst in the browser | typst.ts | Incremental compilation in WASM. |
+| Typst in the browser | typst.ts, 0.7.0 or 0.8.0-rc4 | Incremental compilation in WASM. Only the release candidate has Typst 0.15.1. A prototype decides between them. |
 | LaTeX in the browser | Texyon | Keeps the document open and redraws only changed pages. |
 | LaTeX on a server | latexmk with pinned TeX Live images | Exact pdfLaTeX, XeLaTeX and LuaLaTeX output. |
-| API | Hono, Zod, Better Auth | |
+| API | Hono 5, Zod, Better Auth | Hono 4 only if Better Auth or Hocuspocus does not support 5. |
 | Data | Postgres through Drizzle | Metadata, Yjs state and the job queue. |
 | Files | Local disk, or S3-compatible storage | Disk keeps small installs simple. |
 
@@ -56,13 +56,38 @@ packages/
 
 ## Project model
 
-Each project is one Yjs document, so every compile sees all files at one consistent point.
+The types and schemas are in `packages/project-model`. Each project is one Yjs document, so every compile sees all files at one consistent point.
 
-- **File tree:** a map from file ID to its full path and either a `Y.Text` or a content hash. Storing full paths means that moving folders at the same time cannot create a loop.
-- **Images and other binary files:** stored outside Yjs under their content hash.
-- **Requirement:** which language, engine and version the project needs.
+```
+meta    schemaVersion   number
+        target          language, engine and version, as one plain object
+        main            file ID of the main file
+files   <file ID>       path, and either text (Y.Text) or blob ({ hash, size })
+```
+
+- **File tree:** a map from file ID to its full path and either a `Y.Text` or a content hash. Storing full paths means that moving folders at the same time cannot create a loop. Empty folders are not stored.
+- **Images and other binary files:** stored outside Yjs under their SHA-256 hash.
+- **Target:** which language, engine and version the project needs. With the main file's path it forms the requirement that compilers get. The document stores the main file by ID, so renaming it does not break the project.
+- **Schema version:** raised when an older app would misread the document. An app does not open a document with a higher version.
+- **Name:** kept in the list of projects and not in the document, so listing projects does not open them.
 - **Comments:** a separate Yjs document. Commenters can write there while the source stays read-only for them.
 - **History:** periodic and named snapshots.
+
+Collaborators can write anything into a Yjs document, so everything read from it is checked first.
+
+### File paths
+
+One function, `parseProjectPath`, checks every path, wherever it comes from. Paths are relative, use `/`, and are converted to Unicode NFC, so that one name has one spelling. The function refuses:
+
+- `.`, `..`, empty names, absolute paths and drive letters
+- control characters, and characters that reverse the direction of text
+- names Windows cannot store, such as `aux.tex`, `a:b` or `notes.`
+- `` ` `` and `$`, because they mean something to a shell, and other tools may put file names into one
+- a leading `-`, which a compiler would read as an option
+- `.git`, because files in it can run commands
+- names over 255 bytes and paths over 512 bytes
+
+Two paths that differ only in upper and lower case clash, because Windows and macOS treat them as one file.
 
 ### Where projects live
 
@@ -73,7 +98,11 @@ Each project is one Yjs document, so every compile sees all files at one consist
 
 The web app always needs an account, because browsers can clear local storage.
 
-The desktop app can hold local projects next to projects from several servers. Each project records which server it belongs to. A self-hosted server may be older than the desktop app, so the two agree on an API version when connecting and show a clear message if they are incompatible.
+The desktop app can hold local projects next to projects from several servers. Each server has its own storage on the device, apart from local projects, so a server cannot read or replace a project from elsewhere, and signing out deletes one storage.
+
+A self-hosted server may be older than the desktop app. `GET /api/version` never changes and says which API versions the server speaks. The two use the newest version both know, as in `/api/v1/…`, and show a clear message if there is none.
+
+Every storage adapter implements the same three interfaces: a list of projects, Yjs updates and saved versions, and files by hash. One shared set of tests, `@unitex/project-model/contract`, checks them all.
 
 ### Project folder on desktop
 
@@ -94,32 +123,61 @@ A plain `compile(files) → pdf` would waste engines that keep a document open a
 ```ts
 interface CompilerDriver {
   id: string; // "texyon", "typst-wasm", "latexmk"
-  probe(): Promise<EngineInfo>; // version and capabilities
+  language: "latex" | "typst";
+  probe(): Promise<EngineInfo>; // version, exact targets, what is missing
   open(project: ProjectSnapshot, options: BuildOptions): Promise<Session>;
 }
 
 interface Session {
   update(changes: FileChange[]): void;
-  compile(request: { revision: number; viewport?: PageRange }): AsyncIterable<CompileEvent>;
-  export(format: "pdf"): Promise<Blob>;
-  sourceToPage?(location: SourceLocation): Promise<PageLocation | null>;
-  pageToSource?(location: PageLocation): Promise<SourceLocation | null>;
+  compile(request: CompileRequest): AsyncIterable<CompileEvent>;
+  export(format: "pdf"): Promise<ExportResult>; // PDF and its diagnostics
   cancel(): void;
   close(): Promise<void>;
+  // Only on sessions that can:
+  sourceToPage?(location: SourceLocation): Promise<PageBox[]>;
+  pageToSource?(location: PageLocation): Promise<SourceLocation | null>;
+  commands?(): Promise<CommandInfo[]>; // for LaTeX completion
+  drawPages?(pages: number[], scale: number): Promise<PageImage[]>; // bitmaps
+}
+
+interface CompileRequest {
+  revision: number;
+  viewport?: PageRange; // finish these pages first
+  scale?: number; // for bitmaps
+  fullPreview?: boolean; // the viewer is empty
 }
 
 type CompileEvent =
+  | { type: "progress"; stage: "queued" | "loading" | "running" }
   | { type: "log"; text: string }
   | { type: "diagnostics"; items: Diagnostic[] }
   | { type: "preview"; revision: number; output: Preview }
-  | { type: "failed"; reason: "crash" | "timeout" | "memory" | "missing"; detail: string }
+  | { type: "failed"; revision: number; reason: "crash" | "timeout" | "memory"; detail: string }
+  | { type: "failed"; revision: number; reason: "missing"; detail: string; missing: MissingItem[] }
+  | { type: "cancelled"; revision: number }
   | { type: "done"; revision: number; ok: boolean };
 
 type Preview =
-  | { kind: "svg-pages" | "bitmap-pages"; changed: Page[]; pageCount: number }
-  | { kind: "typst-vector"; delta: Uint8Array }
-  | { kind: "pdf"; blob: Blob };
+  | { kind: "svg-pages"; full: boolean; complete: boolean; pageCount: number; pages: SvgPage[] }
+  | { kind: "bitmap-pages"; full: boolean; complete: boolean; pageCount: number; pages: BitmapPage[] }
+  | { kind: "typst-vector"; full: boolean; data: Uint8Array }
+  | { kind: "pdf"; data: Uint8Array; synctex?: { data: Uint8Array; root: string } };
 ```
+
+The full types, with their rules, are in `packages/compiler-api`. The main ones:
+
+- **Events:** `done`, `failed` or `cancelled` ends every compile. `done` with `ok: false` means the document has errors. `failed` means the engine could not judge it, and the session must be closed.
+- **Diagnostics:** each list replaces the one before it. A file is either a path in the project or, for a package inside TeX Live, a name that is only for showing. Drivers translate, so no sandbox path gets out.
+- **Previews:** one compile can send several, such as visible pages first. All but PDFs contain only what changed, so the viewer applies every one in order. `complete` says that no more pages follow.
+- **Revision:** the session's owner, the scheduler, counts its updates. `compile` builds the files as they are when it is called, and its events repeat the number. A result with a lower number than the current one is late: it is shown, but not stored or exported.
+- **Units:** lines and columns count from 1 and pages from 0. Places on a page are in big points (1/72 inch) from the top-left corner.
+- **Working folder:** every engine runs in the project's root folder, so `\input` paths mean the same everywhere.
+- **Binary data** is `Uint8Array`. A `Blob` does not cross Electron IPC or a WebSocket.
+
+Texyon's live pages are images without text. To select or search text, the viewer switches to the full PDF from `export`.
+
+`@unitex/compiler-api/fake` is a scripted driver for tests. Every driver passes the same tests, `@unitex/compiler-api/contract`.
 
 A **driver** knows an engine. A **host** knows where it runs. The same interface crosses three transports:
 
@@ -129,6 +187,10 @@ A **driver** knows an engine. A **host** knows where it runs. The same interface
 | Desktop | Electron IPC | latexmk, Tectonic, Typst CLI, custom |
 | Server | WebSocket | latexmk, Typst CLI |
 
+Workers and Electron send the session's calls as messages. A WebSocket frame holds the length of the JSON (4 bytes, big-endian), the JSON, then all binary data in order. Bitmaps stay in the browser.
+
+On the way to a unitex server, only build requests and events cross the WebSocket. The server already has the files, the main file and the engine from the document.
+
 Compilers read project text from Yjs, not from Monaco, because collaborators can edit files that are not open in the editor.
 
 ### Choosing an engine
@@ -137,9 +199,11 @@ The project says what it needs. Each machine decides how to provide it.
 
 ```ts
 type Requirement =
-  | { language: "latex"; engine: "pdflatex" | "xelatex" | "lualatex"; texlive: string; main: string }
-  | { language: "typst"; version: string; main: string };
+  | { language: "latex"; engine: "pdflatex" | "xelatex" | "lualatex"; texlive: string; main: ProjectPath }
+  | { language: "typst"; version: string; main: ProjectPath };
 ```
+
+`probe` lists the targets that a driver builds exactly. A driver that cannot tell its TeX Live release never counts as exact.
 
 | Slot | Order tried |
 |---|---|
@@ -150,7 +214,7 @@ If nothing matches exactly, the app offers what is available and labels the resu
 
 ### Building the right version
 
-A server build request carries the client's Yjs state vector. The server waits until it has those edits, then takes its snapshot. Users always build what they see.
+A server build request carries a Yjs snapshot of the client's document: its state vector and its deletions. The state vector alone is not enough, because deleting text does not change it. The server waits until it has those edits, then takes its own snapshot. Users always build what they see.
 
 Each session has at most one compile running and one waiting, and newer edits replace the waiting one. Engines that start from scratch, such as latexmk, run after a pause in typing or on demand.
 
@@ -175,14 +239,21 @@ Any command-line compiler can be described in a manifest:
 {
   "id": "my-texlive",
   "language": "latex",
-  "probe": ["latexmk", "-version"],
-  "build": ["latexmk", "-norc", "{engineArgs}", "-synctex=1", "-file-line-error",
-            "-interaction=nonstopmode", "-no-shell-escape", "-outdir={out}", "{main}"],
+  "probe": ["pdflatex", "--version"],
+  "version": "TeX Live (\\d{4})",
+  "build": ["latexmk", "-norc", "{engineArgs}", "{shellEscape}", "-synctex=1", "-file-line-error",
+            "-interaction=nonstopmode", "-outdir={out}", "{main}"],
   "engineArgs": { "pdflatex": ["-pdf"], "xelatex": ["-pdfxe"], "lualatex": ["-pdflua"] },
+  "shellEscape": { "off": ["-no-shell-escape"], "on": ["-shell-escape"] },
   "output": "{out}/{jobname}.pdf",
+  "synctex": "{out}/{jobname}.synctex.gz",
   "diagnostics": "latex-log"
 }
 ```
+
+`version` finds the TeX Live year or Typst version in what `probe` prints. The program itself cannot contain a placeholder, so a project cannot choose it.
+
+Manifests are read only from the app's own configuration folder. Their schema has a separate entry point, `@unitex/compiler-api/toolchain`, and everything synced refuses unknown keys, so a manifest cannot travel with a project.
 
 We ship presets for latexmk, Tectonic and the Typst CLI.
 
@@ -263,17 +334,18 @@ The default install is a Docker Compose file with two containers: our server and
 
 - **Compile worker:** an optional third container for LaTeX and Typst CLI builds.
 - **Sign-in:** email and password, plus OIDC.
-- **Texyon packages:** the server fetches and caches them, so browsers never contact Texyon's site. A full mirror is about 1.9 GB.
+- **HTTPS:** needed except on localhost, because browsers offer the hashing we use for files only there.
+- **Packages and fonts:** the server fetches and caches Texyon's files and Typst's packages and fonts, so browsers never contact another site. A full mirror of Texyon's files is about 1.9 GB.
 - **No required cloud services.**
 
-A local desktop project has no server in between, so it downloads missing Texyon packages directly from Texyon's site. The app asks first and offers the full download for offline use.
+A local desktop project has no server in between, so it downloads missing packages directly from Texyon's site or Typst's package registry. The app asks first and offers Texyon's full download for offline use.
 
 ## Security
 
 Project files come from other people, and TeX is a programming language.
 
 - **Commands are never synced.** Custom toolchains live only on the user's machine.
-- **No shell.** Commands are argument lists.
+- **No shell.** Commands are argument lists. File paths cannot contain `` ` `` or `$`.
 - **latexmk runs with `-norc`,** because a project's `.latexmkrc` is executable Perl.
 - **Shell escape is off.** Each person approves it per project, on their own machine.
 - **The server's LaTeX worker** has no internet access and no app secrets, and has time and memory limits. It never gets the Docker socket, which would effectively give it control of the host.
@@ -285,7 +357,7 @@ Our code is MIT. Two planned components are not:
 
 | Component | Licence | Handling |
 |---|---|---|
-| Texyon WASM engine | AGPL 3.0 or later, because it includes MuPDF | Optional engine, downloaded separately |
+| Texyon WASM engine | AGPL 3.0 or later, because it includes MuPDF. The TypeScript in the same npm package is MIT. | Optional engine, downloaded separately |
 | TexLab | GPL 3.0 | Separate process, downloaded or already installed |
 
 Rules for Texyon:
@@ -294,14 +366,14 @@ Rules for Texyon:
 2. It loads on demand in its own worker and is never in the main bundle.
 3. The About page links to the source of the exact version in use. If we patch it, we publish the patches.
 4. A build flag leaves it out. CI tests both builds.
-5. CI fails if GPL or AGPL code appears anywhere outside the approved engine packages.
+5. CI fails if GPL or AGPL code appears anywhere outside the approved engine packages. It checks files and not only package names, because Texyon's npm package has parts under different licences.
 
 This structure is not legal advice. Whether shipping Texyon with the app puts the combination under the AGPL needs a lawyer's answer before a commercial launch or before bundling it in the desktop installer.
 
 ## Build order
 
-1. **Core:** shadcn workspace, project format, compiler API, typst.ts and Texyon in a simple web editor.
-2. **Collaboration:** Monaco binding, accounts, sync and the two-container install.
+1. **Core:** shadcn workspace, project format, Monaco binding, compiler API, typst.ts and Texyon in a simple web editor.
+2. **Collaboration:** accounts, sync and the two-container install.
 3. **Desktop:** local projects, local toolchains and sharing to a server.
 4. **Server LaTeX:** the sandboxed worker. Until then, web users cannot get exact pdfLaTeX or LuaLaTeX builds.
 5. **Later:** comments, version history, two-way folder sync.

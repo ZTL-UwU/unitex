@@ -24,7 +24,9 @@ These are blog tests, not our own. After phase 1, compare how much rework each a
 
 ## Changes to the architecture
 
-Checking the packages and hosts turned up seven points. F2 writes the accepted ones into `ARCHITECTURE.md`.
+Applied: F2 wrote all seven into `ARCHITECTURE.md`, which is the place to read them. The list stays as a record.
+
+Checking the packages and hosts turned up seven points.
 
 1. **The Monaco binding moves from step 2 to step 1.** Step 1 already stores text in `Y.Text`, so its editor needs the binding.
 2. **`Session` needs a `commands()` method.** LaTeX completion in the browser uses Texyon's command list, and the interface has no way to ask for it.

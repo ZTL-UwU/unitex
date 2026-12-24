@@ -6,10 +6,15 @@
   "description": "Project format, file tree and storage interface",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./contract": "./src/contract.ts",
+    "./memory": "./src/memory.ts"
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts",
     "typecheck": "tsc"
+  },
+  "dependencies": {
+    "zod": "catalog:"
   }
 }
