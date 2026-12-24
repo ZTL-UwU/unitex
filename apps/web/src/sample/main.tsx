@@ -54,6 +54,13 @@ function Sample({ name }: { name: string | null }) {
               <a href={`?state=${id}`}>{title}</a>
             </li>
           ))}
+          {["svg", "bitmap", "typst", "pdf"].map((kind) => (
+            <li key={kind}>
+              <a href={`?state=main&preview=${kind}&pages=100`}>
+                100 pages, {kind}
+              </a>
+            </li>
+          ))}
           <li>
             <a href="?state=colours">Colours</a>
           </li>

@@ -371,13 +371,33 @@ Everything is bundled and served by us, because desktop must work offline and se
 - **Themes:** `themes.ts` has one light and one dark theme in the app's greys. A test compares them with `globals.css` and checks the contrast of every text colour. The editor follows the `dark` class of the page.
 - **Font:** JetBrains Mono, served by us. Latin text needs 40 kB, and italics 43 kB more.
 - **Isolation:** only `packages/editor` imports `monaco-editor`. Tests in `packages/monaco-yjs` may too.
-- **Security policy:** the editor works under the policy below, and the end-to-end tests run with it. The rest of the app adds what it needs, such as `connect-src` for the server. Vite must not put fonts into the CSS as `data:` URLs, so each app sets `assetsInlineLimit`.
+- **Security policy:** the editor works under the policy below, and the end-to-end tests run with it. `connect-src 'self'` is there for the [preview viewer](#preview-viewer). The rest of the app adds what it needs, such as WebSockets. Vite must not put fonts into the CSS as `data:` URLs, so each app sets `assetsInlineLimit`.
 
 ```
-default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 ```
 
 Checked on 24 December 2026 with all outside requests blocked, in a production build in Chromium and in a packaged Electron 45 app on Linux with the sandbox on: two editors on one page, the worker, the diff view, both languages, theme switching and typing. The end-to-end tests repeat this for the web app. S1 has the earlier check in Firefox.
+
+## Preview viewer
+
+`packages/preview` shows all four kinds of output. One class places the pages, scrolls, zooms and handles clicks. A small `Source` for each kind applies previews and draws pages.
+
+| Kind | Drawn by | Isolation |
+|---|---|---|
+| SVG | The browser, as the source of an `<img>` | In an `<img>`, browsers run no scripts and load nothing. Styles and ids stay inside. |
+| Bitmap | The engine, through `drawPages` | Pixels only |
+| Typst vector | typst.ts, in a worker of its own | A panic ends the worker. A new one starts with a full preview. |
+| PDF | PDF.js, without its annotation, form and scripting parts | Fonts, character maps and decoders come from our own server. |
+
+- **Using it:** `createPreview` makes a controller, and `PreviewPages`, `PreviewToolbar` and `PreviewNotice` show it. The controller takes every preview in order and owns its data from then on. It calls `onNeedFull` when only a full preview can help. After three failures within 30 seconds it stops and offers to try again.
+- **Steady scroll:** the page that fills most of the view stays where it is when pages above it change. Page numbers don't identify a page, because an added page changes them all. So the viewer compares contents to find where the page went: text for Typst and PDF, markup for SVG, and a small copy of the image for bitmaps.
+- **No flicker:** old pixels stay until the new ones are ready, also when a page has moved.
+- **Memory:** only pages within one screen of the view have a drawing. One drawing has at most 16 million pixels and all of them 64 million (256 MB). Beyond that, Typst and PDF pages get a second drawing of the part in view. Bitmap pages get softer, because `drawPages` only draws whole pages.
+- **Links** lie over the page as our own elements. Only `http`, `https` and `mailto` addresses reach the app, through a callback.
+- **Limits:** only a PDF has text to select, and nothing has a search yet. SVG figures in Typst documents are drawn as images of at most 2,048 pixels a side.
+
+The Typst renderer works under the policy above without `'unsafe-eval'`. Checked on 24 December 2026 in Chromium only.
 
 ## Monaco binding
 

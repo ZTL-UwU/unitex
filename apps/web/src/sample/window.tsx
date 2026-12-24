@@ -7,7 +7,6 @@ import {
   type EngineOption,
   FilesPanel,
   FileTabs,
-  IconButton,
   NoFileOpen,
   PreviewPanel,
   ProblemsPanel,
@@ -15,12 +14,12 @@ import {
   TopBar,
 } from "@unitex/app-ui"
 import type { Diagnostic } from "@unitex/compiler-api"
-import { ZoomInIcon, ZoomOutIcon } from "lucide-react"
+import { PreviewNotice, PreviewPages, PreviewToolbar } from "@unitex/preview"
 import { type CSSProperties, type ReactNode, useState } from "react"
 
 import * as data from "./data.ts"
 import { EditorBox, SampleDiff, useSampleEditor } from "./editor.tsx"
-import { SamplePages } from "./placeholders.tsx"
+import { sampleCompiler } from "./preview.ts"
 import type { SampleState } from "./states.tsx"
 
 const ignore = () => {}
@@ -51,7 +50,8 @@ export function SampleWindow({
   )
   const [choice, setChoice] = useState<string | null>(null)
   const [noticeOpen, setNoticeOpen] = useState(true)
-  const [zoom, setZoom] = useState(100)
+
+  const { preview } = sampleCompiler(state.preview)
 
   const { editor, jumpTo } = useSampleEditor({
     files: open,
@@ -146,33 +146,20 @@ export function SampleWindow({
         problems={<ProblemsPanel problems={problems} onOpen={openProblem} />}
         preview={
           <PreviewPanel
-            notice={noticeOpen && state.notice?.(() => setNoticeOpen(false))}
+            notice={
+              state.notice ? (
+                noticeOpen && state.notice(() => setNoticeOpen(false))
+              ) : (
+                <PreviewNotice preview={preview} onDownload={ignore} />
+              )
+            }
             toolbar={
               !state.previewMessage && (
-                <>
-                  <span className="px-2 text-sm text-muted-foreground tabular-nums">
-                    3 / 12
-                  </span>
-                  <IconButton
-                    label="Zoom out"
-                    onClick={() => setZoom(Math.max(50, zoom - 25))}
-                  >
-                    <ZoomOutIcon />
-                  </IconButton>
-                  <span className="w-11 text-center text-sm text-muted-foreground tabular-nums">
-                    {zoom}%
-                  </span>
-                  <IconButton
-                    label="Zoom in"
-                    onClick={() => setZoom(Math.min(300, zoom + 25))}
-                  >
-                    <ZoomInIcon />
-                  </IconButton>
-                </>
+                <PreviewToolbar preview={preview} onDownload={ignore} />
               )
             }
           >
-            {state.previewMessage ?? <SamplePages zoom={zoom} />}
+            {state.previewMessage ?? <PreviewPages preview={preview} />}
           </PreviewPanel>
         }
       />

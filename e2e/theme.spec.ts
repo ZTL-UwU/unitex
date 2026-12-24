@@ -5,8 +5,8 @@ import { expect, test } from "./sample.ts"
 
 async function findProblems(page: Page) {
   const { violations } = await new AxeBuilder({ page })
-    // Stands for a real page, whose colours are not ours.
-    .exclude('[aria-label="Sample pages"] > div')
+    // Lies invisible over the page that PDF.js draws.
+    .exclude(".preview-text")
     // Splitters lie between the landmarks, and menus open outside of them.
     .disableRules("region")
     .analyze()
@@ -71,6 +71,10 @@ const states = [
   "reconnecting",
   "crowded",
   "typst",
+  "incomplete",
+  "preview-stopped",
+  "main&preview=svg",
+  "main&preview=pdf",
   "diff",
   "colours",
 ]

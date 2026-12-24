@@ -16,6 +16,7 @@
     "@unitex/compiler-api": "workspace:*",
     "@unitex/compiler-texyon": "workspace:*",
     "@unitex/editor": "workspace:*",
+    "@unitex/preview": "workspace:*",
     "@unitex/project-model": "workspace:*",
     "@unitex/ui": "workspace:*",
     "lucide-react": "catalog:",

@@ -1,0 +1,78 @@
+/*
+ * What Tailwind's classes cannot say. The rules for `.preview-text` are the ones
+ * that PDF.js's TextLayer relies on: it sets the variables on each piece of text.
+ */
+.preview-pages {
+  /* The viewer keeps the place itself. */
+  overflow-anchor: none;
+  /* Leaves pinching to the viewer. */
+  touch-action: pan-x pan-y;
+  scrollbar-gutter: stable;
+}
+
+.preview-text {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  color-scheme: only light;
+  forced-color-adjust: none;
+  z-index: 0;
+}
+.preview-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+  user-select: text;
+  z-index: 1;
+}
+.preview-text > span {
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(
+    var(--page-scale) * var(--min-font-size, 1) * var(--font-height, 0px)
+  );
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x))
+    scale(calc(1 / var(--min-font-size, 1)));
+}
+.preview-text ::selection {
+  background: color-mix(in srgb, AccentColor, transparent 60%);
+}
+.preview-text br::selection {
+  background: transparent;
+}
+/*
+ * Lies below the text while the mouse selects, so that the selection does not
+ * jump to the start when the pointer is between two lines.
+ */
+.preview-text-end {
+  position: absolute;
+  inset: 100% 0 0;
+  user-select: none;
+  z-index: 0;
+}
+.preview-selecting .preview-text-end {
+  top: 0;
+}
+
+.preview-mark {
+  animation: preview-mark 1.5s ease-in forwards;
+}
+@keyframes preview-mark {
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+/* Without motion it stays as it is until it goes. */
+@media (prefers-reduced-motion: reduce) {
+  .preview-mark {
+    animation: none;
+  }
+}

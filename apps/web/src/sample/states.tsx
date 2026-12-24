@@ -17,6 +17,7 @@ import type { Diagnostic } from "@unitex/compiler-api"
 import type { ReactNode } from "react"
 
 import * as data from "./data.ts"
+import type { SampleOptions } from "./preview.ts"
 
 const ignore = () => {}
 
@@ -36,6 +37,7 @@ export interface SampleState {
   mainId?: string
   connection?: Connection
   notice?: (close: () => void) => ReactNode
+  preview?: Partial<SampleOptions>
   /** Takes the place of the pages. */
   previewMessage?: ReactNode
   editorMessage?: ReactNode
@@ -162,7 +164,16 @@ export const states = {
     target: data.typstTarget,
     engines: data.typstEngines,
     activeEngine: "typst",
+    preview: { kind: "typst-vector" },
     notice: () => <OldPreview errors={1} />,
+  },
+  incomplete: {
+    title: "Text missing in the preview",
+    preview: { incomplete: true },
+  },
+  "preview-stopped": {
+    title: "Preview stopped working",
+    preview: { kind: "pdf", broken: true },
   },
   diff: { title: "Two versions of a file", diff: true },
   "desktop-title-bar": {

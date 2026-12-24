@@ -13,6 +13,8 @@ export const policy = [
   "font-src 'self'",
   // The lines under errors are data: images.
   "img-src 'self' data:",
+  // The viewer loads the renderer of typst.ts, and PDF.js its fonts.
+  "connect-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'none'",

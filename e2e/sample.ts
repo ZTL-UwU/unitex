@@ -14,7 +14,7 @@ import { policy } from "./policy.ts"
 export type OpenSample = (state: string) => Promise<Page>
 
 export const test = base.extend<
-  { openSample: OpenSample },
+  { openSample: OpenSample; expectedError: RegExp | null },
   { sampleServer: string }
 >({
   sampleServer: [
@@ -49,7 +49,9 @@ export const test = base.extend<
     { scope: "worker" },
   ],
   baseURL: ({ sampleServer }, use) => use(sampleServer),
-  openSample: async ({ page }, use) => {
+  /** Any other error in the console fails the test. */
+  expectedError: [null, { option: true }],
+  openSample: async ({ page, expectedError }, use) => {
     const errors: string[] = []
     page.on("pageerror", (error) => errors.push(error.message))
     page.on("console", (message) => {
@@ -60,7 +62,7 @@ export const test = base.extend<
       await expect(page.getByRole("heading").first()).toBeVisible()
       return page
     })
-    expect(errors).toEqual([])
+    expect(errors.filter((error) => !expectedError?.test(error))).toEqual([])
   },
 })
 
