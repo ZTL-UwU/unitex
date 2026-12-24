@@ -60,6 +60,9 @@ function checkImport(file, specifier, isDynamic) {
   if (owner?.startsWith("packages/") && target.startsWith("apps/")) {
     return "Packages may not import apps."
   }
+  if (target === "packages/workspace" && owner?.startsWith("packages/")) {
+    return "Only apps may import packages/workspace."
+  }
   if (
     target === "packages/compiler-texyon" &&
     // Our own code without imports, for those who serve the engine's scripts.

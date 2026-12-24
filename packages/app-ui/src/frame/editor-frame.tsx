@@ -10,6 +10,7 @@ import {
   type Ref,
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -27,6 +28,28 @@ import { useFrameSize } from "./use-frame-size.ts"
 
 /** Height of the problems panel when closed: its header stays visible. */
 const PROBLEMS_CLOSED = 36
+
+/** How the panels are arranged. The app can keep it for the next window. */
+export interface FrameLayout {
+  view: FrameView
+  filesOpen: boolean
+  /** In pixels. */
+  filesWidth: number
+  /** Of the space that the editor and the preview split, from 0 to 1. */
+  editorShare: number
+  problemsOpen: boolean
+  /** In pixels. Null until it was open. */
+  problemsHeight: number | null
+}
+
+const usualLayout: FrameLayout = {
+  view: "split",
+  filesOpen: true,
+  filesWidth: 232,
+  editorShare: 0.5,
+  problemsOpen: false,
+  problemsHeight: null,
+}
 
 const separator =
   "z-10 transition-colors hover:bg-ring focus-visible:bg-ring focus-visible:ring-2 data-[separator=active]:bg-ring"
@@ -66,14 +89,17 @@ function Region({
  */
 export function EditorFrame({
   topBar,
+  notice,
   files,
   editor,
   problems,
   preview,
-  defaultView = "split",
-  defaultProblemsOpen = false,
+  defaultLayout,
+  onLayoutChange,
 }: {
   topBar: ReactNode
+  /** A bar below it, for what concerns the whole project. */
+  notice?: ReactNode
   files: ReactNode
   /** `FileTabs` with the editor in it. */
   editor: ReactNode
@@ -81,8 +107,10 @@ export function EditorFrame({
   problems: ReactNode
   /** `PreviewPanel` with the viewer in it. */
   preview: ReactNode
-  defaultView?: FrameView
-  defaultProblemsOpen?: boolean
+  /** Where to start. What is left out is as usual. */
+  defaultLayout?: Partial<FrameLayout>
+  /** Someone moved, opened or closed a panel. */
+  onLayoutChange?: (layout: FrameLayout) => void
 }) {
   const text = useText()
   const size = useFrameSize()
@@ -91,18 +119,31 @@ export function EditorFrame({
   const minWidth = size === "narrow" ? 0 : 280
   const regionFocus = useRegionFocus()
 
-  const [filesDocked, setFilesDocked] = useState(true)
+  const [initial] = useState(() => ({ ...usualLayout, ...defaultLayout }))
+  const [filesDocked, setFilesDocked] = useState(initial.filesOpen)
   const [filesInSheet, setFilesInSheet] = useState(false)
-  const [problemsOpen, setProblemsOpen] = useState(defaultProblemsOpen)
-  const [chosenView, setView] = useState(defaultView)
+  const [problemsOpen, setProblemsOpen] = useState(initial.problemsOpen)
+  const [chosenView, setView] = useState(initial.view)
   const view =
     size === "narrow" && chosenView === "split" ? "editor" : chosenView
 
   const columns = useRef<GroupImperativeHandle>(null)
   const filesPanel = useRef<PanelImperativeHandle>(null)
   const problemsPanel = useRef<PanelImperativeHandle>(null)
-  /** The editor's share of the space it splits with the preview. */
-  const editorShare = useRef(0.5)
+  /** The sizes that people chose. The panels forget them when they close. */
+  const sizes = useRef({
+    filesWidth: initial.filesWidth,
+    editorShare: initial.editorShare,
+    problemsHeight: initial.problemsHeight,
+  })
+  const report = () =>
+    onLayoutChange?.({
+      ...sizes.current,
+      view: chosenView,
+      filesOpen: filesDocked,
+      problemsOpen,
+    })
+  const reportChange = useEffectEvent(report)
 
   // The state above decides, and these effects apply it to the panels. Dragging
   // a separator goes the other way, in the onLayoutChanged handlers below.
@@ -115,21 +156,32 @@ export function EditorFrame({
   }, [filesShown])
 
   useEffect(() => {
-    if (problemsOpen) problemsPanel.current?.expand()
-    else problemsPanel.current?.collapse()
+    const panel = problemsPanel.current
+    if (!panel || panel.isCollapsed() !== problemsOpen) return
+    const { problemsHeight } = sizes.current
+    if (!problemsOpen) panel.collapse()
+    else if (problemsHeight) panel.resize(problemsHeight)
+    else panel.expand()
   }, [problemsOpen])
 
   useEffect(() => {
     const group = columns.current
     if (!group) return
     const taken = group.getLayout().files ?? 0
-    const share = { editor: 1, split: editorShare.current, preview: 0 }[view]
+    const { editorShare } = sizes.current
+    const share = { editor: 1, split: editorShare, preview: 0 }[view]
     group.setLayout({
       files: taken,
       editor: (100 - taken) * share,
       preview: (100 - taken) * (1 - share),
     })
   }, [view, filesShown])
+
+  const hasReported = useRef(false)
+  useEffect(() => {
+    if (hasReported.current) reportChange()
+    hasReported.current = true
+  }, [chosenView, filesDocked, problemsOpen])
 
   const onColumnsChanged = (layout: Layout, byUser: boolean) => {
     if (!byUser) return
@@ -139,8 +191,12 @@ export function EditorFrame({
       preview: right = 0,
     } = layout
     if (wide) setFilesDocked(filesSize > 0)
-    if (left > 0 && right > 0) editorShare.current = left / (left + right)
+    if (left > 0 && right > 0) sizes.current.editorShare = left / (left + right)
+    if (wide && filesSize > 0) {
+      sizes.current.filesWidth = filesPanel.current!.getSize().inPixels
+    }
     setView(left === 0 ? "preview" : right === 0 ? "editor" : "split")
+    report()
   }
 
   const toggleFiles = useCallback(() => {
@@ -176,6 +232,7 @@ export function EditorFrame({
         {...regionFocus}
       >
         {topBar}
+        {notice}
         <ResizablePanelGroup
           groupRef={columns as Ref<GroupImperativeHandle>}
           className="min-h-0 flex-1"
@@ -187,7 +244,7 @@ export function EditorFrame({
             id="files"
             panelRef={filesPanel}
             collapsible
-            defaultSize={232}
+            defaultSize={initial.filesWidth}
             minSize={160}
             maxSize="40%"
             groupResizeBehavior="preserve-pixel-size"
@@ -209,8 +266,14 @@ export function EditorFrame({
             <ResizablePanelGroup
               orientation="vertical"
               onLayoutChanged={(_, { isUserInteraction }) => {
-                if (!isUserInteraction) return
-                setProblemsOpen(!problemsPanel.current?.isCollapsed())
+                const panel = problemsPanel.current
+                if (!isUserInteraction || !panel) return
+                const isOpen = !panel.isCollapsed()
+                if (isOpen) {
+                  sizes.current.problemsHeight = panel.getSize().inPixels
+                }
+                setProblemsOpen(isOpen)
+                report()
               }}
             >
               <ResizablePanel id="text" minSize={96}>
@@ -232,7 +295,11 @@ export function EditorFrame({
                 panelRef={problemsPanel}
                 collapsible
                 collapsedSize={PROBLEMS_CLOSED}
-                defaultSize={defaultProblemsOpen ? "28%" : PROBLEMS_CLOSED}
+                defaultSize={
+                  initial.problemsOpen
+                    ? (initial.problemsHeight ?? "28%")
+                    : PROBLEMS_CLOSED
+                }
                 minSize={112}
                 groupResizeBehavior="preserve-pixel-size"
               >

@@ -1,0 +1,126 @@
+import { readFile } from "node:fs/promises"
+
+import type { Download, Locator, Page } from "@playwright/test"
+import { unzipSync, zipSync } from "fflate"
+
+import { expect } from "./server.ts"
+
+/** What people do in the app, by the names that they see. */
+export async function createProject(
+  page: Page,
+  name: string,
+  language: "LaTeX" | "Typst"
+) {
+  await page.goto("/")
+  await page.getByRole("button", { name: "New project" }).click()
+  const dialog = page.getByRole("dialog", { name: "New project" })
+  await dialog.getByRole("textbox", { name: "Name" }).fill(name)
+  await dialog.getByRole("button", { name: language }).click()
+  await dialog.getByRole("button", { name: "Create" }).click()
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible()
+}
+
+/** Which LaTeX engines there are: see `apps/web/src/sample/engines.ts`. */
+export const useEngines = (page: Page, setup: string) =>
+  page.addInitScript(
+    (setup) => localStorage.setItem("sample-engines", setup),
+    setup
+  )
+
+export const editor = (page: Page) => page.locator(".monaco-editor").first()
+/** The text that the editor shows, without what is out of view. */
+export const lines = (page: Page) => editor(page).locator(".view-lines")
+export const tab = (page: Page, name: string | RegExp) =>
+  page.getByRole("tab", { name })
+export const file = (page: Page, name: string | RegExp) =>
+  page.getByRole("tree").getByRole("treeitem", { name })
+/** A page of the preview, from 1. */
+export const sheet = (page: Page, number: number) =>
+  page.getByRole("group", { name: `Page ${number}`, exact: true })
+export const drawing = (page: Page, number = 1) =>
+  sheet(page, number).locator("canvas, img").first()
+export const status = (page: Page, name: string | RegExp) =>
+  page.getByRole("banner").getByRole("button", { name, exact: true })
+
+export async function waitForEditor(page: Page) {
+  await expect(lines(page)).toBeVisible({ timeout: 20_000 })
+}
+
+/** Puts the caret at the end of the first line with this text. */
+export async function goTo(page: Page, text: string) {
+  // Monaco makes only the lines in view, and its search finds all.
+  await editor(page).click()
+  await page.keyboard.press("Control+Home")
+  await page.keyboard.press("Control+F")
+  await editor(page).getByRole("textbox", { name: "Find" }).fill(text)
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("Escape")
+  // Monaco notices a moment later that the search lost the focus. Until then,
+  // Enter would open it again.
+  await page.waitForTimeout(100)
+  await page.keyboard.press("End")
+}
+
+/** Replaces everything in the open file. */
+export async function replaceAll(page: Page, text: string) {
+  await editor(page).click()
+  await page.keyboard.press("Control+A")
+  await page.keyboard.insertText(text)
+}
+
+/** Chooses files, or a folder, when the click asks for them. */
+export async function choose(
+  page: Page,
+  click: () => Promise<void>,
+  files:
+    | string
+    | { name: string; mimeType: string; buffer: Buffer }
+    | {
+        name: string
+        mimeType: string
+        buffer: Buffer
+      }[]
+) {
+  const asked = page.waitForEvent("filechooser")
+  await click()
+  await (await asked).setFiles(files)
+}
+
+export async function download(
+  page: Page,
+  click: () => Promise<void>
+): Promise<{ name: string; content: Buffer }> {
+  const started = page.waitForEvent("download")
+  await click()
+  const file: Download = await started
+  return {
+    name: file.suggestedFilename(),
+    content: await readFile(await file.path()),
+  }
+}
+
+export async function menuItem(page: Page, button: Locator, item: string) {
+  await button.click()
+  await page.getByRole("menuitem", { name: item }).click()
+}
+
+export const zipOf = (files: Record<string, string | Uint8Array>) =>
+  Buffer.from(
+    zipSync(
+      Object.fromEntries(
+        Object.entries(files).map(([path, content]) => [
+          path,
+          typeof content === "string"
+            ? new TextEncoder().encode(content)
+            : content,
+        ])
+      )
+    )
+  )
+export const unzip = (zip: Uint8Array) => unzipSync(zip)
+
+/** A small red square. */
+export const png = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGM4ISeHFTEMLQkAkL9BAbKfPiIAAAAASUVORK5CYII=",
+  "base64"
+)

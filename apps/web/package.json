@@ -12,6 +12,7 @@
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@tanstack/react-router": "catalog:",
     "@unitex/app-ui": "workspace:*",
     "@unitex/compiler-api": "workspace:*",
     "@unitex/compiler-texyon": "workspace:*",
@@ -20,6 +21,7 @@
     "@unitex/preview": "workspace:*",
     "@unitex/project-model": "workspace:*",
     "@unitex/ui": "workspace:*",
+    "@unitex/workspace": "workspace:*",
     "lucide-react": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"

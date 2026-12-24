@@ -4,15 +4,31 @@ import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
 import { licenceManifest } from "../../tooling/licence-manifest.ts"
+import packageJson from "./package.json" with { type: "json" }
+import { engineFiles } from "./vite/engine-files.ts"
+import { notices } from "./vite/notices.ts"
+import { policies } from "./vite/policies.ts"
 import { texyonEnabled } from "./vite/texyon.ts"
 
+const hasTexyon = texyonEnabled()
+const { inApp, inWorkers } = notices({ hasTexyon })
 const manifest = licenceManifest()
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss(), manifest.app],
-  worker: { plugins: () => [manifest.worker()] },
-  define: { __TEXYON__: texyonEnabled() },
+  plugins: [
+    react(),
+    tailwindcss(),
+    policies(),
+    engineFiles(),
+    inApp,
+    manifest.app,
+  ],
+  worker: { plugins: () => [inWorkers(), manifest.worker()] },
+  define: {
+    __APP_VERSION__: JSON.stringify(packageJson.version),
+    __TEXYON__: hasTexyon,
+  },
   build: {
     // Vite would put small fonts into the CSS as data: URLs, which the content
     // security policy refuses.

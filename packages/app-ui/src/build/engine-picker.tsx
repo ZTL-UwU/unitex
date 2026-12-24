@@ -4,12 +4,14 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@unitex/ui/components/dropdown-menu"
-import { ChevronDownIcon } from "lucide-react"
+import { ChevronDownIcon, CircleSlashIcon } from "lucide-react"
 
 import { type Text, useText } from "../text.ts"
 import { type Match, MatchLabel } from "./match-label.tsx"
@@ -43,6 +45,7 @@ export function EnginePicker({
   choice,
   target,
   onChoose,
+  onSettings,
 }: {
   engines: readonly EngineOption[]
   /** The engine in use. Null if none can build the project. */
@@ -52,6 +55,8 @@ export function EnginePicker({
   /** What the project needs, such as "pdfLaTeX, TeX Live 2026". */
   target: string
   onChoose: (id: string | null) => void
+  /** Opens what the project needs, which is the same for everyone. */
+  onSettings?: () => void
 }) {
   const text = useText()
   const active = engines.find((engine) => engine.id === activeId)
@@ -69,7 +74,11 @@ export function EnginePicker({
       >
         <span className="sr-only">{text.engine}</span>
         <span className="max-sm:sr-only">{name}</span>
-        {active && <MatchLabel match={active.match} />}
+        {active ? (
+          <MatchLabel match={active.match} />
+        ) : (
+          <CircleSlashIcon className="sm:hidden" />
+        )}
         <ChevronDownIcon className="text-muted-foreground max-sm:hidden" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80 max-w-[92vw]">
@@ -105,6 +114,14 @@ export function EnginePicker({
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
+        {onSettings && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={onSettings}>
+              {text.projectSettings}
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

@@ -19,6 +19,87 @@ export function NothingToPreview() {
   return <Message title={useText().nothingToPreview} />
 }
 
+/** Nothing can be built before someone chooses. */
+export function CannotBuild({
+  reason,
+  onChoose,
+}: {
+  reason: "main" | "target"
+  onChoose: () => void
+}) {
+  const text = useText()
+  const isMain = reason === "main"
+  return (
+    <Message
+      title={isMain ? text.noMain : text.noTarget}
+      detail={isMain ? text.noMainDetail : text.noTargetDetail}
+      actions={
+        <Button size="sm" onClick={onChoose}>
+          {isMain ? text.chooseMain : text.chooseCompiler}
+        </Button>
+      }
+    />
+  )
+}
+
+/** No engine here builds the language, or the chosen one cannot. */
+export function NoEngine({
+  language,
+  onAutomatic,
+  onRetry,
+}: {
+  /** Such as "LaTeX". */
+  language: string
+  /** Given if this person chose an engine that is not there now. */
+  onAutomatic?: () => void
+  /** Given if there is an engine that did not start. */
+  onRetry?: () => void
+}) {
+  const text = useText()
+  return (
+    <Message
+      title={onAutomatic ? text.chosenEngineGone : text.noEngineFor(language)}
+      detail={
+        onAutomatic ? text.chosenEngineGoneDetail : text.noEngineForDetail
+      }
+      actions={
+        (onAutomatic || onRetry) && (
+          <>
+            {onAutomatic && (
+              <Button size="sm" onClick={onAutomatic}>
+                {text.letAppChoose}
+              </Button>
+            )}
+            {onRetry && (
+              <Button size="sm" variant="outline" onClick={onRetry}>
+                {text.tryAgain}
+              </Button>
+            )}
+          </>
+        )
+      }
+    />
+  )
+}
+
+/** The first build ended with errors, so there is no page to keep. */
+export function NoPreviewYet({ errors }: { errors: number }) {
+  const text = useText()
+  const frame = useFrame()
+  return (
+    <Message
+      title={text.noPreviewYet(errors)}
+      actions={
+        frame && (
+          <Button size="sm" variant="outline" onClick={frame.showProblems}>
+            {text.showProblems}
+          </Button>
+        )
+      }
+    />
+  )
+}
+
 /** An empty page, until the first real one comes. */
 export function FirstPreview({
   stage,
@@ -111,6 +192,7 @@ function OfferedEngine({ engine }: { engine: EngineOption }) {
 export function EngineFailed({
   engine,
   reason,
+  offline = false,
   other,
   onUseOther,
   onRetry,
@@ -118,6 +200,8 @@ export function EngineFailed({
 }: {
   engine: string
   reason: Exclude<FailureReason, "missing">
+  /** It probably failed because its files could not be downloaded. */
+  offline?: boolean
   /** The next engine that could build the project. */
   other?: EngineOption
   onUseOther?: (id: string) => void
@@ -129,8 +213,10 @@ export function EngineFailed({
     <Message
       layout={layout}
       icon={<CircleXIcon className="text-destructive!" />}
-      title={text.engineFailed(engine, reason)}
-      detail={text.engineFailedDetail}
+      title={
+        offline ? text.engineOffline(engine) : text.engineFailed(engine, reason)
+      }
+      detail={offline ? text.engineOfflineDetail : text.engineFailedDetail}
       actions={
         <EngineActions
           other={other}

@@ -1,0 +1,12 @@
+/**
+ * What the shells share behind the screens. This part is for the list of
+ * projects and stays small. `@unitex/workspace/window` is the window of an open
+ * project, with the editor, the compilers and the preview.
+ */
+export type { AvailableEngine } from "./compile-session.ts"
+export { fileNameOf, pickFiles, saveFile } from "./device-files.ts"
+export { forgetProjectState } from "./device-state.ts"
+export type { SaveProblem } from "./document-session.ts"
+export { lazyDriver } from "./lazy-driver.ts"
+export * from "./projects.ts"
+export type { Language } from "./templates.ts"

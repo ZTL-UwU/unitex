@@ -1,0 +1,55 @@
+import {
+  isTexyonWorker,
+  texyonWorkerPolicy,
+} from "@unitex/compiler-texyon/policy"
+import { isTypstWorker, typstWorkerPolicy } from "@unitex/compiler-typst/policy"
+import { pagePolicy } from "@unitex/workspace/policy"
+import type { Connect, Plugin } from "vite"
+
+/** Vite's own client and React's need scripts in the page while developing. */
+const devPagePolicy = pagePolicy.replace(
+  "script-src 'self'",
+  "script-src 'self' 'unsafe-inline'"
+)
+/** There, a worker is many files, which Vite serves one by one. */
+const devWorkerPolicy = (scripts: string) =>
+  `default-src 'none'; script-src 'self' ${scripts}; worker-src 'self'; connect-src 'self'`
+
+const devPolicy = (path: string) =>
+  path.endsWith("/typst-worker.ts")
+    ? devWorkerPolicy("'unsafe-eval' 'wasm-unsafe-eval'")
+    : /\/texyon-(?:worker|engine)\.ts$/.test(path)
+      ? devWorkerPolicy("'wasm-unsafe-eval'")
+      : devPagePolicy
+
+const policy = (path: string, origin: string) =>
+  isTypstWorker(path)
+    ? typstWorkerPolicy
+    : isTexyonWorker(path)
+      ? texyonWorkerPolicy([`${origin}/assets/`, `${origin}/texlive-packages/`])
+      : pagePolicy
+
+/**
+ * Sends the content security policies, so that what they forbid already fails
+ * here. The servers that users get send their own.
+ */
+export function policies(): Plugin {
+  const send =
+    (
+      policyOf: (path: string, origin: string) => string
+    ): Connect.NextHandleFunction =>
+    (request, response, next) => {
+      const { pathname, origin } = new URL(
+        request.url ?? "/",
+        `http://${request.headers.host}`
+      )
+      response.setHeader("content-security-policy", policyOf(pathname, origin))
+      next()
+    }
+  return {
+    name: "unitex:policies",
+    configureServer: ({ middlewares }) => void middlewares.use(send(devPolicy)),
+    configurePreviewServer: ({ middlewares }) =>
+      void middlewares.use(send(policy)),
+  }
+}

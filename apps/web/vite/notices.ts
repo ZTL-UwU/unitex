@@ -1,0 +1,139 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { join, relative, resolve, sep } from "node:path"
+import type { Plugin } from "vite"
+
+const FILE = "third-party-notices.txt"
+const packages = resolve(import.meta.dirname, "../../../packages")
+
+/** What isn't an npm package, or doesn't carry its licence in one. */
+const writtenLists = [
+  join(import.meta.dirname, "../licenses/typst-crates.txt"),
+  join(packages, "compiler-typst/fonts/LICENSES.txt"),
+  join(packages, "editor/THIRD_PARTY_NOTICES.txt"),
+  join(packages, "preview/fonts/LICENSES.txt"),
+]
+/** Of the optional engine. It has the link to its source, which the AGPL asks for. */
+const texyonList = join(packages, "compiler-texyon/THIRD_PARTY_NOTICES.txt")
+
+/**
+ * Typst's crates are in `typst-crates.txt`, and the few grammars that the editor
+ * uses, of the hundreds in the package, in the editor's list.
+ */
+const listedElsewhere = /^(?:@myriaddreamin\/typst-ts-.*|tm-grammars)$/
+
+/** Used by the style sheet, whose imports Tailwind resolves by itself. */
+const inStyles = [
+  "tailwindcss",
+  "tw-animate-css",
+  "shadcn",
+  "@fontsource-variable/inter",
+].map((name) => join(packages, "ui/node_modules", name))
+
+/** The folder of the npm package that a module belongs to. */
+export function packageFolder(module: string): string | null {
+  return (
+    /^\0?(.*\/node_modules\/(?:@[^/]+\/)?[^/@?]+)\//.exec(
+      module.split(sep).join("/")
+    )?.[1] ?? null
+  )
+}
+
+function licenceFiles(folder: string): string[] {
+  return (
+    readdirSync(folder, { withFileTypes: true, recursive: true })
+      .filter((entry) => entry.isFile())
+      .filter(({ name }) =>
+        /^(?:licen[cs]e|copying|notice|third-?party-?notices)/i.test(name)
+      )
+      .filter(({ name }) => !/\.(?:[cm]?[jt]sx?|json|map)$/i.test(name))
+      // Of fonts in PDF.js that we replace: see packages/preview/fonts.
+      .filter(({ name }) => name !== "LICENSE_LIBERATION")
+      .map(({ parentPath, name }) => join(parentPath, name))
+      .filter((path) => !relative(folder, path).includes("node_modules"))
+      .sort()
+  )
+}
+
+/** The licence texts of the packages in these folders, as one text. */
+export function noticesOf(
+  folders: Iterable<string>,
+  { hasTexyon }: { hasTexyon: boolean }
+): string {
+  const sections = new Map<string, string>()
+  const without: string[] = []
+  for (const folder of folders) {
+    const { name, version, homepage } = JSON.parse(
+      readFileSync(join(folder, "package.json"), "utf8")
+    ) as { name: string; version: string; homepage?: string }
+    if (listedElsewhere.test(name)) continue
+    const files = licenceFiles(folder)
+    if (files.length === 0) without.push(`${name} ${version}`)
+    const title = `${name} ${version}${homepage ? ` (${homepage})` : ""}`
+    const texts = files.map((file) => readFileSync(file, "utf8").trim())
+    sections.set(title, [title, ...texts].join("\n\n"))
+  }
+  if (without.length > 0) {
+    throw new Error(
+      `The app contains packages without a licence text: ${without.join(", ")}. ` +
+        "Add the text to the lists in apps/web/vite/notices.ts."
+    )
+  }
+  const line = `\n\n${"=".repeat(80)}\n\n`
+  return [
+    "unitex contains the following software and fonts.",
+    ...[...sections].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, s]) => s),
+    ...[...writtenLists, ...(hasTexyon ? [texyonList] : [])].map((file) =>
+      readFileSync(file, "utf8").trim()
+    ),
+  ]
+    .join(line)
+    .replace(/\r\n?/g, "\n")
+    .concat("\n")
+}
+
+/**
+ * Writes the licences of everything the build contains into one file for the
+ * About dialog. Workers are builds of their own, so they need `inWorkers`.
+ */
+export function notices(options: { hasTexyon: boolean }): {
+  inApp: Plugin
+  inWorkers: () => Plugin
+} {
+  const folders = new Set<string>()
+  const collect = (modules: Iterable<string>) => {
+    for (const module of modules) {
+      const folder = packageFolder(module)
+      if (folder && existsSync(join(folder, "package.json"))) {
+        folders.add(folder)
+      }
+    }
+  }
+  return {
+    inWorkers: () => ({
+      name: "unitex:notices-in-workers",
+      generateBundle() {
+        collect(this.getModuleIds())
+      },
+    }),
+    inApp: {
+      name: "unitex:notices",
+      configureServer({ middlewares }) {
+        middlewares.use(`/${FILE}`, (_, response) => {
+          response.setHeader("content-type", "text/plain; charset=utf-8")
+          response.end("The list is written when the app is built.\n")
+        })
+      },
+      generateBundle: {
+        order: "post",
+        handler() {
+          collect(this.getModuleIds())
+          this.emitFile({
+            type: "asset",
+            fileName: FILE,
+            source: noticesOf([...folders, ...inStyles], options),
+          })
+        },
+      },
+    },
+  }
+}

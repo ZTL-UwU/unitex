@@ -1,0 +1,232 @@
+import {
+  openStoredProject,
+  parseProjectPath,
+  type ImportedFile,
+  type ProjectId,
+  type ProjectStorage,
+} from "@unitex/project-model"
+import { zipSync } from "fflate"
+import { expect, test } from "vitest"
+
+import { addFilesTo } from "../src/add-files.ts"
+import { fileNameOf } from "../src/device-files.ts"
+import { guessMain } from "../src/guess-main.ts"
+import { openIndexedDbStorage } from "../src/indexeddb.ts"
+import { holdOpen } from "../src/project-lock.ts"
+import {
+  cleanName,
+  createFromTemplate,
+  deleteProject,
+  deleteUnusedFiles,
+  exportStoredProject,
+  importProject,
+} from "../src/projects.ts"
+import { newProject } from "../src/templates.ts"
+import { unpackZip } from "../src/zip.ts"
+
+const newStorage = () => openIndexedDbStorage(`projects-${crypto.randomUUID()}`)
+const encode = (text: string) => new TextEncoder().encode(text)
+const picture = new Uint8Array([137, 80, 78, 71, 0, 255])
+const zipFile = (name: string, files: Record<string, string | Uint8Array>) =>
+  new File(
+    [
+      zipSync(
+        Object.fromEntries(
+          Object.entries(files).map(([path, content]) => [
+            path,
+            typeof content === "string" ? encode(content) : content,
+          ])
+        )
+      ),
+    ],
+    name
+  )
+async function openIn(storage: ProjectStorage, id: ProjectId) {
+  const opened = openStoredProject((await storage.documents.load(id)).updates)
+  return opened.ok ? opened.project : expect.fail("It does not open")
+}
+
+const files = (texts: Record<string, string>): ImportedFile[] =>
+  Object.entries(texts).map(([path, text]) => {
+    const parsed = parseProjectPath(path)
+    if (!parsed.ok) throw new Error(path)
+    return { path: parsed.path, kind: "text", text }
+  })
+
+test.each([
+  ["the only document", { "notes.md": "", "paper.tex": "x" }, "paper.tex"],
+  [
+    "the file with a class, not its chapters",
+    { "a.tex": "A", "z.tex": "\\documentclass{article}\\begin{document}" },
+    "z.tex",
+  ],
+  [
+    "not a class that is commented out",
+    { "a.tex": "% \\documentclass{x}", "b.tex": "\\documentclass{x}" },
+    "b.tex",
+  ],
+  [
+    "the outer of two, and main before others",
+    {
+      "examples/main.tex": "\\documentclass{x}\n\\begin{document}",
+      "main.tex": "\\documentclass{x}\n\\begin{document}",
+      "slides.tex": "\\documentclass{x}\n\\begin{document}",
+    },
+    "main.tex",
+  ],
+  [
+    "the parent of subfiles",
+    {
+      "one.tex": "\\documentclass[book]{subfiles}\n\\begin{document}",
+      "book.tex": "\\documentclass{book}\n\\begin{document}",
+    },
+    "book.tex",
+  ],
+  ["main.typ", { "a.typ": "", "main.typ": "" }, "main.typ"],
+])("builds %s", (_, texts, main) => {
+  expect(guessMain(files(texts as Record<string, string>))?.main).toBe(main)
+})
+
+test.each([
+  ["\\documentclass{article}", "pdflatex"],
+  ["% !TeX program = LuaLaTeX\n\\documentclass{article}", "lualatex"],
+  ["%!TEX TS-program = xelatex\n\\documentclass{article}", "xelatex"],
+  ["\\documentclass{article}\n\\usepackage{amsmath, fontspec}", "xelatex"],
+  ["\\documentclass{ctexart}", "xelatex"],
+  ["\\documentclass{article}\n\\usepackage{luacode}", "lualatex"],
+  ["\\documentclass{article}\n% \\usepackage{fontspec}", "pdflatex"],
+])("reads from the document what it needs: %s", (text, engine) => {
+  expect(guessMain(files({ "main.tex": text }))?.target).toMatchObject({
+    language: "latex",
+    engine,
+  })
+})
+
+test("writes a title that cannot break the template", () => {
+  const text = (language: "latex" | "typst") => {
+    const [main] = newProject('5% & "x" \\ {#1}_$', language).files
+    return main && "text" in main ? main.text : ""
+  }
+  expect(text("latex")).toContain(
+    '\\title{5\\% \\& "x" \\textbackslash{} \\{\\#1\\}\\_\\$}'
+  )
+  expect(text("typst")).toContain('#let title = "5% & \\"x\\" \\\\ {#1}_$"')
+})
+
+test("takes names as the storage and file systems want them", () => {
+  expect(cleanName("  ")).toBe("Untitled")
+  expect(cleanName(`${"a".repeat(199)}😀`)).toHaveLength(199)
+  expect(fileNameOf("a/b: c.")).toBe("a-b- c")
+  expect(fileNameOf("...")).toBe("project")
+})
+
+test("imports an archive and exports the same", async () => {
+  const storage = newStorage()
+  const content = { "main.typ": "Hi\n", "img/a.png": picture }
+  const outcome = await importProject(storage, {
+    kind: "zip",
+    file: zipFile("My paper (2).zip", content),
+  })
+  if (!outcome.ok) return expect.fail(outcome.problem)
+  expect(outcome.name).toBe("My paper")
+  const exported = await exportStoredProject(outcome.id, storage)
+  expect(exported?.problems).toEqual([])
+  const again = await unpackZip(exported!.zip)
+  expect(again).toMatchObject({
+    ok: true,
+    files: expect.arrayContaining([
+      { path: "main.typ", kind: "text", text: "Hi\n" },
+      { path: "img/a.png", kind: "binary", bytes: picture },
+    ]),
+  })
+})
+
+test("leaves the outer folder if a name would not be allowed without it", async () => {
+  const storage = newStorage()
+  const pathsOf = async (inner: string) => {
+    const outcome = await importProject(storage, {
+      kind: "zip",
+      file: zipFile("paper.zip", {
+        "paper/main.typ": "",
+        [`paper/${inner}`]: "",
+      }),
+    })
+    if (!outcome.ok) return outcome.problem
+    const { files } = (await openIn(storage, outcome.id)).view
+    return files.map(({ path }) => path)
+  }
+  expect(await pathsOf("b.typ")).toEqual(["b.typ", "main.typ"])
+  expect(await pathsOf("-b.typ")).toEqual(["paper/-b.typ", "paper/main.typ"])
+})
+
+test("deletes a project only while no window has it open", async () => {
+  const storage = newStorage()
+  const id = await createFromTemplate(storage, "X", "typst")
+  const release = await holdOpen(id)
+  expect(await deleteProject(storage, id)).toBe(false)
+  expect(await storage.projects.get(id)).not.toBeNull()
+  release()
+  await expect.poll(() => deleteProject(storage, id)).toBe(true)
+  expect(await storage.projects.list()).toEqual([])
+  expect((await storage.documents.load(id)).updates).toEqual([])
+})
+
+test("deletes only files that nothing needs", async () => {
+  const storage = newStorage()
+  const outcome = await importProject(storage, {
+    kind: "zip",
+    file: zipFile("a.zip", { "main.typ": "", "a.png": picture }),
+  })
+  if (!outcome.ok) return expect.fail(outcome.problem)
+  const unused = await storage.blobs.put(new Uint8Array([0, 1, 2]))
+  const left = async () => {
+    const hashes: string[] = []
+    for await (const { hash } of storage.blobs.list()) hashes.push(hash)
+    return hashes
+  }
+  const tomorrow = Date.now() + 24 * 60 * 60 * 1000
+  await deleteUnusedFiles(storage)
+  expect(await left()).toHaveLength(2)
+  await deleteUnusedFiles(storage, tomorrow)
+  expect(await left()).toHaveLength(1)
+  expect(await left()).not.toContain(unused)
+
+  // A project that cannot be read may need anything.
+  await storage.blobs.put(new Uint8Array([0, 1, 2]))
+  await storage.documents.append(outcome.id, new Uint8Array([9, 9]))
+  await deleteUnusedFiles(storage, tomorrow)
+  expect(await left()).toHaveLength(2)
+})
+
+test("adds files, and replaces only what it may", async () => {
+  const storage = newStorage()
+  const id = await createFromTemplate(storage, "X", "typst")
+  const project = await openIn(storage, id)
+  const target = { project, blobs: storage.blobs }
+  const main = project.view.main!.id
+  const add = (
+    names: Record<string, string | Uint8Array<ArrayBuffer>>,
+    may: boolean
+  ) => {
+    const asked: string[] = []
+    const files = Object.entries(names).map(
+      ([name, content]) => new File([content], name)
+    )
+    return addFilesTo(target, "", files, async (paths) => {
+      asked.push(...paths)
+      return may
+    }).then((result) => ({ ok: result.ok, asked }))
+  }
+  expect(await add({ "a.txt": "a", "MAIN.typ": "new" }, false)).toEqual({
+    ok: true,
+    asked: ["main.typ"],
+  })
+  expect(project.textOf(main)).toContain("Introduction")
+  expect(project.fileAt("a.txt")).not.toBeNull()
+
+  await add({ "main.typ": "new" }, true)
+  expect(project.textOf(main)).toBe("new")
+  // Another kind of file takes its place, also as the main one.
+  await add({ "main.typ": picture }, true)
+  expect(project.view.main).toMatchObject({ kind: "binary", path: "main.typ" })
+})

@@ -1,0 +1,251 @@
+import {
+  createProject,
+  exportFiles,
+  importFiles,
+  openStoredProject,
+  parseProjectPath,
+  storeImported,
+  type BlobProblem,
+  type Bytes,
+  type ContentHash,
+  type ImportResult,
+  type KeptAsBinary,
+  type NewProject,
+  type Project,
+  type ProjectId,
+  type ProjectPath,
+  type ProjectStorage,
+  type RawFile,
+  type SkippedFile,
+} from "@unitex/project-model"
+import * as Y from "yjs"
+
+import { guessMain } from "./guess-main.ts"
+import { whileClosed } from "./project-lock.ts"
+import { newProject, type Language } from "./templates.ts"
+import { packZip, unpackZip } from "./zip.ts"
+
+/** Tells other windows, and lists in this one, that the projects changed. */
+const listChanged = () => {
+  const channel = new BroadcastChannel("unitex-projects")
+  channel.postMessage(null)
+  channel.close()
+}
+
+export function onProjectsChanged(listener: () => void): () => void {
+  const channel = new BroadcastChannel("unitex-projects")
+  channel.onmessage = listener
+  return () => channel.close()
+}
+
+export async function createFromTemplate(
+  storage: ProjectStorage,
+  name: string,
+  language: Language
+): Promise<ProjectId> {
+  return store(storage, name, newProject(name, language))
+}
+
+/** The document first: a list entry without one could not be opened. */
+async function store(
+  { projects, documents }: ProjectStorage,
+  name: string,
+  content: NewProject
+): Promise<ProjectId> {
+  const created = createProject(content)
+  if (!created.ok) {
+    throw new Error(`Refused a new project: ${JSON.stringify(created.problem)}`)
+  }
+  const { project } = created
+  const id = crypto.randomUUID() as ProjectId
+  await documents.append(id, Y.encodeStateAsUpdate(project.doc))
+  project.doc.destroy()
+  const now = Date.now()
+  const record = { id, name: cleanName(name), createdAt: now, updatedAt: now }
+  await projects.put(record)
+  listChanged()
+  return id
+}
+
+/** What a project can be called. The storage takes 1 to 200 characters. */
+export const cleanName = (name: string) =>
+  // Not in the middle of a character that takes two.
+  name
+    .trim()
+    .slice(0, 200)
+    .replace(/[\ud800-\udbff]$/, "") || "Untitled"
+
+export type ImportSource =
+  { kind: "zip"; file: File } | { kind: "folder"; files: readonly File[] }
+
+export type ImportOutcome =
+  | {
+      ok: true
+      id: ProjectId
+      name: string
+      skipped: SkippedFile[]
+      keptAsBinary: KeptAsBinary[]
+    }
+  | {
+      ok: false
+      problem:
+        | Extract<ImportResult, { ok: false }>["problem"]
+        /** Nothing in it that could be built. */
+        | "no-document"
+    }
+
+export async function importProject(
+  storage: ProjectStorage,
+  source: ImportSource
+): Promise<ImportOutcome> {
+  const { name, result } =
+    source.kind === "zip"
+      ? await readZip(source.file)
+      : await readFolder(source.files)
+  if (!result.ok) return result
+  const guess = guessMain(result.files)
+  if (!guess) return { ok: false, problem: "no-document" }
+  const files = await storeImported(result.files, storage.blobs)
+  const id = await store(storage, name, { ...guess, files })
+  const { skipped, keptAsBinary } = result
+  return { ok: true, id, name: cleanName(name), skipped, keptAsBinary }
+}
+
+async function readZip(file: File) {
+  const name = file.name.replace(/\.zip$/i, "").replace(/ \(\d+\)$/, "")
+  const result = await unpackZip(new Uint8Array(await file.arrayBuffer()))
+  if (result.ok) removeOuterFolder(name, result.files)
+  return { name, result }
+}
+
+/**
+ * An archive of a folder, as file managers and GitHub make them, has everything
+ * in a folder with the name of the archive. Paths in the documents start inside
+ * of it.
+ */
+function removeOuterFolder(name: string, files: { path: ProjectPath }[]): void {
+  const folder = `${name.normalize("NFC")}/`
+  const inside = files.map(({ path }) =>
+    path.startsWith(folder) ? parseProjectPath(path.slice(folder.length)) : null
+  )
+  if (!inside.every((parsed) => parsed?.ok)) return
+  files.forEach((file, i) => {
+    const parsed = inside[i]
+    if (parsed?.ok) file.path = parsed.path
+  })
+}
+
+async function readFolder(files: readonly File[]) {
+  const name = files[0]?.webkitRelativePath.split("/")[0] || "Untitled"
+  const result = await importFiles(
+    readFiles(files, (file) =>
+      file.webkitRelativePath.slice(file.webkitRelativePath.indexOf("/") + 1)
+    )
+  )
+  return { name, result }
+}
+
+/** One after the other, so that no more is read than the limits allow. */
+export async function* readFiles(
+  files: readonly File[],
+  pathOf: (file: File) => string
+): AsyncGenerator<RawFile> {
+  for (const file of files) {
+    const path = pathOf(file)
+    // Git's own files are of no use here, and there can be thousands.
+    if (path.startsWith(".git/")) continue
+    yield { path, bytes: new Uint8Array(await file.arrayBuffer()) }
+  }
+}
+
+/** The files as a zip. What could not be read is in `problems`. */
+export async function exportProject(
+  project: Project,
+  storage: ProjectStorage
+): Promise<{ zip: Bytes; problems: BlobProblem[] }> {
+  const { files, problems } = await exportFiles(project, storage.blobs)
+  return { zip: await packZip(files), problems }
+}
+
+/** The same for a project that is not open. Null if it cannot be. */
+export async function exportStoredProject(
+  id: ProjectId,
+  storage: ProjectStorage
+) {
+  const opened = await openStored(id, storage)
+  if (!opened) return null
+  const result = await exportProject(opened, storage)
+  opened.doc.destroy()
+  return result
+}
+
+async function openStored(id: ProjectId, { documents }: ProjectStorage) {
+  const { updates } = await documents.load(id)
+  const opened = openStoredProject(updates)
+  return opened.ok ? opened.project : null
+}
+
+export async function renameProject(
+  { projects }: ProjectStorage,
+  id: ProjectId,
+  name: string
+): Promise<void> {
+  const record = await projects.get(id)
+  if (!record) return
+  await projects.put({ ...record, name: cleanName(name) })
+  listChanged()
+}
+
+/** Returns false, and deletes nothing, if a window has the project open. */
+export async function deleteProject(
+  storage: ProjectStorage,
+  id: ProjectId
+): Promise<boolean> {
+  const deleted = await whileClosed(id, async () => {
+    await storage.projects.delete(id)
+    await storage.documents.delete(id)
+  })
+  if (deleted) {
+    listChanged()
+    // The project is gone either way. The next deletion tries again.
+    await deleteUnusedFiles(storage).catch(console.warn)
+  }
+  return deleted
+}
+
+/** A file is stored before a document refers to it. */
+const RECENT = 60 * 60 * 1000
+
+/** Deletes the binary files that no project has any more. */
+export async function deleteUnusedFiles(
+  storage: ProjectStorage,
+  now = Date.now()
+): Promise<void> {
+  const { projects, documents, blobs } = storage
+  const unused = new Set<ContentHash>()
+  for await (const { hash, storedAt } of blobs.list()) {
+    if (now - storedAt > RECENT) unused.add(hash)
+  }
+  if (unused.size === 0) return
+  for (const { id } of await projects.list()) {
+    const states = [(await documents.load(id)).updates]
+    for (const version of await documents.listVersions(id)) {
+      const state = await documents.loadVersion(id, version.id)
+      if (state) states.push([state])
+    }
+    for (const updates of states) {
+      const opened = openStoredProject(updates)
+      // There is no telling what it needs.
+      if (!opened.ok) return
+      for (const file of opened.project.view.files) {
+        if (file.kind === "binary") unused.delete(file.blob.hash)
+      }
+      const isWhole = opened.project.view.problems.every(
+        ({ type }) => type !== "bad-entry"
+      )
+      opened.project.doc.destroy()
+      if (!isWhole) return
+    }
+  }
+  for (const hash of unused) await blobs.delete(hash)
+}

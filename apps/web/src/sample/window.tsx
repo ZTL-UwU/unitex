@@ -95,8 +95,10 @@ export function SampleWindow({
       }
     >
       <EditorFrame
-        defaultProblemsOpen={state.problemsOpen}
-        defaultView={state.view}
+        defaultLayout={{
+          problemsOpen: state.problemsOpen ?? false,
+          view: state.view ?? "split",
+        }}
         topBar={
           <TopBar
             projectName={data.projectName}

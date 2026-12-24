@@ -1,0 +1,54 @@
+import type { EngineOption, Text } from "@unitex/app-ui"
+import type {
+  EngineChoice,
+  EngineOffer,
+  EngineRef,
+} from "@unitex/compiler-api/choose-engine"
+
+import type { AvailableEngine } from "../compile-session.ts"
+
+export const refOf = ({ driver, place }: AvailableEngine | EngineOffer) => ({
+  id: driver.id,
+  place,
+})
+export const keyOf = ({ id, place }: EngineRef) => `${id} ${place}`
+
+export const refOfKey = (key: string): EngineRef => {
+  const [id, place] = key.split(" ") as [string, EngineRef["place"]]
+  return { id, place }
+}
+
+export const offerOption = (
+  offer: EngineOffer,
+  engines: readonly AvailableEngine[]
+): EngineOption => {
+  const key = keyOf(refOf(offer))
+  return {
+    id: key,
+    name:
+      engines.find((engine) => keyOf(refOf(engine)) === key)?.name ??
+      offer.info.name,
+    place: offer.place,
+    match: offer.mismatch ? "approximate" : "exact",
+  }
+}
+
+/** Those for the project's language, always in the same order. */
+export function engineOptions(
+  engines: readonly AvailableEngine[],
+  { chosen, alternatives, unavailable }: EngineChoice,
+  text: Text
+): EngineOption[] {
+  const offers = chosen ? [chosen, ...alternatives] : alternatives
+  return engines.flatMap((engine) => {
+    const key = keyOf(refOf(engine))
+    const offer = offers.find((offer) => keyOf(refOf(offer)) === key)
+    if (offer) return offerOption(offer, engines)
+    const problem = unavailable.find((other) => keyOf(other) === key)
+    if (!problem) return []
+    const { name, place } = engine
+    const why =
+      problem.reason === "missing" ? text.engineMissing : text.engineBroken
+    return { id: key, name, place, match: "approximate", unavailable: why }
+  })
+}

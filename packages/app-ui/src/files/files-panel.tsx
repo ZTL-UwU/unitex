@@ -14,6 +14,7 @@ export function FilesPanel({
   onAddFiles,
   ...tree
 }: ComponentProps<typeof FileTree> & {
+  /** For a new file in the project's root folder. */
   onNewFile?: () => void
   onAddFiles?: () => void
 }) {

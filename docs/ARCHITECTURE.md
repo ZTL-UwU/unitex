@@ -2,7 +2,7 @@
 
 A realtime collaborative editor for LaTeX and Typst, with a web app and a desktop app that share one codebase.
 
-Status: planning. Nothing is built yet. Package versions and licences were checked on 23 December 2026.
+Status: the web app edits, previews and exports projects that are stored in the browser. Accounts, the server and the desktop app are not built yet. Package versions and licences were checked on 23 December 2026.
 
 ## Goals
 
@@ -52,6 +52,7 @@ packages/
   compiler-texyon    Texyon driver (see Licensing)
   compiler-node      runs command-line compilers; used by desktop and compile-worker
   preview            page viewer for every output format
+  workspace          connects storage, editor, compilers and preview behind the screens
 ```
 
 ## Project model
@@ -125,7 +126,11 @@ Two paths that differ only in upper and lower case clash, because Windows and ma
 | Local project (desktop only) | SQLite in the app's data folder | Not needed |
 | Server project | Postgres, with an offline copy on each device | Needed |
 
-The web app always needs an account, because browsers can clear local storage.
+The web app always needs an account, because browsers can clear local storage. Until accounts exist, it keeps projects in IndexedDB as an aid for development, and says so on its start screen. This storage, `@unitex/workspace/indexeddb`, later holds the offline copies of server projects.
+
+Two windows with the same project send each other every edit through a `BroadcastChannel`. Each window saves its own edits, a fifth of a second after typing, and at once when the page is hidden. If saving fails, a bar says why and offers a download, the text stays in the window, and the app tries again. A window holds a lock on its open project, so no other window can delete it.
+
+Open tabs, carets, panel sizes, the theme and the chosen engine are kept per device in `localStorage` and never synced.
 
 The desktop app can hold local projects next to projects from several servers. Each server has its own storage on the device, apart from local projects, so a server cannot read or replace a project from elsewhere, and signing out deletes one storage.
 
@@ -242,7 +247,7 @@ type Requirement =
 | Live preview | User's override, browser, local toolchain, server |
 | Final build | User's override, matching local toolchain, matching browser engine, server |
 
-If nothing matches exactly, the app offers what is available and labels the result **approximate**. Texyon is based on XeTeX, so its preview of a pdfLaTeX or LuaLaTeX project is always approximate. The app never switches engines silently.
+If nothing matches exactly, the app offers what is available and labels the result **approximate**. Texyon is based on XeTeX, so its preview of a pdfLaTeX or LuaLaTeX project is always approximate. The app never switches engines silently. New LaTeX projects therefore ask for XeLaTeX, which the browser builds exactly. An imported document counts as pdfLaTeX unless its first lines or its packages say otherwise.
 
 `chooseEngine` applies these rules, in `@unitex/compiler-api/choose-engine`:
 
@@ -331,7 +336,7 @@ pnpm dlx shadcn@4.24.1 init -t vite --monorepo -b base -p b27GcrRo -n <name>
 This creates a new `<name>` folder. The parent folder must not contain a `package.json`, or the command fails. It produces `apps/web` and `packages/ui`, and we add the other packages to it.
 
 - **Components:** add them with the shadcn CLI, into `packages/ui`. `app-ui` and `preview` import from there and don't define their own buttons or dialogs.
-- **Tailwind sources:** the generated CSS scans only `apps` and `packages/ui`. Add `@source` lines for `app-ui`, `editor` and `preview`, or their styles will be missing.
+- **Tailwind sources:** the generated CSS scans only `apps` and `packages/ui`. Add `@source` lines for `app-ui`, `editor`, `preview` and `workspace`, or their styles will be missing.
 - **Offline:** Inter is installed as a package, so no font is fetched from the internet.
 - **Extra colours:** the preset is almost entirely grey. `globals.css` adds colours for six collaborator cursors, warnings, and exact and approximate builds, and nothing else. It also darkens two of the preset's greys in light mode, `--muted-foreground` and `--ring`, which were too faint. A test in `packages/ui` checks them all in both modes: 4.5:1 for text, 3:1 for cursors and the focus ring, and cursors that differ with each kind of colour blindness.
 - **Never colour alone:** a symbol or text always says the same. Exact is `=` and approximate is `≈`.
@@ -355,6 +360,19 @@ This creates a new `<name>` folder. The parent folder must not contain a `packag
 - **Text:** all text is in `packages/app-ui/src/text.ts`, as one object that a translation can replace.
 - **Sample page:** `/sample.html` of the development server shows the layout and every state with made-up data. The production build does not contain it.
 
+### Screens and what is behind them
+
+`packages/app-ui` has the screens. They get plain values and callbacks, and do no storing, fetching or compiling. `packages/workspace` does that, for both shells:
+
+| Part | Does |
+|---|---|
+| `openWorkbench` | Everything of one open project: document, files, compilers, and what the device remembers |
+| `createCompileSession` | Chooses the engine, runs the live preview, and makes the final PDF with a second engine session if the live one is only approximate |
+| `openFiles` | Tabs, the editor, and one undo history per text, which outlives the tab |
+| `ProjectWindow` (`@unitex/workspace/window`) | Joins those to the screens |
+
+A shell passes a storage, a list of engines and its menu entries to `ProjectWindow`. Each engine is a driver behind `lazyDriver`, so its code loads when a project first needs it. The start screen loads neither editor, engines nor viewer.
+
 ## Editor setup
 
 We use Microsoft's `monaco-editor` with Shiki for highlighting. It replaced `modern-monaco`, our first choice, because that package needs two workarounds in Vite and fetches its files from a public CDN if one of them breaks. [S1](spikes/S1-modern-monaco.md) compares the two.
@@ -371,7 +389,7 @@ Everything is bundled and served by us, because desktop must work offline and se
 - **Themes:** `themes.ts` has one light and one dark theme in the app's greys. A test compares them with `globals.css` and checks the contrast of every text colour. The editor follows the `dark` class of the page.
 - **Font:** JetBrains Mono, served by us. Latin text needs 40 kB, and italics 43 kB more.
 - **Isolation:** only `packages/editor` imports `monaco-editor`. Tests in `packages/monaco-yjs` may too.
-- **Security policy:** the editor works under the policy below, and the end-to-end tests run with it. `connect-src 'self'` is there for the [preview viewer](#preview-viewer). The rest of the app adds what it needs, such as WebSockets. Vite must not put fonts into the CSS as `data:` URLs, so each app sets `assetsInlineLimit`.
+- **Security policy:** the editor works under the policy below, which is `pagePolicy` in `@unitex/workspace/policy`. The development servers and the end-to-end tests send it too. `connect-src 'self'` is there for the [preview viewer](#preview-viewer). The rest of the app adds what it needs, such as WebSockets. Vite must not put fonts into the CSS as `data:` URLs, so each app sets `assetsInlineLimit`.
 
 ```
 default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -448,6 +466,16 @@ The default install is a Docker Compose file with two containers: our server and
 - **Packages and fonts:** the app contains the text and maths fonts that Typst needs, 17 files of 9.6 MB. They are those of the Typst 0.15.1 command line, except New Computer Modern Regular, which is an older version because the newer one is under the GPL. Fonts for Chinese, Japanese and Korean are extra. A project can bring its own fonts: the browser finds every `.ttf`, `.otf`, `.ttc` and `.otc` file in it, and the Typst command line does the same with `--font-path` set to the project's folder. The server fetches and caches Texyon's files and Typst's packages and fonts, so browsers never contact another site. A full mirror of Texyon's files is about 1.9 GB.
 - **No required cloud services.**
 
+Until that server exists, Vite's development and preview servers fetch these files for the page, from fixed addresses:
+
+| Path | Serves |
+|---|---|
+| `/typst-packages/<name>-<version>.tar.gz` | Typst's packages |
+| `/typst-fonts/NotoSansCJKsc-Regular.otf` | One font for Chinese, Japanese and Korean |
+| `/texlive-packages/texlive2026.ttb` | Texyon's file with all of TeX Live. The page has to ask for a part of it, with one `Range` of both ends, and gets it with status 206. |
+
+They check names, versions and ranges, pass on no redirects, and stop at 32 MiB. What they fetched stays in `~/.cache/unitex`. None of this is part of the built app.
+
 A local desktop project has no server in between, so it downloads missing packages directly from Texyon's site or Typst's package registry. The app asks first and offers Texyon's full download for offline use.
 
 ## Security
@@ -471,6 +499,8 @@ Our code is MIT. Two components have other terms.
 | TexLab | GPL 3.0 | Separate process, downloaded or already installed |
 
 Some grammars in `tm-grammars` are GPL, among them gnuplot, which LaTeX embeds. We leave them out. The script that makes our grammar list refuses them.
+
+The About dialog shows the licence texts of everything in the build, from `third-party-notices.txt`. `apps/web/vite/notices.ts` writes that file from the packages that the build really contains, and fails if one has no licence text. The list of Rust crates in Typst's compiler comes from cargo-about, through `apps/web/licenses/typst-crates.ts`. Run it again when typst.ts is updated.
 
 Rules for Texyon:
 

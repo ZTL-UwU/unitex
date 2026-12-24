@@ -57,6 +57,7 @@ describe("rejected", () => {
     ["packages/ui/src/x.ts", `import "@unitex/project-model"`],
     ["packages/ui/src/x.ts", `import "../../app-ui/src/index.ts"`],
     ["packages/editor/src/x.ts", `import "@unitex/web"`],
+    ["packages/app-ui/src/x.ts", `import "@unitex/workspace"`],
     ["apps/web/src/x.ts", `import "../../../packages/compiler-texyon/src"`],
   ])("%s: %s", async (file, code) => {
     expect(await brokenRules(file, code)).toEqual(boundary)

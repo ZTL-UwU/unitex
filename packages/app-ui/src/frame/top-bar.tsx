@@ -5,6 +5,7 @@ import {
 } from "@unitex/ui/components/toggle-group"
 import { cn } from "@unitex/ui/lib/utils"
 import {
+  ArrowLeftIcon,
   EyeIcon,
   FileTextIcon,
   PanelLeftIcon,
@@ -75,6 +76,7 @@ function ViewSwitch({
  * comes from the `titlebar-area-*` variables of Window Controls Overlay.
  */
 export function TopBar({
+  onAllProjects,
   projectName,
   connection,
   status,
@@ -83,10 +85,12 @@ export function TopBar({
   onShare,
   menu,
 }: {
+  /** Without it there is no button to go back. */
+  onAllProjects?: () => void
   projectName?: string
   /** `ConnectionStatus`. */
   connection?: ReactNode
-  /** `BuildStatus`. */
+  /** `BuildStatus` and `BuildButton`. */
   status?: ReactNode
   /** `EnginePicker`. */
   engine?: ReactNode
@@ -110,6 +114,11 @@ export function TopBar({
           "[app-region:drag] [&_button]:[app-region:no-drag]"
         )}
       >
+        {onAllProjects && (
+          <IconButton label={text.allProjects} onClick={onAllProjects}>
+            <ArrowLeftIcon />
+          </IconButton>
+        )}
         {frame && (
           <IconButton
             label={frame.filesOpen ? text.hideFiles : text.showFiles}

@@ -46,6 +46,10 @@ const reviewed = new Map([
     "dompurify@3.4.17/LICENSE-MPL",
     "MPL mentions GPL, we use the Apache-2.0 alternative",
   ],
+  [
+    "isbot@5.2.6/package.json",
+    "Unlicense, public domain. Only the router's server code uses it, not in the build",
+  ],
 ])
 
 const gpl =

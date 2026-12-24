@@ -1,0 +1,135 @@
+import { createFakeDriver, type FakeDriver } from "@unitex/compiler-api/fake"
+import { createProject } from "@unitex/project-model"
+import { MemoryBlobStore } from "@unitex/project-model/memory"
+import type { PreviewOptions } from "@unitex/preview"
+import { afterEach, expect, test, vi } from "vitest"
+
+import {
+  createCompileSession,
+  type AvailableEngine,
+  type CompileSession,
+} from "../src/compile-session.ts"
+
+/** In place of the viewer, which has tests of its own. */
+const viewer = vi.hoisted(() => ({
+  options: null as unknown as PreviewOptions,
+  show: vi.fn(),
+}))
+vi.mock("@unitex/preview", () => ({
+  createPreview: (options: PreviewOptions) => {
+    viewer.options = options
+    return { show: viewer.show, dispose: () => {} }
+  },
+}))
+
+const exact = () => createFakeDriver({ id: "exact" })
+const approximate = () =>
+  createFakeDriver({
+    id: "approximate",
+    info: {
+      provides: [{ language: "latex", engine: "xelatex", texlive: "2026" }],
+    },
+  })
+
+let session: CompileSession
+function open(drivers: Partial<Record<AvailableEngine["place"], FakeDriver>>) {
+  const created = createProject({
+    target: { language: "latex", engine: "pdflatex", texlive: "2026" },
+    main: "main.tex",
+    files: [{ path: "main.tex", text: "Hello" }],
+  })
+  if (!created.ok) throw new Error("Not created")
+  const { project } = created
+  session = createCompileSession({
+    project,
+    blobs: new MemoryBlobStore(),
+    engines: Object.entries(drivers).map(([place, driver]) => ({
+      name: driver.id,
+      driver,
+      place: place as AvailableEngine["place"],
+    })),
+    override: null,
+    onPageClick: () => {},
+    onOpenLink: () => {},
+  })
+  return project
+}
+const isBuilt = () =>
+  vi.waitFor(() => {
+    expect(session.getState().live).toMatchObject({
+      status: "idle",
+      result: { ok: true, late: false },
+    })
+  })
+const callsOf = (driver: FakeDriver, name: string) =>
+  driver.calls.filter(({ call }) => call === name)
+
+afterEach(() => {
+  session.close()
+  viewer.show.mockClear()
+})
+
+test("makes the PDF that people keep with the exact engine", async () => {
+  const drivers = { browser: approximate(), local: exact() }
+  open(drivers)
+  await isBuilt()
+  expect(session.getState().choice!.chosen!.driver.id).toBe("approximate")
+  const { data, engine } = await session.exportPdf()
+  expect(data).not.toBeNull()
+  expect(engine.driver.id).toBe("exact")
+  expect(callsOf(drivers.browser, "export")).toHaveLength(0)
+  // It is closed at once, and the preview's stays.
+  await vi.waitFor(() =>
+    expect(callsOf(drivers.local, "close")).toHaveLength(1)
+  )
+  expect(callsOf(drivers.browser, "close")).toHaveLength(0)
+})
+
+test("makes the PDF with the preview's engine if that is the same", async () => {
+  const driver = exact()
+  const project = open({ browser: driver })
+  await isBuilt()
+  const { main } = project.view
+  if (main?.kind === "text") main.text.insert(5, " you")
+  const { data } = await session.exportPdf()
+  expect(data).not.toBeNull()
+  expect(callsOf(driver, "open")).toHaveLength(1)
+  expect(callsOf(driver, "close")).toHaveLength(0)
+  // With the text of the last key.
+  const names = driver.calls.map(({ call }) => call)
+  expect(names.lastIndexOf("update")).toBeLessThan(names.indexOf("export"))
+  expect(names).toContain("update")
+})
+
+test("starts the viewer again with every page when it asks", async () => {
+  const driver = exact()
+  open({ browser: driver })
+  await isBuilt()
+  const before = viewer.show.mock.calls.length
+  viewer.options.onNeedFull()
+  await vi.waitFor(() =>
+    expect(viewer.show.mock.calls.length).toBeGreaterThan(before)
+  )
+  const last = callsOf(driver, "compile").at(-1)
+  expect(last).toMatchObject({ request: { fullPreview: true } })
+})
+
+test("tells the engine what is in view and where the caret rests", async () => {
+  const driver = exact()
+  const project = open({ browser: driver })
+  await isBuilt()
+  const view = { viewport: { first: 0, last: 0 }, scale: 2 }
+  viewer.options.onView!(view)
+  const { main } = project.view
+  if (main?.kind === "text") main.text.insert(5, " you")
+  await vi.waitFor(() =>
+    expect(callsOf(driver, "compile").at(-1)).toMatchObject({ request: view })
+  )
+
+  await isBuilt()
+  const location = { path: main!.path, line: 1, column: 3 }
+  session.prepare(location)
+  await vi.waitFor(() =>
+    expect(callsOf(driver, "prepare")).toMatchObject([{ location }])
+  )
+})

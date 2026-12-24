@@ -9,6 +9,7 @@
 @source "../../../app-ui/src/**/*.{ts,tsx}";
 @source "../../../editor/src/**/*.{ts,tsx}";
 @source "../../../preview/src/**/*.{ts,tsx}";
+@source "../../../workspace/src/**/*.{ts,tsx}";
 @source "../**/*.{ts,tsx}";
 
 @theme inline {

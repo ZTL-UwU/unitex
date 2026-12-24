@@ -1,0 +1,358 @@
+import {
+  chooseEngine,
+  probeEngine,
+  type Engine,
+  type EngineChoice,
+  type EngineOffer,
+  type EnginePlace,
+  type EngineRef,
+} from "@unitex/compiler-api/choose-engine"
+import { createMemoryCache } from "@unitex/compiler-api/cache"
+import {
+  createScheduler,
+  type Scheduler,
+  type SchedulerState,
+  type View,
+} from "@unitex/compiler-api/scheduler"
+import type {
+  CompilerDriver,
+  Diagnostic,
+  PageLocation,
+  SourceLocation,
+} from "@unitex/compiler-api"
+import { createPreview, type PreviewController } from "@unitex/preview"
+import {
+  diffSnapshots,
+  sameRequirement,
+  takeSnapshot,
+  type BlobProblem,
+  type BlobStore,
+  type Bytes,
+  type Project,
+  type ProjectSnapshot,
+  type Target,
+} from "@unitex/project-model"
+
+import { createStore, type Store } from "./store.ts"
+
+/** An engine that this machine or its server has. */
+export interface AvailableEngine {
+  /** For people, also when the engine does not answer. */
+  name: string
+  driver: CompilerDriver
+  place: EnginePlace
+}
+
+export interface CompileState {
+  /** Why the project itself cannot be built, whatever the engine. */
+  problem: "meta" | "target" | "main" | null
+  /** For the live preview. Null while the engines are being asked. */
+  choice: EngineChoice | null
+  /** For the PDF that people keep, which can be another engine. */
+  finalChoice: EngineChoice | null
+  /** Null while nothing can build. */
+  live: SchedulerState | null
+  /** Binary files whose content is missing or damaged. */
+  fileProblems: readonly BlobProblem[]
+}
+
+export interface FinalPdf {
+  /** Null if the errors leave nothing to show. */
+  data: Bytes | null
+  diagnostics: Diagnostic[]
+  engine: EngineOffer
+}
+
+export interface CompileSessionOptions {
+  project: Project
+  blobs: BlobStore
+  engines: readonly AvailableEngine[]
+  /** This person's choice of engine for the preview. */
+  override: EngineRef | null
+  onPageClick: (location: PageLocation) => void
+  onOpenLink: (url: string) => void
+}
+
+/** Builds one open project: the live preview, and PDFs when asked. */
+export interface CompileSession extends Store<CompileState> {
+  readonly preview: PreviewController
+  /** What the project needs. Null if nothing valid says so. */
+  target(): Target | null
+  setOverride(override: EngineRef | null): void
+  /** Builds now, also after a failure. */
+  build(): void
+  /**
+   * Rejects with a `CompilerError`, or with any other error if there is no
+   * engine for it.
+   */
+  exportPdf(): Promise<FinalPdf>
+  showInPreview(location: SourceLocation): Promise<void>
+  sourceOf(location: PageLocation): Promise<SourceLocation | null>
+  /** The caret rests here, so the next key probably changes this place. */
+  prepare(location: SourceLocation): void
+  close(): void
+}
+
+/**
+ * The first build downloads the engine, and packages one by one, which takes a
+ * minute on a slow connection. Nobody has to wait for an endless loop: the next
+ * edit stops it.
+ */
+const liveOptions = { shellEscape: false, clean: false, timeoutMs: 180_000 }
+const finalOptions = { ...liveOptions, timeoutMs: 300_000 }
+
+export function createCompileSession({
+  project,
+  blobs,
+  engines,
+  override,
+  onPageClick,
+  onOpenLink,
+}: CompileSessionOptions): CompileSession {
+  const store = createStore<CompileState>({
+    problem: null,
+    choice: null,
+    finalChoice: null,
+    live: null,
+    fileProblems: [],
+  })
+  let live: Scheduler | null = null
+  let final: Scheduler | null = null
+  let detachViewer = () => {}
+  let view: View = {}
+  let isClosed = false
+
+  /** What the live scheduler has. */
+  let snapshot: ProjectSnapshot | null = null
+  let isStale = true
+  let reading: Promise<void> | null = null
+  let mustChoose = true
+  const probes = new Map<AvailableEngine, Promise<Engine>>()
+  /** A PDF of a text that was built before comes at once. */
+  const cache = createMemoryCache(3)
+
+  function set(changes: Partial<CompileState>) {
+    if (!isClosed) store.set(changes)
+  }
+
+  const preview = createPreview({
+    onNeedFull: attachViewer,
+    drawPages: async (pages, scale) => live?.drawPages(pages, scale) ?? [],
+    onView: (next) => {
+      view = next
+      live?.setView(next)
+    },
+    onPageClick,
+    onOpenLink,
+  })
+
+  function attachViewer() {
+    detachViewer()
+    detachViewer =
+      live?.attachViewer(({ output }) => preview.show(output)) ?? (() => {})
+  }
+
+  function stopLive() {
+    detachViewer()
+    void live?.close()
+    live = null
+  }
+
+  /**
+   * Brings the schedulers up to the project's present state. One at a time and
+   * in order, because reading binary files takes a while.
+   */
+  function follow(): Promise<void> {
+    isStale = true
+    reading ??= readUntilCurrent()
+    return reading
+  }
+
+  async function readUntilCurrent() {
+    try {
+      while (isStale && !isClosed) {
+        isStale = false
+        await readProject()
+      }
+    } finally {
+      // Right here, not in a later step: a change in between would be missed.
+      reading = null
+    }
+  }
+
+  async function readProject() {
+    const before = snapshot
+    const result = await takeSnapshot(project, blobs, before ?? undefined)
+    if (isClosed) return
+    if (!sameProblems(result.problems, store.getState().fileProblems)) {
+      set({ fileProblems: result.problems })
+    }
+    if (!result.ok) {
+      stopLive()
+      snapshot = null
+      mustChoose = true
+      return set({ problem: result.problem, live: null })
+    }
+    const now = result.snapshot
+    const isSame =
+      before && sameRequirement(before.requirement, now.requirement)
+    snapshot = now
+    if (isSame && !mustChoose) return live?.edit(diffSnapshots(before, now))
+    if (store.getState().problem) set({ problem: null })
+    mustChoose = false
+    await choose(now)
+  }
+
+  /** Asks each engine once, and again if it could not answer. */
+  function probeAll(language: string): Promise<Engine[]> {
+    return Promise.all(
+      engines
+        .filter(({ driver }) => driver.language === language)
+        .map((engine) => {
+          const known = probes.get(engine)
+          if (known) return known
+          const probe = probeEngine(engine.driver, engine.place)
+          probes.set(engine, probe)
+          void probe.then(({ probe }) => {
+            if (!probe.ok || probe.info.missing.length > 0) {
+              probes.delete(engine)
+            }
+          })
+          return probe
+        })
+    )
+  }
+
+  async function choose(project: ProjectSnapshot) {
+    const { requirement } = project
+    const probed = await probeAll(requirement.language)
+    // An edit in the meantime starts another round, with the newer text.
+    if (isClosed) return
+    const choice = chooseEngine({
+      requirement,
+      slot: "live",
+      engines: probed,
+      override,
+    })
+    const finalChoice = chooseEngine({
+      requirement,
+      slot: "final",
+      engines: probed,
+    })
+    const { chosen: engine, alternatives } = choice
+    if (!engine) {
+      stopLive()
+      return set({ choice, finalChoice, live: null })
+    }
+    if (live) {
+      set({ choice, finalChoice })
+      return live.restart({ engine, alternatives, project })
+    }
+    live = createScheduler({
+      engine,
+      alternatives,
+      project,
+      build: liveOptions,
+      mode: "auto",
+    })
+    live.setView(view)
+    const scheduler = live
+    scheduler.subscribe(() => {
+      if (scheduler === live) set({ live: scheduler.getState() })
+    })
+    set({ choice, finalChoice, live: scheduler.getState() })
+    attachViewer()
+  }
+
+  function chooseAgain() {
+    mustChoose = true
+    void follow()
+  }
+
+  /** What failed for lack of a connection can work now. */
+  const onOnline = () => {
+    const { live: running, choice } = store.getState()
+    if (running?.failure) live?.compile()
+    else if (choice?.problem) chooseAgain()
+  }
+
+  const stopFollowing = project.onChange(() => void follow())
+  addEventListener("online", onOnline)
+  void follow()
+
+  return {
+    preview,
+    getState: store.getState,
+    subscribe: store.subscribe,
+
+    target: () => project.view.target,
+    setOverride(next) {
+      override = next
+      chooseAgain()
+    },
+
+    build() {
+      if (live) live.compile()
+      else chooseAgain()
+    },
+
+    async exportPdf() {
+      await follow()
+      const { choice, finalChoice } = store.getState()
+      const engine = finalChoice?.chosen
+      if (live && engine && isSameEngine(engine, choice?.chosen)) {
+        // It has done most of the work. Another one of the same would take
+        // twice the memory, and start from nothing.
+        const { data, diagnostics } = await live.export()
+        return { data, diagnostics, engine }
+      }
+      const result = await takeSnapshot(project, blobs, snapshot ?? undefined)
+      if (!engine || !result.ok) throw new Error("Nothing can build a PDF")
+      final = createScheduler({
+        engine,
+        alternatives: [],
+        project: result.snapshot,
+        build: finalOptions,
+        mode: "manual",
+        cache,
+      })
+      const scheduler = final
+      try {
+        const { data, diagnostics } = await scheduler.export()
+        return { data, diagnostics, engine }
+      } finally {
+        // A second engine takes a lot of memory for something so rare.
+        void scheduler.close()
+        final = null
+      }
+    },
+
+    async showInPreview(location) {
+      const [box] = (await live?.sourceToPage(location)) ?? []
+      if (box && !isClosed) preview.showLocation(box)
+    },
+    sourceOf: async (location) => live?.pageToSource(location) ?? null,
+    prepare: (location) => void live?.prepare(location),
+
+    close() {
+      isClosed = true
+      stopFollowing()
+      removeEventListener("online", onOnline)
+      stopLive()
+      void final?.close()
+      preview.dispose()
+    },
+  }
+}
+
+const isSameEngine = (a: EngineOffer, b: EngineOffer | null | undefined) =>
+  a.driver === b?.driver && a.place === b.place
+
+const sameProblems = (a: readonly BlobProblem[], b: readonly BlobProblem[]) =>
+  a.length === b.length &&
+  a.every(({ file, problem, path }, i) => {
+    const other = b[i]!
+    return (
+      file === other.file && problem === other.problem && path === other.path
+    )
+  })

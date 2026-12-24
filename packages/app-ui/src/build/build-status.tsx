@@ -6,10 +6,12 @@ import {
   CircleDashedIcon,
   CircleXIcon,
   PackageXIcon,
+  PlayIcon,
   TriangleAlertIcon,
 } from "lucide-react"
 
 import { useFrame } from "../frame/frame-context.ts"
+import { IconButton } from "../icon-button.tsx"
 import { type Text, useText } from "../text.ts"
 
 /** `queued`, `loading` and `running` are the stages of a compile's progress. */
@@ -84,5 +86,27 @@ export function BuildStatus({ build }: { build: BuildState }) {
       )}
       <span className={cn("max-lg:sr-only", color)}>{label}</span>
     </Button>
+  )
+}
+
+/** Beside `BuildStatus`. */
+export function BuildButton({
+  shortcut,
+  onBuild,
+}: {
+  /** The keys that do the same, as `aria-keyshortcuts` and for people. */
+  shortcut: { keys: string; label: string }
+  onBuild: () => void
+}) {
+  const text = useText()
+  return (
+    <IconButton
+      label={text.buildNow}
+      hint={shortcut.label}
+      aria-keyshortcuts={shortcut.keys}
+      onClick={onBuild}
+    >
+      <PlayIcon />
+    </IconButton>
   )
 }

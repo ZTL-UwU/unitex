@@ -30,6 +30,11 @@ export interface EditorSettings {
   wrap?: boolean
   /** For people who may only view the project. It applies to every file. */
   readOnly?: boolean
+  /**
+   * Turn it off while the engine cannot find a place in the preview, and there
+   * is no command that does nothing. Only matters with `onShowInPreview`.
+   */
+  canShowInPreview?: boolean
 }
 
 /** What keeps a model equal to the shared text, such as `monaco-yjs`. */
@@ -71,7 +76,8 @@ export interface EditorOptions extends EditorSettings {
   bind?: (id: FileId, model: TextModel) => ModelBinding | void
   /**
    * Someone double-clicked in the text, or chose "Show in preview" from the
-   * menu or with Alt+Enter. Without it, there is no such command.
+   * menu or with Alt+Enter. Without it, there is no such command. See also
+   * `canShowInPreview`.
    */
   onShowInPreview?: (location: SourceLocation) => void
   text?: EditorText

@@ -1,6 +1,16 @@
+import { Button } from "@unitex/ui/components/button"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuTrigger,
+} from "@unitex/ui/components/context-menu"
 import { cn } from "@unitex/ui/lib/utils"
 import {
   ChevronRightIcon,
+  EllipsisIcon,
   FileIcon,
   FileTextIcon,
   ImageIcon,
@@ -19,9 +29,29 @@ function iconOf(name: string) {
   return FileIcon
 }
 
+/** A file, or a folder and all that is in it. */
+export type TreeItem =
+  { kind: "file"; id: string; path: string } | { kind: "folder"; path: string }
+
+/** What people can do with files, besides opening them. */
+export interface FileActions {
+  /** `folder` is its path, or "" for the project's root. */
+  onNewFile: (folder: string) => void
+  onAddFiles: (folder: string) => void
+  /** Renames or moves. */
+  onRename: (item: TreeItem) => void
+  onDelete: (item: TreeItem) => void
+  onSetMain: (id: string) => void
+  /** Whether a file could be the main file. */
+  canBeMain: (path: string) => boolean
+}
+
 /**
  * The project's files as a tree, with the keys of the ARIA tree pattern: arrow
  * keys move, open and close, Enter opens a file, and typing finds a name.
+ *
+ * With `actions`, every row has a menu: a right click, a long press, the menu
+ * key or the three dots open it. F2 renames and Delete deletes.
  */
 export function FileTree({
   files,
@@ -30,6 +60,7 @@ export function FileTree({
   expandedFolders,
   onExpandedFoldersChange,
   onOpen,
+  actions,
 }: {
   files: readonly ProjectFile[]
   /** The file in the editor. */
@@ -39,9 +70,12 @@ export function FileTree({
   expandedFolders: ReadonlySet<string>
   onExpandedFoldersChange: (folders: ReadonlySet<string>) => void
   onOpen: (id: string) => void
+  actions?: FileActions
 }) {
   const text = useText()
   const frame = useFrame()
+  /** The row whose menu is open. Null for the space below the rows. */
+  const [menuRow, setMenuRow] = useState<TreeRow | null>(null)
   const rows = useMemo(
     () => treeRows(files, expandedFolders),
     [files, expandedFolders]
@@ -96,11 +130,20 @@ export function FileTree({
         rows[i]!.name.toLowerCase().startsWith(search.toLowerCase())
       )
       if (found !== undefined) focus(found)
+    } else if (event.key === "F2" && actions) {
+      actions.onRename(row)
+    } else if (event.key === "Delete" && actions) {
+      actions.onDelete(row)
     } else return
     event.preventDefault()
   }
 
-  return (
+  const rowAt = (target: EventTarget) => {
+    const element = (target as Element).closest<HTMLElement>("[data-row]")
+    return rows.find(({ path }) => path === element?.dataset.row) ?? null
+  }
+
+  const tree = (
     <div
       ref={list}
       role="tree"
@@ -114,7 +157,7 @@ export function FileTree({
         return (
           <div
             key={row.path}
-            data-row
+            data-row={row.path}
             role="treeitem"
             aria-level={row.depth + 1}
             aria-posinset={row.position}
@@ -124,7 +167,7 @@ export function FileTree({
             tabIndex={row === tabStop ? 0 : -1}
             title={row.path}
             className={cn(
-              "flex h-7 cursor-default items-center gap-1.5 rounded-md pr-2 text-sm outline-none select-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              "group/row flex h-7 cursor-default items-center gap-1.5 rounded-md pr-1 text-sm outline-none select-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               active && "bg-muted font-medium"
             )}
             // Deep folders keep half of the width for the name.
@@ -146,13 +189,116 @@ export function FileTree({
             )}
             <FileName name={row.name} />
             {row.kind === "file" && row.id === mainId && (
-              <span className="ml-auto shrink-0 pl-1 text-xs font-normal text-muted-foreground">
+              <span className="ml-auto shrink-0 pr-1 pl-1 text-xs font-normal text-muted-foreground">
                 {text.main}
               </span>
+            )}
+            {actions && (
+              // For the mouse and for touch. The keyboard has the menu key.
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                tabIndex={-1}
+                aria-hidden
+                title={text.fileActions(row.name)}
+                className={cn(
+                  "shrink-0 rounded-md text-muted-foreground opacity-0 group-hover/row:opacity-100 pointer-coarse:opacity-100",
+                  !(row.kind === "file" && row.id === mainId) && "ml-auto"
+                )}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  const { clientX, clientY } = event
+                  event.currentTarget.dispatchEvent(
+                    new MouseEvent("contextmenu", {
+                      bubbles: true,
+                      cancelable: true,
+                      clientX,
+                      clientY,
+                    })
+                  )
+                }}
+              >
+                <EllipsisIcon />
+              </Button>
             )}
           </div>
         )
       })}
     </div>
+  )
+
+  if (!actions) return tree
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger
+        render={tree}
+        onContextMenu={(event) => setMenuRow(rowAt(event.target))}
+        onTouchStart={(event) => setMenuRow(rowAt(event.target))}
+      />
+      <ContextMenuContent className="min-w-52">
+        <RowMenu
+          row={menuRow}
+          mainId={mainId}
+          actions={actions}
+          onOpen={activate}
+        />
+      </ContextMenuContent>
+    </ContextMenu>
+  )
+}
+
+function RowMenu({
+  row,
+  mainId,
+  actions,
+  onOpen,
+}: {
+  row: TreeRow | null
+  mainId?: string | null
+  actions: FileActions
+  onOpen: (row: TreeRow) => void
+}) {
+  const text = useText()
+  const folder = row?.kind === "folder" ? row.path : ""
+  return (
+    <>
+      {row?.kind === "file" ? (
+        <>
+          <ContextMenuItem onClick={() => onOpen(row)}>
+            {text.open}
+          </ContextMenuItem>
+          {row.id !== mainId && actions.canBeMain(row.path) && (
+            <ContextMenuItem onClick={() => actions.onSetMain(row.id)}>
+              {text.setAsMain}
+            </ContextMenuItem>
+          )}
+        </>
+      ) : (
+        <>
+          <ContextMenuItem onClick={() => actions.onNewFile(folder)}>
+            {text.newFile}
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => actions.onAddFiles(folder)}>
+            {text.addFiles}
+          </ContextMenuItem>
+        </>
+      )}
+      {row && (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem onClick={() => actions.onRename(row)}>
+            {text.renameOrMove}
+            <ContextMenuShortcut>F2</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem
+            variant="destructive"
+            onClick={() => actions.onDelete(row)}
+          >
+            {text.delete}
+            <ContextMenuShortcut>Del</ContextMenuShortcut>
+          </ContextMenuItem>
+        </>
+      )}
+    </>
   )
 }

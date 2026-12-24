@@ -36,6 +36,9 @@ const severities = {
   info: monaco.MarkerSeverity.Info,
 }
 
+/** Monaco's name for the condition of our own command. */
+const canShowKey = "unitex.canShowInPreview"
+
 /** Commands of the features we use that need something we do not have. */
 const useless = new Set([
   "editor.action.marker.nextInFiles",
@@ -84,7 +87,10 @@ export function createEditor(options: EditorOptions): ProjectEditor {
     )
   }
 
+  const canShowInPreview = editor.createContextKey<boolean>(canShowKey, true)
+
   function applyOptions() {
+    canShowInPreview.set(settings.canShowInPreview ?? true)
     const reason = shown?.readOnly ?? (settings.readOnly ? "viewer" : null)
     editor.updateOptions({
       ...baseOptions(settings),
@@ -152,11 +158,13 @@ export function createEditor(options: EditorOptions): ProjectEditor {
 
   if (onShowInPreview) {
     const report = ({ lineNumber, column }: monaco.IPosition) => {
-      if (shown) onShowInPreview({ path: shown.path, line: lineNumber, column })
+      if (!shown || !canShowInPreview.get()) return
+      onShowInPreview({ path: shown.path, line: lineNumber, column })
     }
     editor.addAction({
       id: "unitex.showInPreview",
       label: text.showInPreview,
+      precondition: canShowKey,
       keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.Enter],
       // There, Alt+Enter selects all matches.
       keybindingContext: "editorTextFocus && !findWidgetVisible",

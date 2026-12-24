@@ -36,7 +36,7 @@ export default defineConfig([
   {
     files: [
       "apps/{web,desktop}/**/*.{ts,tsx}",
-      "packages/{ui,app-ui,editor,preview}/**/*.{ts,tsx}",
+      "packages/{ui,app-ui,editor,preview,workspace}/**/*.{ts,tsx}",
     ],
     extends: [reactHooks.configs.flat.recommended],
   },
