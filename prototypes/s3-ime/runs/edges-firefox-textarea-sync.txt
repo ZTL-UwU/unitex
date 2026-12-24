@@ -1,0 +1,20 @@
+Firefox 162.0.2
+ok   while held: ["one\ntwo\nAAAni hBBB\nfour\nfive","oZne\ntwo\nAXYAAni hBBB\nfour\nfive"]
+ok   caret positions map while held: {"before":"oZne\ntwo\nAXYAAni h","back":true}
+ok   after commit: ["oZne\ntwo\nAXYAA你好BBB\nfour\nfive"]
+ok   focus lost: ["one\ntwo\nAXAAniBBB\nfour\nfive","dom compositionstart, monaco start, dom compositionupdate, dom compositionupdate, dom compositionend, composition over, release, monaco end, dom blur"]
+ok   editor disposed: {"text":"one\ntwo\nAXAAniBBB\nfour\nfive","editor.inComposition afterwards":true}
+ok   model switched: {"text":"one\ntwo\nAXAAniBBB\nfour\nfive","editor.inComposition afterwards":true}
+ok     the other model stays clean: ["other","inComposition true"]
+ok   binding disposed: {"text":"one\ntwo\nAXAAniBBB\nfour\nfive","editor.inComposition afterwards":true}
+info model disposed: no error
+ok   long composition, partial release: ["oZne\ntwo\nAAAniBBB\nfour\nfive","oZne\ntwo\nAXAAniBBB\nfour\nfive"]
+ok   long composition, end: ["oZne\ntwo\nAXAA你好BBB\nfour\nfive"]
+ok   undo, redo: ["oZne\ntwo\nAXAABBB\nfour\nfive",false,"oZne\ntwo\nAXAA你好BBB\nfour\nfive","oZne\ntwo\nAXAA你好BBB\nfour\nfive"]
+ok   undo called during a composition does nothing: ["one\ntwo\nAAAniBBB\nfour\nfive","one\ntwo\nAXAA你好BBB\nfour\nfive"]
+ok   two carets: ["one\ntwo\nAXAA你好BBB\nfo你好ur\nfive"]
+ok   composing over a selection: ["oZne\ntwo\nAX你好B\nfour\nfive"]
+ok   4 words back to back, no pause, 15 rounds: all right
+ok   4 words back to back, a frame between words, 15 rounds: all right
+ok   plain typing between remote edits, no pause, 15 rounds: all right
+firefox textarea sync: 0 failed

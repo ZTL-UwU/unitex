@@ -1,0 +1,22 @@
+{
+  "name": "s3-ime-prototype",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Throwaway prototype for spike S3. Never merge.",
+  "type": "module",
+  "scripts": {
+    "start": "vite --port 5733 --strictPort --host 127.0.0.1",
+    "test:fuzz": "node test/fuzz.ts",
+    "test:matrix": "sh test/matrix.sh",
+    "test:edges": "sh test/edges.sh"
+  },
+  "dependencies": {
+    "monaco-editor": "0.57.0",
+    "quill-delta": "5.1.0",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1",
+    "vite": "8.4.5"
+  }
+}

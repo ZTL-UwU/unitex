@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>S3: input method test</title>
+    <style>
+      body { font: 15px/1.5 system-ui, sans-serif; margin: 16px auto; max-width: 1200px; padding: 0 16px; color: #1a1a1a; background: #fff; }
+      h1 { font-size: 20px; margin: 0 0 8px; }
+      ol { margin: 0 0 12px; padding-left: 22px; }
+      li { margin-bottom: 4px; }
+      .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 10px 0; }
+      .editors { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .editor { height: 230px; border: 1px solid #999; }
+      button { font: inherit; padding: 4px 10px; }
+      button[aria-pressed="true"] { background: #1a1a1a; color: #fff; }
+      #verdicts { white-space: pre-wrap; font: 13px/1.5 monospace; border: 1px solid #999; padding: 8px; min-height: 60px; }
+      #verdicts .bad { color: #b00020; font-weight: bold; }
+      #log { width: 100%; height: 150px; font: 12px/1.4 monospace; box-sizing: border-box; }
+      code { background: #eee; padding: 0 4px; }
+    </style>
+  </head>
+  <body>
+    <h1>Does the input method survive other people's edits?</h1>
+    <p>Whenever you compose, "someone else" adds a <code>◆</code> every 0.7 seconds: before your word on the same line, inside it, after it, and on the line above. In rounds 1 and 2, marks on your line must wait until the word is done, and marks on other lines may appear after 2 seconds.</p>
+    <ol>
+      <li>Turn on Rime. Click <b>Round 1</b>. The caret is placed for you.</li>
+      <li>Type <code>nihao</code>, <b>wait 3 seconds with the candidates open</b>, then pick 你好. Do the same with <code>shijie</code> and pick 世界.</li>
+      <li>Type <code>zhongwen</code>, wait 3 seconds, and press <b>Escape</b>.</li>
+      <li>Type <code>zhongwen</code> again, wait 3 seconds, and <b>click the right editor</b>. Any <code>◆</code> still missing on the left must now appear there.</li>
+      <li>Repeat steps 2 to 4 for <b>Rounds 2, 3 and 4</b>. Rounds 3 and 4 are expected to damage text.</li>
+      <li>Watch for: letters doubled, lost or in the wrong place; the candidate window closing or jumping; the caret in the wrong place.</li>
+      <li>Click <b>Copy report</b> and paste it into the chat. Add one line about anything odd that you saw.</li>
+    </ol>
+    <div class="bar">
+      <button data-round="1">Round 1: hold, EditContext</button>
+      <button data-round="2">Round 2: hold, textarea</button>
+      <button data-round="3">Round 3: immediate, EditContext</button>
+      <button data-round="4">Round 4: immediate, textarea</button>
+      <button id="copy">Copy report</button>
+    </div>
+    <div class="bar">
+      <span>Or choose yourself:</span>
+      <label>Remote edits <select id="policy"><option value="hold">hold until the word is done</option><option value="hold-line">hold only on the same line</option><option value="immediate">apply at once</option></select></label>
+      <label>Input <select id="input"><option value="editcontext">EditContext</option><option value="textarea">textarea</option></select></label>
+      <label><input type="checkbox" id="auto" checked /> send remote edits while composing</label>
+      <span id="actual"></span>
+    </div>
+    <div class="editors">
+      <div><b>You: type here</b><div id="a" class="editor"></div></div>
+      <div><b>Someone else</b><div id="b" class="editor"></div></div>
+    </div>
+    <p id="holding">Held edits: 0</p>
+    <div id="verdicts" role="log" aria-label="Results"></div>
+    <p>Event log</p>
+    <textarea id="log" readonly aria-label="Event log"></textarea>
+    <script type="module" src="/src/manual.ts"></script>
+  </body>
+</html>

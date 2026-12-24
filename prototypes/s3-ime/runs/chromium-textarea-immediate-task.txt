@@ -1,0 +1,14 @@
+pinyin / inside the composed text: text WRONG, converged, caret ok, composition kept  "one\ntwo\nAAAn你好BBB\nfour\nfive"
+pinyin / delete the composed text: text WRONG, converged, caret ok, composition kept  "one\ntwo\nA你好BBB\nfour\nfive"
+pinyin / delete it and both neighbours: text WRONG, converged, caret ok, composition kept  "one\ntwo\n你好BB\nfour\nfive"
+pinyin-late / inside the composed text: text WRONG, converged, caret ok, composition kept  "one\ntwo\nAAAn你好BBB\nfour\nfive"
+pinyin-late / delete the composed text: text WRONG, converged, caret ok, composition kept  "one\ntwo\n你好BBB\nfour\nfive"
+pinyin-late / delete it and both neighbours: text WRONG, converged, caret ok, composition kept  "one\ntwo\n你好BB\nfour\nfive"
+japanese / inside the composed text: text WRONG, converged, caret ok, composition kept  "one\ntwo\nAAAに日本語BBB\nfour\nfive"
+japanese / delete the composed text: text WRONG, converged, caret ok, composition kept  "one\ntwo\nA日本語BBB\nfour\nfive"
+japanese / delete it and both neighbours: text WRONG, converged, caret ok, composition kept  "one\ntwo\n日本語BB\nfour\nfive"
+cancel / inside the composed text: text WRONG, converged, caret WRONG, composition kept  "one\ntwo\nAAAnBBB\nfour\nfive"
+cancel / delete the composed text: text WRONG, converged, caret ok, composition kept  "one\ntwo\nABBB\nfour\nfive"
+cancel / delete it and both neighbours: text WRONG, converged, caret WRONG, composition kept  "one\ntwo\nBB\nfour\nfive"
+chromium textarea immediate task: undo leaves the wrong text in 0 []
+chromium textarea immediate task: 56 of 68 good; undo steps [1]

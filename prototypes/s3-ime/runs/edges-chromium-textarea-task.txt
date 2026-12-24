@@ -1,0 +1,22 @@
+Chromium 161.0.8219.4
+ok   while held: ["one\ntwo\nAAAni hBBB\nfour\nfive","oZne\ntwo\nAXYAAni hBBB\nfour\nfive"]
+ok   caret positions map while held: {"before":"oZne\ntwo\nAXYAAni h","back":true}
+ok   after commit: ["oZne\ntwo\nAXYAA你好BBB\nfour\nfive"]
+ok   focus lost: ["one\ntwo\nAXAAniBBB\nfour\nfive","dom compositionstart, monaco start, dom compositionupdate, dom compositionupdate, dom compositionend, composition over, monaco end, dom blur, release"]
+info tab behind another tab: ["one\ntwo\nAXAAniBBB\nfour\nfive","holding false",["visible",false,"window blur"],"dom compositionstart, monaco start, dom compositionupdate, dom compositionupdate, dom blur, composition over, monaco end, dom compositionend, release"]
+ok   editor disposed: {"text":"one\ntwo\nAXAAniBBB\nfour\nfive","editor.inComposition afterwards":true}
+ok   model switched: {"text":"one\ntwo\nAXAAniBBB\nfour\nfive","editor.inComposition afterwards":true}
+ok     the other model stays clean: ["other","inComposition true"]
+ok   binding disposed: {"text":"one\ntwo\nAXAAniBBB\nfour\nfive","editor.inComposition afterwards":true}
+info model disposed: no error
+ok   long composition, partial release: ["oZne\ntwo\nAAAniBBB\nfour\nfive","oZne\ntwo\nAXAAniBBB\nfour\nfive"]
+ok   long composition, end: ["oZne\ntwo\nAXAA你好BBB\nfour\nfive"]
+ok   undo, redo: ["oZne\ntwo\nAXAABBB\nfour\nfive",false,"oZne\ntwo\nAXAA你好BBB\nfour\nfive","oZne\ntwo\nAXAA你好BBB\nfour\nfive"]
+ok   undo called during a composition does nothing: ["one\ntwo\nAAAniBBB\nfour\nfive","one\ntwo\nAXAA你好BBB\nfour\nfive"]
+ok   two carets: ["one\ntwo\nAXAA你好BBB\nfo你好ur\nfive"]
+ok   composing over a selection: ["oZne\ntwo\nAX你好B\nfour\nfive"]
+info keydown [key, keyCode, isComposing] during and after: [["Shift",16,true],["Shift",16,false]]
+ok   4 words back to back, no pause, 15 rounds: all right
+ok   4 words back to back, a frame between words, 15 rounds: all right
+ok   plain typing between remote edits, no pause, 15 rounds: all right
+chromium textarea task: 0 failed
