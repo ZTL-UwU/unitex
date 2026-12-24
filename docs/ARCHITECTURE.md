@@ -212,16 +212,30 @@ type Requirement =
 
 If nothing matches exactly, the app offers what is available and labels the result **approximate**. Texyon is based on XeTeX, so its preview of a pdfLaTeX or LuaLaTeX project is always approximate. The app never switches engines silently.
 
+`chooseEngine` applies these rules, in `@unitex/compiler-api/choose-engine`:
+
+- **Live preview** goes by place alone, so an approximate browser engine comes before an exact local one. **Final build** tries the server before any local or browser engine that does not match. Within one place, exact comes first.
+- **An engine is left out** if its probe fails or does not answer in 10 seconds, or if something it needs is missing. The app says which and why.
+- **If the user's override cannot build now,** nothing is chosen. The user picks another engine or drops the override.
+- **A running engine changes only when the app asks for it.** A new choice, or an offer after a failure, is shown first.
+
 ### Building the right version
 
 A server build request carries a Yjs snapshot of the client's document: its state vector and its deletions. The state vector alone is not enough, because deleting text does not change it. The server waits until it has those edits, then takes its own snapshot. Users always build what they see.
 
 Each session has at most one compile running and one waiting, and newer edits replace the waiting one. Engines that start from scratch, such as latexmk, run after a pause in typing or on demand.
 
+The scheduler, `@unitex/compiler-api/scheduler`, sees to this and is what the screens talk to. The live preview and the final build each have one. An edit does not stop a running compile, or steady typing would never show a preview.
+
+An export is of the text at the moment its work starts. Edits made meanwhile wait until it is ready, so it is never late, and other people's typing cannot hold it up.
+
 ### Caching
 
 - **Finished builds:** the key covers file contents, toolchain, options and the current date, because documents can print `\today`. Collaborators share results. "Rebuild" skips the cache.
-- **LaTeX auxiliary files:** kept per project and toolchain. A clean build discards them.
+  - The date is the local day of the machine the engine runs on, because that is what TeX and Typst print. So the server makes its own keys, and names the time zone if its build container has another one.
+  - Only a build that ended without errors is stored, and only if the day did not change meanwhile.
+  - A key names contents and not the project, so shared storage must keep projects apart.
+- **LaTeX auxiliary files:** kept per project, LaTeX engine, release and toolchain. A clean build discards them.
 
 ### Errors
 
@@ -230,6 +244,11 @@ Each session has at most one compile running and one waiting, and newer edits re
 | Document | Undefined command | Mark the line and keep the last good preview |
 | Engine | Crash, timeout, out of memory | Restart and retry once, then offer another engine |
 | Setup | Missing package, font or toolchain | Say what is missing and how to fix it |
+
+- **One retry:** the next one is allowed once newer text than that of the retry was built, or when the user compiles, exports or restarts. So a project that always crashes cannot loop.
+- **After a reported engine failure,** an edit gets one attempt, after a pause in typing, because it may have removed the cause.
+- **After a setup problem,** nothing runs until the user asks, because typing installs nothing.
+- **A driver that breaks the interface's rules** counts as crashed.
 
 ### Custom toolchains
 

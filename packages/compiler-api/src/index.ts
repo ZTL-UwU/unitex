@@ -1,6 +1,9 @@
 /**
  * The interface between the app and compilers.
  *
+ * - `@unitex/compiler-api/choose-engine`: which engine builds a project.
+ * - `@unitex/compiler-api/scheduler`: runs it, for the screens.
+ * - `@unitex/compiler-api/cache`: keys and storage for finished builds.
  * - `@unitex/compiler-api/toolchain`: manifests of local command-line tools.
  * - `@unitex/compiler-api/fake`: a scripted driver, for tests and development.
  * - `@unitex/compiler-api/contract`: tests that every driver runs.

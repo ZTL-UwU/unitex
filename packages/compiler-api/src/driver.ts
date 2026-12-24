@@ -132,7 +132,8 @@ export interface CompilerDriver {
 export interface Session {
   /**
    * Changes files for the next compile. A compile that is already running does
-   * not see them. The owner adds 1 to its revision.
+   * not see them. The owner adds 1 to its revision. Deleting a file that the
+   * session never got does nothing, as when it was added and deleted in between.
    */
   update(changes: FileChange[]): void
 

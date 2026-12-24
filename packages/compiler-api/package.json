@@ -7,8 +7,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./cache": "./src/cache.ts",
+    "./choose-engine": "./src/choose-engine.ts",
     "./contract": "./src/contract.ts",
     "./fake": "./src/fake.ts",
+    "./scheduler": "./src/scheduler.ts",
     "./toolchain": "./src/toolchain.ts"
   },
   "scripts": {
