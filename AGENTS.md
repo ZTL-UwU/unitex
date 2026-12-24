@@ -54,7 +54,7 @@ tooling                   lint rules and tests of the repository itself
 
 - Only `packages/editor` imports `monaco-editor`. Tests in `packages/monaco-yjs` may too; its runtime code may not, not even types.
 - Only `packages/compiler-texyon` refers to `@texyon/wasm`, because its engine is AGPL.
-- Only `apps/web/src/load-texyon.ts` loads `@unitex/compiler-texyon`, with a dynamic `import()`. Everything else uses the types in `@unitex/compiler-api`.
+- Only `apps/web/src/load-texyon.ts` loads `@unitex/compiler-texyon`, with a dynamic `import()`. Everything else uses the types in `@unitex/compiler-api`. Whoever serves its scripts may import `@unitex/compiler-texyon/policy`.
 - `packages/ui` imports no other workspace package and does no fetching, storage or worker setup.
 - Packages don't import apps, and nothing imports another package by relative path.
 

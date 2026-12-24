@@ -377,17 +377,20 @@ export function parseLatexLog(
 export function parseBibtexLog(log: string, context: LogContext): Diagnostic[] {
   const resolve = resolver(context)
   const reports = new Reports()
+  let previous = ""
   for (const text of lines(log, 0, reports)) {
     if (reports.full()) break
     const at = /---line (\d+) of file (.+)$/.exec(text)
     if (at)
       reports.add(
         "error",
-        text.slice(0, at.index),
+        // After some messages, BibTeX starts a new line for the place.
+        text.slice(0, at.index) || previous,
         resolve(at[2]!),
         Number(at[1])
       )
     else if (text.startsWith("Warning--")) reports.add("warning", text.slice(9))
+    previous = text
   }
   return reports.finish()
 }

@@ -52,6 +52,7 @@ describe("rejected", () => {
       `import type { T } from "@unitex/compiler-texyon"`,
     ],
     ["packages/app-ui/src/x.ts", `void import("@unitex/compiler-texyon")`],
+    ["apps/server/src/x.ts", `import "@unitex/compiler-texyon/policy/x"`],
     // Workspace structure
     ["packages/ui/src/x.ts", `import "@unitex/project-model"`],
     ["packages/ui/src/x.ts", `import "../../app-ui/src/index.ts"`],
@@ -75,6 +76,7 @@ describe("allowed", () => {
     ["packages/monaco-yjs/test/x.ts", `import "monaco-editor-core"`],
     ["packages/compiler-texyon/src/x.ts", `import "@texyon/wasm"`],
     ["apps/web/src/load-texyon.ts", `void import("@unitex/compiler-texyon")`],
+    ["apps/server/src/x.ts", `import "@unitex/compiler-texyon/policy"`],
     ["packages/app-ui/src/x.ts", `import "@unitex/ui/components/button"`],
     ["packages/ui/src/components/x.tsx", `import "@unitex/ui/lib/utils"`],
     ["packages/ui/src/components/x.tsx", `import "../lib/utils.ts"`],

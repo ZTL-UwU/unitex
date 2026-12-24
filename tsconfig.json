@@ -10,6 +10,7 @@
     "*.js",
     "tooling",
     "e2e",
+    "apps/web/src/sample/texyon",
     "apps/web/src/sample/typst",
     "apps/*/*.ts",
     "packages/*/*.ts"

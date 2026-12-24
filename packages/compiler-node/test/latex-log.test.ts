@@ -194,6 +194,19 @@ test("auxiliary logs", () => {
     { severity: "warning" },
   ])
   expect(
+    parseBibtexLog(
+      "Warning--empty year\nI was expecting a `,' or a `}'\n---line 2 of file base.bib",
+      { files }
+    )
+  ).toMatchObject([
+    { severity: "warning" },
+    {
+      ...project("base.bib", 2),
+      severity: "error",
+      message: "I was expecting a `,' or a `}'",
+    },
+  ])
+  expect(
     parseBiberLog(
       "[0] Biber.pm:12> ERROR - BibTeX subsystem: file 'base.bib', line 2, syntax error\nWARN - missing key",
       { files }

@@ -24,6 +24,7 @@
     "@eslint/js": "catalog:",
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
+    "@unitex/compiler-texyon": "workspace:*",
     "@unitex/compiler-typst": "workspace:*",
     "@vitest/browser-playwright": "catalog:",
     "eslint": "catalog:",

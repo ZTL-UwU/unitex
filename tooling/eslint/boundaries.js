@@ -62,6 +62,8 @@ function checkImport(file, specifier, isDynamic) {
   }
   if (
     target === "packages/compiler-texyon" &&
+    // Our own code without imports, for those who serve the engine's scripts.
+    specifier !== "@unitex/compiler-texyon/policy" &&
     !(file === texyonLoader && isDynamic)
   ) {
     return `Only ${texyonLoader} may load compiler-texyon, with a dynamic import().`

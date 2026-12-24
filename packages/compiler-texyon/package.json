@@ -6,13 +6,17 @@
   "description": "Texyon driver",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./policy": "./src/policy.ts"
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts",
     "typecheck": "tsc"
   },
   "dependencies": {
-    "@unitex/compiler-api": "workspace:*"
+    "@texyon/wasm": "catalog:",
+    "@unitex/compiler-api": "workspace:*",
+    "@unitex/compiler-node": "workspace:*",
+    "@unitex/project-model": "workspace:*"
   }
 }

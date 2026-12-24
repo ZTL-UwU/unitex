@@ -213,6 +213,9 @@ catalogs:
     '@tailwindcss/vite':
       specifier: 4.3.5
       version: 4.3.5
+    '@texyon/wasm':
+      specifier: 0.4.0
+      version: 0.4.0
     '@types/culori':
       specifier: 4.0.1
       version: 4.0.1
@@ -338,6 +341,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
+      '@unitex/compiler-texyon':
+        specifier: workspace:*
+        version: link:packages/compiler-texyon
       '@unitex/compiler-typst':
         specifier: workspace:*
         version: link:packages/compiler-typst
@@ -503,9 +509,18 @@ importers:
 
   packages/compiler-texyon:
     dependencies:
+      '@texyon/wasm':
+        specifier: 'catalog:'
+        version: 0.4.0
       '@unitex/compiler-api':
         specifier: workspace:*
         version: link:../compiler-api
+      '@unitex/compiler-node':
+        specifier: workspace:*
+        version: link:../compiler-node
+      '@unitex/project-model':
+        specifier: workspace:*
+        version: link:../project-model
 
   packages/compiler-typst:
     dependencies:
@@ -1315,6 +1330,9 @@ packages:
     resolution: {integrity: sha512-BCNiY0a1ZjdOHVqw7kyb7U72BwfMF3dfUuN+tQsLWky/J5JOI/r7abibglXfygrZhVO/3u3V+E25kkKTeMkXaQ==}
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
+
+  '@texyon/wasm@0.4.0':
+    resolution: {integrity: sha512-+A2xn/9phb7C94aMW+Xkz8CxQU/TsegUa8uIq49BBmjelXGfaNLHp5Jo0duHwfqJu8gqgCNPnuMc+DKLIDGW/A==}
 
   '@ts-morph/common@0.29.1':
     resolution: {integrity: sha512-P6hGYQ+taPsxmoY4svs0uFNiaLdOPDE+F5FqTBwoA76x8HmEggQXbEhSo78ZsyrGzUxbQfdr/5P7lHYUHF0r2Q==}
@@ -3630,6 +3648,8 @@ snapshots:
       '@tailwindcss/oxide': 4.3.5
       tailwindcss: 4.3.5
       vite: 8.4.5(@types/node@26.6.12)(jiti@2.7.0)
+
+  '@texyon/wasm@0.4.0': {}
 
   '@ts-morph/common@0.29.1':
     dependencies:
