@@ -14,11 +14,13 @@ import {
   type ProjectFile,
   TopBar,
 } from "@unitex/app-ui"
+import type { Diagnostic } from "@unitex/compiler-api"
 import { ZoomInIcon, ZoomOutIcon } from "lucide-react"
 import { type CSSProperties, type ReactNode, useState } from "react"
 
 import * as data from "./data.ts"
-import { SampleEditor, SamplePages } from "./placeholders.tsx"
+import { EditorBox, SampleDiff, useSampleEditor } from "./editor.tsx"
+import { SamplePages } from "./placeholders.tsx"
 import type { SampleState } from "./states.tsx"
 
 const ignore = () => {}
@@ -51,11 +53,26 @@ export function SampleWindow({
   const [noticeOpen, setNoticeOpen] = useState(true)
   const [zoom, setZoom] = useState(100)
 
+  const { editor, jumpTo } = useSampleEditor({
+    files: open,
+    activeId,
+    problems,
+  })
+
   const openFile = (id: string) => {
     const file = files.find((file) => file.id === id)
     if (!file) return
     if (!open.includes(file)) setOpen([...open, file])
     setActiveId(id)
+  }
+  const openProblem = ({ file, range }: Diagnostic) => {
+    if (file?.in !== "project") return
+    openFile(file.path)
+    const { path } = file
+    const found = files.find((file) => file.path === path)
+    if (found && range) {
+      jumpTo(found, { path, line: range.line, column: range.column })
+    }
   }
   const closeFile = (id: string) => {
     const index = open.findIndex((file) => file.id === id)
@@ -90,7 +107,7 @@ export function SampleWindow({
                 engines={engines}
                 activeId={choice ?? state.activeEngine ?? "texyon"}
                 choice={choice}
-                target={data.target}
+                target={state.target ?? data.target}
                 onChoose={setChoice}
               />
             }
@@ -107,7 +124,7 @@ export function SampleWindow({
           <FilesPanel
             files={files}
             activeId={activeId}
-            mainId="main.tex"
+            mainId={state.mainId ?? "main.tex"}
             expandedFolders={expanded}
             onExpandedFoldersChange={setExpanded}
             onOpen={openFile}
@@ -123,15 +140,10 @@ export function SampleWindow({
             onClose={closeFile}
             empty={state.editorMessage ?? <NoFileOpen />}
           >
-            <SampleEditor showError={problems.some(isError)} />
+            {state.diff ? <SampleDiff /> : <EditorBox editor={editor} />}
           </FileTabs>
         }
-        problems={
-          <ProblemsPanel
-            problems={problems}
-            onOpen={({ file }) => file?.in === "project" && openFile(file.path)}
-          />
-        }
+        problems={<ProblemsPanel problems={problems} onOpen={openProblem} />}
         preview={
           <PreviewPanel
             notice={noticeOpen && state.notice?.(() => setNoticeOpen(false))}
@@ -167,5 +179,3 @@ export function SampleWindow({
     </div>
   )
 }
-
-const isError = ({ severity }: { severity: string }) => severity === "error"

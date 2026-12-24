@@ -120,7 +120,7 @@ test("the editor stays mounted when the window gets narrow and wide again", asyn
   openSample,
 }) => {
   await openSample("main")
-  const text = page.getByRole("group", { name: "Sample text" })
+  const text = page.locator(".monaco-editor")
   await text.evaluate((element) => element.setAttribute("data-same", ""))
   for (const width of [420, 800, 1280]) {
     await page.setViewportSize({ width, height: 800 })

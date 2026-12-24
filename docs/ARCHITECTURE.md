@@ -358,14 +358,23 @@ We use Microsoft's `monaco-editor` with Shiki for highlighting. It replaced `mod
 
 Everything is bundled and served by us, because desktop must work offline and self-hosted servers should not depend on a public CDN.
 
-- **Editor code and worker:** Vite bundles both. `MonacoEnvironment.getWorker` returns our own worker.
-- **Highlighting:** Shiki through `@shikijs/monaco`, with grammars from `tm-grammars` 1.32.22 or later. Older versions have a broken Typst grammar.
-- **Grammars:** each one is its own chunk, loaded together with the languages it embeds when a file first needs it. A script makes the list and checks licences. Languages we leave out show as plain text.
+- **Editor code and worker:** Vite bundles both. `MonacoEnvironment.getWorker` returns our own worker. The code loads when `createEditor` or `createDiffView` is first called.
+- **Monaco's features:** `features.ts` imports the ones we use. This saves about 150 of 1,030 kB (gzip), and keeps commands that cannot work here, such as "Go to Definition", out of the command palette.
+- **One editor, many files:** a project has one editor. Each open file has its own model, with a `unitex:` URI and its caret and scroll position. Closing the file frees the model.
+- **Shared text:** `packages/editor` doesn't know Yjs. The caller passes a `bind` function, which gets each new model and returns what to do when the editor shows it and when the file closes. After that, only the binding changes the text.
+- **Highlighting:** Shiki through `@shikijs/monaco`, with grammars from `tm-grammars` 1.32.22 or later. Older versions have a broken Typst grammar. We wrap the token states of `@shikijs/monaco` 4.8.2. Two of them never compare as equal, so each key press would colour the rest of the file again.
+- **Grammars:** each one is its own chunk, loaded together with the languages it embeds when a file first needs it. A script makes the list and checks licences. Languages we leave out show as plain text, and so does a file whose grammar fails to load.
 - **Language rules:** we write the bracket and comment rules for LaTeX, Typst and BibTeX, because neither library has them.
+- **Themes:** `themes.ts` has one light and one dark theme in the app's greys. A test compares them with `globals.css` and checks the contrast of every text colour. The editor follows the `dark` class of the page.
+- **Font:** JetBrains Mono, served by us. Latin text needs 40 kB, and italics 43 kB more.
 - **Isolation:** only `packages/editor` imports `monaco-editor`. Tests in `packages/monaco-yjs` may too.
-- **Security policy:** scripts need `'self'` and `'wasm-unsafe-eval'`, with nothing inline. Styles need `'unsafe-inline'`. S1 has the full policy. `monaco-editor` also needs `font-src 'self'`.
+- **Security policy:** the editor works under the policy below, and the end-to-end tests run with it. The rest of the app adds what it needs, such as `connect-src` for the server. Vite must not put fonts into the CSS as `data:` URLs, so each app sets `assetsInlineLimit`.
 
-Checked on 23 December 2026 in Vite builds in Chromium and Firefox, with all outside requests blocked: two editors on one page, the worker, the diff view, both languages and theme switching. Not yet checked: `monaco-editor` in Electron. S1 only packaged `modern-monaco` there. C4 checks it first.
+```
+default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+```
+
+Checked on 24 December 2026 with all outside requests blocked, in a production build in Chromium and in a packaged Electron 45 app on Linux with the sandbox on: two editors on one page, the worker, the diff view, both languages, theme switching and typing. The end-to-end tests repeat this for the web app. S1 has the earlier check in Firefox.
 
 ## Monaco binding
 

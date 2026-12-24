@@ -33,7 +33,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
+      # Typed lint holds the types of every package at once, about 3 GB. Node
+      # only allows itself 2 GB on this runner, which has 8 GB.
       - run: pnpm lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build

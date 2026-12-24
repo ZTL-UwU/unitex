@@ -6,6 +6,11 @@ import { defineConfig } from "vite"
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    // Vite would put small fonts into the CSS as data: URLs, which the content
+    // security policy refuses.
+    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
+  },
   resolve: {
     alias: {
       "@": resolve(import.meta.dirname, "./src"),

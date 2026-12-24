@@ -32,11 +32,15 @@ export interface SampleState {
   problemsOpen?: boolean
   engines?: readonly EngineOption[]
   activeEngine?: string
+  target?: string
+  mainId?: string
   connection?: Connection
   notice?: (close: () => void) => ReactNode
   /** Takes the place of the pages. */
   previewMessage?: ReactNode
   editorMessage?: ReactNode
+  /** Shows two versions of a file in place of the editor. */
+  diff?: boolean
   view?: FrameView
   /** Space for the window's own buttons, as on macOS and on Windows. */
   titleBar?: { start: string; end: string }
@@ -147,6 +151,20 @@ export const states = {
     problemsOpen: true,
     notice: () => <OldPreview errors={2} />,
   },
+  typst: {
+    title: "Typst project",
+    files: data.typstFiles,
+    openFiles: data.typstFiles.slice(0, 3),
+    activeId: "main.typ",
+    mainId: "main.typ",
+    build: { state: "done", errors: 1, warnings: 0 },
+    problems: data.typstErrors,
+    target: data.typstTarget,
+    engines: data.typstEngines,
+    activeEngine: "typst",
+    notice: () => <OldPreview errors={1} />,
+  },
+  diff: { title: "Two versions of a file", diff: true },
   "desktop-title-bar": {
     title: "Title bar on the desktop",
     titleBar: { start: "78px", end: "0px" },

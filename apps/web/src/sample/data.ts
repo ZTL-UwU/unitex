@@ -107,7 +107,8 @@ export const errors: Diagnostic[] = [
   {
     severity: "error",
     message: "Undefined control sequence \\salinty",
-    ...inFile("chapters/methods.tex", 11),
+    file: { in: "project", path: projectPath("chapters/methods.tex") },
+    range: { line: 11, column: 32 },
     hints: ["Did you mean \\salinity?"],
   },
   {
@@ -154,36 +155,22 @@ export const missingToolchain: MissingItem[] = [
 
 export const connections: Connection[] = ["offline", "reconnecting"]
 
-/** Numbers of the lines that the sample editor marks. */
-export const marks = { error: 11, cursor: 6, selection: 14 }
-export const source = String.raw`\section{Methods}
-\label{sec:methods}
-
-We measured salinity and temperature at six stations along the
-north channel during one spring tide and one neap tide in 2026.
-Each station was visited every 45 minutes for 13 hours, which
-covers a full semidiurnal cycle.
-
-\subsection{Mixing efficiency}
-% TODO: check the sign convention against the 2025 cruise
-The buoyancy flux follows from \salinty{} and the shear as
-\begin{equation}
-  \Gamma = \frac{B}{\varepsilon}, \qquad
-  B = -\frac{g}{\rho_0}\,\overline{w'\rho'},
-  \label{eq:gamma}
-\end{equation}
-where $\varepsilon$ is the dissipation rate. Profiles are shown in
-Figure~\ref{fig:salinity}, with the stations ordered from the mouth
-of the estuary to its head.
-
-\begin{figure}
-  \centering
-  \includegraphics[width=\linewidth]{figures/salinity.pdf}
-  \caption{Salinity at mid depth over one tidal cycle.}
-  \label{fig:salinity}
-\end{figure}
-
-Casts closer than two metres to the bed were left out, because the
-sensor cage disturbs the flow there. This removes 4\% of all data and
-does not change the tidal mean.
-`
+export const typstTarget = "Typst 0.15"
+export const typstFiles = toFiles([
+  "main.typ",
+  "estuary.typ",
+  "references.bib",
+  "figures/salinity.pdf",
+])
+export const typstEngines: EngineOption[] = [
+  { id: "typst", name: "Typst", place: "browser", match: "exact" },
+]
+export const typstErrors: Diagnostic[] = [
+  {
+    severity: "error",
+    message: "unknown variable: salinty",
+    file: { in: "project", path: projectPath("main.typ") },
+    range: { line: 13, column: 33, endLine: 13, endColumn: 40 },
+    hints: ["a similar name exists: `salinity`"],
+  },
+]

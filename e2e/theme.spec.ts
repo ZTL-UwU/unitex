@@ -70,8 +70,12 @@ const states = [
   "offline",
   "reconnecting",
   "crowded",
+  "typst",
+  "diff",
   "colours",
 ]
+/** Those whose open file has a heading, which is bold. */
+const editorStates = new Set(["main", "document-errors", "typst", "diff"])
 for (const theme of ["light", "dark"] as const) {
   test(`every state is accessible in ${theme} mode`, async ({
     page,
@@ -81,6 +85,10 @@ for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" })
     for (const state of states) {
       await openSample(state)
+      if (editorStates.has(state)) {
+        // The colours arrive last.
+        await expect(page.locator(".view-line .mtkb").first()).toBeVisible()
+      }
       expect.soft(await findProblems(page), state).toEqual([])
     }
   })

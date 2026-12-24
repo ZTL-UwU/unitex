@@ -1,2 +1,35 @@
-/** Monaco setup and language features. Stub: replace this when the package gets its first feature. */
-export const packageName = "@unitex/editor"
+/**
+ * The text editor: Monaco with Shiki's colours. Nothing of it loads before the
+ * first call, so a page without an editor does not pay for it.
+ */
+import type {
+  DiffOptions,
+  DiffView,
+  EditorOptions,
+  ProjectEditor,
+} from "./types.ts"
+
+export { english, type EditorText } from "./text.ts"
+export type * from "./types.ts"
+
+/** Rejects if the editor cannot be loaded. Calling it again tries again. */
+export async function createEditor(
+  options: EditorOptions = {}
+): Promise<ProjectEditor> {
+  const [{ createEditor }] = await Promise.all([
+    import("./editor.ts"),
+    loadFont(),
+  ])
+  return createEditor(options)
+}
+
+export async function createDiffView(options: DiffOptions): Promise<DiffView> {
+  const [{ createDiffView }] = await Promise.all([
+    import("./diff.ts"),
+    loadFont(),
+  ])
+  return createDiffView(options)
+}
+
+/** Beside Monaco, which is much larger, so it is there in time. */
+const loadFont = () => import("./fonts.ts").then(({ fontReady }) => fontReady)

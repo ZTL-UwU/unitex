@@ -15,6 +15,9 @@ import { Colours } from "./colours.tsx"
 import { type SampleState, states } from "./states.tsx"
 import { SampleWindow } from "./window.tsx"
 
+// Gives the end-to-end tests Monaco's own API, to count what is left over.
+globalThis.MonacoEnvironment = { globalAPI: true }
+
 function Sample({ name }: { name: string | null }) {
   const { theme, setTheme } = useTheme()
   const menu = <ThemeMenu theme={theme} onThemeChange={setTheme} />

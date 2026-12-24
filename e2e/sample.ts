@@ -1,13 +1,15 @@
 import { resolve } from "node:path"
 
 import type { Page } from "@playwright/test"
-import { createServer } from "vite"
+import { build, preview } from "vite"
 
 import { expect, test as base } from "./fixtures.ts"
+import { policy } from "./policy.ts"
 
 /**
  * Opens a state of the sample page, such as `main` or `offline`. The page is
- * not in the production build, so this starts the development server for it.
+ * not in what users get, so this makes a production build of its own for it,
+ * and serves it with the content security policy.
  */
 export type OpenSample = (state: string) => Promise<Page>
 
@@ -20,12 +22,27 @@ export const test = base.extend<
     // eslint-disable-next-line no-empty-pattern
     async ({}, use) => {
       const root = resolve(import.meta.dirname, "../apps/web")
-      const server = await createServer({
+      const outDir = "node_modules/.sample"
+      await build({
         root,
         logLevel: "error",
-        server: { host: "127.0.0.1", port: 4183, hmr: false },
+        build: {
+          outDir,
+          emptyOutDir: true,
+          rolldownOptions: { input: resolve(root, "sample.html") },
+        },
       })
-      await server.listen()
+      const server = await preview({
+        root,
+        logLevel: "error",
+        build: { outDir },
+        preview: {
+          host: "127.0.0.1",
+          port: 4183,
+          strictPort: true,
+          headers: { "content-security-policy": policy },
+        },
+      })
       await use(server.resolvedUrls!.local[0]!)
       await server.close()
     },

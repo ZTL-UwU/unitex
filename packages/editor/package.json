@@ -11,5 +11,19 @@
   "scripts": {
     "build": "vite build --ssr src/index.ts",
     "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "catalog:",
+    "@shikijs/monaco": "catalog:",
+    "@unitex/compiler-api": "workspace:*",
+    "@unitex/project-model": "workspace:*",
+    "monaco-editor": "catalog:",
+    "shiki": "catalog:",
+    "tm-grammars": "catalog:"
+  },
+  "devDependencies": {
+    "@types/culori": "catalog:",
+    "@unitex/ui": "workspace:*",
+    "culori": "catalog:"
   }
 }
