@@ -73,7 +73,36 @@ files   <file ID>       path, and either text (Y.Text) or blob ({ hash, size })
 - **Comments:** a separate Yjs document. Commenters can write there while the source stays read-only for them.
 - **History:** periodic and named snapshots.
 
-Collaborators can write anything into a Yjs document, so everything read from it is checked first.
+Collaborators can write anything into a Yjs document, so everything read from it is checked first. `Project` in `packages/project-model` does that and is the only code that reads or writes these maps. Entries that fail are left out and reported, and never repaired automatically.
+
+### When people edit at the same moment
+
+| What happens | Result |
+|---|---|
+| Two files get the same path | Both stay. The one with the lowest file ID keeps the path. The other is shown next to it as `refs (1f0c22ab).bib`, with the start of its ID. |
+| A file `a` and a file `a/b` | The folder keeps the name, and the file `a` is shown as `a (1f0c22ab)`. |
+| One deletes a file, another edits or renames it | The deletion wins. An open editor still has the text and can offer to add it again. |
+| One deletes or renames a folder, another adds a file to it | The new file stays, and so its folder. |
+| Two rename one file | One of them wins, the same for everyone. A folder's files are renamed one by one. |
+| The main file is deleted | The project has no main file until someone chooses one. |
+| Someone writes an invalid target or main file | The project still opens, but cannot be built until someone chooses again. |
+
+Every machine works out these names from the document alone. Nothing is written to it, because two clients repairing a clash could undo each other's work. When the other file moves away, the file gets its path back. Renaming either file ends the clash for good. An operation that would create a clash on the user's own machine is refused.
+
+Folders whose names differ only in case are not a clash. Both spellings stay, and on Windows and macOS they are one folder.
+
+### Snapshots and versions
+
+`takeSnapshot` gives compilers all files at one moment, and `diffSnapshots` the changes between two. A binary file whose content is missing is left out and reported.
+
+A saved version is a whole Yjs state. Restoring one is a new edit that makes the project the same again, so it syncs like any other. Files keep their IDs, and files that are not in the version are deleted. Versions refer to binary files by hash, so cleaning up unused files has to look at versions too.
+
+### Import and export
+
+- **Text or binary:** a file is text if its type is not on a list of binary ones (such as PDF, EPS and PNG), it is at most 5 MiB, and it is valid UTF-8 without zero bytes. Text gets LF line endings and loses a byte order mark at its start. Everything else keeps its exact bytes. A `.tex` file in Latin-1 becomes a binary file, and the import says so.
+- **Limits:** 5,000 entries, 50 MiB for one file and 250 MiB in total. A file that is too large is skipped. The other two limits stop the import. They count what is unpacked, not what a zip claims.
+- **Skipped and reported:** refused paths, clashes with an earlier file, links, encrypted or damaged entries, `.DS_Store` and `__MACOSX`.
+- **Exported zips** mark each file as text or binary in an extra field, so importing one gives the same files again.
 
 ### File paths
 
@@ -84,7 +113,7 @@ One function, `parseProjectPath`, checks every path, wherever it comes from. Pat
 - names Windows cannot store, such as `aux.tex`, `a:b` or `notes.`
 - `` ` `` and `$`, because they mean something to a shell, and other tools may put file names into one
 - a leading `-`, which a compiler would read as an option
-- `.git`, because files in it can run commands
+- `.git`, because files in it can run commands, also with invisible characters inside that old macOS disks ignore
 - names over 255 bytes and paths over 512 bytes
 
 Two paths that differ only in upper and lower case clash, because Windows and macOS treat them as one file.

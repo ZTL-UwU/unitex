@@ -23,6 +23,11 @@ describe("parseProjectPath", () => {
     "👩‍🔬.png",
     "50% & more.png",
     "n".repeat(255),
+    // Persian: "books". The invisible U+200C is part of the spelling.
+    "\u06a9\u062a\u0627\u0628\u200c\u0647\u0627.tex",
+    "a\u200cb.git",
+    ".gi\u200ctignore",
+    ".g\u200bit",
   ])("accepts %j", (path) => {
     expect(parseProjectPath(path)).toEqual({ ok: true, path })
   })
@@ -71,6 +76,12 @@ describe("parseProjectPath", () => {
         ".git/config",
         "a/.GIT/hooks/x",
         "GIT~1/config",
+        ".g\u200cit/config",
+        "a/\ufeff.G\u200diT\u206f/hooks/x",
+        ...[
+          0x200c, 0x200d, 0x200e, 0x200f, 0x206a, 0x206b, 0x206c, 0x206d,
+          0x206e, 0x206f, 0xfeff,
+        ].map((code) => `.git${String.fromCodePoint(code)}`),
       ],
     ],
     ["leading-dash", ["-e.tex", "-shell-escape/a.tex"]],

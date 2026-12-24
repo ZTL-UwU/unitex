@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import type { Brand } from "./brand.ts"
+import { utf8Length } from "./utf8.ts"
 
 /**
  * A file's place in its project, such as `chapters/intro.tex`.
@@ -49,14 +50,12 @@ const device = /^(con|prn|aux|nul|conin|conout|(com|lpt)[0-9¹²³]) *(\.|$)/i
 /** Files in here can run commands when the user next runs Git in the folder. */
 const git = /^(\.git|git~1)$/i
 
-function utf8Length(text: string): number {
-  let length = 0
-  for (const character of text) {
-    const code = character.codePointAt(0)!
-    length += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
-  }
-  return length
-}
+/**
+ * Old macOS disks (HFS+) ignore these when comparing names, so `.g\u200cit` is
+ * `.git` there. This is the list Git itself uses, without the characters that
+ * `forbidden` refuses anyway. Elsewhere they are fine: Persian needs U+200C.
+ */
+const ignoredByHfs = /[\u200c-\u200f\u206a-\u206f\ufeff]/g
 
 /**
  * The one check for project paths. Use it for paths from users, archives,
@@ -82,7 +81,9 @@ export function parseProjectPath(input: string): PathResult {
     if (utf8Length(name) > 255) return refuse("too-long")
     if (name === "." || name === "..") return refuse("dot-segment")
     if (/[. ]$/.test(name)) return refuse("trailing-dot-or-space")
-    if (device.test(name) || git.test(name)) return refuse("reserved-name")
+    if (device.test(name) || git.test(name.replace(ignoredByHfs, ""))) {
+      return refuse("reserved-name")
+    }
   }
   if (path.startsWith("-")) return refuse("leading-dash")
 
