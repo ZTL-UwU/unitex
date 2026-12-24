@@ -301,6 +301,9 @@ catalogs:
       specifier: 4.6.7
       version: 4.6.7
 
+patchedDependencies:
+  yjs@13.6.33: 7c3dc77d1ec74a5bacfed3df7ce694c9c83c473ccb8e7eea7fe00d10ca0798f1
+
 importers:
 
   .:
@@ -536,7 +539,7 @@ importers:
         version: 0.8.4
       yjs:
         specifier: 'catalog:'
-        version: 13.6.33
+        version: 13.6.33(patch_hash=7c3dc77d1ec74a5bacfed3df7ce694c9c83c473ccb8e7eea7fe00d10ca0798f1)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -4733,7 +4736,7 @@ snapshots:
 
   yallist@3.1.1: {}
 
-  yjs@13.6.33:
+  yjs@13.6.33(patch_hash=7c3dc77d1ec74a5bacfed3df7ce694c9c83c473ccb8e7eea7fe00d10ca0798f1):
     dependencies:
       lib0: 0.2.121
 

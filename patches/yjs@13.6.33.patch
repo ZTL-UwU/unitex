@@ -1,0 +1,64 @@
+diff --git a/dist/yjs.cjs b/dist/yjs.cjs
+index a29f8ef1834d884d6650fde67c5541643f8a9d55..1da7fa3bcb43bd159141df48f38df5dffe3662f0 100644
+--- a/dist/yjs.cjs
++++ b/dist/yjs.cjs
+@@ -3529,11 +3529,23 @@ const popStackItem = (undoManager, stack, eventType) => {
+       iterateDeletedStructs(transaction, stackItem.insertions, struct => {
+         if (struct instanceof Item) {
+           if (struct.redone !== null) {
+-            let { item, diff } = followRedone(store, struct.id);
+-            if (diff > 0) {
+-              item = getItemCleanStart(transaction, createID(item.id.client, item.id.clock + diff));
++            // The copy that came back can be in several items by now, or be a
++            // part of an item that also has other text.
++            const { id: { client, clock }, length } = struct;
++            for (let done = 0; done < length;) {
++              let { item, diff } = followRedone(store, createID(client, clock + done));
++              if (diff > 0) {
++                item = getItemCleanStart(transaction, createID(item.id.client, item.id.clock + diff));
++              }
++              if (item.length > length - done) {
++                getItemCleanStart(transaction, createID(item.id.client, item.id.clock + length - done));
++              }
++              done += item.length;
++              if (!item.deleted && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (item)))) {
++                itemsToDelete.push(item);
++              }
+             }
+-            struct = item;
++            return
+           }
+           if (!struct.deleted && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (struct)))) {
+             itemsToDelete.push(struct);
+diff --git a/dist/yjs.mjs b/dist/yjs.mjs
+index bd77560daff905e0c1785080a1b2ca4c52425e2b..bd0a664e55d8c3494b90959778fcd91f76dac1a1 100644
+--- a/dist/yjs.mjs
++++ b/dist/yjs.mjs
+@@ -3492,11 +3492,23 @@ const popStackItem = (undoManager, stack, eventType) => {
+       iterateDeletedStructs(transaction, stackItem.insertions, struct => {
+         if (struct instanceof Item) {
+           if (struct.redone !== null) {
+-            let { item, diff } = followRedone(store, struct.id);
+-            if (diff > 0) {
+-              item = getItemCleanStart(transaction, createID(item.id.client, item.id.clock + diff));
++            // The copy that came back can be in several items by now, or be a
++            // part of an item that also has other text.
++            const { id: { client, clock }, length } = struct;
++            for (let done = 0; done < length;) {
++              let { item, diff } = followRedone(store, createID(client, clock + done));
++              if (diff > 0) {
++                item = getItemCleanStart(transaction, createID(item.id.client, item.id.clock + diff));
++              }
++              if (item.length > length - done) {
++                getItemCleanStart(transaction, createID(item.id.client, item.id.clock + length - done));
++              }
++              done += item.length;
++              if (!item.deleted && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (item)))) {
++                itemsToDelete.push(item);
++              }
+             }
+-            struct = item;
++            return
+           }
+           if (!struct.deleted && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (struct)))) {
+             itemsToDelete.push(struct);
