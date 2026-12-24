@@ -23,7 +23,7 @@ Not in the first version: two-way sync with a project folder, Git integration, a
 | UI | React, Vite, TanStack Router | A plain single-page app that both shells can load. |
 | Components | shadcn/ui, preset `b27GcrRo` | Component source lives in our repo, so we can change it. See Interface. |
 | Desktop | Electron | The code that launches compilers is shared with the server, and there is one browser engine to test. Tauri 2 uses WebKitGTK on Linux, and Tauri 3's Chromium runtime is still in alpha. The cost is a larger install. |
-| Editor | `modern-monaco` 0.5.0, exact version pinned | Monaco 0.57 with Shiki highlighting and worker setup built in. Chosen over `monaco-editor` and CodeMirror 6. |
+| Editor | `monaco-editor` 0.58.0 with Shiki 4, exact versions pinned | Works in Vite without workarounds and never loads from a CDN. Chosen over `modern-monaco` and CodeMirror 6. |
 | Collaboration | Yjs 13, Hocuspocus 4 | Mature. Loro's CodeMirror and Monaco bindings are both older than a year. |
 | Monaco binding | Our own | `y-monaco` was last released in July 2024 and has open bugs that affect us. |
 | Typst in the browser | typst.ts, 0.7.0 or 0.8.0-rc4 | Incremental compilation in WASM. Only the release candidate has Typst 0.15.1. A prototype decides between them. |
@@ -287,19 +287,22 @@ This creates a new `<name>` folder. The parent folder must not contain a `packag
 
 ## Editor setup
 
-`modern-monaco` loads the editor itself, its grammars and its themes from esm.sh by default. We host all of them ourselves, because desktop must work offline and self-hosted servers should not depend on a public CDN.
+We use Microsoft's `monaco-editor` with Shiki for highlighting. It replaced `modern-monaco`, our first choice, because that package needs two workarounds in Vite and fetches its files from a public CDN if one of them breaks. [S1](spikes/S1-modern-monaco.md) compares the two.
 
-- **Editor code:** an import map in the page points `modern-monaco/editor-core` at our copy. The library reads the map from the page's HTML, so it must be inline, and a strict content security policy has to allow it.
-- **Grammars and themes:** set the `cdn` option to our own address and serve the pinned `tm-grammars` and `tm-themes` files there. The LaTeX grammar needs about 16 embedded languages, such as Python and YAML. If any are missing, LaTeX highlighting mostly stops working.
-- **Entry point:** `modern-monaco/core` with `init()`, which leaves out the built-in web-language services we don't need.
-- **Workspace:** not used. It saves files to browser storage on its own, and Yjs already holds the project.
-- **Isolation:** only `packages/editor` imports `modern-monaco`. Its README warns that the API may change at any time, and this keeps a move to `monaco-editor` small.
+Everything is bundled and served by us, because desktop must work offline and self-hosted servers should not depend on a public CDN.
 
-Checked on 23 December 2026 in Chromium and Firefox, with all outside requests blocked: the editor, its worker, two editors on one page, the diff view, and LaTeX and Typst highlighting all worked, and nothing was requested from outside. Not yet checked: Vite builds, which the project does not list as supported, and Electron.
+- **Editor code and worker:** Vite bundles both. `MonacoEnvironment.getWorker` returns our own worker.
+- **Highlighting:** Shiki through `@shikijs/monaco`, with grammars from `tm-grammars` 1.32.22 or later. Older versions have a broken Typst grammar.
+- **Grammars:** each one is its own chunk, loaded together with the languages it embeds when a file first needs it. A script makes the list and checks licences. Languages we leave out show as plain text.
+- **Language rules:** we write the bracket and comment rules for LaTeX, Typst and BibTeX, because neither library has them.
+- **Isolation:** only `packages/editor` imports `monaco-editor`. Tests in `packages/monaco-yjs` may too.
+- **Security policy:** scripts need `'self'` and `'wasm-unsafe-eval'`, with nothing inline. Styles need `'unsafe-inline'`. S1 has the full policy. `monaco-editor` also needs `font-src 'self'`.
+
+Checked on 23 December 2026 in Vite builds in Chromium and Firefox, with all outside requests blocked: two editors on one page, the worker, the diff view, both languages and theme switching. Not yet checked: `monaco-editor` in Electron. S1 only packaged `modern-monaco` there. C4 checks it first.
 
 ## Monaco binding
 
-`monaco-yjs` keeps a Monaco model identical to a `Y.Text`.
+`monaco-yjs` keeps a Monaco model identical to a `Y.Text`, except while remote edits are held during IME input.
 
 ```ts
 const binding = new MonacoBinding({ text, model, awareness, undoManager });
@@ -310,19 +313,21 @@ binding.dispose();
 | Area | Decision |
 |---|---|
 | Undo | Replace the model's public `undo`, `redo`, `canUndo` and `canRedo` methods with Yjs's `UndoManager`. Monaco's undo command calls these on the model. Users undo only their own edits. |
-| Undo steps | Monaco calls `pushStackElement` where a step ends. The binding ends the Yjs step there too. |
+| Undo steps | Monaco calls `pushStackElement` where a step ends. The binding ends the Yjs step there too, except during IME input, which is always exactly one step. |
 | Local edits | Replay changes in the order Monaco lists them. Sorting by offset, as `y-monaco` does, is wrong when one event merges several rounds of edits. |
 | Remote edits | Apply each update as one batch, then correct the caret. Monaco otherwise pushes a caret along when text is inserted exactly at it. |
+| IME input | While the user composes, hold remote edits back from the model and send local edits out at once, shifted past the held ones. Applied at once, remote edits damage the text for everyone. [S3](spikes/S3-ime.md) has the exact rules. |
+| Carets | While edits are held, convert local and remote caret positions too. |
 | Line endings | Always LF. Convert on import and repair carriage returns that arrive later. |
 | Remote names and colours | Untrusted. Validate them so they cannot inject CSS or load URLs. |
-| Safety net | If the model and the shared text differ in length, the shared text wins. |
-| Dependencies | No runtime import of Monaco, so it works with `modern-monaco` and `monaco-editor`. |
+| Safety net | If the model plus the held edits differs in length from the shared text, the shared text wins. |
+| Dependencies | No import of Monaco, so a new Monaco version rarely needs a change here. |
 
-Tests run in a real browser: random concurrent edits and undo across several clients, mixed line endings, and text input through an IME during remote edits.
+Tests run in a real browser: random concurrent edits and undo across several clients, mixed line endings, and text input through an IME during remote edits, in both of Monaco's input modes (EditContext and textarea).
 
 ## Language features
 
-We connect language servers through Monaco's own completion, hover and diagnostics APIs. `modern-monaco` has no built-in way to reach an external language server yet.
+We connect language servers through Monaco's own completion, hover and diagnostics APIs.
 
 - **Typst:** Tinymist. A local process on desktop, and a WASM build in the browser. The npm build we found dates from January 2025, so we probably need to build it ourselves.
 - **LaTeX on desktop:** TexLab, as a separate process.
@@ -360,6 +365,8 @@ Our code is MIT. Two planned components are not:
 | Texyon WASM engine | AGPL 3.0 or later, because it includes MuPDF. The TypeScript in the same npm package is MIT. | Optional engine, downloaded separately |
 | TexLab | GPL 3.0 | Separate process, downloaded or already installed |
 
+Some grammars in `tm-grammars` are GPL, among them gnuplot, which LaTeX embeds. We leave them out. The script that makes our grammar list refuses them.
+
 Rules for Texyon:
 
 1. Only `compiler-texyon` refers to it, and no other package imports that one directly.
@@ -383,12 +390,12 @@ This structure is not legal advice. Whether shipping Texyon with the app puts th
 Prototype these first, because the results could change the plan:
 
 1. **Texyon on a long, real document.** Measure speed and memory. It was first published in November 2026, and its README warns of large code changes. Pin the version.
-2. **IME input during remote edits.** If a remote edit interrupts Chinese or Japanese composition in Monaco, the binding must hold remote edits until composition ends.
+2. **IME input during remote edits.** Answered by [S3](spikes/S3-ime.md) with scripted input: the binding must hold remote edits. A test with a real input method (ibus-rime) is still open.
 3. **Isolating LaTeX jobs without gVisor** on an ordinary self-hosted server.
 
 Also watch:
 
-- **`modern-monaco` in Vite and Electron.** Confirm both at the start of step 1. If bundling fails, serve its files unbundled.
+- **`monaco-editor` in Electron.** Confirm it at the start of C4. `modern-monaco`, which contains the same editor, worked there.
 - **Texyon and bibliographies.** LibrePaper, which already integrates Texyon, runs Biber and MakeIndex separately. We need a plan for both in the browser.
 - **Typst versions.** Stable typst.ts 0.7.0 contains Typst 0.14.2, while Typst itself is at 0.15.1. A 0.8.0 release candidate contains 0.15.1.
 
@@ -398,7 +405,6 @@ Also watch:
 - [Texyon](https://github.com/texyon-org/texyon) and [its licence notices](https://github.com/texyon-org/texyon/blob/HEAD/THIRD_PARTY_NOTICES.md)
 - [LibrePaper's Texyon integration](https://github.com/LibrePaper/librepaper/pull/157)
 - [typst.ts](https://github.com/Myriad-Dreamin/typst.ts), [Tinymist](https://github.com/Myriad-Dreamin/tinymist)
-- [modern-monaco](https://github.com/esm-dev/modern-monaco), its [offline](https://github.com/esm-dev/modern-monaco/issues/55) and [bundler](https://github.com/esm-dev/modern-monaco/issues/33) issues
-- [Monaco](https://github.com/microsoft/monaco-editor), [y-monaco](https://github.com/yjs/y-monaco)
+- [Monaco](https://github.com/microsoft/monaco-editor), [Shiki](https://github.com/shikijs/shiki), [y-monaco](https://github.com/yjs/y-monaco)
 - [Yjs](https://github.com/yjs/yjs), [Hocuspocus](https://github.com/ueberdosis/hocuspocus)
 - [Tauri releases](https://github.com/tauri-apps/tauri/releases)

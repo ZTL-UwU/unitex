@@ -52,7 +52,7 @@ tooling                   lint rules and tests of the repository itself
 
 `pnpm lint` enforces these through `tooling/eslint/boundaries.js`, and `pnpm test` proves that violations fail. Don't disable them.
 
-- Only `packages/editor` imports `modern-monaco`. Tests in `packages/monaco-yjs` may import `modern-monaco` and `monaco-editor`; its runtime code may import neither, not even types.
+- Only `packages/editor` imports `monaco-editor`. Tests in `packages/monaco-yjs` may too; its runtime code may not, not even types.
 - Only `packages/compiler-texyon` refers to `@texyon/wasm`, because its engine is AGPL.
 - Only `apps/web/src/load-texyon.ts` loads `@unitex/compiler-texyon`, with a dynamic `import()`. Everything else uses the types in `@unitex/compiler-api`.
 - `packages/ui` imports no other workspace package and does no fetching, storage or worker setup.

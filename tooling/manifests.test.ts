@@ -67,13 +67,11 @@ test("only the approved packages depend on Monaco and Texyon", () => {
     )
 
   expect(
-    without("modern-monaco", "packages/editor", "packages/monaco-yjs")
+    without("monaco-editor", "packages/editor", "packages/monaco-yjs")
   ).toEqual([])
-  expect(without("monaco-editor", "packages/monaco-yjs")).toEqual([])
   expect(without("@texyon/wasm", "packages/compiler-texyon")).toEqual([])
   expect(without("@unitex/compiler-texyon", "apps/web")).toEqual([])
 
   const binding = runtime(load("packages/monaco-yjs/package.json"))
-  expect(binding).not.toHaveProperty("modern-monaco")
   expect(binding).not.toHaveProperty("monaco-editor")
 })

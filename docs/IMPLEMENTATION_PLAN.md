@@ -52,7 +52,7 @@ F1 and F2 run alone, in that order. The rest can then overlap, within the limits
 | Q1 | Sample projects | Neon | medium | F1 |
 
 **F1. Workspace scaffold.** Run the shadcn command in a scratch folder and move the result here, keeping `README.md`, `assets` and `.git`. Create every package from the architecture as an empty stub, so later tasks do not edit workspace files. Add strict TypeScript, Vitest, Playwright, CI, exact version pins, import rules between packages, and an `AGENTS.md` with the rules below.
-*Done when:* a clean clone installs, builds and tests with one command each, and importing `modern-monaco` outside `packages/editor` fails lint.
+*Done when:* a clean clone installs, builds and tests with one command each, and importing the editor outside `packages/editor` fails lint.
 
 **F2. Shared interfaces.** Types and Zod schemas for the project model, storage, compiler API, diagnostics and server messages, plus a fake compiler that other tasks test against.
 *Done when:* the fake compiler can produce every `CompileEvent`, and the same contract test suite can run against any driver or storage adapter.
@@ -104,16 +104,16 @@ Result: a web page where one person edits a LaTeX or Typst project with live pre
 *Done when:* simultaneous renames and moves in several clients always converge, and unsafe or clashing paths are rejected.
 
 **C2. Monaco binding.** Everything in the architecture's Monaco binding section, including checks on remote names and colours.
-*Done when:* tests cover each row of that section's table with both `modern-monaco` and `monaco-editor`.
+*Done when:* tests cover each row of that section's table with `monaco-editor` 0.58.0, and the test list in [S3](spikes/S3-ime.md) passes. S3 itself used 0.57.0.
 
 **C3. Binding stress tests.** Written from the architecture, not from C2's code. Random edits, undo and reconnects across several clients in a real browser, with repeatable seeds.
 *Done when:* 10,000 random sequences pass and any failure prints a seed that reproduces it. Astra reports binding bugs; Opus fixes them.
 
-**C4. Editor package.** `modern-monaco` setup, matching light and dark themes, opening and closing files, error markers, jump to a location.
-*Done when:* it works offline in a production build.
+**C4. Editor package.** `monaco-editor` and Shiki setup, matching light and dark themes, bracket and comment rules, opening and closing files, error markers, jump to a location. Follow the notes for C4 in [S1](spikes/S1-modern-monaco.md).
+*Done when:* it works offline in a production build and in a packaged Electron app. Check Electron first.
 
-**C5. Grammar and theme files.** A script that copies the pinned `tm-grammars` and `tm-themes` files, including every language LaTeX embeds, with licence notices.
-*Done when:* CI fails if an embedded grammar is missing.
+**C5. Grammar and theme files.** A script that makes the grammar list from the pinned `tm-grammars`, starting from the 25 files listed in [S1](spikes/S1-modern-monaco.md), checks every licence and writes the notices.
+*Done when:* CI fails if a listed grammar is missing, is GPL, or has no licence that we approved.
 
 **C6. Engine choice and scheduling.** Selection order, exact or approximate result, one running and one waiting compile, retry once after a crash, cache keys.
 *Done when:* tests with the fake compiler cover every row of the engine and error tables.

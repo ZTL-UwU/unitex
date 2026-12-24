@@ -14,7 +14,6 @@ const texyonLoader = "apps/web/src/load-texyon.ts"
 
 /** Matches a package by bare name, subpath, CDN address or node_modules path. */
 const refersTo = (name) => new RegExp(`(^|/)${name}(?=[@/?#]|$)`)
-const modernMonaco = refersTo("modern-monaco")
 const monacoEditor = refersTo("monaco-editor(-core)?")
 const texyonEngine = /@texyon\/wasm/
 
@@ -42,14 +41,11 @@ function checkImport(file, specifier, isDynamic) {
   )
 
   if (
-    modernMonaco.test(specifier) &&
+    monacoEditor.test(specifier) &&
     owner !== "packages/editor" &&
     !isBindingTest
   ) {
-    return "Only packages/editor may import modern-monaco."
-  }
-  if (monacoEditor.test(specifier) && !isBindingTest) {
-    return "Only tests in packages/monaco-yjs may import monaco-editor."
+    return "Only packages/editor may import monaco-editor."
   }
 
   const target = workspaceTarget(file, specifier)
@@ -133,7 +129,7 @@ const boundaries = {
             callee.property.name === "resolve")
         if (loads) check(node.arguments[0])
       },
-      // new URL("modern-monaco/worker", import.meta.url), as bundlers read it.
+      // new URL("monaco-editor/worker", import.meta.url), as bundlers read it.
       NewExpression(node) {
         const base = node.arguments[1]
         if (

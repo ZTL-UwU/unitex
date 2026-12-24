@@ -25,22 +25,20 @@ const boundary = ["unitex/boundaries"]
 
 describe("rejected", () => {
   test.each([
-    // modern-monaco, in every form that loads a module
-    ["apps/web/src/x.ts", `import { init } from "modern-monaco/core"`],
-    ["apps/web/src/x.ts", `import "modern-monaco"`],
-    ["apps/web/src/x.ts", `import type { M } from "modern-monaco"`],
-    ["apps/web/src/x.ts", `export * from "modern-monaco"`],
-    ["apps/web/src/x.ts", `export { init } from "modern-monaco"`],
-    ["apps/web/src/x.ts", `void import("modern-monaco")`],
-    ["apps/web/src/x.ts", "void import(`modern-monaco`)"],
-    ["apps/web/src/x.ts", `void import("https://esm.sh/modern-monaco@0.5.0")`],
-    ["apps/web/src/x.ts", `export type M = import("modern-monaco").M`],
-    ["apps/web/src/x.ts", `import.meta.resolve("modern-monaco")`],
-    ["apps/web/src/x.ts", `new URL("modern-monaco/w.js", import.meta.url)`],
-    ["packages/app-ui/src/x.tsx", `import "modern-monaco"`],
-    ["packages/monaco-yjs/src/x.ts", `import "modern-monaco"`],
+    // monaco-editor, in every form that loads a module
+    ["apps/web/src/x.ts", `import { init } from "monaco-editor/editor"`],
+    ["apps/web/src/x.ts", `import "monaco-editor"`],
+    ["apps/web/src/x.ts", `import type { M } from "monaco-editor"`],
+    ["apps/web/src/x.ts", `export * from "monaco-editor"`],
+    ["apps/web/src/x.ts", `export { init } from "monaco-editor"`],
+    ["apps/web/src/x.ts", `void import("monaco-editor")`],
+    ["apps/web/src/x.ts", "void import(`monaco-editor`)"],
+    ["apps/web/src/x.ts", `void import("https://esm.sh/monaco-editor@0.58.0")`],
+    ["apps/web/src/x.ts", `export type M = import("monaco-editor").M`],
+    ["apps/web/src/x.ts", `import.meta.resolve("monaco-editor")`],
+    ["apps/web/src/x.ts", `new URL("monaco-editor/w.js", import.meta.url)`],
+    ["packages/app-ui/src/x.tsx", `import "monaco-editor"`],
     ["packages/monaco-yjs/src/x.ts", `import "monaco-editor"`],
-    ["packages/editor/src/x.ts", `import "monaco-editor"`],
     // Texyon
     ["apps/web/src/x.ts", `import "@texyon/wasm"`],
     ["apps/web/src/load-texyon.ts", `void import("@texyon/wasm")`],
@@ -72,9 +70,9 @@ describe("rejected", () => {
 
 describe("allowed", () => {
   test.each([
-    ["packages/editor/src/x.ts", `import "modern-monaco/core"`],
-    ["packages/monaco-yjs/src/x.test.ts", `import "modern-monaco"`],
-    ["packages/monaco-yjs/test/x.ts", `import "monaco-editor"`],
+    ["packages/editor/src/x.ts", `import "monaco-editor/editor"`],
+    ["packages/monaco-yjs/src/x.test.ts", `import "monaco-editor"`],
+    ["packages/monaco-yjs/test/x.ts", `import "monaco-editor-core"`],
     ["packages/compiler-texyon/src/x.ts", `import "@texyon/wasm"`],
     ["apps/web/src/load-texyon.ts", `void import("@unitex/compiler-texyon")`],
     ["packages/app-ui/src/x.ts", `import "@unitex/ui/components/button"`],
