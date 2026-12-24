@@ -30,6 +30,7 @@ apps/compile-worker   sandboxed LaTeX and Typst builds
 packages/ui               shadcn components and theme, no app logic
 packages/app-ui           screens shared by both shells, built from ui
 packages/editor           Monaco setup and language features
+packages/language-latex   completes and explains LaTeX and BibTeX
 packages/monaco-yjs       Yjs binding for Monaco
 packages/project-model    project format, file tree, storage interface
 packages/compiler-api     interfaces, engine selection, scheduling

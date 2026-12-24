@@ -15,6 +15,7 @@ import {
   type View,
 } from "@unitex/compiler-api/scheduler"
 import type {
+  CommandInfo,
   CompilerDriver,
   Diagnostic,
   PageLocation,
@@ -88,6 +89,8 @@ export interface CompileSession extends Store<CompileState> {
   exportPdf(): Promise<FinalPdf>
   showInPreview(location: SourceLocation): Promise<void>
   sourceOf(location: PageLocation): Promise<SourceLocation | null>
+  /** What the document of the last build defines. Empty if nobody knows. */
+  commands(): Promise<CommandInfo[]>
   /** The caret rests here, so the next key probably changes this place. */
   prepare(location: SourceLocation): void
   close(): void
@@ -332,6 +335,7 @@ export function createCompileSession({
       if (box && !isClosed) preview.showLocation(box)
     },
     sourceOf: async (location) => live?.pageToSource(location) ?? null,
+    commands: async () => live?.commands() ?? [],
     prepare: (location) => void live?.prepare(location),
 
     close() {

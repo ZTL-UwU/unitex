@@ -3,6 +3,7 @@ import type { Diagnostic, SourceLocation } from "@unitex/compiler-api"
 import {
   createEditor,
   type CodeEditor,
+  type LanguageService,
   type ModelBinding,
   type ProjectEditor,
   type TextModel,
@@ -45,6 +46,8 @@ export interface OpenFilesOptions {
   onShowInPreview: (location: SourceLocation) => void
   /** The caret has not moved for a moment. */
   onCaretRest: (location: SourceLocation) => void
+  /** What completes and explains the text. Called when the editor loads. */
+  loadServices?: () => Promise<LanguageService[]>
 }
 
 /** The files open in the window, and the editor that shows one of them. */
@@ -77,6 +80,7 @@ export function openFiles({
   memory,
   onShowInPreview,
   onCaretRest,
+  loadServices = async () => [],
 }: OpenFilesOptions): OpenFiles {
   /** The files that the editor has. It gets a file when it first shows it. */
   const bound = new Map<FileId, Bound>()
@@ -269,6 +273,7 @@ export function openFiles({
         bind,
         onShowInPreview,
         canShowInPreview,
+        services: loadServices(),
       })
       if (isDisposed) return editor.dispose()
       store.set({ editor })

@@ -45,6 +45,7 @@ packages/
   ui                 shadcn components and theme, no app logic
   app-ui             screens shared by both shells, built from ui
   editor             Monaco setup and language features
+  language-latex     completes and explains LaTeX and BibTeX
   monaco-yjs         Yjs binding for Monaco
   project-model      project format, file tree, storage interface
   compiler-api       interfaces, engine selection, scheduling
@@ -458,7 +459,12 @@ A package that knows a language implements `LanguageService` from `packages/edit
 
 - **Typst:** Tinymist. A local process on desktop, and in the browser the WASM build that Tinymist attaches to each release. The one on npm dates from January 2025. The version must have the same Typst version as our typst.ts.
 - **LaTeX on desktop:** TexLab, as a separate process.
-- **LaTeX in the browser:** completions from Texyon's command list, plus our own index of labels and citations.
+- **LaTeX in the browser:** `packages/language-latex`, from three sources:
+  - **Our own lists** of commands, environments, packages and BibTeX fields, written by us. They work before the first build and without Texyon.
+  - **An index of the project:** labels, sources, files, and the commands and environments it defines. It reads a file again only when someone asks for a completion or pauses, and then only the part around the change. It ignores comments and verbatim text, and half-typed text hides nothing that follows.
+  - **Texyon's command list,** which the app asks for after a build with other packages than before. It has thousands of names without a description, so they come last, and the insides of packages are left out.
+
+A completion changes only the text at the caret, never another place, because someone else may have moved that in the meantime. When someone else edits the line behind the caret or adds one above, Monaco closes the list, so an item never replaces text that has moved.
 
 ## Self-hosting
 

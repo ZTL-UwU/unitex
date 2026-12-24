@@ -35,6 +35,8 @@ export function baseOptions({
     wordBasedSuggestions: "off",
     // Brackets and full stops are text here, and must not choose anything.
     acceptSuggestionOnCommitCharacter: false,
+    // Behind `\centering`, Enter is a new line, even if the list is still open.
+    acceptSuggestionOnEnter: "smart",
     suggest: { showWords: false, snippetsPreventQuickSuggestions: false },
     overviewRulerBorder: false,
     scrollbar: {

@@ -182,7 +182,7 @@ After trying phase 1, the user asked for completion, so L1 to L3 come before the
 
 **L2. Typst language features.** Connect completion, hover and signatures of Tinymist's web build, which is attached to its releases since npm only has one from January 2025. Jumps between source and page, for C7's driver, need a build of our own and stay open.
 
-**L3. LaTeX completion.** Connects L1 and Texyon's command list to Monaco.
+**L3. LaTeX completion.** Connects L1 and Texyon's command list to Monaco. L1 and L3 are both `packages/language-latex`, with the checked list in `test/complete.test.ts`.
 
 *L1 to L3 are done when:* completions for the sample projects match a checked list.
 

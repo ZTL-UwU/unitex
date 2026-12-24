@@ -81,8 +81,11 @@ export interface EditorOptions extends EditorSettings {
    * `canShowInPreview`.
    */
   onShowInPreview?: (location: SourceLocation) => void
-  /** What completes and explains the text, at most one for each language. */
-  services?: readonly LanguageService[]
+  /**
+   * What completes and explains the text, at most one for each language. With a
+   * promise, they load beside the editor, which waits for them.
+   */
+  services?: readonly LanguageService[] | Promise<readonly LanguageService[]>
   text?: EditorText
 }
 

@@ -17,11 +17,12 @@ export type * from "./types.ts"
 export async function createEditor(
   options: EditorOptions = {}
 ): Promise<ProjectEditor> {
-  const [{ createEditor }] = await Promise.all([
+  const [{ createEditor }, services] = await Promise.all([
     import("./editor.ts"),
+    options.services,
     loadFont(),
   ])
-  return createEditor(options)
+  return createEditor({ ...options, services })
 }
 
 export async function createDiffView(options: DiffOptions): Promise<DiffView> {

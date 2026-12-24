@@ -11,6 +11,7 @@ import {
   type DocumentSession,
   type OpenDocumentProblem,
 } from "./document-session.ts"
+import { languageServices } from "./language-services.ts"
 import { openFiles, type OpenFiles } from "./open-files.ts"
 
 /** Everything that runs behind the window of one open project. */
@@ -51,9 +52,11 @@ export async function openWorkbench(
     onPageClick: (location) => void jumpToSource(location),
     onOpenLink: (url) => window.open(url, "_blank", "noopener,noreferrer"),
   })
+  const languages = languageServices({ project, compile })
   const files = openFiles({
     project,
     memory,
+    loadServices: languages.load,
     onShowInPreview(location) {
       for (const listener of [...showListeners]) listener()
       void compile.showInPreview(location)
@@ -98,6 +101,7 @@ export async function openWorkbench(
     async close() {
       removeEventListener("pagehide", memory.flush)
       stopMarking()
+      languages.dispose()
       files.dispose()
       compile.close()
       memory.flush()

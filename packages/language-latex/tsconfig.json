@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // For `AbortSignal`, which the editor's interface has, and for the tests.
+  "compilerOptions": { "types": ["node"] },
+  "include": ["src", "test"]
+}

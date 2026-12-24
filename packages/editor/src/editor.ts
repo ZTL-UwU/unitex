@@ -8,6 +8,7 @@ import { baseOptions, createElement } from "./options.ts"
 import { rememberPlaces } from "./places.ts"
 import { connectServices } from "./connect-services.ts"
 import { caretPosition, markerRange } from "./ranges.ts"
+import type { LanguageService } from "./services.ts"
 import { english } from "./text.ts"
 import type {
   EditorOptions,
@@ -59,7 +60,9 @@ monaco.editor.addKeybindingRules([
 
 let count = 0
 
-export function createEditor(options: EditorOptions): ProjectEditor {
+export function createEditor(
+  options: EditorOptions & { services?: readonly LanguageService[] }
+): ProjectEditor {
   const {
     bind,
     onShowInPreview,

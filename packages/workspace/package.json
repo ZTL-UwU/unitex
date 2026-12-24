@@ -19,6 +19,7 @@
     "@unitex/app-ui": "workspace:*",
     "@unitex/compiler-api": "workspace:*",
     "@unitex/editor": "workspace:*",
+    "@unitex/language-latex": "workspace:*",
     "@unitex/monaco-yjs": "workspace:*",
     "@unitex/preview": "workspace:*",
     "@unitex/project-model": "workspace:*",

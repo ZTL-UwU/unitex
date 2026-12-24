@@ -1,0 +1,20 @@
+{
+  "name": "@unitex/language-latex",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Completes and explains LaTeX and BibTeX",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "vite build --ssr src/index.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@unitex/compiler-api": "workspace:*",
+    "@unitex/editor": "workspace:*",
+    "@unitex/project-model": "workspace:*"
+  }
+}

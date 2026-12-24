@@ -6,7 +6,8 @@
   "description": "Monaco setup and language features",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./services": "./src/services.ts"
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts",

@@ -595,6 +595,18 @@ importers:
         specifier: 'catalog:'
         version: 4.0.2
 
+  packages/language-latex:
+    dependencies:
+      '@unitex/compiler-api':
+        specifier: workspace:*
+        version: link:../compiler-api
+      '@unitex/editor':
+        specifier: workspace:*
+        version: link:../editor
+      '@unitex/project-model':
+        specifier: workspace:*
+        version: link:../project-model
+
   packages/monaco-yjs:
     dependencies:
       y-protocols:
@@ -720,6 +732,9 @@ importers:
       '@unitex/editor':
         specifier: workspace:*
         version: link:../editor
+      '@unitex/language-latex':
+        specifier: workspace:*
+        version: link:../language-latex
       '@unitex/monaco-yjs':
         specifier: workspace:*
         version: link:../monaco-yjs

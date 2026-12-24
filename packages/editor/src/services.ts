@@ -86,9 +86,15 @@ export interface Completion {
   documentation?: string
   /** The label if left out. */
   insert?: string
-  /** `insert` has places to fill in, as in `\\frac{${1:a}}{${2:b}}$0`. */
+  /**
+   * `insert` has places to fill in, as in `\\frac{${1:a}}{${2:b}}$0`. A tab at
+   * the start of a line is one more indent than the line of the caret has.
+   */
   isSnippet?: boolean
-  /** What to compare with the typed text. The label if left out. */
+  /**
+   * What to compare with the typed text. The label if left out. Only its first
+   * 128 characters count.
+   */
   filter?: string
   /** The order among equally good ones. The label if left out. */
   sort?: string
