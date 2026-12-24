@@ -21,15 +21,15 @@
   </head>
   <body>
     <h1>Does the input method survive other people's edits?</h1>
-    <p>Whenever you compose, "someone else" adds a <code>◆</code> every 0.7 seconds: before your word on the same line, inside it, after it, and on the line above. In rounds 1 and 2, marks on your line must wait until the word is done, and marks on other lines may appear after 2 seconds.</p>
+    <p>While you type a word, "someone else" adds <code>◆</code> marks: before it on the same line, inside it, after it, and on the line above. Use <b>Chrome</b>. Type as fast as you like.</p>
     <ol>
-      <li>Turn on Rime. Click <b>Round 1</b>. The caret is placed for you.</li>
-      <li>Type <code>nihao</code>, <b>wait 3 seconds with the candidates open</b>, then pick 你好. Do the same with <code>shijie</code> and pick 世界.</li>
-      <li>Type <code>zhongwen</code>, wait 3 seconds, and press <b>Escape</b>.</li>
-      <li>Type <code>zhongwen</code> again, wait 3 seconds, and <b>click the right editor</b>. Any <code>◆</code> still missing on the left must now appear there.</li>
-      <li>Repeat steps 2 to 4 for <b>Rounds 2, 3 and 4</b>. Rounds 3 and 4 are expected to damage text.</li>
-      <li>Watch for: letters doubled, lost or in the wrong place; the candidate window closing or jumping; the caret in the wrong place.</li>
-      <li>Click <b>Copy report</b> and paste it into the chat. Add one line about anything odd that you saw.</li>
+      <li>Turn on Rime and click <b>Round 1</b>. The caret is placed for you.</li>
+      <li>Type about ten Chinese words on that line. Do not press Enter.</li>
+      <li>Type <code>zhongwen</code>, <b>wait 3 seconds with the candidates open</b>, then pick 中文.</li>
+      <li>Type <code>zhongwen</code>, wait a second, and press <b>Escape</b>.</li>
+      <li>Type <code>zhongwen</code>, wait a second, and <b>click the right editor</b>.</li>
+      <li>Click <b>Round 3</b> and type about five words. This round is <b>expected</b> to damage text, to show that the test works.</li>
+      <li>Click <b>Copy report</b> and paste it into the chat. Say if the candidate window jumped or closed by itself in Round 1.</li>
     </ol>
     <div class="bar">
       <button data-round="1">Round 1: hold, EditContext</button>

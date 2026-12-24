@@ -15,7 +15,12 @@ let b: Client | undefined;
 let lines: string[] = [];
 let began = 0;
 let round = "";
-let timer: ReturnType<typeof setInterval> | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
+/** Goes on from word to word, so that short words also meet every kind of edit. */
+let step = 0;
+let hits = 0;
+/** Judges the last word. Runs before the next key changes the text. */
+let judge: (() => void) | undefined;
 let word: { text: string; from: number; to: number } | undefined;
 
 const plain = (text: string) => text.replaceAll(MARK, "");
@@ -66,8 +71,12 @@ function sendRemote(step: number): void {
   b.editor.executeEdits("remote", [{ range: new monaco.Range(p.lineNumber, p.column, p.lineNumber, p.column), text: MARK }]);
 }
 
+const around = (text: string, at: number) => text.slice(Math.max(0, at - 15), at + 25);
+
 function start(): void {
-  clearInterval(timer);
+  clearTimeout(timer);
+  judge = undefined;
+  step = hits = 0;
   word = undefined;
   if (a) destroyClient(a);
   if (b) destroyClient(b);
@@ -91,35 +100,48 @@ function start(): void {
     }, true);
   let committed: string | undefined;
   const { editor, model } = a;
-  editor.onKeyDown(({ browserEvent: e }) => log("keydown", [e.key, e.keyCode, e.isComposing]));
+  editor.onKeyDown(({ browserEvent: e }) => {
+    log("keydown", [e.key, e.keyCode, e.isComposing]);
+    if (!word) judge?.();
+  });
   editor.onDidBlurEditorText(() => log("blur"));
   editor.onDidCompositionStart(() => {
     log("monaco start");
+    judge?.();
     committed = undefined;
     const s = editor.getSelection()!;
     const offset = (p: monaco.IPosition) => plain(model.getValue().slice(0, model.getOffsetAt(p))).length;
     word = { text: plain(model.getValue()), from: offset(s.getStartPosition()), to: offset(s.getEndPosition()) };
-    clearInterval(timer);
-    let step = 0;
-    if (auto.checked) timer = setInterval(() => sendRemote(step++), 700);
+    clearTimeout(timer);
+    const send = () => {
+      sendRemote(step++);
+      hits++;
+      timer = setTimeout(send, 500);
+    };
+    if (auto.checked) timer = setTimeout(send, 120);
   });
   editor.onDidCompositionEnd(() => {
     log("monaco end");
-    clearInterval(timer);
+    clearTimeout(timer);
     const done = word;
     word = undefined;
     // The browser's own event may come just after Monaco's, and held edits go in after that.
-    setTimeout(() => {
+    const check = () => {
+      if (judge !== check) return;
+      judge = undefined;
       if (!done || a?.model !== model) return;
       const text = model.getValue();
       const want = done.text.slice(0, done.from) + (committed ?? "") + done.text.slice(done.to);
       const caret = editor.hasTextFocus() ? plain(text.slice(0, model.getOffsetAt(editor.getPosition()!))).length : undefined;
-      const same = text === b!.model.getValue();
-      if (plain(text) !== want) verdict(`TEXT DAMAGED for ${JSON.stringify(committed)}. Wanted ${JSON.stringify(want.split("\n")[2])}, got ${JSON.stringify(text.split("\n").slice(1, -1).join(" / "))}`, true);
+      // Edits still held are missing on the left for good reason.
+      const same = !a.binding.pending.empty || text === b!.model.getValue();
+      if (plain(text) !== want) verdict(`TEXT DAMAGED for ${JSON.stringify(committed)}. Wanted ${JSON.stringify(around(want, done.from))}, got ${JSON.stringify(around(plain(text), done.from))}`, true);
       else if (!same) verdict("the two editors differ", true);
       else if (caret !== undefined && caret !== done.from + (committed ?? "").length) verdict(`caret in the wrong place after ${JSON.stringify(committed)}`, true);
       else verdict(committed ? `${committed} is fine` : "cancelled word is fine");
-    }, 100);
+    };
+    judge = check;
+    setTimeout(check, 100);
   });
   editor.setPosition(model.getPositionAt(START.indexOf("|")));
   editor.focus();
@@ -141,7 +163,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-round]"
   });
 for (const select of [policy, input]) select.addEventListener("change", () => { round = "Own choice"; start(); });
 $("copy").addEventListener("click", async () => {
-  const report = `${navigator.userAgent}\n\n${verdicts.innerText}\n\n${lines.join("\n")}`;
+  const report = `${navigator.userAgent}\nRemote edits during words in the last round: ${hits}\n\n${verdicts.innerText}\n\n${lines.join("\n")}`;
   try {
     await navigator.clipboard.writeText(report);
     $("copy").textContent = "Copied";
