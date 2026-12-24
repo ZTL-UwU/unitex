@@ -5,6 +5,7 @@ import type { GrammarName } from "./grammars.ts"
 import { languageOf, languageRules } from "./languages.ts"
 import { createModel, monaco, setLanguage } from "./monaco.ts"
 import { baseOptions, createElement } from "./options.ts"
+import { rememberPlaces } from "./places.ts"
 import { caretPosition, markerRange } from "./ranges.ts"
 import { english } from "./text.ts"
 import type {
@@ -22,8 +23,8 @@ interface File {
   readOnly: ReadOnlyReason | null
   model: TextModel
   binding: ModelBinding | void
-  /** Caret, scroll position and folding, from when it was last shown. */
-  viewState: monaco.editor.ICodeEditorViewState | null
+  /** Brings back the carets and the scroll position from when it was shown. */
+  goBack: (() => void) | undefined
 }
 
 /** How long a jump marks its line, in milliseconds. */
@@ -113,7 +114,7 @@ export function createEditor(options: EditorOptions): ProjectEditor {
     const next = id === null ? null : (files.get(id) ?? null)
     if (next === shown) return
     if (shown) {
-      shown.viewState = editor.saveViewState()
+      shown.goBack = rememberPlaces(editor)
       hide?.()
       hide = undefined
     }
@@ -121,7 +122,7 @@ export function createEditor(options: EditorOptions): ProjectEditor {
     editor.setModel(next?.model ?? null)
     applyOptions()
     if (next) {
-      editor.restoreViewState(next.viewState)
+      next.goBack?.()
       hide = next.binding?.shown?.(editor)
     }
   }
@@ -176,7 +177,7 @@ export function createEditor(options: EditorOptions): ProjectEditor {
       if (files.has(id)) return
       const model = createModel(text, languageOf(path), `${name}/${id}`)
       const binding = bind?.(id, model)
-      const file = { id, path, readOnly, model, binding, viewState: null }
+      const file = { id, path, readOnly, model, binding, goBack: undefined }
       files.set(id, file)
       mark(file)
     },

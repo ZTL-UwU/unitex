@@ -2,11 +2,24 @@ import type { Page } from "@playwright/test"
 
 import { expect, test } from "./sample.ts"
 
+interface Range {
+  startLineNumber: number
+  startColumn: number
+  endLineNumber: number
+  endColumn: number
+}
 /** The parts of Monaco's API and of the sample page that these tests use. */
 interface Editor {
   getValue(): string
   getPosition(): { lineNumber: number; column: number }
   setPosition(position: { lineNumber: number; column: number }): void
+  getSelection(): Range
+  setSelection(
+    selection: Record<
+      `${"selectionStart" | "position"}${"LineNumber" | "Column"}`,
+      number
+    >
+  ): void
   getScrollTop(): number
   setScrollTop(top: number): void
   getVisibleRanges(): { startLineNumber: number; endLineNumber: number }[]
@@ -18,7 +31,12 @@ declare global {
     editor: {
       getEditors(): Editor[]
       getDiffEditors(): unknown[]
-      getModels(): { isDisposed(): boolean; uri: { toString(): string } }[]
+      getModels(): {
+        isDisposed(): boolean
+        uri: { toString(): string }
+        applyEdits(edits: { range: Range; text: string }[]): void
+        getAllDecorations(): { options: { description: string } }[]
+      }[]
       getModelMarkers(filter: object): {
         resource: { path: string }
         startLineNumber: number
@@ -179,6 +197,95 @@ test("a file comes back as it was left", async ({ page, openSample }) => {
   await view.getByRole("button", { name: "Preview" }).click()
   await view.getByRole("button", { name: "Split" }).click()
   await expect.poll(state).toEqual(left)
+})
+
+test("a hidden file keeps its caret at the text that others move", async ({
+  page,
+  openSample,
+}) => {
+  await openSample("main")
+  await expect(editorText(page)).toContainText("Methods")
+  await reveal(page, 17)
+  /** Letter by letter, the text around the caret and where it is drawn. */
+  const state = () =>
+    page.evaluate(() => {
+      const editor = monaco.editor.getEditors()[0]!
+      const { startLineNumber, startColumn, endLineNumber, endColumn } =
+        editor.getSelection()
+      const [line, end] = [startLineNumber, endLineNumber]
+      return {
+        selected: [line, startColumn, end, endColumn],
+        text: editor.getValue().split("\n")[line - 1],
+        fromTop: (line - 1) * 21 - editor.getScrollTop(),
+      }
+    })
+  const model = await page.evaluateHandle(() =>
+    monaco.editor
+      .getModels()
+      .find(({ uri }) => `${uri}`.endsWith("methods.tex"))!
+  )
+  const edit = (line: number, column: number, text: string) =>
+    model.evaluate(
+      (model, { line, column, text }) =>
+        model.applyEdits([
+          {
+            range: {
+              startLineNumber: line,
+              startColumn: column,
+              endLineNumber: line,
+              endColumn: column,
+            },
+            text,
+          },
+        ]),
+      { line, column, text }
+    )
+
+  const left = await state()
+  await tab(page, "main.tex").click()
+  await expect(editorText(page)).toContainText("documentclass")
+  await edit(1, 1, "% one\n% two\n")
+  // Exactly at the caret. It stays before that.
+  await edit(19, 1, "new ")
+  await tab(page, "methods.tex").click()
+  await expect.poll(state).toEqual({
+    selected: [19, 1, 19, 1],
+    text: `new ${left.text}`,
+    fromTop: left.fromTop,
+  })
+
+  // A selection keeps its text, from either end.
+  for (const backwards of [false, true]) {
+    await page.evaluate((backwards) => {
+      const [start, end] = [5, 9]
+      monaco.editor.getEditors()[0]!.setSelection({
+        selectionStartLineNumber: 19,
+        selectionStartColumn: backwards ? end : start,
+        positionLineNumber: 19,
+        positionColumn: backwards ? start : end,
+      })
+    }, backwards)
+    await tab(page, "main.tex").click()
+    await edit(19, 9, "b")
+    await edit(19, 5, "a")
+    await tab(page, "methods.tex").click()
+    await expect
+      .poll(async () => (await state()).selected)
+      .toEqual([19, 6, 19, 10])
+    expect(
+      await page.evaluate(
+        () => monaco.editor.getEditors()[0]!.getPosition().column
+      )
+    ).toBe(backwards ? 6 : 10)
+  }
+  // The places that it remembered are gone from the model.
+  expect(
+    await model.evaluate((model) =>
+      model
+        .getAllDecorations()
+        .filter(({ options }) => options.description === "remembered-place")
+    )
+  ).toEqual([])
 })
 
 test("the theme follows the app in an open editor", async ({

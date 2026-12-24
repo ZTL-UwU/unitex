@@ -20,6 +20,9 @@ export function baseOptions({
     // The box around the editor hides what sticks out, such as messages.
     fixedOverflowWidgets: true,
     scrollBeyondLastLine: false,
+    // If someone else edits the text above during the drag, Monaco moves other
+    // characters than the user chose.
+    dragAndDrop: false,
     guides: { indentation: false },
     // Prose has brackets without a partner, as in "1)" and "[0, 1)", and Monaco
     // would paint those red. It reads only this spelling.
