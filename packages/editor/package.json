@@ -10,7 +10,8 @@
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts",
-    "typecheck": "tsc"
+    "grammars": "node scripts/grammars.ts",
+    "typecheck": "tsc && tsc -p scripts/tsconfig.json"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "catalog:",
