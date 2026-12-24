@@ -390,7 +390,7 @@ This structure is not legal advice. Whether shipping Texyon with the app puts th
 Prototype these first, because the results could change the plan:
 
 1. **Texyon on a long, real document.** Measure speed and memory. It was first published in November 2026, and its README warns of large code changes. Pin the version.
-2. **IME input during remote edits.** Answered by [S3](spikes/S3-ime.md) with scripted input: the binding must hold remote edits. A test with a real input method (ibus-rime) is still open.
+2. **IME input during remote edits.** Answered by [S3](spikes/S3-ime.md): the binding must hold remote edits. Scripted tests and a manual test with ibus-rime agree.
 3. **Isolating LaTeX jobs without gVisor** on an ordinary self-hosted server.
 
 Also watch:

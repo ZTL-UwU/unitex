@@ -4,7 +4,7 @@
 
 - **What to hold:** only edits that touch the composing line do damage. We recommend holding all of them, then letting edits on other lines in after 2 seconds.
 - **Result:** with holding, all 68 scripted cases gave the right text, caret and undo in each of three setups: Chromium with EditContext, Chromium with a textarea, and Firefox.
-- **Still open:** all of this is scripted input. The project owner still has to try ibus-rime with the [page below](#manual-test).
+- **Real input method:** the project owner tried ibus-rime in Chrome and Firefox. The rules held. See [the results](#results-with-ibus-rime).
 
 Tested on 23 December 2026 on Linux with `monaco-editor` 0.57.0, `yjs` 13.6.33, Chromium 161 and Firefox 162, all headless. `modern-monaco` 0.5.0 is built from `monaco-editor-core` 0.57.0, which has the same VS Code commit. `modern-monaco` itself was not run.
 
@@ -203,6 +203,26 @@ Then open <http://127.0.0.1:5733>. While you compose, "someone else" adds a `◆
 
 The page judges each word itself. We played these steps on it with scripted input: rounds 1 and 2 passed, and rounds 3 and 4 reported damage.
 
+These were the first instructions. The page now asks only for rounds 1 and 3 in Chrome, because its first version could not judge fast typing.
+
+### Results with ibus-rime
+
+Run on 24 December 2026 on Linux. We checked the recorded events and not only the page's verdicts.
+
+| Browser and mode | Edits | Words | Remote edits during words | Result |
+|---|---|---|---|---|
+| Chrome, EditContext | Held | 5 | 31 | All right |
+| Chrome, EditContext | At once | 3 | 18 | All 3 damaged, as expected |
+| Firefox, textarea | Held | 18 | 6, in 5 of the words | No damage found |
+| Firefox, textarea | At once | 18 | None | Shows nothing |
+
+- **Event order** was as in the table above. The model has the final text when `onDidCompositionEnd` fires, so rules 5 and 7 stand.
+- **Long pauses:** in Chrome, edits on other lines went in every 2 seconds, and the word stayed in the right place (rule 14).
+- **Escape, and clicking another editor:** in both cases Rime removed the unfinished word and ended the composition normally. The held edits then went in.
+- **Several changes per step:** in Firefox, one `compositionupdate` sometimes reached the model as one change per character. The binding must not expect a single change.
+- **Fast typing:** the next word can start 7 ms after the last one ended.
+- **Not recorded:** whether the candidate window moved.
+
 **What the answer changes:** if rounds 1 and 2 are clean, the rules stand. If Rime sends its events in another order, or no end event when it loses focus, the log shows it and rule 5 or 7 needs a fix.
 
 ## Changes needed in the architecture
@@ -216,12 +236,12 @@ In the table under **Monaco binding**:
 
 The introduction says that the binding "keeps a Monaco model identical to a `Y.Text`". Add "except while remote edits are held".
 
-Under **Open risks**, item 2 is answered. What is left is the ibus-rime test. In the text about tests, add "in both input modes".
+Under **Open risks**, item 2 is answered. In the text about tests, add "in both input modes".
 
 ## Unknown
 
-- **Real input methods.** Rime may show pinyin only in its own window, commit or cancel when focus moves, or send events in another order.
-- **The candidate window.** Headless browsers have none, so we could not see whether it moves.
+- **Other input methods.** Only ibus-rime was tried by hand.
+- **The candidate window.** Headless browsers have none, and the manual test did not record whether it moves.
 - **A tab that is really hidden.** Our test only produced a window blur, not a `visibilitychange`.
 - **Firefox with a real keyboard.** The scripted path starts inside Firefox, after the system's input method. We also did not test another tab coming to the front there.
 - **Detaching an editor in the middle of a composition** without disposing it. Rule 5 covers it, but the prototype does not.
