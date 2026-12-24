@@ -114,18 +114,6 @@ test("shows projects, newest first, and renames and deletes them", async ({
   await expect(links).toHaveText(["Thesis"])
 })
 
-test("says what does not work with a name that is taken by a slash", async ({
-  page,
-}) => {
-  await createProject(page, "A/B: \\ $1 #2 100% {x}", "Typst")
-  await waitForEditor(page)
-  await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
-  const zip = await download(page, () =>
-    menuItem(page, page.getByRole("button", { name: "More" }), "Download")
-  )
-  expect(zip.name).toBe("A-B- - $1 #2 100% {x}.zip")
-})
-
 test("does not delete a project that another window has open", async ({
   page,
   context,

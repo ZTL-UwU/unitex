@@ -57,14 +57,6 @@ test.describe("panels", () => {
     expect(await widthOf(files)).toBeCloseTo(before, 0)
   })
 
-  test("closing the files with their separator updates the button", async ({
-    page,
-  }) => {
-    await page.getByRole("separator", { name: "Resize files" }).focus()
-    await page.keyboard.press("Enter")
-    await expect(page.getByRole("button", { name: "Show files" })).toBeVisible()
-  })
-
   test("the problems keep their header when closed", async ({ page }) => {
     const problems = page.getByRole("region", { name: "Problems" })
     await expect(

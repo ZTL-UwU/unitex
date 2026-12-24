@@ -20,9 +20,9 @@ export const test = base.extend<
   sampleServer: [
     // Playwright reads the fixtures a function needs from its first parameter.
     // eslint-disable-next-line no-empty-pattern
-    async ({}, use) => {
+    async ({}, use, { parallelIndex }) => {
       const root = resolve(import.meta.dirname, "../apps/web")
-      const outDir = "node_modules/.sample"
+      const outDir = `node_modules/.sample-${parallelIndex}`
       await build({
         root,
         logLevel: "error",
@@ -38,7 +38,7 @@ export const test = base.extend<
         build: { outDir },
         preview: {
           host: "127.0.0.1",
-          port: 4183,
+          port: 4200 + parallelIndex,
           strictPort: true,
           headers: { "content-security-policy": policy },
         },

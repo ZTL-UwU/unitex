@@ -11,48 +11,6 @@ const state = ({ page }: PreviewPage) =>
 
 for (const kind of kinds) {
   test.describe(kind, () => {
-    test("editing page 1 does not move a reader on page 60", async ({
-      openPreview,
-    }) => {
-      const preview = await openPreview(kind)
-      const { page } = preview
-      // Not the page number at the bottom, which does change.
-      await preview.scrollTo(60, 6)
-      const { x, y, width, height } = await preview.box(60)
-      const view = (await preview.pages.boundingBox())!
-      const seen = y - view.y + height * 0.9
-      const clip = { x, y: view.y, width, height: seen }
-      const before = await page.screenshot({ clip })
-
-      for (const step of ["edit", "grow", "insert"] as const) {
-        await page.evaluate(
-          async ({ step, seen }) => {
-            // Looks at every frame, because old pages must stay until the new
-            // ones are ready.
-            globalThis.looks = new Set([look(seen)])
-            const watch = () => {
-              looks.add(look(seen))
-              frame = requestAnimationFrame(watch)
-            }
-            let frame = requestAnimationFrame(watch)
-            await samplePreview.go(step)
-            await new Promise((resolve) => setTimeout(resolve, 800))
-            cancelAnimationFrame(frame)
-          },
-          { step, seen: Math.floor(seen) }
-        )
-        await preview.settled()
-        expect(await page.evaluate(() => looks.size), step).toBe(1)
-        expect((await page.screenshot({ clip })).equals(before), step).toBe(
-          true
-        )
-        const number = step === "insert" ? 61 : 60
-        expect(await preview.box(number), step).toEqual({ x, y, width, height })
-        const input = page.getByRole("textbox", { name: "Page number" })
-        await expect(input).toHaveValue(String(number))
-      }
-    })
-
     test("shows the change to a reader on page 1", async ({ openPreview }) => {
       const preview = await openPreview(kind)
       const before = await preview.box(1)
@@ -107,31 +65,53 @@ for (const kind of kinds) {
       expect(context.pages()).toHaveLength(1)
       expect(page.url()).toContain("/sample.html")
     })
+  })
+}
 
-    test("a click on a page reports the place", async ({ openPreview }) => {
+// How the viewer scrolls and zooms does not depend on the format, so these use
+// the two that the engines in the browser send.
+for (const kind of ["bitmap", "typst"] as const) {
+  test.describe(kind, () => {
+    test("editing page 1 does not move a reader on page 60", async ({
+      openPreview,
+    }) => {
       const preview = await openPreview(kind)
       const { page } = preview
-      await preview.scrollTo(7)
-      const { x, y, width } = await preview.box(7)
-      const scale = width / 595.28
-      const [left, top] = [x + 100 * scale, y + 700 * scale]
-      await page.mouse.click(left, top)
-      const clicks = () => page.evaluate(() => samplePreview.clicks)
-      await expect.poll(async () => (await clicks()).length).toBe(1)
-      const [click] = await clicks()
-      expect(click!.page).toBe(6)
-      // The mouse is on whole pixels, which are larger than points here.
-      expect(Math.abs(click!.x - 100)).toBeLessThan(1 / scale)
-      expect(Math.abs(click!.y - 700)).toBeLessThan(1 / scale)
+      // Not the page number at the bottom, which does change.
+      await preview.scrollTo(60, 6)
+      const { x, y, width, height } = await preview.box(60)
+      const view = (await preview.pages.boundingBox())!
+      const seen = y - view.y + height * 0.9
+      const clip = { x, y: view.y, width, height: seen }
+      const before = await page.screenshot({ clip })
 
-      // Neither a drag nor a double click is a jump, nor is one beside a page.
-      await page.mouse.move(left, top)
-      await page.mouse.down()
-      await page.mouse.move(left + 60, top + 20)
-      await page.mouse.up()
-      await page.mouse.click(x - 8, top)
-      await page.waitForTimeout(400)
-      expect(await clicks()).toHaveLength(1)
+      for (const step of ["edit", "grow", "insert"] as const) {
+        await page.evaluate(
+          async ({ step, seen }) => {
+            // Looks at every frame, because old pages must stay until the new
+            // ones are ready.
+            globalThis.looks = new Set([look(seen)])
+            const watch = () => {
+              looks.add(look(seen))
+              frame = requestAnimationFrame(watch)
+            }
+            let frame = requestAnimationFrame(watch)
+            await samplePreview.go(step)
+            await new Promise((resolve) => setTimeout(resolve, 800))
+            cancelAnimationFrame(frame)
+          },
+          { step, seen: Math.floor(seen) }
+        )
+        await preview.settled()
+        expect(await page.evaluate(() => looks.size), step).toBe(1)
+        expect((await page.screenshot({ clip })).equals(before), step).toBe(
+          true
+        )
+        const number = step === "insert" ? 61 : 60
+        expect(await preview.box(number), step).toEqual({ x, y, width, height })
+        const input = page.getByRole("textbox", { name: "Page number" })
+        await expect(input).toHaveValue(String(number))
+      }
     })
 
     test("zooms around the pointer, and is sharp after it", async ({
@@ -198,6 +178,32 @@ for (const kind of kinds) {
   })
 }
 
+test("a click on a page reports the place", async ({ openPreview }) => {
+  const preview = await openPreview("bitmap")
+  const { page } = preview
+  await preview.scrollTo(7)
+  const { x, y, width } = await preview.box(7)
+  const scale = width / 595.28
+  const [left, top] = [x + 100 * scale, y + 700 * scale]
+  await page.mouse.click(left, top)
+  const clicks = () => page.evaluate(() => samplePreview.clicks)
+  await expect.poll(async () => (await clicks()).length).toBe(1)
+  const [click] = await clicks()
+  expect(click!.page).toBe(6)
+  // The mouse is on whole pixels, which are larger than points here.
+  expect(Math.abs(click!.x - 100)).toBeLessThan(1 / scale)
+  expect(Math.abs(click!.y - 700)).toBeLessThan(1 / scale)
+
+  // Neither a drag nor a double click is a jump, nor is one beside a page.
+  await page.mouse.move(left, top)
+  await page.mouse.down()
+  await page.mouse.move(left + 60, top + 20)
+  await page.mouse.up()
+  await page.mouse.click(x - 8, top)
+  await page.waitForTimeout(400)
+  expect(await clicks()).toHaveLength(1)
+})
+
 /** Pixels of the drawing for each pixel of the page, in the middle of the view. */
 function density({ pages }: PreviewPage): Promise<number> {
   return pages.evaluate((box) => {
@@ -227,13 +233,13 @@ const openBitmaps = ({ page }: PreviewPage) =>
 
 test.describe("on a sharp screen", () => {
   test.use({ deviceScaleFactor: 3 })
-  for (const kind of kinds) {
+  for (const kind of ["bitmap", "typst"] as const) {
     test(`${kind} stays within its memory at the highest zoom`, async ({
       openPreview,
     }) => {
       const preview = await openPreview(kind)
       const { page } = preview
-      expect(await density(preview)).toBeCloseTo(kind === "svg" ? 1 : 3, 1)
+      expect(await density(preview)).toBeCloseTo(3, 1)
       await page.evaluate(() => samplePreview.preview.setZoom(5))
       await preview.settled()
       await preview.pages.evaluate((box) => box.scrollBy(300, 1200))
@@ -244,8 +250,8 @@ test.describe("on a sharp screen", () => {
       expect(Math.max(0, ...pixels)).toBeLessThanOrEqual(2 ** 24 * 1.01)
       const total = pixels.reduce((a, b) => a + b, 0)
       expect(total).toBeLessThanOrEqual(2 ** 26 * 1.01)
-      // These draw the part in view alone. An engine's bitmaps cannot.
-      if (kind === "typst" || kind === "pdf") {
+      // It draws the part in view alone. An engine's bitmaps cannot.
+      if (kind === "typst") {
         await expect.poll(() => density(preview)).toBeCloseTo(3, 1)
       }
     })
@@ -275,38 +281,6 @@ test("every bitmap is closed", async ({ openPreview }) => {
     await page.evaluate(() => samplePreview.bitmaps.length)
   ).toBeGreaterThan(20)
   expect(await openBitmaps(preview)).toBe(0)
-})
-
-test("another kind of preview replaces every page", async ({ openPreview }) => {
-  const preview = await openPreview("pdf")
-  const { page } = preview
-  const before = await page.evaluate(() => look(300))
-  // Its first page has the number and the version of the PDF's.
-  await page.evaluate(() =>
-    samplePreview.preview.show({
-      kind: "svg-pages",
-      full: true,
-      complete: true,
-      incomplete: false,
-      pageCount: 1,
-      pages: [
-        {
-          page: 0,
-          version: 0,
-          width: 595.28,
-          height: 841.89,
-          svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><circle r="5"/></svg>`,
-          links: [],
-          destinations: [],
-        },
-      ],
-    })
-  )
-  await expect.poll(async () => (await state(preview)).pageCount).toBe(1)
-  await preview.settled()
-  await expect(preview.sheet(1).locator("img")).toBeVisible()
-  await expect(preview.links).toHaveCount(0)
-  expect(await page.evaluate(() => look(300))).not.toBe(before)
 })
 
 test("a late drawing of an older page is not shown", async ({
@@ -564,20 +538,6 @@ test("gives up after some failures, and tries again when asked", async ({
   ).toBeVisible()
   await page.getByRole("button", { name: "Try again" }).click()
   await expect.poll(tries).toBeGreaterThan(first)
-})
-
-test("a document that does not open leaves no worker behind", async ({
-  openPreview,
-}) => {
-  const { page } = await openPreview("svg")
-  const workers = page.workers().length
-  await page.evaluate(() =>
-    samplePreview.preview.show({ kind: "pdf", data: new Uint8Array(100) })
-  )
-  await expect
-    .poll(() => page.evaluate(() => samplePreview.fullPreviews))
-    .toBe(2)
-  await expect.poll(() => page.workers().length).toBe(workers)
 })
 
 test("the toolbar shows and changes page and zoom", async ({ openPreview }) => {

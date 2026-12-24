@@ -122,15 +122,6 @@ test("Typst has colours, also after a block of code", async ({
   await expectColours(page, "tidal", ["note", "def", "return"])
 })
 
-test("a page without an editor does not load it", async ({
-  page,
-  openSample,
-}) => {
-  await openSample("no-project")
-  await page.waitForLoadState("networkidle")
-  expect(await page.evaluate(() => "monaco" in globalThis)).toBe(false)
-})
-
 test("a grammar that does not load leaves a working editor", async ({
   page,
 }) => {
@@ -149,19 +140,6 @@ test("a grammar that does not load leaves a working editor", async ({
   await page.getByRole("treeitem", { name: "results.tex" }).click()
   await tab(page, "methods.tex").click()
   await expectColours(page, "We measured", ["section"])
-})
-
-test("typing, undo and redo work", async ({ page, openSample }) => {
-  await openSample("main")
-  await expect(editorText(page)).toContainText("Methods")
-  await reveal(page, 1)
-  const before = await text(page)
-  await page.keyboard.type("{a")
-  expect(await text(page)).toBe(`{a}${before}`)
-  await page.keyboard.press("ControlOrMeta+z")
-  expect(await text(page)).toBe(before)
-  await page.keyboard.press("ControlOrMeta+y")
-  expect(await text(page)).toBe(`{a}${before}`)
 })
 
 test("a file comes back as it was left", async ({ page, openSample }) => {

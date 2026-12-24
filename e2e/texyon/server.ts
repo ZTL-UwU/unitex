@@ -22,8 +22,6 @@ export interface TexyonServer {
   workerPolicy: string
   /** The requests since the test started. */
   requests: { path: string; range: string | undefined }[]
-  /** Whether the package bundle can be reached. */
-  hasPackages: boolean
 }
 
 /** Of the packages that the samples need. */
@@ -40,9 +38,9 @@ export const test = base.extend<
   texyonServer: [
     // Playwright reads the fixtures a function needs from its first parameter.
     // eslint-disable-next-line no-empty-pattern
-    async ({}, use) => {
+    async ({}, use, { parallelIndex }) => {
       const web = join(root, "apps/web")
-      const outDir = "node_modules/.texyon"
+      const outDir = `node_modules/.texyon-${parallelIndex}`
       await build({
         root: web,
         logLevel: "error",
@@ -56,18 +54,18 @@ export const test = base.extend<
           },
         },
       })
-      const url = "http://127.0.0.1:4185/"
+      const port = 4220 + parallelIndex
+      const url = `http://127.0.0.1:${port}/`
       const state: TexyonServer = {
         url,
         workerPolicy: texyonWorkerPolicy([`${url}assets/`, `${url}texyon/`]),
         requests: [],
-        hasPackages: true,
       }
       const server = await preview({
         root: web,
         logLevel: "error",
         build: { outDir },
-        preview: { host: "127.0.0.1", port: 4185, strictPort: true },
+        preview: { host: "127.0.0.1", port, strictPort: true },
         plugins: [
           {
             name: "policies-and-packages",
@@ -82,7 +80,7 @@ export const test = base.extend<
                 )
                 if (pathname !== "/texyon/packages.ttb") return next()
                 const part = /^bytes=(\d+)-(\d+)$/.exec(range ?? "")
-                if (!state.hasPackages || !part) {
+                if (!part) {
                   response.statusCode = 404
                   response.end()
                   return

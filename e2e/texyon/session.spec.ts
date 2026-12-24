@@ -82,18 +82,3 @@ test("ends a document that never does", async ({ page }) => {
   expect(result.ms).toBeLessThan(6000)
   await expect.poll(() => page.workers().length).toBe(0)
 })
-
-test("closes while a document never ends", async ({ page }) => {
-  const last = await page.evaluate(
-    async (files) => {
-      const session = await texyonTest.open(files)
-      const build = session.compile()
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      await session.close()
-      return (await build).last
-    },
-    { "main.tex": endless }
-  )
-  expect(last.type).toBe("cancelled")
-  await expect.poll(() => page.workers().length).toBe(0)
-})

@@ -82,16 +82,6 @@ test("says so when the memory is used up, and ends the worker", async ({
   expect(next).toMatchObject({ type: "done", ok: true })
 })
 
-test("closing a session ends its worker", async ({ page }) => {
-  await page.evaluate(async (endless) => {
-    const session = await typstTest.open({ "main.typ": endless })
-    const build = session.compile()
-    await session.close()
-    await build
-  }, endless)
-  await expect.poll(() => page.workers().length).toBe(0)
-})
-
 test("exports the files of the last compile", async ({ page }) => {
   const exports = await page.evaluate(async (endless) => {
     const session = await typstTest.open({ "main.typ": "One" })

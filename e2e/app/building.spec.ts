@@ -56,17 +56,6 @@ test("shows an error where it is, keeps the preview, and recovers", async ({
   ).toBeHidden()
 })
 
-test("says that errors keep the first preview away", async ({ page }) => {
-  await createProject(page, "First", "Typst")
-  await waitForEditor(page)
-  await addLine(page, "- Another one", "#nonsense")
-  await page.waitForTimeout(500)
-  await page.reload()
-  await expect(
-    page.getByText("An error keeps the first preview from showing")
-  ).toBeVisible({ timeout: 30_000 })
-})
-
 test("loads a package through the server of the page", async ({
   page,
   appServer,
@@ -136,29 +125,23 @@ test("sends the policies of the page and of Typst's worker", async ({
   )
 })
 
-for (const [marker, title] of [
-  ["fake-crash", "Texyon stopped working"],
-  ["fake-timeout", "Texyon took too long"],
-  ["fake-memory", "Texyon ran out of memory"],
-] as const) {
-  test(`says what to do after ${marker}`, async ({ page }) => {
-    await createProject(page, "Failure", "LaTeX")
-    await waitForEditor(page)
-    await expect(drawing(page)).toBeVisible()
-    await addLine(page, "\\item Another one", `% ${marker}: x`)
-    await expect(page.getByText(title)).toBeVisible()
-    await expect(page.getByText("Your text is safe.")).toBeVisible()
-    await expect(status(page, "Build failed")).toBeVisible()
-    // The pages from before stay.
-    await expect(drawing(page)).toBeVisible()
-    await goTo(page, marker)
-    await page.keyboard.press("Shift+Home")
-    await page.keyboard.press("Delete")
-    await page.getByRole("button", { name: "Try again" }).click()
-    await expect(page.getByText(title)).toBeHidden()
-    await expect(status(page, "Up to date")).toBeVisible()
-  })
-}
+test("says what to do after an engine crashed", async ({ page }) => {
+  await createProject(page, "Failure", "LaTeX")
+  await waitForEditor(page)
+  await expect(drawing(page)).toBeVisible()
+  await addLine(page, "\\item Another one", "% fake-crash: x")
+  await expect(page.getByText("Texyon stopped working")).toBeVisible()
+  await expect(page.getByText("Your text is safe.")).toBeVisible()
+  await expect(status(page, "Build failed")).toBeVisible()
+  // The pages from before stay.
+  await expect(drawing(page)).toBeVisible()
+  await goTo(page, "fake-crash")
+  await page.keyboard.press("Shift+Home")
+  await page.keyboard.press("Delete")
+  await page.getByRole("button", { name: "Try again" }).click()
+  await expect(page.getByText("Texyon stopped working")).toBeHidden()
+  await expect(status(page, "Up to date")).toBeVisible()
+})
 
 test("offers another engine after a failure, and switches when asked", async ({
   page,

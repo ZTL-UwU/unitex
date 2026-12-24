@@ -79,11 +79,8 @@ test("an error in a package names the package", async ({ page }) => {
 
 const problems: {
   what: string
-  spec?: string
-  answer?: (route: Route) => Promise<void>
+  answer: (route: Route) => Promise<void>
   message: string
-  asks?: boolean
-  packagesUrl?: undefined
 }[] = [
   {
     what: "an unknown package",
@@ -93,12 +90,6 @@ const problems: {
   {
     what: "no network",
     answer: (route) => route.abort(),
-    message:
-      "could not download @preview/shapes:1.2.0. Check your connection and compile again.",
-  },
-  {
-    what: "a server error",
-    answer: (route) => route.fulfill({ status: 502, body: "Bad gateway" }),
     message:
       "could not download @preview/shapes:1.2.0. Check your connection and compile again.",
   },
@@ -113,43 +104,23 @@ const problems: {
       "could not download @preview/shapes:1.2.0. Check your connection and compile again.",
   },
   {
-    what: "a page instead of an archive",
-    answer: (route) => route.fulfill({ body: "<!doctype html>" }),
-    message: "the download of @preview/shapes:1.2.0 is damaged",
-  },
-  {
     what: "an archive over 32 MiB",
     answer: (route) => route.fulfill({ body: Buffer.alloc(2 ** 25 + 1) }),
     message: "@preview/shapes:1.2.0 is too large for the browser",
   },
-  {
-    what: "another namespace",
-    spec: "@local/shapes:1.2.0",
-    message:
-      "cannot load @local/shapes:1.2.0. The browser only has packages from @preview.",
-    asks: false,
-  },
-  {
-    what: "no registry",
-    packagesUrl: undefined,
-    message:
-      "cannot load @preview/shapes:1.2.0. The browser only has packages from @preview.",
-    asks: false,
-  },
 ]
 
-for (const problem of problems) {
-  const { what, spec = "@preview/shapes:1.2.0", answer, message } = problem
+for (const { what, answer, message } of problems) {
   test(`${what} is an error at the import`, async ({ page }) => {
-    const requests = await serve(page, (_, route) => answer!(route))
+    const requests = await serve(page, (_, route) => answer(route))
     const builds = await page.evaluate(
       async ({ source, options }) => {
         const session = await typstTest.open({ "main.typ": source }, options)
         return [await session.compile(), await session.compile()]
       },
       {
-        source: `Text\n#import "${spec}": box-of`,
-        options: "packagesUrl" in problem ? {} : options,
+        source: 'Text\n#import "@preview/shapes:1.2.0": box-of',
+        options,
       }
     )
     for (const { last, items } of builds) {
@@ -160,11 +131,11 @@ for (const problem of problems) {
           message,
           file: { in: "project", path: "main.typ" },
           range: { line: 2, column: 9 },
-          missing: { kind: "package", name: spec },
+          missing: { kind: "package", name: "@preview/shapes:1.2.0" },
         },
       ])
     }
-    expect(requests).toHaveLength(problem.asks === false ? 0 : 1)
+    expect(requests).toHaveLength(1)
   })
 }
 

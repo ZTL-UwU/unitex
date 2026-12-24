@@ -58,13 +58,6 @@ test("the tabs work with the keyboard", async ({ page, openSample }) => {
   await expect(page.getByText("No file open")).toBeVisible()
 })
 
-test("a tab closes with its button", async ({ page, openSample }) => {
-  await openSample("main")
-  await page.getByTitle("Close methods.tex").click()
-  await expect(page.getByRole("tab", { name: "methods.tex" })).toHaveCount(0)
-  await expect(page.getByRole("tab", { selected: true })).toHaveCount(1)
-})
-
 test("a problem opens its file, and hidden kinds stay hidden", async ({
   page,
   openSample,

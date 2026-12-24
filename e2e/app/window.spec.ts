@@ -141,6 +141,7 @@ test("works without a mouse", async ({ page }) => {
   }
 
   await page.goto("/")
+  await expect(page.getByRole("button", { name: "New project" })).toBeVisible()
   await tabTo("New project")
   await keyboard.press("Enter")
   await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused()

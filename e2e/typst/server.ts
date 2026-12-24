@@ -35,9 +35,9 @@ export const test = base.extend<
   typstServer: [
     // Playwright reads the fixtures a function needs from its first parameter.
     // eslint-disable-next-line no-empty-pattern
-    async ({}, use) => {
+    async ({}, use, { parallelIndex }) => {
       const root = resolve(import.meta.dirname, "../../apps/web")
-      const outDir = "node_modules/.typst"
+      const outDir = `node_modules/.typst-${parallelIndex}`
       await build({
         root,
         logLevel: "error",
@@ -60,7 +60,11 @@ export const test = base.extend<
         root,
         logLevel: "error",
         build: { outDir },
-        preview: { host: "127.0.0.1", port: 4184, strictPort: true },
+        preview: {
+          host: "127.0.0.1",
+          port: 4210 + parallelIndex,
+          strictPort: true,
+        },
         plugins: [
           {
             name: "policies",

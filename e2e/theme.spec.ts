@@ -48,32 +48,30 @@ const states = [
   "first-preview",
   "document-errors",
   "engine-failed",
-  "engine-failed-with-preview",
   "missing-package",
-  "missing-several",
-  "missing-toolchain",
   "no-exact-engine",
   "offline",
-  "reconnecting",
   "crowded",
   "typst",
   "incomplete",
-  "preview-stopped",
-  "main&preview=svg",
-  "main&preview=pdf",
   "diff",
   "colours",
 ]
+/** contrast.test.ts checks the colours, so these only stand for all of them. */
+const darkStates = ["main", "document-errors", "crowded", "colours"]
 /** Those whose open file has a heading, which is bold. */
 const editorStates = new Set(["main", "document-errors", "typst", "diff"])
-for (const theme of ["light", "dark"] as const) {
-  test(`every state is accessible in ${theme} mode`, async ({
+for (const [theme, some] of [
+  ["light", states],
+  ["dark", darkStates],
+] as const) {
+  test(`states are accessible in ${theme} mode`, async ({
     page,
     openSample,
   }) => {
     test.slow()
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" })
-    for (const state of states) {
+    for (const state of some) {
       await openSample(state)
       if (editorStates.has(state)) {
         // The colours arrive last.

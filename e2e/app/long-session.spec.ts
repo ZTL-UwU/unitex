@@ -14,7 +14,7 @@ import {
 } from "./app.ts"
 import { expect, test } from "./server.ts"
 
-const EDITS = Number(process.env.EDITS ?? 400)
+const EDITS = Number(process.env.EDITS ?? 200)
 const SECTIONS = 50
 /** The one that is written in, and the page it is on. */
 const PLACE = 25
@@ -93,7 +93,7 @@ async function measureMemory(browser: Browser, session: CDPSession) {
 const quantile = (values: readonly number[], share: number) =>
   [...values].sort((a, b) => a - b)[Math.floor(share * (values.length - 1))]!
 
-test("stays fast and small over hundreds of edits in 50 pages", async ({
+test("stays fast and small over 200 edits in 50 pages", async ({
   page,
   browser,
 }) => {

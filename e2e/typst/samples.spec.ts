@@ -6,36 +6,37 @@ import { expect, test } from "./server.ts"
 
 const cjkFont = readFileSync(join(import.meta.dirname, "cjk-subset.ttc"))
 
-test("there are Typst samples", () => {
+test("builds every Typst sample", async ({ page }) => {
   expect(typstSamples.length).toBeGreaterThanOrEqual(11)
+  await page.route("**/fonts/cjk.ttc", (route) =>
+    route.fulfill({ body: cjkFont })
+  )
+  for (const sample of typstSamples) {
+    await test.step(sample.id, async () => {
+      const { build, pages } = await page.evaluate(async (files) => {
+        const session = await typstTest.open(files, {
+          cjkFontUrls: ["/fonts/cjk.ttc"],
+        })
+        const build = await session.compile()
+        const pages = await session.draw()
+        await session.close()
+        return { build, pages }
+      }, sampleFiles(sample.folder))
+
+      const ok = sample.expect === "ok"
+      expect(build.last).toEqual({ type: "done", revision: 0, ok })
+      expect(pages).toHaveLength(sample.pages ?? 0)
+      for (const { ink } of pages) expect(ink).toBeGreaterThan(200)
+      expect(build.items).toHaveLength(sample.diagnostics.length)
+      for (const [i, expected] of sample.diagnostics.entries()) {
+        const { severity, message, path, line } = expected
+        expect(build.items[i]).toMatchObject({
+          severity,
+          message: expect.stringContaining(message),
+          file: { in: "project", path },
+          range: { line },
+        })
+      }
+    })
+  }
 })
-
-for (const sample of typstSamples) {
-  test(sample.id, async ({ page }) => {
-    await page.route("**/fonts/cjk.ttc", (route) =>
-      route.fulfill({ body: cjkFont })
-    )
-    const { build, pages } = await page.evaluate(async (files) => {
-      const session = await typstTest.open(files, {
-        cjkFontUrls: ["/fonts/cjk.ttc"],
-      })
-      const build = await session.compile()
-      return { build, pages: await session.draw() }
-    }, sampleFiles(sample.folder))
-
-    const ok = sample.expect === "ok"
-    expect(build.last).toEqual({ type: "done", revision: 0, ok })
-    expect(pages).toHaveLength(sample.pages ?? 0)
-    for (const { ink } of pages) expect(ink).toBeGreaterThan(200)
-    expect(build.items).toHaveLength(sample.diagnostics.length)
-    for (const [i, expected] of sample.diagnostics.entries()) {
-      const { severity, message, path, line } = expected
-      expect(build.items[i]).toMatchObject({
-        severity,
-        message: expect.stringContaining(message),
-        file: { in: "project", path },
-        range: { line },
-      })
-    }
-  })
-}
