@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "playwright": "1.66.1",
+    "typst-ts-renderer7": "npm:@myriaddreamin/typst-ts-renderer@0.7.0",
+    "typst-ts-renderer8": "npm:@myriaddreamin/typst-ts-renderer@0.8.0-rc4",
+    "typst-ts-web-compiler7": "npm:@myriaddreamin/typst-ts-web-compiler@0.7.0",
+    "typst-ts-web-compiler8": "npm:@myriaddreamin/typst-ts-web-compiler@0.8.0-rc4",
+    "typst.ts7": "npm:@myriaddreamin/typst.ts@0.7.0",
+    "typst.ts8": "npm:@myriaddreamin/typst.ts@0.8.0-rc4"
+  }
+}
