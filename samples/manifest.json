@@ -1,0 +1,691 @@
+{
+  "samples": [
+    {
+      "id": "latex-article",
+      "folder": "latex-article",
+      "description": "Single-file LaTeX article with headings, math, a table, a list, and cross-references.",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex"],
+        "packages": ["amsmath"],
+        "fonts": []
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [],
+      "verified": true
+    },
+    {
+      "id": "typst-article",
+      "folder": "typst-article",
+      "description": "Single-file Typst article with headings, math, a table, a list, and cross-references.",
+      "requirement": {
+        "language": "typst",
+        "version": "0.15.1",
+        "main": "main.typ"
+      },
+      "needs": {
+        "programs": ["typst"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [],
+      "verified": true
+    },
+    {
+      "id": "latex-multi-file",
+      "folder": "latex-multi-file",
+      "description": "Multi-file LaTeX project including chapters from subfolders relative to the project root.",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [],
+      "verified": true
+    },
+    {
+      "id": "typst-multi-file",
+      "folder": "typst-multi-file",
+      "description": "Multi-file Typst project including chapters from subfolders relative to the project root.",
+      "requirement": {
+        "language": "typst",
+        "version": "0.15.1",
+        "main": "main.typ"
+      },
+      "needs": {
+        "programs": ["typst"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [],
+      "verified": true
+    },
+    {
+      "id": "latex-bibliography-bibtex",
+      "folder": "latex-bibliography-bibtex",
+      "description": "LaTeX project with a BibTeX bibliography.",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex", "bibtex"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [],
+      "verified": true
+    },
+    {
+      "id": "latex-bibliography-biber",
+      "folder": "latex-bibliography-biber",
+      "description": "LaTeX project with biblatex and Biber.",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex", "biber"],
+        "packages": ["biblatex"],
+        "fonts": []
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [],
+      "verified": false
+    },
+    {
+      "id": "typst-bibliography",
+      "folder": "typst-bibliography",
+      "description": "Typst project with a .bib bibliography.",
+      "requirement": {
+        "language": "typst",
+        "version": "0.15.1",
+        "main": "main.typ"
+      },
+      "needs": {
+        "programs": ["typst"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [],
+      "verified": true
+    },
+    {
+      "id": "latex-images",
+      "folder": "latex-images",
+      "description": "LaTeX project embedding a generated PNG and a generated PDF figure.",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex"],
+        "packages": ["graphicx"],
+        "fonts": []
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [],
+      "verified": true
+    },
+    {
+      "id": "typst-images",
+      "folder": "typst-images",
+      "description": "Typst project embedding a generated PNG and a generated SVG figure.",
+      "requirement": {
+        "language": "typst",
+        "version": "0.15.1",
+        "main": "main.typ"
+      },
+      "needs": {
+        "programs": ["typst"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [],
+      "verified": true
+    },
+    {
+      "id": "latex-cjk",
+      "folder": "latex-cjk",
+      "description": "XeLaTeX project with Chinese and Japanese text using xeCJK.",
+      "requirement": {
+        "language": "latex",
+        "engine": "xelatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "xelatex"],
+        "packages": ["fontspec", "xeCJK"],
+        "fonts": ["Noto Sans CJK SC", "Noto Sans CJK JP"]
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [],
+      "verified": false
+    },
+    {
+      "id": "typst-cjk",
+      "folder": "typst-cjk",
+      "description": "Typst project with Chinese and Japanese text.",
+      "requirement": {
+        "language": "typst",
+        "version": "0.15.1",
+        "main": "main.typ"
+      },
+      "needs": {
+        "programs": ["typst"],
+        "packages": [],
+        "fonts": ["Noto Sans CJK SC", "Noto Sans CJK JP"]
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [],
+      "verified": true
+    },
+    {
+      "id": "latex-index",
+      "folder": "latex-index",
+      "description": "LaTeX project generating an index with MakeIndex.",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex", "makeindex"],
+        "packages": ["makeidx"],
+        "fonts": []
+      },
+      "expect": "ok",
+      "pages": 2,
+      "diagnostics": [],
+      "verified": true
+    },
+    {
+      "id": "latex-engine-xelatex",
+      "folder": "latex-engine-xelatex",
+      "description": "Minimal LaTeX document that compiles only with XeLaTeX.",
+      "requirement": {
+        "language": "latex",
+        "engine": "xelatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "xelatex"],
+        "packages": ["fontspec"],
+        "fonts": []
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [],
+      "verified": true
+    },
+    {
+      "id": "latex-engine-lualatex",
+      "folder": "latex-engine-lualatex",
+      "description": "Minimal LaTeX document that compiles only with LuaLaTeX.",
+      "requirement": {
+        "language": "latex",
+        "engine": "lualatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "lualatex"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [],
+      "verified": true
+    },
+    {
+      "id": "latex-error-undefined-command",
+      "folder": "latex-error-undefined-command",
+      "description": "LaTeX mistake: undefined control sequence.",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "path": "main.tex",
+          "line": 4,
+          "message": "Undefined control sequence"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "latex-error-missing-dollar",
+      "folder": "latex-error-missing-dollar",
+      "description": "LaTeX mistake: subscript outside math mode (missing $).",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "path": "main.tex",
+          "line": 3,
+          "message": "Missing $ inserted"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "latex-error-missing-end",
+      "folder": "latex-error-missing-end",
+      "description": "LaTeX mistake: unclosed environment (missing \\end).",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "path": "main.tex",
+          "line": 5,
+          "message": "\\begin{itemize} on input line 3 ended by \\end{document}"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "latex-error-missing-package",
+      "folder": "latex-error-missing-package",
+      "description": "LaTeX mistake: missing package.",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "path": "main.tex",
+          "line": 3,
+          "message": "File `unitexnonexistentpkg.sty' not found"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "latex-error-missing-input",
+      "folder": "latex-error-missing-input",
+      "description": "LaTeX mistake: missing \\input file.",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "path": "main.tex",
+          "line": 3,
+          "message": "File `chapters/does-not-exist.tex' not found"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "latex-warning-undefined-reference",
+      "folder": "latex-warning-undefined-reference",
+      "description": "LaTeX mistake: undefined cross-reference (warning).",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "path": "main.tex",
+          "line": 3,
+          "message": "Reference `sec:does-not-exist' on page 1 undefined"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "latex-error-missing-image",
+      "folder": "latex-error-missing-image",
+      "description": "LaTeX mistake: missing image file in \\includegraphics.",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex"],
+        "packages": ["graphicx"],
+        "fonts": []
+      },
+      "expect": "error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "path": "main.tex",
+          "line": 4,
+          "message": "File `assets/missing.png' not found"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "latex-error-included-file",
+      "folder": "latex-error-included-file",
+      "description": "LaTeX mistake: error inside an included file in a subfolder.",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "path": "chapters/broken.tex",
+          "line": 3,
+          "message": "Undefined control sequence"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "latex-error-long-line",
+      "folder": "latex-error-long-line",
+      "description": "LaTeX mistake: error on a line after a very long line (79-char log wrap).",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "path": "main.tex",
+          "line": 4,
+          "message": "Undefined control sequence"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "latex-error-unicode-path",
+      "folder": "latex-error-unicode-path",
+      "description": "LaTeX mistake: error in a file whose path contains spaces and non-ASCII characters.",
+      "requirement": {
+        "language": "latex",
+        "engine": "pdflatex",
+        "texlive": "2026",
+        "main": "main.tex"
+      },
+      "needs": {
+        "programs": ["latexmk", "pdflatex"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "path": "chapters/café notes.tex",
+          "line": 3,
+          "message": "Undefined control sequence"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "typst-error-unknown-variable",
+      "folder": "typst-error-unknown-variable",
+      "description": "Typst mistake: unknown variable.",
+      "requirement": {
+        "language": "typst",
+        "version": "0.15.1",
+        "main": "main.typ"
+      },
+      "needs": {
+        "programs": ["typst"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "path": "main.typ",
+          "line": 2,
+          "message": "unknown variable: unknownsamplevar"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "typst-error-syntax",
+      "folder": "typst-error-syntax",
+      "description": "Typst mistake: syntax error (unclosed delimiter).",
+      "requirement": {
+        "language": "typst",
+        "version": "0.15.1",
+        "main": "main.typ"
+      },
+      "needs": {
+        "programs": ["typst"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "path": "main.typ",
+          "line": 2,
+          "message": "unclosed delimiter"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "typst-error-missing-file",
+      "folder": "typst-error-missing-file",
+      "description": "Typst mistake: missing included file.",
+      "requirement": {
+        "language": "typst",
+        "version": "0.15.1",
+        "main": "main.typ"
+      },
+      "needs": {
+        "programs": ["typst"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "path": "main.typ",
+          "line": 2,
+          "message": "file not found"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "typst-error-type",
+      "folder": "typst-error-type",
+      "description": "Typst mistake: type error (adding string and integer).",
+      "requirement": {
+        "language": "typst",
+        "version": "0.15.1",
+        "main": "main.typ"
+      },
+      "needs": {
+        "programs": ["typst"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "path": "main.typ",
+          "line": 2,
+          "message": "cannot add string and integer"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "typst-error-imported-file",
+      "folder": "typst-error-imported-file",
+      "description": "Typst mistake: error inside an imported file.",
+      "requirement": {
+        "language": "typst",
+        "version": "0.15.1",
+        "main": "main.typ"
+      },
+      "needs": {
+        "programs": ["typst"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "path": "lib/helpers.typ",
+          "line": 3,
+          "message": "cannot add integer and string"
+        }
+      ],
+      "verified": true
+    },
+    {
+      "id": "typst-warning-unknown-font",
+      "folder": "typst-warning-unknown-font",
+      "description": "Typst mistake: unknown font family (warning).",
+      "requirement": {
+        "language": "typst",
+        "version": "0.15.1",
+        "main": "main.typ"
+      },
+      "needs": {
+        "programs": ["typst"],
+        "packages": [],
+        "fonts": []
+      },
+      "expect": "ok",
+      "pages": 1,
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "path": "main.typ",
+          "line": 1,
+          "message": "unknown font family: unitex nonexistent font"
+        }
+      ],
+      "verified": true
+    }
+  ]
+}
