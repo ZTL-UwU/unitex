@@ -2,7 +2,7 @@
 
 How we build [the architecture](ARCHITECTURE.md), split into tasks for coding agents. Written 23 December 2026.
 
-Status: approved 23 December 2026. Phase 0 is done, and phase 1 has started. Opus runs at `high` effort at most.
+Status: approved 23 December 2026. Phases 0 and 1 are done, and phase 2 has started. Opus runs at `high` effort at most.
 
 ## Who does what
 
@@ -10,7 +10,7 @@ Status: approved 23 December 2026. Phase 0 is done, and phase 1 has started. Opu
 |---|---|---|---|
 | **Opus 5.6** | `claudeAgent` / `claude-opus-5-6` | All UI, shared interfaces, sync, compilers, Electron, anything security-related | |
 | **Astra 6.3** | `codex` / `gpt-6.3-astra` | Parsers, adapters and test suites with a clear spec | UI, shared interfaces, sandboxing |
-| **Neon 4** | `antigravity` / `gemini-4-neon` | Fixtures, asset scripts, Dockerfiles, presets, docs | UI, path handling, sandboxing, sign-in |
+| **Neon 4** | `antigravity` / `gemini-4-neon` | Fixtures, asset scripts, Dockerfiles, presets, docs, and from phase 2 adapters and proxies with a clear spec | UI, paths that users choose, sandboxing, sign-in |
 
 Why this split:
 
@@ -146,14 +146,13 @@ Result: several people edit one project on a server installed with two container
 |---|---|---|---|---|
 | B1 | Server, database and accounts | Opus | high | C1 |
 | B2 | Sync server | Opus | high | B1 |
-| B3 | File storage | Astra | medium | B1 |
-| B4 | Package proxy | Astra | medium | B1 |
+| B3 | File storage | Neon | medium | none; B1 connects it |
+| B4 | Package proxy | Neon | medium | none; B1 connects it |
 | B5 | Offline copy and reconnect | Opus | high | B2 |
 | B6 | Account, project and sharing screens | Opus | high | B1, C11 |
 | B7 | Cursors, presence and connection status | Opus | medium | B5, B6 |
-| L1 | Label and citation index | Astra | medium | C1 |
 | L2 | Typst language features in the browser | Opus | high | C4, C7 |
-| L3 | LaTeX completion in the browser | Opus | medium | L1, C4, C8 |
+| L3 | LaTeX completion in the browser, with the label and citation index | Opus | medium | C1, C4, C8 |
 | B8 | Container image and Compose file | Neon | medium | B2, B3, B4 |
 | B9 | Multi-user browser tests | Astra | medium | B7, B8 |
 | B10 | Self-hosting guide | Neon | low | B8 |
@@ -164,7 +163,7 @@ Result: several people edit one project on a server installed with two container
 **B2. Sync server.** Hocuspocus with permission checks, Postgres storage, and waiting for a client's edits before taking a snapshot.
 *Done when:* killing the server mid-edit loses nothing it had acknowledged, and removing someone's access closes their connection.
 
-**B3. File storage.** Disk and S3-compatible adapters, with hash checks, size limits and cleanup of unused files.
+**B3. File storage.** Disk and S3-compatible adapters, with hash checks and cleanup of unused files. Files are named by their hash, so no path comes from a user. Size limits and permissions are in B1's routes.
 *Done when:* both adapters pass one shared test suite.
 
 **B4. Package proxy.** Caches Texyon's bundle (1.93 GB, read in ranges) and Typst packages, from fixed addresses only.
