@@ -20,7 +20,7 @@ jobs:
   # The steps are those of `pnpm check`.
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,4 +41,6 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - run: pnpm run licences
+      - run: pnpm licences:off
       - run: pnpm test:e2e

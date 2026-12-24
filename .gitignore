@@ -1,6 +1,7 @@
 # Dependencies and output
 node_modules/
 dist/
+dist.licences.json
 .turbo/
 .eslintcache
 *.tsbuildinfo

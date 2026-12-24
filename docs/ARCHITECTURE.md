@@ -463,7 +463,7 @@ Project files come from other people, and TeX is a programming language.
 
 ## Licensing
 
-Our code is MIT. Two planned components are not:
+Our code is MIT. Two components have other terms.
 
 | Component | Licence | Handling |
 |---|---|---|
@@ -477,8 +477,12 @@ Rules for Texyon:
 1. Only `compiler-texyon` refers to it, and no other package imports that one directly.
 2. It loads on demand in its own worker and is never in the main bundle.
 3. The About page links to the source of the exact version in use. If we patch it, we publish the patches.
-4. A build flag leaves it out. CI tests both builds.
-5. CI fails if GPL or AGPL code appears anywhere outside the approved engine packages. It checks files and not only package names, because Texyon's npm package has parts under different licences.
+4. `UNITEX_TEXYON=off pnpm --filter @unitex/web build` leaves it out. The default is `on`. Other values fail.
+5. CI runs `pnpm run licences` after the build. Then `pnpm licences:off` builds just the web app under `node_modules/.cache/without-texyon` and checks it. Browser tests use the first build.
+
+The check follows installed production dependencies and reads package metadata and licence files. It accepts MIT, ISC, 0BSD, BSD-2-Clause, BSD-3-Clause, Apache-2.0, OFL-1.1, BlueOak-1.0.0, CC-BY-4.0 and CC0-1.0. One permitted alternative suffices for OR. AND requires both. Missing or unknown terms need a review in `tooling/licence-packages.ts` with the exact version, file and reason.
+
+Vite records modules, assets and static imports for each shell and its workers in `dist.licences.json` beside the build. The check scans sources and output bytes for GPL, LGPL and AGPL markers. Only lazy web files from the Texyon driver and engine may contain them. The test TeX bundle and PDF.js's GPL Liberation fonts must never ship. Keep the editor, Typst font and Texyon notices with their packages. Review embedded code when updating binaries. A scan cannot identify unmarked code.
 
 This structure is not legal advice. Whether shipping Texyon with the app puts the combination under the AGPL needs a lawyer's answer before a commercial launch or before bundling it in the desktop installer.
 

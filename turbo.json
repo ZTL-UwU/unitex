@@ -2,12 +2,17 @@
   "$schema": "https://turbo.build/schema.json",
   "ui": "stream",
   "concurrency": "4",
-  "globalDependencies": ["tsconfig.base.json", "tsconfig.browser.json"],
+  "globalDependencies": [
+    "tsconfig.base.json",
+    "tsconfig.browser.json",
+    "tooling/licence-manifest.ts"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": ["dist/**"]
+      "env": ["UNITEX_TEXYON"],
+      "outputs": ["dist/**", "dist.licences.json"]
     },
     "typecheck": {
       "dependsOn": ["^typecheck"]

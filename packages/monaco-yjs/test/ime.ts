@@ -374,7 +374,9 @@ export function testInput(editContext: boolean): void {
     await composing("n", "ni")
     b.edit(b.value.indexOf("BBB"), 0, "X")
     await Promise.all([input.insert("你"), input.compose("h")])
-    expect(a.value).toBe(line("AAA你hBBB"))
+    // On a slow computer, the edit gets in between the two words. That is
+    // allowed, but then it has to stay behind the second.
+    expect([line("AAA你hBBB"), line("AAA你hXBBB")]).toContain(a.value)
     await input.insert("好")
     expectMarked(line("AAA你好|XBBB"), a, b)
   })

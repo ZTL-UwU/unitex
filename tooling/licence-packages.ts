@@ -1,0 +1,163 @@
+import { existsSync, globSync, readFileSync, realpathSync } from "node:fs"
+import { dirname, join, relative } from "node:path"
+import parse from "spdx-expression-parse"
+
+const allowed = new Set([
+  "MIT",
+  "ISC",
+  "0BSD",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "Apache-2.0",
+  "OFL-1.1",
+  "BlueOak-1.0.0",
+  "CC-BY-4.0",
+  "CC0-1.0",
+])
+
+function accepts(term: parse.Info): boolean {
+  if ("license" in term)
+    return !term.exception && !term.plus && allowed.has(term.license)
+  return term.conjunction === "or"
+    ? accepts(term.left) || accepts(term.right)
+    : accepts(term.left) && accepts(term.right)
+}
+
+export function permitted(expression: string): boolean {
+  try {
+    return accepts(parse(expression))
+  } catch {
+    return false
+  }
+}
+
+// These files describe additional terms, not blanket exceptions for packages.
+// Any upgrade must be reviewed again, even when package.json hasn't changed terms.
+const reviewed = new Map([
+  [
+    "pdfjs-dist@6.5.438/standard_fonts/LICENSE_LIBERATION",
+    "GPL fonts, blocked separately in output",
+  ],
+  [
+    "tm-grammars@1.34.1/NOTICE",
+    "Only the editor's generated selection may ship",
+  ],
+  [
+    "dompurify@3.4.17/LICENSE-MPL",
+    "MPL mentions GPL, we use the Apache-2.0 alternative",
+  ],
+])
+
+const gpl =
+  /\b[AL]?GPL(?:v?\d|\b)|GNU\s+(?:(?:Affero|Lesser|Library)\s+)?General\s+Public\s+Licen[cs]e|gnu\.org\/licenses\/(?:old-licenses\/)?[al]?gpl/i
+
+interface Package {
+  name: string
+  version: string
+  license?: string
+  dependencies?: Record<string, string>
+  optionalDependencies?: Record<string, string>
+  peerDependencies?: Record<string, string>
+}
+
+function dependency(dir: string, name: string): string | undefined {
+  for (;;) {
+    const path = join(dir, "node_modules", name)
+    if (existsSync(join(path, "package.json"))) return realpathSync(path)
+    if (dirname(dir) === dir) return
+    dir = dirname(dir)
+  }
+}
+
+export function packages(root: string) {
+  const checked = new Map<string, string>()
+  const engine = join(root, "packages/compiler-texyon")
+  const wasm = dependency(engine, "@texyon/wasm")
+  function visit(dir: string, parent = ""): string {
+    const seen = checked.get(dir)
+    if (seen) return seen
+    const pkg = JSON.parse(
+      readFileSync(join(dir, "package.json"), "utf8")
+    ) as Package
+    const id = pkg.name + "@" + pkg.version
+    const chain = parent ? parent + " -> " + id : id
+    checked.set(dir, chain)
+    const external = relative(root, dir).includes("node_modules/")
+    if (
+      dir !== wasm &&
+      !permitted(pkg.license ?? "") &&
+      !reviewed.has(id + "/package.json")
+    ) {
+      throw new Error(
+        `${chain}/package.json: ${pkg.license ?? "missing licence"}. Replace or review this exact version.`
+      )
+    }
+    if (dir !== wasm) {
+      for (const file of globSync(external ? "**/*" : "*", {
+        cwd: dir,
+        exclude: ["node_modules/**", "**/node_modules/**"],
+        withFileTypes: true,
+      })) {
+        if (
+          !file.isFile() ||
+          !/(?:^|[._/-])(?:licen[cs]es?|copying|notice|third[-_]?party[-_]?notices?)/i.test(
+            relative(dir, join(file.parentPath, file.name))
+          )
+        )
+          continue
+        const path = join(file.parentPath, file.name)
+        const local = relative(dir, path)
+        if (
+          reviewed.has(id + "/" + local) ||
+          (dir === engine && local === "THIRD_PARTY_NOTICES.txt")
+        )
+          continue
+        const text = readFileSync(path, "utf8")
+        // A permissive header cannot vouch for a second embedded licence.
+        const body = text.replace(
+          /SPDX-License-Identifier:\s*([^\r\n*]+)/gi,
+          (_, value: string) => {
+            const expression = value.trim()
+            if (!permitted(expression))
+              throw new Error(
+                `${chain}/${local}: ${expression}. Review the licence.`
+              )
+            return ""
+          }
+        )
+        const match = body.match(gpl)
+        const alternative =
+          pkg.license?.includes(" OR ") &&
+          gpl.test(pkg.license) &&
+          permitted(pkg.license) &&
+          !local.includes("/") &&
+          !/^notice/i.test(local)
+        if (match && !alternative) {
+          throw new Error(
+            `${chain}/${local}: ${match[0]}. Remove or replace this dependency.`
+          )
+        }
+      }
+    }
+    for (const name of Object.keys({
+      ...pkg.dependencies,
+      ...pkg.optionalDependencies,
+      ...pkg.peerDependencies,
+    })) {
+      const child = dependency(dir, name)
+      if (child) visit(child, chain)
+      else if (pkg.dependencies?.[name] && !pkg.optionalDependencies?.[name])
+        throw new Error(
+          `${chain} -> ${name}: missing package. Run pnpm install.`
+        )
+    }
+    return chain
+  }
+  function check() {
+    for (const file of globSync("{apps,packages}/*/package.json", {
+      cwd: root,
+    }))
+      visit(dirname(join(root, file)))
+  }
+  return { check, visit, engine, wasm }
+}

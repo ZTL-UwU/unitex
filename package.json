@@ -11,19 +11,22 @@
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:e2e",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm run licences && pnpm licences:off && pnpm test:e2e",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc && turbo run typecheck",
     "test": "playwright install --only-shell chromium && vitest run",
-    "test:e2e": "playwright install --only-shell chromium && playwright test"
+    "test:e2e": "playwright install --only-shell chromium && playwright test",
+    "licences": "node tooling/licences.ts",
+    "licences:off": "UNITEX_TEXYON=off pnpm --filter @unitex/web exec vite build --outDir node_modules/.cache/without-texyon && node tooling/licences.ts --off"
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",
     "@eslint/js": "catalog:",
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
+    "@types/spdx-expression-parse": "catalog:",
     "@unitex/compiler-texyon": "workspace:*",
     "@unitex/compiler-typst": "workspace:*",
     "@vitest/browser-playwright": "catalog:",
@@ -33,6 +36,7 @@
     "playwright": "catalog:",
     "prettier": "catalog:",
     "prettier-plugin-tailwindcss": "catalog:",
+    "spdx-expression-parse": "catalog:",
     "turbo": "catalog:",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:",

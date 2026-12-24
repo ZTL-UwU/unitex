@@ -6,15 +6,17 @@ Realtime collaborative LaTeX and Typst editor: a web app and an Electron app fro
 
 Needs the Node version in `.node-version` and pnpm. pnpm switches itself to the version in `package.json`.
 
-| Command                          | Does                                                              |
-| -------------------------------- | ----------------------------------------------------------------- |
-| `pnpm install`                   | Install                                                           |
-| `pnpm build`                     | Build everything into each `dist/`                                |
-| `pnpm check`                     | Everything CI runs: format, lint, types, unit tests, build, e2e   |
-| `pnpm dev --filter @unitex/web`  | Web app with live reload                                          |
-| `pnpm format`                    | Fix formatting                                                    |
-| `pnpm test --project @unitex/ui` | Unit tests of one package                                         |
-| `pnpm test:e2e`                  | Playwright against the last `pnpm build`; downloads Chromium once |
+| Command                          | Does                                                                       |
+| -------------------------------- | -------------------------------------------------------------------------- |
+| `pnpm install`                   | Install                                                                    |
+| `pnpm build`                     | Build everything into each `dist/`                                         |
+| `pnpm run licences`              | Check production dependencies and the last shell builds                    |
+| `pnpm licences:off`              | Build and check the web app without Texyon                                 |
+| `pnpm check`                     | Everything CI runs: format, lint, types, unit tests, builds, licences, e2e |
+| `pnpm dev --filter @unitex/web`  | Web app with live reload                                                   |
+| `pnpm format`                    | Fix formatting                                                             |
+| `pnpm test --project @unitex/ui` | Unit tests of one package                                                  |
+| `pnpm test:e2e`                  | Playwright against the last `pnpm build`; downloads Chromium once          |
 
 ## Layout
 

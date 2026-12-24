@@ -18,7 +18,9 @@ import {
   type ProjectSnapshot,
 } from "@unitex/project-model"
 
-import { loadTexyon } from "../../load-texyon.ts"
+import { loadTexyon as loader } from "../../load-texyon.ts"
+if (!loader) throw new Error("Texyon is disabled in this build")
+const loadTexyon = loader
 
 /** Text, or a binary file as base64. */
 export type TestFiles = Record<string, string | { base64: string }>
