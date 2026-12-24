@@ -1,0 +1,29 @@
+{
+  "name": "s1-modern-monaco",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Throwaway prototype S1. Never merge.",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test:web": "node scripts/test-web.mjs",
+    "test:electron": "node scripts/test-electron.mjs",
+    "package": "node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@shikijs/monaco": "4.8.2",
+    "electron": "45.8.2",
+    "modern-monaco": "0.5.0",
+    "monaco-editor": "0.58.0",
+    "playwright": "1.66.1",
+    "shiki": "4.8.2",
+    "tm-grammars": "1.32.22",
+    "tm-grammars-lib": "npm:tm-grammars@1.31.15",
+    "tm-themes": "1.12.13",
+    "tm-themes-lib": "npm:tm-themes@1.12.2",
+    "typescript": "6.0.3",
+    "vite": "8.4.5"
+  }
+}
