@@ -1,4 +1,92 @@
+import {
+  bytesSchema,
+  contentHashSchema,
+  projectIdSchema,
+  projectRecordSchema,
+  savedVersionSchema,
+  versionIdSchema,
+} from "@unitex/project-model"
 import { z } from "zod"
+
+// Keep copies made by Electron and the main process small. Only the last
+// message of a large transfer writes.
+export const chunkSize = 1024 * 1024
+export const transferLimit = 512 * chunkSize
+const chunk = bytesSchema.refine(
+  (value) =>
+    value.byteLength <= chunkSize && value.buffer.byteLength <= chunkSize
+)
+const project = projectIdSchema
+const hash = contentHashSchema
+const id = versionIdSchema
+const cursor = z.int().nonnegative()
+const token = z.uuid()
+const data = z.union([
+  chunk,
+  z.strictObject({ token, size: z.int().positive().max(transferLimit) }),
+])
+
+const storageInput = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("projects") }),
+  z.strictObject({ op: z.literal("project"), project }),
+  z.strictObject({
+    op: z.literal("putProject"),
+    record: projectRecordSchema.strict(),
+  }),
+  z.strictObject({ op: z.literal("deleteProject"), project }),
+  z.strictObject({ op: z.literal("append"), project, data }),
+  z.strictObject({ op: z.literal("load"), project }),
+  z.strictObject({ op: z.literal("compact"), project, cursor, data }),
+  z.strictObject({ op: z.literal("deleteDocument"), project }),
+  z.strictObject({
+    op: z.literal("saveVersion"),
+    project,
+    version: savedVersionSchema.strict(),
+    data,
+  }),
+  z.strictObject({ op: z.literal("versions"), project }),
+  z.strictObject({ op: z.literal("version"), project, id }),
+  z.strictObject({ op: z.literal("deleteVersion"), project, id }),
+  z.strictObject({ op: z.literal("putBlob"), data }),
+  z.strictObject({ op: z.literal("blob"), hash }),
+  z.strictObject({ op: z.literal("hasBlob"), hash }),
+  z.strictObject({ op: z.literal("deleteBlob"), hash }),
+  z.strictObject({ op: z.literal("blobs") }),
+  z.strictObject({ op: z.literal("upload"), token, offset: cursor, chunk }),
+  z.strictObject({ op: z.literal("download"), token, offset: cursor }),
+  z.strictObject({
+    op: z.literal("import"),
+    record: projectRecordSchema.strict(),
+    data,
+  }),
+  z.strictObject({ op: z.literal("migrated") }),
+  z.strictObject({ op: z.literal("finishMigration") }),
+])
+
+export const blobInfo = z.object({ hash, size: cursor, storedAt: z.int() })
+export const storageValue = z.union([
+  z.null(),
+  z.boolean(),
+  hash,
+  projectRecordSchema,
+  z.array(projectRecordSchema),
+  z.array(savedVersionSchema),
+  z.array(blobInfo),
+  z.object({ data, cursor }),
+])
+export const storageError = z.enum([
+  "newer",
+  "damaged",
+  "full",
+  "failed",
+  "limit",
+])
+const storageOutput = z.union([
+  z.object({ error: storageError }),
+  z.object({ value: storageValue }),
+])
+export type StorageRequest = z.output<typeof storageInput>
+export type StorageReply = z.output<typeof storageOutput>
 
 /**
  * Everything that the page and the main process say to each other. To add a
@@ -15,6 +103,7 @@ import { z } from "zod"
 
 /** What the page asks for, and the answer that it gets. */
 export const requests = {
+  storage: { input: storageInput, output: storageOutput },
   getVersion: { input: z.undefined(), output: z.string() },
   /** The window's buttons, menus and dialogs follow the page. */
   setTheme: {

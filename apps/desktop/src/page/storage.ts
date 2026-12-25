@@ -1,7 +1,10 @@
-import { openIndexedDbStorage } from "@unitex/workspace/indexeddb"
+import { migrateLocalProjects } from "@unitex/workspace/indexeddb"
 
-/** In the app's data folder, where Chromium keeps it. */
-export const storage = openIndexedDbStorage()
+import { desktopStorage } from "../storage.ts"
+import { desktop } from "./desktop.ts"
 
-// Or Chromium deletes them when the disk is nearly full.
-navigator.storage.persist().catch(console.warn)
+/**
+ * In a database that the main process keeps. The first use waits until the
+ * projects of earlier versions, which kept them in the page, are taken over.
+ */
+export const storage = desktopStorage(desktop, migrateLocalProjects)

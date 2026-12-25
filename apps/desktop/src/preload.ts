@@ -20,6 +20,7 @@ function listen(name: EventName, listener: (value: unknown) => void) {
 const bridge: Bridge = {
   getVersion: () => ask("getVersion"),
   setTheme: (theme) => ask("setTheme", theme),
+  storage: (input) => ask("storage", input),
   onAboutChosen: (listener) => listen("aboutChosen", listener),
 }
 contextBridge.exposeInMainWorld("unitexDesktop", bridge)

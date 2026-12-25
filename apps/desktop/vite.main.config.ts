@@ -18,7 +18,11 @@ export default defineConfig({
     outDir: "dist/main",
     target: "node24",
     rolldownOptions: {
-      input: { main: "src/main/main.ts", preload: "src/preload.ts" },
+      input: {
+        storage: "src/main/storage-worker.ts",
+        main: "src/main/main.ts",
+        preload: "src/preload.ts",
+      },
       // The sandbox runs a preload script only as CommonJS.
       output: { format: "cjs", entryFileNames: "[name].cjs" },
     },

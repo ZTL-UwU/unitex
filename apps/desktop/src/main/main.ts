@@ -7,6 +7,7 @@ import { denyNavigation, denyNetwork, denyPermissions } from "./guard.ts"
 import { createLinkOpener } from "./link-opener.ts"
 import { createMenu } from "./menu.ts"
 import { answerRequests, tell } from "./messages.ts"
+import { storageWorker } from "./storage.ts"
 import { askToOpen, openWindow } from "./window.ts"
 
 /** From package.json, through `vite.main.config.ts`. */
@@ -66,7 +67,18 @@ if (app.requestSingleInstanceLock()) {
       denyNetwork(session.defaultSession)
       protocol.handle(scheme, serveBundle(join(import.meta.dirname, "../page")))
     }
+    const storage = storageWorker(app.getPath("userData"))
+    let isStored = false
+    app.on("will-quit", (event) => {
+      if (isStored) return
+      event.preventDefault()
+      void storage.close().then(() => {
+        isStored = true
+        app.quit()
+      })
+    })
     answerRequests({
+      storage: storage.ask,
       getVersion: () => __APP_VERSION__,
       setTheme: (theme) => void (nativeTheme.themeSource = theme),
     })

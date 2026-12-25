@@ -14,6 +14,11 @@ import {
 } from "@unitex/project-model"
 import type { Role } from "@unitex/server-api"
 
+import {
+  copyLocalProjects,
+  MigrationIssue,
+  type MigrationTarget,
+} from "./migrate-local.ts"
 import { joinConfirmed, type Confirmed } from "./server/confirmed.ts"
 
 /**
@@ -274,6 +279,14 @@ interface VersionRow {
   state: Bytes
 }
 
+async function removeDocument(transaction: IDBTransaction, project: ProjectId) {
+  for (const name of ["updates", "versions"]) {
+    const store = transaction.objectStore(name)
+    const keys = await result(store.index("project").getAllKeys(project))
+    for (const key of keys) store.delete(key)
+  }
+}
+
 class IndexedDbDocuments implements DocumentStore {
   readonly #database: Database
   constructor(database: Database) {
@@ -322,11 +335,7 @@ class IndexedDbDocuments implements DocumentStore {
       ["updates", "versions"],
       "readwrite",
       async (transaction) => {
-        for (const name of ["updates", "versions"]) {
-          const store = transaction.objectStore(name)
-          const keys = await result(store.index("project").getAllKeys(project))
-          for (const key of keys) store.delete(key)
-        }
+        await removeDocument(transaction, project)
       }
     )
   }
@@ -413,7 +422,7 @@ class IndexedDbBlobs implements BlobStore {
     )
     if (!bytes) return null
     if ((await hashContent(bytes)) !== hash) {
-      throw new Error(`Stored file ${hash} is damaged`)
+      throw new MigrationIssue(`Stored file ${hash} is damaged`)
     }
     return bytes
   }
@@ -499,5 +508,48 @@ class IndexedDbCopyInfos implements CopyInfos {
     return this.#database.run(["copies"], "readwrite", (transaction) => {
       transaction.objectStore("copies").delete(id)
     })
+  }
+}
+
+/**
+ * Only D1's local database. Server accounts have separate databases with
+ * a copies store. Remove verified records in one strict commit. Keep shared
+ * files while an unreadable project might still need them.
+ */
+export async function migrateLocalProjects(
+  target: MigrationTarget,
+  name = "unitex"
+): Promise<boolean> {
+  const db = new Database(name)
+  const stores: StoreName[] = [
+    "projects",
+    "updates",
+    "versions",
+    "blobs",
+    "blobInfo",
+  ]
+  try {
+    await db.run(stores, "readonly", (tx) => {
+      if (tx.db.objectStoreNames.contains("copies"))
+        throw new Error("Not local storage")
+    })
+    const { copied, verified, complete } = await copyLocalProjects(
+      storageIn(db),
+      target
+    )
+    await db.run(stores, "readwrite", async (tx) => {
+      for (const id of copied) {
+        tx.objectStore("projects").delete(id)
+        await removeDocument(tx, id)
+      }
+      if (complete)
+        for (const hash of verified) {
+          tx.objectStore("blobs").delete(hash)
+          tx.objectStore("blobInfo").delete(hash)
+        }
+    })
+    return complete
+  } finally {
+    db.close()
   }
 }

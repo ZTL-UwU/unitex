@@ -129,7 +129,7 @@ Two paths that differ only in upper and lower case clash, because Windows and ma
 
 | | Yjs data | Account |
 |---|---|---|
-| Local project | On desktop SQLite in the app's data folder (until D2, IndexedDB there), in a browser IndexedDB | Not needed |
+| Local project | On desktop SQLite in the app's data folder, in a browser IndexedDB | Not needed |
 | Server project | Postgres, with an offline copy on each device | Needed |
 
 The web app works as plain files, without a server, and then keeps its projects in the browser. It says so on its start screen, because browsers can clear their storage. With a server, one list shows the projects of both places, and new ones go to the server unless someone chooses otherwise. Both kinds use the same storage, `@unitex/workspace/indexeddb`, in separate databases.
@@ -528,6 +528,18 @@ A shell passes a storage, a list of engines and what its menus do to `ProjectWin
 - **Closing:** the page stores the last edits when its window closes, the app quits or the system stops it. If they could not be stored, the app asks before it closes. If the page's process crashes, the edits of the last fraction of a second can be lost, and the app offers to reload or quit.
 - **Window:** Electron remembers its size and place, except the place on Wayland, which does not tell. The window appears once the page is drawn, so it does not flash. The system's buttons lie over the top bar.
 - **Shortcuts:** the menu leaves out Ctrl+M and Ctrl+W, which people use in the editor.
+
+### Local projects
+
+The main process takes Electron's single-instance lock before it starts one storage worker. A second launch brings the existing window to the front. The worker owns `projects.sqlite` in Electron's `userData` folder. It uses the `node:sqlite` that ships with Electron, so the adapter lives in the desktop app. The sandboxed page gets a `ProjectStorage` through the bridge. It sends IDs and bytes, never paths or SQL. Binary messages carry at most 1 MiB each, with a limit of 512 MiB per transfer. Only the final request can commit a write.
+
+SQLite's write-ahead log lets an edit commit by appending to the log and lets SQLite recover committed edits after a crash. With `synchronous=FULL` SQLite syncs the log before confirming each commit, including when power might fail before the next checkpoint. We also request `fullfsync` on systems that support it. Keep the database and its WAL together. The worker checks `user_version` before opening for writes and refuses a newer or damaged store. It never falls back to an empty one.
+
+The page cannot wait for answers once its window closes. So it hands over a whole edit at once, however large, and an edit does not wait for a file that is being stored. Files, versions and compacted states go one part after another, which keeps little of them in memory. Before the app ends, the worker stores what it was given and closes the database.
+
+Before the first list, open or edit, the desktop app checks each D1 project and its saved versions for references to binary files. It copies the files by hash, then inserts the record, updates and versions in one transaction per project. It never overwrites an existing ID. It reads everything back and compares it before removing verified projects in one IndexedDB transaction. A kill before cleanup leaves both copies for comparison on restart.
+
+A damaged, conflicting or oversized project stays in IndexedDB. The app logs its ID and the reason, opens the other projects and retries on the next start. It retains shared files while any project is pending. SQLite remembers deletions during this time so a retry cannot bring back a deleted project. Only a complete takeover sets the flag to skip IndexedDB on later starts. A failure of the database itself stops all access. Server accounts keep their own IndexedDB databases, including unsent edits.
 
 ### Messages
 

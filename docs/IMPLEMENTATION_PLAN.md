@@ -195,8 +195,6 @@ After trying phase 1, the user asked for completion, so L1 to L3 come before the
 **B10. Self-hosting guide.** Install, OIDC, S3, backup, restore and upgrade.
 *Done when:* another agent follows it from scratch without help.
 
-> **Decision point 2.** You install it on your own server and invite someone.
-
 ## Phase 3: desktop
 
 Result: an app that works without an account and uses the compilers on your computer.
@@ -214,10 +212,10 @@ Result: an app that works without an account and uses the compilers on your comp
 | D9 | TexLab and Tinymist | Opus | high | L2, D4 |
 | D10 | Installers and release builds | Astra | medium | D7 |
 
-**D1. Electron shell.** Sandboxed pages, typed and validated messages, no internet needed to start. Built: see "Desktop shell" in the architecture. Projects are in IndexedDB until D2.
+**D1. Electron shell.** Sandboxed pages, typed and validated messages, no internet needed to start. Built: see "Desktop shell" in the architecture.
 *Done when:* the web app runs inside it offline, and page code has no direct access to Node.
 
-**D2. Local project storage.** SQLite adapter for the storage interface. It takes over the projects that D1's app keeps in IndexedDB.
+**D2. Local project storage.** Built. The SQLite adapter takes over D1’s local projects from IndexedDB. See [Local projects](ARCHITECTURE.md#local-projects).
 *Done when:* it passes the shared storage tests and survives being killed mid-write.
 
 **D3. Project folder writer.** One-way writing with conflict detection.
@@ -243,11 +241,15 @@ Result: an app that works without an account and uses the compilers on your comp
 **D10. Installers.** Linux, macOS and Windows builds in CI, without Texyon bundled. "Installers" in the architecture has the settings that worked. The app needs an icon.
 *Done when:* each installer passes a start, edit and build test. Signing waits for your certificates.
 
+> **Decision point 2.** After finishing phase 3, you install it on your own server and invite someone.
+
 > **Decision point 3.** You use the installed app offline. The Texyon licence question needs a lawyer's answer before any installer bundles it.
 
 ## Phase 4: exact LaTeX on the server
 
-Result: web users get exact pdfLaTeX, XeLaTeX and LuaLaTeX builds. It can run alongside phase 3 once D4 is done.
+**Skipped for now by the user’s decision on 25 December 2026.** Finish phase 3 before decision point 2.
+
+The planned result is exact pdfLaTeX, XeLaTeX and LuaLaTeX builds for web users.
 
 | ID | Task | Agent | Effort | Needs |
 |---|---|---|---|---|

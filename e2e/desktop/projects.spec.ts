@@ -1,7 +1,12 @@
+import { writeFile } from "node:fs/promises"
+
 import type { Page } from "@playwright/test"
 
 import {
+  choose,
   drawing,
+  editor,
+  file,
   fillNewProject,
   goTo,
   isBuilt,
@@ -65,6 +70,45 @@ test("writes a Typst project without a network, and keeps every word", async ({
     await expect(lines(page)).toContainText(`until ${name}`)
   }
   await expect(drawing(page)).toBeVisible({ timeout: 30_000 })
+})
+
+test("keeps large files and edits when the window closes at once", async ({
+  start,
+}, info) => {
+  test.setTimeout(120_000)
+  let { app, page } = await start()
+  await fillNewProject(page, "Long paper", "Typst")
+  await waitForEditor(page)
+  const add = async (name: string, content: Buffer) => {
+    const path = info.outputPath(name)
+    await writeFile(path, content)
+    const button = page.getByRole("button", { name: "Add files" })
+    await choose(page, () => button.click(), path)
+  }
+  const restart = async () => {
+    const ended = app.waitForEvent("close")
+    const closing = app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.close()
+    )
+    await Promise.all([closing.catch(() => {}), ended])
+    ;({ app, page } = await start())
+    await openProject(page, "Long paper")
+  }
+
+  // An edit of more than one message.
+  await add("data.csv", Buffer.from("1.234 5.678\n".repeat(120_000)))
+  await expect(file(page, "data.csv")).toBeVisible()
+  await restart()
+  await expect(file(page, "data.csv")).toBeVisible()
+
+  // A sentence typed while a file is stored.
+  await add("film.bin", Buffer.alloc(40 * 1024 * 1024, 0xff))
+  await file(page, "main.typ").click()
+  await editor(page).click()
+  await page.keyboard.insertText("Typed in the meantime. ")
+  await expect(lines(page)).toContainText("Typed in the meantime.")
+  await restart()
+  await expect(lines(page)).toContainText("Typed in the meantime.")
 })
 
 test("asks before the window closes on text that is not saved", async ({

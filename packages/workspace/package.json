@@ -10,6 +10,7 @@
     "./indexeddb": "./src/indexeddb.ts",
     "./opened-project": "./src/shell/opened-project.tsx",
     "./policy": "./src/policy.ts",
+    "./projects": "./src/projects.ts",
     "./shell": "./src/shell/index.ts",
     "./window": "./src/window/project-window.tsx",
     "./server": "./src/server/index.ts",

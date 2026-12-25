@@ -23,7 +23,7 @@ test("gives the page a few functions and nothing of Node", async ({
     }))
   ).toEqual({
     node: [],
-    bridge: ["getVersion", "setTheme", "onAboutChosen"],
+    bridge: ["getVersion", "setTheme", "storage", "onAboutChosen"],
   })
   const isUnsafe = await app.evaluate(({ app }) =>
     app.commandLine.hasSwitch("no-sandbox")
