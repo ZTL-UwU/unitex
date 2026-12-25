@@ -649,6 +649,29 @@ export const english = {
 }
 export type Text = typeof english
 
+/** For the desktop app, which is no browser and has no site. */
+export const englishOnDesktop: Text = {
+  ...english,
+  editorFailedDetail: "Try again. Your text is safe.",
+  inBrowser: "Part of this app",
+  notSavedDetail: {
+    ...english.notSavedDetail,
+    full: "There is no space left. Free some space, or download the project now. Closing this window loses the changes.",
+    failed:
+      "The app cannot store them. Download the project now. Closing this window loses the changes.",
+  },
+  projectsDetail:
+    "Projects are stored only on this computer. Download a copy of what you want to keep safe.",
+  notStored: "The app could not store it.",
+  projectNotFound: "This project is not on this computer",
+  projectNotFoundDetail: "It was deleted, or it is on another computer.",
+  projectNewerDetail: "Update the app to open it.",
+  storageFailed: "The app cannot read its projects",
+  storageFailedDetail:
+    "Restart the app. If that does not help, check that the disk is not full.",
+  crashedDetail: "Text you typed before is saved. Reload the window to go on.",
+}
+
 const TextContext = createContext<Text>(english)
 export const TextProvider = TextContext.Provider
 export function useText(): Text {

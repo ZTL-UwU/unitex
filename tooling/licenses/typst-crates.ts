@@ -5,7 +5,7 @@
  *
  *     git clone --depth 1 --branch v<version> \
  *       https://github.com/Myriad-Dreamin/typst.ts <typst.ts>
- *     node apps/web/licenses/typst-crates.ts <typst.ts> <tinymist>
+ *     node tooling/licenses/typst-crates.ts <typst.ts> <tinymist>
  *
  * Tinymist's source is what `tooling/tinymist/build.ts` leaves in `source`.
  * Needs Cargo and cargo-about. The folders are code of others: use empty ones.

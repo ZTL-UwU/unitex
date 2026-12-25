@@ -3,11 +3,11 @@ import { join, relative, resolve, sep } from "node:path"
 import type { Plugin } from "vite"
 
 const FILE = "third-party-notices.txt"
-const packages = resolve(import.meta.dirname, "../../../packages")
+const packages = resolve(import.meta.dirname, "../packages")
 
 /** What isn't an npm package, or doesn't carry its licence in one. */
 const writtenLists = [
-  join(import.meta.dirname, "../licenses/typst-crates.txt"),
+  join(import.meta.dirname, "./licenses/typst-crates.txt"),
   join(packages, "compiler-typst/fonts/LICENSES.txt"),
   join(packages, "editor/THIRD_PARTY_NOTICES.txt"),
   join(packages, "preview/fonts/LICENSES.txt"),
@@ -30,6 +30,12 @@ const inStyles = [
   "@fontsource-variable/geist",
   "@fontsource-variable/geist-mono",
 ].map((name) => join(packages, "ui/node_modules", name))
+
+/** Its own licence. That of Chromium is a file beside the program. */
+const electronPackage = resolve(
+  packages,
+  "../apps/desktop/node_modules/electron"
+)
 
 /** The folder of the npm package that a module belongs to. */
 export function packageFolder(module: string): string | null {
@@ -77,7 +83,7 @@ export function noticesOf(
   if (without.length > 0) {
     throw new Error(
       `The app contains packages without a licence text: ${without.join(", ")}. ` +
-        "Add the text to the lists in apps/web/vite/notices.ts."
+        "Add the text to the lists in tooling/notices.ts."
     )
   }
   const line = `\n\n${"=".repeat(80)}\n\n`
@@ -97,7 +103,11 @@ export function noticesOf(
  * Writes the licences of everything the build contains into one file for the
  * About dialog. Workers are builds of their own, so they need `inWorkers`.
  */
-export function notices(options: { hasTexyon: boolean }): {
+export function notices(options: {
+  hasTexyon: boolean
+  /** The page runs in the desktop app. */
+  hasElectron?: boolean
+}): {
   inApp: Plugin
   inWorkers: () => Plugin
 } {
@@ -132,7 +142,14 @@ export function notices(options: { hasTexyon: boolean }): {
           this.emitFile({
             type: "asset",
             fileName: FILE,
-            source: noticesOf([...folders, ...inStyles], options),
+            source: noticesOf(
+              [
+                ...folders,
+                ...inStyles,
+                ...(options.hasElectron ? [electronPackage] : []),
+              ],
+              options
+            ),
           })
         },
       },

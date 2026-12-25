@@ -2,7 +2,7 @@
 
 A realtime collaborative editor for LaTeX and Typst, with a web app and a desktop app that share one codebase.
 
-Status: the web app edits, previews and exports projects that are stored in the browser. The server has accounts, projects, roles and files, and lets people edit a project together. People can sign in, make projects on it and share them, but no screen opens them yet. The desktop app is not built yet. Package versions and licences were checked on 23 December 2026.
+Status: the web app edits, previews and exports projects that are stored in the browser. The server has accounts, projects, roles and files, and lets people edit a project together. People can sign in, make projects on it and share them, but no screen opens them yet. The desktop app edits and previews Typst projects without a network. It has no installer yet, and no compiler for LaTeX. Package versions and licences were checked on 23 December 2026.
 
 ## Goals
 
@@ -126,7 +126,7 @@ Two paths that differ only in upper and lower case clash, because Windows and ma
 
 | | Yjs data | Account |
 |---|---|---|
-| Local project | On desktop SQLite in the app's data folder, in a browser IndexedDB | Not needed |
+| Local project | On desktop SQLite in the app's data folder (until D2, IndexedDB there), in a browser IndexedDB | Not needed |
 | Server project | Postgres, with an offline copy on each device | Needed |
 
 The web app works as plain files, without a server, and then keeps its projects in the browser. It says so on its start screen, because browsers can clear their storage. With a server, one list shows the projects of both places, and new ones go to the server unless someone chooses otherwise. Both kinds use the same storage, `@unitex/workspace/indexeddb`, in separate databases.
@@ -454,6 +454,39 @@ This creates a new `<name>` folder. The parent folder must not contain a `packag
 
 A shell passes a storage, a list of engines and its menu entries to `ProjectWindow`. Each engine is a driver behind `lazyDriver`, so its code loads when a project first needs it. The start screen loads neither editor, engines nor viewer.
 
+## Desktop shell
+
+`apps/desktop` is Electron. Its page has the same screens as the web app without a server, from the same packages. It has a main process, a page, and a preload script between them.
+
+- **Origin:** the page is at `app://unitex`, a scheme of our own. IndexedDB and `localStorage` belong to that address, so it must never change, or people lose their projects. Links that open the app from elsewhere need another scheme.
+- **Files:** the main process lists the files of the build when it starts, and serves only those. It sends the page's policy, and the narrower ones for the scripts of Typst and Tinymist, as the server does.
+- **Network:** the page cannot reach one. Its policy stops requests, but not WebRTC. So its session also has a proxy that cannot exist, and WebRTC may not go around that. Servers will need an exception in both, `connect-src` and `proxyBypassRules`. Downloads in the main process need a session of their own. Chromium itself would download a dictionary for its spell checker, so that has no language.
+- **Typst packages** and the Chinese, Japanese and Korean font need a download in the main process, which does not exist yet.
+- **Page code** runs in Chromium's sandbox, without Node, and gets only the functions in `preload.ts`. The app never leaves its page, opens no second window and allows only two permissions: writing to the clipboard and keeping storage when the disk is nearly full.
+- **Links** come from other people's documents. Before an `http:` or `https:` link opens in the browser, the main process asks in a dialog of the system, once for each origin. It shows the address that opens, with other alphabets in host names as `xn--` and without the middle if it is long. A yes is kept in `sites.json` in the app's data folder, where the page cannot reach it. `mailto:` opens without asking, with only the people, the subject and the text. Everything else does nothing, and so do links with a user name or more than 2,000 characters. One link is handled at a time, and others are dropped meanwhile.
+- **What is left for a script in the page:** it can read and change the projects stored there. It can send data out only in the address of a link, to a site that the person allowed, now or before. It can also fill in a mail, which the person would have to send, replace what is in the clipboard, and open the system's dialog for saving a file.
+- **Closing:** the page stores the last edits when its window closes, the app quits or the system stops it. If they could not be stored, the app asks before it closes. If the page's process crashes, the edits of the last fraction of a second can be lost, and the app offers to reload or quit.
+- **Window:** Electron remembers its size and place, except the place on Wayland, which does not tell. The window appears once the page is drawn, so it does not flash. The system's buttons lie over the top bar.
+- **Shortcuts:** the menu leaves out Ctrl+M and Ctrl+W, which people use in the editor.
+
+### Messages
+
+The page and the main process talk through the messages in `src/messages.ts`, each with a zod schema. There are requests, which get an answer, and events from the main process. Whoever receives a message checks it. The main process answers only the main frame of our own page. If something fails, the page learns that it did, and the log says why.
+
+A script that got into the page can send every message too. So a request says what the person wants, such as "open this project", and never gives a power, such as "write this file". The main process decides about paths and programs.
+
+To add one, declare it in `messages.ts`. The compiler then asks for a line in `preload.ts` and for the answer in `main/main.ts`. A compiler session is one request that carries the calls and one event that carries what comes back, both with the ids they have already. Electron keeps the order, and moves binary data at about 600 MB a second in both directions: 3 ms for 1 MB, 17 ms for 10 MB.
+
+### Installers
+
+These settings were tried in a packaged app on Linux with the sandbox on. The installers should have them:
+
+- Package only `dist` and `package.json`, in an asar. Everything is bundled, so there are no `node_modules`.
+- **Fuses off:** `RunAsNode`, `EnableNodeOptionsEnvironmentVariable`, `EnableNodeCliInspectArguments` and `GrantFileProtocolExtraPrivileges`. Without `RunAsNode`, `child_process.fork` does not work. Use `utilityProcess` for our own Node code.
+- **Fuses on:** `EnableCookieEncryption`, `EnableEmbeddedAsarIntegrityValidation` and `OnlyLoadAppFromAsar`.
+- Playwright cannot start an app with these fuses. A test can use `--remote-debugging-port` and Chromium's protocol.
+- On Linux, the sandbox needs user namespaces, or `chrome-sandbox` owned by root with mode 4755. Ubuntu 24.04 and later need an AppArmor profile for the first.
+
 ## Editor setup
 
 We use Microsoft's `monaco-editor` with Shiki for highlighting. It replaced `modern-monaco`, our first choice, because that package needs two workarounds in Vite and fetches its files from a public CDN if one of them breaks. [S1](spikes/S1-modern-monaco.md) compares the two.
@@ -677,19 +710,21 @@ Our code is MIT. Three components have other terms.
 
 Some grammars in `tm-grammars` are GPL, among them gnuplot, which LaTeX embeds. We leave them out. The script that makes our grammar list refuses them.
 
-The About dialog shows the licence texts of everything in the build, from `third-party-notices.txt`. `apps/web/vite/notices.ts` writes that file from the packages that the build really contains, and fails if one has no licence text. The list of Rust crates in Typst's compiler and in Tinymist comes from cargo-about, through `apps/web/licenses/typst-crates.ts`. Run it again when either is updated.
+The About dialog shows the licence texts of everything in the build, from `third-party-notices.txt`. `tooling/notices.ts` writes that file from the packages that the build really contains, and fails if one has no licence text. The list of Rust crates in Typst's compiler and in Tinymist comes from cargo-about, through `tooling/licenses/typst-crates.ts`. Run it again when either is updated.
 
 Rules for Texyon:
 
 1. Only `compiler-texyon` refers to it, and no other package imports that one directly.
 2. It loads on demand in its own worker and is never in the main bundle.
 3. The About page links to the source of the exact version in use. If we patch it, we publish the patches.
-4. `UNITEX_TEXYON=off bun run --filter @unitex/web build` leaves it out. The default is `on`. Other values fail.
+4. The desktop build never contains it. `UNITEX_TEXYON=off bun run --filter @unitex/web build` leaves it out. The default is `on`. Other values fail.
 5. CI runs `bun run licences` after the build. Then `bun run licences:off` builds just the web app under `node_modules/.cache/without-texyon` and checks it. Browser tests use the first build.
 
 The check follows installed production dependencies and reads package metadata and licence files. It accepts MIT, ISC, 0BSD, BSD-2-Clause, BSD-3-Clause, Apache-2.0, OFL-1.1, BlueOak-1.0.0, CC-BY-4.0 and CC0-1.0. One permitted alternative suffices for OR. AND requires both. Missing or unknown terms need a review in `tooling/licence-packages.ts` with the exact version, file and reason.
 
-Vite records modules, assets and static imports for each shell and its workers in `dist.licences.json` beside the build. The check scans sources and output bytes for GPL, LGPL and AGPL markers. Only lazy web files from the Texyon driver and engine may contain them. The test TeX bundle and PDF.js's GPL Liberation fonts must never ship. Keep the editor, Typst font and Texyon notices with their packages. Review embedded code when updating binaries. A scan cannot identify unmarked code.
+Vite records modules, assets and static imports for each shell and its workers in `dist.licences.json` beside the build. The desktop app has two builds, `dist/page` and `dist/main`, each with such a file. Neither may contain Texyon. The check scans sources and output bytes for GPL, LGPL and AGPL markers. Only lazy web files from the Texyon driver and engine may contain them. The test TeX bundle and PDF.js's GPL Liberation fonts must never ship. Keep the editor, Typst font and Texyon notices with their packages. Review embedded code when updating binaries. A scan cannot identify unmarked code.
+
+Electron itself is MIT. Its download contains `LICENSES.chromium.html`, which installers must keep, and FFmpeg as a separate library, `libffmpeg`, under the LGPL 2.1.
 
 This structure is not legal advice. Whether shipping Texyon with the app puts the combination under the AGPL needs a lawyer's answer before a commercial launch or before bundling it in the desktop installer.
 
@@ -713,7 +748,7 @@ Prototype these first, because the results could change the plan:
 
 Also watch:
 
-- **`monaco-editor` in Electron** works: C4 ran it in Electron 45.8.2 on Linux. macOS and Windows are untested.
+- **The desktop app** has run only on Linux, in Electron 45.8.2. macOS and Windows are untested.
 - **Texyon and bibliographies.** BibTeX runs in the browser, beside Texyon. Documents that need Biber or MakeIndex need a local or server build at first.
 - **Texyon's worker runs documents of other people.** The page's own policy is enough for it. The server and the desktop app still send its two scripts with a narrower one, from `@unitex/compiler-texyon/policy`. It lets them read only the app's assets and the package bundle, which has to be on the app's origin and answer range requests.
 - **typst.ts is a release candidate.** Move to 0.8.0 when it is out. It needs `'unsafe-eval'`, which only its worker gets. The server and the desktop app send that one script with its own policy, from `@unitex/compiler-typst/policy`. The worker may then connect to nothing, and the page hands it everything. Tinymist's worker gets a policy in the same way, from `@unitex/language-typst/policy`, without `'unsafe-eval'`. Jumps between source and page are still open, because its bindings do not have them.

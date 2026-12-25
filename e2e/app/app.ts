@@ -12,6 +12,15 @@ export async function createProject(
   language: "LaTeX" | "Typst"
 ) {
   await page.goto("/")
+  await fillNewProject(page, name, language)
+}
+
+/** Makes a project from the list that is open. */
+export async function fillNewProject(
+  page: Page,
+  name: string,
+  language: "LaTeX" | "Typst"
+) {
   await page.getByRole("button", { name: "New project" }).click()
   const dialog = page.getByRole("dialog", { name: "New project" })
   await dialog.getByRole("textbox", { name: "Name" }).fill(name)

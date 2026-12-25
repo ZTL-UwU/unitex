@@ -214,10 +214,10 @@ Result: an app that works without an account and uses the compilers on your comp
 | D9 | TexLab and Tinymist | Opus | high | L2, D4 |
 | D10 | Installers and release builds | Astra | medium | D7 |
 
-**D1. Electron shell.** Sandboxed pages, typed and validated messages, no internet needed to start.
+**D1. Electron shell.** Sandboxed pages, typed and validated messages, no internet needed to start. Built: see "Desktop shell" in the architecture. Projects are in IndexedDB until D2.
 *Done when:* the web app runs inside it offline, and page code has no direct access to Node.
 
-**D2. Local project storage.** SQLite adapter for the storage interface.
+**D2. Local project storage.** SQLite adapter for the storage interface. It takes over the projects that D1's app keeps in IndexedDB.
 *Done when:* it passes the shared storage tests and survives being killed mid-write.
 
 **D3. Project folder writer.** One-way writing with conflict detection.
@@ -232,7 +232,7 @@ Result: an app that works without an account and uses the compilers on your comp
 **D6. SyncTeX reader.** Jumps in both directions without needing the `synctex` command.
 *Done when:* results match `synctex` on the sample projects.
 
-**D7. Desktop screens.** Local projects, toolchain setup, missing-tool help, outside-change prompt, shell-escape approval, Texyon download consent.
+**D7. Desktop screens.** Local projects, toolchain setup, missing-tool help, outside-change prompt, shell-escape approval, Texyon download consent, and Typst packages and the Chinese, Japanese and Korean font, which the main process has to download. Also a way to see and forget the sites whose links open without asking, which D1 keeps in `sites.json`.
 
 **D8. Several servers and sharing.** Connect to several servers, handle incompatible versions, upload a local project with history as a separate choice.
 *Done when:* a default upload contains none of the text deleted earlier.
@@ -240,7 +240,7 @@ Result: an app that works without an account and uses the compilers on your comp
 **D9. TexLab and Tinymist.** Separate processes connected to Monaco. TexLab is downloaded or already installed, never bundled.
 *Done when:* killing either process does not affect editing.
 
-**D10. Installers.** Linux, macOS and Windows builds in CI, without Texyon bundled.
+**D10. Installers.** Linux, macOS and Windows builds in CI, without Texyon bundled. "Installers" in the architecture has the settings that worked. The app needs an icon.
 *Done when:* each installer passes a start, edit and build test. Signing waits for your certificates.
 
 > **Decision point 3.** You use the installed app offline. The Texyon licence question needs a lawyer's answer before any installer bundles it.

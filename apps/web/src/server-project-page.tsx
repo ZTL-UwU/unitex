@@ -1,12 +1,13 @@
 import { PageProblem, useText } from "@unitex/app-ui"
 import { projectIdSchema, type ProjectId } from "@unitex/project-model"
 import type { Account } from "@unitex/server-api"
+import { OpenedProject } from "@unitex/workspace/opened-project"
+import { useShellMenu } from "@unitex/workspace/shell"
 import { createLazyRoute, Navigate, useNavigate } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 
 import { useAccount } from "./account.tsx"
 import { engines } from "./engines.ts"
-import { OpenedProject } from "./opened-project.tsx"
 import { copies, useServer } from "./server.ts"
 import { ServerPage } from "./server-page.tsx"
 import { askToKeep } from "./storage.ts"
@@ -51,6 +52,7 @@ function SignedIn({ id, account }: { id: ProjectId; account: Account }) {
   const text = useText()
   const [home] = useState(() => copies.homeOf(account))
   const [problem, setProblem] = useState<string | null>(null)
+  const shellMenu = useShellMenu(__APP_VERSION__)
   const { menu, dialogs } = useAccount({ onProblem: setProblem })
   useEffect(askToKeep, [])
   return (
@@ -59,6 +61,7 @@ function SignedIn({ id, account }: { id: ProjectId; account: Account }) {
         home={home}
         id={id}
         engines={engines}
+        menu={shellMenu}
         accountMenu={menu}
         report={
           problem === null

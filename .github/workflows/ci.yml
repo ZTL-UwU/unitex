@@ -66,4 +66,7 @@ jobs:
       - run: bun run build
       - run: bun run licences
       - run: bun run licences:off
+      # Ubuntu lets no program make the namespaces of Electron's sandbox, and
+      # Electron does not start without it.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: bun run test:e2e

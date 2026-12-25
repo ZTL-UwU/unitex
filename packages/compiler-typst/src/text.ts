@@ -4,7 +4,12 @@ import type { DownloadProblem } from "./downloads.ts"
 import type { Gap } from "./glyphs.ts"
 
 export type PackageProblem =
-  ArchiveProblem | DownloadProblem | "unsupported" | "slow" | "too-many"
+  | ArchiveProblem
+  | DownloadProblem
+  | "unsupported"
+  | "no-packages"
+  | "slow"
+  | "too-many"
 
 export const packageMessages: Record<PackageProblem, (name: string) => string> =
   {
@@ -18,6 +23,8 @@ export const packageMessages: Record<PackageProblem, (name: string) => string> =
       `could not load ${name}. This project uses too many packages.`,
     unsupported: (name) =>
       `cannot load ${name}. The browser only has packages from @preview.`,
+    "no-packages": (name) =>
+      `cannot load ${name}. This app cannot download packages yet.`,
   }
 
 export const cjkMessages = {

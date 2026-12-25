@@ -15,7 +15,15 @@ export default defineConfig({
   // What a service worker fetches does not go through `page.route`. The tests of
   // working offline have a browser of their own.
   use: { baseURL: url, serviceWorkers: "block" },
-  projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],
+  projects: [
+    {
+      name: "chromium",
+      testIgnore: "desktop/**",
+      use: devices["Desktop Chrome"],
+    },
+    // Starts the desktop app itself, and has nothing of `use`.
+    { name: "desktop", testMatch: "desktop/*.spec.ts" },
+  ],
   // Serves the existing production build; run `bun run build` first.
   webServer: {
     command:

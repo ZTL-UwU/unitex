@@ -1,24 +1,29 @@
 import { ConfirmDialog, useText } from "@unitex/app-ui"
-import type { SaveProblem } from "@unitex/workspace"
-import {
-  ProjectWindow,
-  type ProjectWindowProps,
-} from "@unitex/workspace/window"
 import { useBlocker, useNavigate } from "@tanstack/react-router"
 import { useCallback, useState } from "react"
 
-import { useShellMenu } from "./shell-menu.tsx"
+import type { SaveProblem } from "../document-session.ts"
+import {
+  ProjectWindow,
+  type ProjectWindowProps,
+} from "../window/project-window.tsx"
+import type { ShellMenu } from "./shell-menu.tsx"
 
-/** The window of a project, with what this shell adds to every one. */
-export function OpenedProject(
-  props: Pick<
-    ProjectWindowProps,
-    "home" | "id" | "engines" | "accountMenu" | "report" | "onCloseReport"
-  >
-) {
+/**
+ * The window of a project, with what the shells add to every one. The list of
+ * projects has to be at `/`.
+ */
+export function OpenedProject({
+  menu,
+  ...props
+}: Pick<
+  ProjectWindowProps,
+  "home" | "id" | "engines" | "accountMenu" | "report" | "onCloseReport"
+> & {
+  menu: ShellMenu
+}) {
   const text = useText()
   const navigate = useNavigate()
-  const { items, themeMenu, dialog } = useShellMenu()
   const [saveProblem, setSaveProblem] = useState<SaveProblem | null>(null)
   const { status, proceed, reset } = useBlocker({
     shouldBlockFn: () => true,
@@ -33,11 +38,11 @@ export function OpenedProject(
       <ProjectWindow
         {...props}
         onAllProjects={goHome}
-        menuItems={items}
-        themeMenu={themeMenu}
+        menuItems={menu.items}
+        themeMenu={menu.themeMenu}
         onSaveProblem={setSaveProblem}
       />
-      {dialog}
+      {menu.dialog}
       <ConfirmDialog
         open={status === "blocked"}
         destructive

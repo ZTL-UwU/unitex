@@ -100,7 +100,8 @@ export function ThemeProvider({
     [disableTransitionOnChange]
   )
 
-  React.useEffect(() => {
+  // Before anything is drawn, or a dark window would flash.
+  React.useLayoutEffect(() => {
     applyTheme(theme)
 
     if (theme !== "system") {

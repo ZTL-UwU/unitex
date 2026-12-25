@@ -8,12 +8,12 @@ import {
 } from "@unitex/app-ui"
 import { Button } from "@unitex/ui/components/button"
 import type { ServerState } from "@unitex/workspace/server"
+import { useShellMenu } from "@unitex/workspace/shell"
 import { useNavigate } from "@tanstack/react-router"
 import { ServerOffIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { server, useDocumentTitle, useServer } from "./server.ts"
-import { useShellMenu } from "./shell-menu.tsx"
 
 /** Signed in or not, but a server is there. */
 export type ReadyServer = Extract<ServerState, { status: "ready" }>
@@ -76,7 +76,7 @@ export function ServerPage({
   const navigate = useNavigate()
   const state = useServer()
   const problem = useServerProblem()
-  const { items, themeMenu, dialog } = useShellMenu()
+  const { items, themeMenu, dialog } = useShellMenu(__APP_VERSION__)
   useDocumentTitle(title)
   const goHome = () => void navigate({ to: "/" })
 

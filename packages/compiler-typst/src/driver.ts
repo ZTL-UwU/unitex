@@ -360,7 +360,8 @@ class TypstSession implements Session {
       Array.from(names, async (name) => {
         tried.add(name)
         const file = archiveName(name)
-        if (!file || !packagesUrl) problems.set(name, "unsupported")
+        if (!file) problems.set(name, "unsupported")
+        else if (!packagesUrl) problems.set(name, "no-packages")
         else if (tried.size > maxPackages) problems.set(name, "too-many")
         else {
           const download = await orSlow(

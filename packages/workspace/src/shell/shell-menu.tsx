@@ -6,8 +6,9 @@ import {
   type MenuItem,
 } from "@unitex/app-ui"
 import { InfoIcon } from "lucide-react"
+import { useCallback } from "react"
 
-import { useTheme } from "@/components/theme-provider.tsx"
+import { useTheme } from "./theme.tsx"
 
 async function loadNotices(): Promise<string> {
   const response = await fetch("/third-party-notices.txt")
@@ -15,27 +16,31 @@ async function loadNotices(): Promise<string> {
   return response.text()
 }
 
-/** What every page has in its top bar. */
-export function useShellMenu() {
+export type ShellMenu = ReturnType<typeof useShellMenu>
+
+/** What every page has in its top bar. `version` is the app's own. */
+export function useShellMenu(version: string) {
   const text = useText()
   const { theme, setTheme } = useTheme()
-  const about = useDialog<true>()
+  const { open, show, close } = useDialog<true>()
+  const showAbout = useCallback(() => show(true), [show])
   const items: MenuItem[] = [
     {
       label: text.about,
       icon: <InfoIcon />,
-      onSelect: () => about.show(true),
+      onSelect: showAbout,
     },
   ]
   return {
     items,
+    showAbout,
     themeMenu: <ThemeMenu theme={theme} onThemeChange={setTheme} />,
     dialog: (
       <AboutDialog
-        open={about.open}
-        version={__APP_VERSION__}
+        open={open}
+        version={version}
         loadNotices={loadNotices}
-        onClose={about.close}
+        onClose={close}
       />
     ),
   }

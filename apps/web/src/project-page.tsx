@@ -1,9 +1,10 @@
 import { CannotOpen } from "@unitex/app-ui"
 import { projectIdSchema } from "@unitex/project-model"
+import { OpenedProject } from "@unitex/workspace/opened-project"
+import { useShellMenu } from "@unitex/workspace/shell"
 import { createLazyRoute, useNavigate } from "@tanstack/react-router"
 
 import { engines } from "./engines.ts"
-import { OpenedProject } from "./opened-project.tsx"
 import { storage } from "./storage.ts"
 
 export const Route = createLazyRoute("/projects/$id")({
@@ -12,9 +13,16 @@ export const Route = createLazyRoute("/projects/$id")({
 
 function ProjectPage() {
   const navigate = useNavigate()
+  const menu = useShellMenu(__APP_VERSION__)
   const id = projectIdSchema.safeParse(Route.useParams().id).data
   return id ? (
-    <OpenedProject key={id} id={id} home={storage} engines={engines} />
+    <OpenedProject
+      key={id}
+      id={id}
+      home={storage}
+      engines={engines}
+      menu={menu}
+    />
   ) : (
     <CannotOpen
       problem="not-found"

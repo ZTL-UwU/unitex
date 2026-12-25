@@ -12,7 +12,6 @@
     "e2e",
     "apps/web/src/sample/texyon",
     "apps/web/src/sample/typst",
-    "apps/web/licenses",
     "apps/web/vite",
     "apps/*/*.ts",
     "packages/*/*.ts"

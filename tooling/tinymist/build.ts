@@ -11,7 +11,7 @@
  * Set CARGO_BUILD_JOBS to use fewer processors. Writes `tinymist-web-<version>.tgz`
  * and says its checksum. Put it next to this script and its name into the catalog of the
  * root `package.json`. After an update, run `typst-crates.ts` in
- * `apps/web/licenses` with the folder `source`, too.
+ * `tooling/licenses` with the folder `source`, too.
  */
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -104,7 +104,7 @@ env.RUSTFLAGS = [
 
 const features = ["--no-default-features", "--features", "web,no-content-hint"]
 const crate = join(source, "crates/tinymist")
-const about = join(import.meta.dirname, "../../apps/web/licenses/about.toml")
+const about = join(import.meta.dirname, "../licenses/about.toml")
 // Fails if a licence is not one of those that we accept.
 const licences = JSON.parse(
   run(

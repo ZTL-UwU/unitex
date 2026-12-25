@@ -4,11 +4,11 @@ import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
 import { licenceManifest } from "../../tooling/licence-manifest.ts"
+import { notices } from "../../tooling/notices.ts"
+import { policies } from "../../tooling/policies.ts"
 import packageJson from "./package.json" with { type: "json" }
 import { engineFiles } from "./vite/engine-files.ts"
 import { offline } from "./vite/offline.ts"
-import { notices } from "./vite/notices.ts"
-import { policies } from "./vite/policies.ts"
 import { texyonEnabled } from "./vite/texyon.ts"
 
 const hasTexyon = texyonEnabled()

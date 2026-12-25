@@ -19,6 +19,8 @@ Needs the Bun version from `packageManager` in `package.json` and the Node versi
 | `bun run licences`                          | Check production dependencies and the last shell builds                    |
 | `bun run licences:off`                      | Build and check the web app without Texyon                                 |
 | `bun run --filter @unitex/web dev`          | Web app with live reload                                                   |
+| `bun run --filter @unitex/desktop dev`      | Desktop app with live reload                                               |
+| `bun run --filter @unitex/desktop start`    | Desktop app from the last `bun run build`                                  |
 | `bun run --filter @unitex/server dev`       | Server, with its settings from `apps/server/.env`                          |
 | `bun run --filter @unitex/server migration` | Write the migration after a change to `schema.ts`                          |
 
@@ -48,7 +50,7 @@ packages/language-typst   completes and explains Typst, with Tinymist
 packages/preview          page viewer for every output format
 packages/workspace        connects storage, editor, compilers and preview
 e2e                       Playwright tests
-tooling                   lint rules and tests of the repository itself
+tooling                   lint rules, licence checks and notices for both apps
 ```
 
 ## Conventions
@@ -59,7 +61,8 @@ tooling                   lint rules and tests of the repository itself
 - **Unit tests** sit beside the code as `*.test.ts`, or in the package's `test/`. A package that needs a real browser adds its own `vitest.config.ts`.
 - **Server tests** use PGlite, a Postgres inside the test process. Set `UNITEX_TEST_DATABASE_URL` to run them on a real server, as CI does. Only that shows races.
 - **Server routes** are declared in `packages/server-api/src/routes.ts`, each with who may call it. `apps/server/test/permissions.test.ts` needs a line for every route.
-- **End-to-end tests** import `test` from `e2e/fixtures.ts`, which fails a test on any request to another origin.
+- **End-to-end tests** import `test` from `e2e/fixtures.ts`, which fails a test on any request to another origin. Those in `e2e/desktop` start the desktop app instead, with `test` from `e2e/desktop/desktop.ts`. They open no window on Linux.
+- **Messages between the desktop page and its main process** are declared in `apps/desktop/src/messages.ts`.
 - **shadcn components:** `bunx shadcn@4.24.1 add <name> -c apps/web`. They go into `packages/ui`. Move the versions it adds into the catalog. Then run `bun lint --fix && bun fmt`.
 
 ## Package boundaries

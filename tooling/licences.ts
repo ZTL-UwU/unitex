@@ -192,7 +192,11 @@ if (import.meta.main) {
   if (!off) {
     graph.check()
     checkNotices(root)
-    checkOutput(root, "apps/desktop", "apps/desktop/dist", true, graph)
+    const desktop = join(root, "apps/desktop")
+    // Each is a build with a manifest of its own, and Texyon is in neither.
+    for (const part of ["page", "main"]) {
+      checkOutput(root, desktop, join(desktop, "dist", part), true, graph)
+    }
   }
   const web = join(root, "apps/web")
   checkOutput(

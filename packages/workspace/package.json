@@ -8,7 +8,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./indexeddb": "./src/indexeddb.ts",
+    "./opened-project": "./src/shell/opened-project.tsx",
     "./policy": "./src/policy.ts",
+    "./shell": "./src/shell/index.ts",
     "./window": "./src/window/project-window.tsx",
     "./server": "./src/server/index.ts",
     "./sync-socket": "./src/server/sync-socket.ts"
@@ -19,6 +21,7 @@
   },
   "dependencies": {
     "@hocuspocus/provider": "catalog:",
+    "@tanstack/react-router": "catalog:",
     "@unitex/app-ui": "workspace:*",
     "@unitex/compiler-api": "workspace:*",
     "@unitex/editor": "workspace:*",

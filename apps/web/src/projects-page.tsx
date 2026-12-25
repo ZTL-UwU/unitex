@@ -21,15 +21,9 @@ import type { ProjectId } from "@unitex/project-model"
 import { ApiError, type Project } from "@unitex/server-api"
 import {
   createFromTemplate,
-  deleteProject,
-  exportStoredProject,
-  fileNameOf,
-  forgetProjectState,
   importProject,
   onProjectsChanged,
   pickFiles,
-  renameProject,
-  saveFile,
   type ImportOutcome,
   type ImportSource,
 } from "@unitex/workspace"
@@ -43,6 +37,12 @@ import {
   type ServerProject,
   type ServerState,
 } from "@unitex/workspace/server"
+import {
+  useLocalProjects,
+  useShellMenu,
+  type ListReport,
+  type StoredProject,
+} from "@unitex/workspace/shell"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { ServerOffIcon, TriangleAlertIcon } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -50,24 +50,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useAccount } from "./account.tsx"
 import { copies, server, useServer } from "./server.ts"
 import { useServerProblem } from "./server-page.tsx"
-import { useShellMenu } from "./shell-menu.tsx"
 import { askToKeep, storage } from "./storage.ts"
-
-type Listed = ListedProject & { id: ProjectId }
-interface Report {
-  title: string
-  detail?: string
-}
 
 export function ProjectsPage() {
   const text = useText()
   const navigate = useNavigate()
-  const { items, themeMenu, dialog } = useShellMenu()
-  const [report, setReport] = useState<Report | null>(null)
+  const { items, themeMenu, dialog } = useShellMenu(__APP_VERSION__)
+  const [report, setReport] = useState<ListReport | null>(null)
   const state = useServer()
-  const { projects: stored, hasFailed, reload } = useLocalProjects(setReport)
+  const here = useLocalProjects(storage, setReport)
   // Without the browser's storage, there are still those on the server.
-  const local = hasFailed && state.status === "ready" ? noProjects : stored
+  const local =
+    here.hasFailed && state.status === "ready" ? noProjects : here.projects
   const { account } = state
   const remote = useServerProjects(state)
   const isPatient = usePatience()
@@ -91,12 +85,11 @@ export function ProjectsPage() {
   const [busy, setBusy] = useState<string | null>(null)
   const isWorking = useRef(false)
   const newProject = useDialog<true>()
-  const renaming = useDialog<Listed>()
-  const deleting = useDialog<Listed>()
+  const renaming = useDialog<StoredProject>()
   const imported = useDialog<
     Extract<ImportOutcome, { ok: true }> & { place: ProjectPlace }
   >()
-  const copied = useDialog<Listed>()
+  const copied = useDialog<StoredProject>()
 
   const open = (id: ProjectId, place: ProjectPlace) =>
     navigate({
@@ -109,14 +102,6 @@ export function ProjectsPage() {
     onChange: remote.reload,
     onProblem: (detail) => setReport({ title: text.somethingFailed, detail }),
   })
-  const failed = (error: unknown) => {
-    console.error(error)
-    setReport({
-      title: text.somethingFailed,
-      detail: whyNotStored(error, text),
-    })
-  }
-
   const importFrom = async (kind: ImportFrom, place: ProjectPlace) => {
     const files = await pickFiles(
       kind === "zip" ? { accept: ".zip" } : { folder: true }
@@ -141,7 +126,7 @@ export function ProjectsPage() {
       if (skipped.length === 0 && keptAsBinary.length === 0) {
         return await open(outcome.id, place)
       }
-      reload()
+      here.reload()
       remote.reload()
       imported.show({ ...outcome, place })
     } catch (error) {
@@ -154,7 +139,7 @@ export function ProjectsPage() {
     }
   }
 
-  const copyToServer = async (project: Listed) => {
+  const copyToServer = async (project: StoredProject) => {
     // A second click makes no second copy.
     if (isWorking.current) return
     isWorking.current = true
@@ -176,30 +161,6 @@ export function ProjectsPage() {
       isWorking.current = false
       setBusy(null)
     }
-  }
-
-  const download = async ({ id, name }: Listed) => {
-    const result = await exportStoredProject(id, storage)
-    if (!result) return setReport({ title: text.projectDamaged })
-    saveFile(`${fileNameOf(name)}.zip`, result.zip, "application/zip")
-    if (result.problems.length > 0) {
-      const paths = result.problems.map(({ path }) => path).join(", ")
-      setReport({
-        title: text.incompleteCopy,
-        detail: `${text.incompleteCopyDetail} ${paths}`,
-      })
-    }
-  }
-
-  const remove = async ({ id, name }: Listed) => {
-    if (await deleteProject(storage, id)) {
-      forgetProjectState(id)
-      return reload()
-    }
-    setReport({
-      title: text.projectIsOpen(name),
-      detail: text.projectIsOpenDetail,
-    })
   }
 
   return (
@@ -263,15 +224,19 @@ export function ProjectsPage() {
         onImport={(from, place) => void importFrom(from, place)}
         onCopyToServer={
           account
-            ? (project) => void copyToServer(project as Listed)
+            ? (project) => void copyToServer(project as StoredProject)
             : undefined
         }
-        onRename={(project) => renaming.show(project as Listed)}
-        onDownload={(project) => void download(project as Listed).catch(failed)}
+        onRename={(project) =>
+          isOnServer(project)
+            ? renaming.show(project)
+            : here.askName(project as StoredProject)
+        }
+        onDownload={(project) => here.download(project as StoredProject)}
         onDelete={(project) =>
           isOnServer(project)
             ? access.remove(project)
-            : deleting.show(project as Listed)
+            : here.askToDelete(project as StoredProject)
         }
         onShare={(project) => isOnServer(project) && access.share(project)}
         onLeave={(project) => isOnServer(project) && access.leave(project)}
@@ -279,6 +244,7 @@ export function ProjectsPage() {
       {dialog}
       {accountDialogs}
       {access.dialogs}
+      {here.dialogs}
       <NewProjectDialog
         open={newProject.open}
         hasServer={account !== null}
@@ -312,42 +278,19 @@ export function ProjectsPage() {
         value={renaming.about?.name}
         onSubmit={async (name) => {
           if (!name) return text.nameNeeded
-          const project = renaming.about!
-          if (isOnServer(project)) {
-            try {
-              await server.client.renameProject({
-                params: { project: project.id },
-                body: { name },
-              })
-            } catch (error) {
-              return whyNameRefused(error, text)
-            }
-            remote.reload()
-            renaming.close()
-            return null
-          }
           try {
-            await renameProject(storage, project.id, name)
+            await server.client.renameProject({
+              params: { project: renaming.about!.id },
+              body: { name },
+            })
           } catch (error) {
-            return whyNotStored(error, text)
+            return whyNameRefused(error, text)
           }
-          reload()
+          remote.reload()
           renaming.close()
           return null
         }}
         onClose={renaming.close}
-      />
-      <ConfirmDialog
-        open={deleting.open}
-        destructive
-        title={text.deleteProject(deleting.about?.name ?? "")}
-        detail={text.deleteProjectDetail}
-        confirm={text.delete}
-        onConfirm={() => {
-          deleting.close()
-          void remove(deleting.about!).catch(failed)
-        }}
-        onClose={deleting.close}
       />
       <ImportReport
         open={imported.open}
@@ -365,7 +308,7 @@ export function ProjectsPage() {
         cancel={text.keepBoth}
         onConfirm={() => {
           copied.close()
-          void remove(copied.about!).catch(failed)
+          here.remove(copied.about!)
         }}
         onClose={copied.close}
       />
@@ -373,19 +316,19 @@ export function ProjectsPage() {
   )
 }
 
-const noProjects: Listed[] = []
+const noProjects: StoredProject[] = []
 
 /** Such as while the server starts again. */
 const RETRY_MS = 10_000
 /** A file that the server refuses is not sent over and over. */
 const LONGEST_RETRY_MS = 5 * 60_000
 
-const newestFirst = (a: Listed, b: Listed) =>
+const newestFirst = (a: StoredProject, b: StoredProject) =>
   b.changedAt.getTime() - a.changedAt.getTime()
 
 const isOnServer = (
   project: ListedProject
-): project is Listed & ServerProject => project.role !== undefined
+): project is StoredProject & ServerProject => project.role !== undefined
 
 const accountKind = (state: ServerState): ServerAccount =>
   state.account
@@ -417,10 +360,13 @@ function usePatience(): boolean {
  */
 function useServerProjects({ status, account }: ServerState) {
   const text = useText()
-  const [loaded, setLoaded] = useState<{ of: string; projects: Listed[] }>()
+  const [loaded, setLoaded] = useState<{
+    of: string
+    projects: StoredProject[]
+  }>()
   const of = account?.id
   /** Why the server did not list them. It is asked again. */
-  const [problem, setProblem] = useState<Report | null>(null)
+  const [problem, setProblem] = useState<ListReport | null>(null)
   const latest = useRef(0)
   /** Its answer ends with the copies too. */
   const isBusy = useRef(false)
@@ -433,7 +379,7 @@ function useServerProjects({ status, account }: ServerState) {
       isBusy.current = isAsking
       const { copies: offline } = copies.homeOf(account)
       let listed: Project[] | null = null
-      let failure: Report | null = null
+      let failure: ListReport | null = null
       if (isAsking) {
         try {
           listed = await server.client.listProjects()
@@ -522,7 +468,7 @@ function merge(
   listed: Project[] | null,
   known: CopiedProject[],
   status: ServerState["status"]
-): Listed[] {
+): StoredProject[] {
   const copyOf = new Map(known.map((copy) => [copy.id, copy]))
   const noteOf = (copy: CopiedProject | undefined) =>
     copy?.isLost
@@ -547,41 +493,4 @@ function merge(
       note: noteOf(copyOf.get(id)),
     })
   )
-}
-
-/** It follows what other windows do. */
-function useLocalProjects(report: (report: Report) => void) {
-  const text = useText()
-  const [projects, setProjects] = useState<Listed[] | null>(null)
-  const [hasFailed, setFailed] = useState(false)
-  const reload = useCallback(() => {
-    storage.projects.list().then(
-      (records) =>
-        setProjects(
-          records.map(({ id, name, updatedAt }) => ({
-            id,
-            name,
-            changedAt: new Date(updatedAt),
-          }))
-        ),
-      (error: unknown) => {
-        console.error(error)
-        setFailed(true)
-        report({ title: text.storageFailed, detail: text.storageFailedDetail })
-      }
-    )
-  }, [report, text])
-  useEffect(() => {
-    reload()
-    // Also when someone comes back from another tab, or with the Back button.
-    addEventListener("focus", reload)
-    addEventListener("pageshow", reload)
-    const stop = onProjectsChanged(reload)
-    return () => {
-      removeEventListener("focus", reload)
-      removeEventListener("pageshow", reload)
-      stop()
-    }
-  }, [reload])
-  return { projects, hasFailed, reload }
 }

@@ -10,7 +10,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 
 import "@unitex/ui/globals.css"
-import { ThemeProvider, useTheme } from "@/components/theme-provider.tsx"
+import { ThemeProvider, useTheme } from "@unitex/workspace/shell"
 import { Colours } from "./colours.tsx"
 import { type SampleState, states } from "./states.tsx"
 import { SampleWindow } from "./window.tsx"

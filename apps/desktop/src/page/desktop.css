@@ -1,0 +1,9 @@
+/* What lies over the title bar takes clicks, and does not move the window. */
+button,
+a,
+input,
+[role="dialog"],
+[role="alertdialog"],
+[role="menu"] {
+  app-region: no-drag;
+}

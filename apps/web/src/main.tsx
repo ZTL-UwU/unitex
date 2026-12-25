@@ -3,8 +3,8 @@ import { createRoot } from "react-dom/client"
 
 import { TooltipProvider } from "@unitex/ui/components/tooltip"
 import "@unitex/ui/globals.css"
+import { ThemeProvider } from "@unitex/workspace/shell"
 import { App } from "./app.tsx"
-import { ThemeProvider } from "@/components/theme-provider.tsx"
 
 if (import.meta.env.PROD) {
   // Without it, the app only opens with a connection.
