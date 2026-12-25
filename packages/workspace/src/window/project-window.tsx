@@ -229,7 +229,8 @@ function ServerProject({
         sync={sync}
         problem={problem}
         onDownload={() => {
-          exportProject(workbench.document.project, workbench.storage).then(
+          const { document, storage } = workbench
+          exportProject(document.project, storage, sync.getWaiting()).then(
             ({ zip, problems }) => {
               saveFile(`${fileNameOf(name)}.zip`, zip, "application/zip")
               const paths = problems.map(({ path }) => path).join(", ")
@@ -379,7 +380,11 @@ function OpenProject({
   }
   const downloadProject = async () => {
     try {
-      const { zip, problems } = await exportProject(project, storage)
+      const { zip, problems } = await exportProject(
+        project,
+        storage,
+        workbench.sync?.getWaiting()
+      )
       saveFile(`${fileNameOf(name)}.zip`, zip, "application/zip")
       if (problems.length > 0) {
         setReport({

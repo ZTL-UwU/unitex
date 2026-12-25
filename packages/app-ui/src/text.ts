@@ -252,6 +252,17 @@ export const english = {
   discard: "Discard my changes",
   discardTitle: "Discard your changes?",
   discardDetail: "What the server does not have yet is lost.",
+  stuck: "Some of your changes cannot be added to the project",
+  /** `hasText`: there is something to download. */
+  stuckDetail: (hasText: boolean) =>
+    `They build on changes that are missing here, probably because a window closed too early. If this project is open in another window, look there first. Otherwise, ${hasText ? "download their text and add it again" : "make them again"}.`,
+  downloadText: "Download the text",
+  discardStuck: "Discard these changes",
+  discardStuckTitle: "Discard these changes?",
+  discardStuckDetail:
+    "They are deleted from this device, and nobody else has them. The rest of the project stays as it is.",
+  stuckNotDiscarded: "They could not be deleted from this device. Try again.",
+  stuckFile: (project: string) => `${project}, changes not added`,
   syncEnded: {
     refused: "The server does not take your changes",
     "too-large": "This project is too large for the server",
@@ -284,6 +295,11 @@ export const english = {
   unsentTitle: "Some changes are not on the server yet",
   unsentDetail:
     "Signing out deletes them from this device. They are in these projects:",
+  silentTitle: "Another window did not answer",
+  silentDetail:
+    "It may have changes that are not on the server yet, and signing out deletes them. Go to that window first, then sign out again.",
+  silentToo:
+    "Another window did not answer and may have more changes. Go to that window first, then sign out again.",
   signOutAnyway: "Sign out anyway",
   unsentWaiting:
     "Some changes on this device are not on the server yet. They are sent when the person who made them signs in again.",

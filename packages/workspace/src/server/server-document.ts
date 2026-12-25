@@ -23,7 +23,12 @@ import {
 } from "../document-session.ts"
 import { createStore, type Store } from "../store.ts"
 import type { ProjectMemoryPlace } from "../device-state.ts"
-import { addUpdate, isConfirmed, nothingConfirmed } from "./confirmed.ts"
+import {
+  addUpdate,
+  hasUpdate,
+  isConfirmed,
+  nothingConfirmed,
+} from "./confirmed.ts"
 import type { OfflineCopies } from "./copies.ts"
 import { createLink, type Admission, type LinkEnd } from "./link.ts"
 import { createServerFiles, type ServerFiles } from "./server-files.ts"
@@ -46,8 +51,13 @@ export interface SyncState {
    * behind for files, so ask `checkUnsent` before deleting anything.
    */
   hasUnsent: boolean
-  /** Not all of that was refused, so some of it is on its way or will be. */
+  /** Some of that is on its way or will be: it is not refused or stuck. */
   isSending: boolean
+  /**
+   * Some edits build on others that neither this device nor the server has, so
+   * they cannot be added or sent. Only the person can do something about it.
+   */
+  isStuck: boolean
   /** Nothing is sent or received any more, and why. */
   end: LinkEnd | null
   /** The offline copy was deleted. What the window shows has no use now. */
@@ -60,6 +70,10 @@ export interface ServerSync extends Store<SyncState> {
   readonly awareness: NonNullable<HocuspocusProvider["awareness"]>
   /** Whether something here may be unsent, files included. */
   checkUnsent(): Promise<boolean>
+  /** Unsent edits that are not in the document, stuck or not yet. */
+  getWaiting(): Uint8Array | null
+  /** Deletes what is stuck from this device. Says whether it is gone. */
+  dropStuck(): Promise<boolean>
   /** Tries now, also after an end. */
   retry(): void
   /** Asks the server for the name and the role, such as after a change. */
@@ -129,6 +143,7 @@ export async function openServerDocument(
     isReadOnly: true,
     hasUnsent: false,
     isSending: false,
+    isStuck: false,
     end: null,
     isDeleted: false,
   })
@@ -144,6 +159,8 @@ export async function openServerDocument(
   let mayWrite: boolean | null = null
   /** The edits from here that the server has not acknowledged yet. */
   let unsent: Uint8Array[] = []
+  /** This connection has brought all that the server has. */
+  let hasSynced = false
   /** `files` and `link` are there, too. */
   let isReady = false
   let isGone = false
@@ -168,6 +185,8 @@ export async function openServerDocument(
     server: origin as object,
     isReadOnly,
     onEdit(update: Uint8Array) {
+      // Another window can pass on what the server sent, in another order.
+      if (hasUpdate(confirmed, update)) return
       unsent.push(update)
       show()
     },
@@ -224,14 +243,25 @@ export async function openServerDocument(
     isAdmitted: async () => (await home.admit()) === "ok",
   })
 
-  const hasUnsentText = () => unsent.length > 0 || kept.isWaiting()
+  const getWaiting = () => {
+    const waiting = kept.getWaiting()
+    return waiting && !hasUpdate(confirmed, waiting) ? waiting : null
+  }
+  const hasUnsentText = () => unsent.length > 0 || getWaiting() !== null
   function show() {
     if (isGone || !isReady) return
     const { unsent: hashes, uploadProblems } = files.getState()
+    const isWaiting = getWaiting() !== null
+    // The server can have what is missing, so it has to say all first.
+    const isStuck = isWaiting && hasSynced && kept.isStuck()
     set({
       isReadOnly: isReadOnly() || isEnded(),
       hasUnsent: hasUnsentText() || hashes.length > 0 || isLeft,
-      isSending: hasUnsentText() || hashes.length > uploadProblems.length,
+      isSending:
+        unsent.length > 0 ||
+        (isWaiting && !isStuck) ||
+        hashes.length > uploadProblems.length,
+      isStuck,
     })
   }
 
@@ -279,6 +309,7 @@ export async function openServerDocument(
     set({
       hasUnsent: false,
       isSending: false,
+      isStuck: false,
       isReadOnly: true,
       isDeleted: true,
     })
@@ -317,7 +348,12 @@ export async function openServerDocument(
       show()
       void refreshQuietly()
     },
-    onSynced: () => settle(null),
+    onSynced() {
+      hasSynced = true
+      settle(null)
+      // What waited for this is added first.
+      queueMicrotask(show)
+    },
     onAllStored() {
       if (unsent.length === 0) return
       for (const update of unsent) addUpdate(confirmed, update)
@@ -327,6 +363,7 @@ export async function openServerDocument(
     },
     onStatus(isConnected) {
       isLeft = false
+      hasSynced = false
       files.setConnected(isConnected)
       set({ connection: connectionNow(isConnected), end: null })
       show()
@@ -446,6 +483,8 @@ export async function openServerDocument(
       files,
       awareness: link.provider.awareness!,
       checkUnsent,
+      getWaiting,
+      dropStuck: () => kept.dropStuck(),
       retry() {
         link.retry()
         files.retry()

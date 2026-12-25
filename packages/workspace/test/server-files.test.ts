@@ -132,7 +132,9 @@ test("says why a file was refused, and tries again", async () => {
   files.setMayWrite(true)
   files.setConnected(true)
   await vi.waitFor(() => {
-    expect(files.getState().uploadProblems).toEqual([{ hash: bad, error }])
+    expect(files.getState().uploadProblems).toEqual([
+      { hash: bad, error, isFinal: true },
+    ])
     expect(server.files.has(good)).toBe(true)
   })
   expect(files.getState().unsent).toEqual([bad])

@@ -1,5 +1,6 @@
 import {
   CannotOpen,
+  ChangesStuck,
   ConnectionStatus,
   LostAccess,
   NeedsConnection,
@@ -18,9 +19,16 @@ import {
   type Person,
 } from "@unitex/app-ui"
 import { can } from "@unitex/server-api"
-import { useEffect, useSyncExternalStore, type ReactNode } from "react"
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react"
 
+import { fileNameOf, saveFile } from "../device-files.ts"
 import type { SaveProblem } from "../document-session.ts"
+import { textIn } from "../server/left-over.ts"
 import { fillOnServer } from "../server/new-project.ts"
 import type { PersonHere } from "../server/people.ts"
 import type {
@@ -208,6 +216,35 @@ export function usePeople({
 const noPeople = { people: [] }
 const nobody = { getState: () => noPeople, subscribe: () => () => {} }
 
+function StuckNotice({ sync, name }: { sync: ServerSync; name: string }) {
+  const text = useText()
+  const [hasFailed, setFailed] = useState(false)
+  const read = () => {
+    const waiting = sync.getWaiting()
+    return waiting ? textIn(waiting) : ""
+  }
+  return (
+    <ChangesStuck
+      problem={hasFailed ? text.stuckNotDiscarded : null}
+      onDownload={
+        read()
+          ? () =>
+              saveFile(
+                `${fileNameOf(text.stuckFile(name))}.txt`,
+                // More can be waiting than when this was drawn.
+                new TextEncoder().encode(read()),
+                "text/plain"
+              )
+          : undefined
+      }
+      onDiscard={async () => {
+        setFailed(false)
+        setFailed(!(await sync.dropStuck()))
+      }}
+    />
+  )
+}
+
 /** What is wrong with the sync, over the window. */
 export function SyncNotice({
   workbench,
@@ -219,7 +256,8 @@ export function SyncNotice({
   onDownload: () => void
 }): ReactNode {
   const text = useText()
-  const { connection, end, hasUnsent, isReadOnly } = useStore(sync)
+  const { connection, end, hasUnsent, isReadOnly, isStuck, name } =
+    useStore(sync)
   const { uploadProblems } = useStore(sync.files)
   const isStored = useIsStored(workbench)
   if (end === "refused" || end === "too-large") {
@@ -232,6 +270,7 @@ export function SyncNotice({
       />
     )
   }
+  if (isStuck) return <StuckNotice sync={sync} name={name} />
   if (isReadOnly && hasUnsent && connection === "connected") {
     return (
       <NotTaken

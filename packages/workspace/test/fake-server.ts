@@ -5,6 +5,7 @@ import {
   type ContentHash,
   type Project as OpenedProject,
   type ProjectId,
+  type ProjectStorage,
 } from "@unitex/project-model"
 import type { Account, Client, Project } from "@unitex/server-api"
 import { vi } from "vitest"
@@ -123,6 +124,52 @@ export async function addCopy(
     await storage.documents.append(id, update)
   }
   return { hash, change, confirm }
+}
+
+/**
+ * Another window that nobody hears any more. It inserted `texts` one after the
+ * other, each at the end, and each is one update.
+ */
+export async function editsElsewhere(
+  { documents }: ProjectStorage,
+  id: ProjectId,
+  /** The name of the copies, or nothing for a project of this browser. */
+  scope: string,
+  ...texts: string[]
+) {
+  const opened = openStoredProject((await documents.load(id)).updates)
+  if (!opened.ok) throw new Error(opened.problem.type)
+  const { doc } = opened.project
+  const updates: Uint8Array[] = []
+  doc.on("update", (update: Uint8Array) => updates.push(update))
+  const text = mainText(opened.project)
+  for (const added of texts) text.insert(text.length, added)
+  return {
+    updates,
+    channel: new BroadcastChannel(
+      `unitex-project-${scope && `${scope}-`}${id}`
+    ),
+  }
+}
+
+/** What a window sends to the others. */
+export const passedOn = (update: Uint8Array, isFromServer = false) => ({
+  type: "update",
+  update,
+  isFromServer,
+})
+
+/** Fake time that leaves the browser enough of the real one for its storage. */
+export function fakeTime() {
+  const real = setTimeout
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+  return async (ms: number) => {
+    const step = ms > 60_000 ? 2000 : 250
+    for (let left = ms; left > 0; left -= step) {
+      await vi.advanceTimersByTimeAsync(Math.min(left, step))
+      await new Promise((done) => real(done, 4))
+    }
+  }
 }
 
 export function mainText({ view }: OpenedProject): Y.Text {

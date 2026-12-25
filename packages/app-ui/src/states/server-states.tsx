@@ -213,11 +213,14 @@ function Discard({
   size,
   label,
   title,
+  detail,
   onDiscard,
 }: {
   size: "xs" | "sm"
   label: string
   title: string
+  /** In place of the words about everything that is unsent. */
+  detail?: string
   onDiscard: () => void
 }) {
   const text = useText()
@@ -231,7 +234,7 @@ function Discard({
         open={isAsking}
         destructive
         title={title}
-        detail={text.discardDetail}
+        detail={detail ?? text.discardDetail}
         confirm={label}
         onConfirm={() => {
           setAsking(false)
@@ -272,6 +275,47 @@ export function NotTaken({
         </>
       }
     />
+  )
+}
+
+/** What they build on is nowhere, so they stay out of the project for good. */
+export function ChangesStuck({
+  problem,
+  onDownload,
+  onDiscard,
+}: {
+  /** Why they are still there after someone discarded them. */
+  problem?: string | null
+  /** Left out if there is no text in them. */
+  onDownload?: () => void
+  onDiscard: () => void
+}) {
+  const text = useText()
+  return (
+    <Message
+      layout="bar"
+      icon={<CloudAlertIcon className="text-warning!" />}
+      title={text.stuck}
+      detail={text.stuckDetail(onDownload !== undefined)}
+      actions={
+        <>
+          {onDownload && (
+            <Button size="xs" onClick={onDownload}>
+              {text.downloadText}
+            </Button>
+          )}
+          <Discard
+            size="xs"
+            label={text.discardStuck}
+            title={text.discardStuckTitle}
+            detail={text.discardStuckDetail}
+            onDiscard={onDiscard}
+          />
+        </>
+      }
+    >
+      {problem && <p className="text-destructive">{problem}</p>}
+    </Message>
   )
 }
 
@@ -358,6 +402,7 @@ export function NotArrived({
 export function UnsentDialog({
   open,
   projects,
+  isSilent = false,
   detail,
   confirm,
   problem,
@@ -367,7 +412,10 @@ export function UnsentDialog({
   onClose,
 }: {
   open: boolean
+  /** Empty only if `isSilent`. */
   projects: readonly string[]
+  /** Another window did not say what it has. */
+  isSilent?: boolean
   /** What the download came to, if it was not complete. */
   problem?: string | null
   /** In place of the words about signing out. */
@@ -380,25 +428,33 @@ export function UnsentDialog({
   onClose: () => void
 }) {
   const text = useText()
+  const hasProjects = projects.length > 0
   return (
     <ConfirmDialog
       open={open}
       destructive
-      title={text.unsentTitle}
-      detail={detail ?? text.unsentDetail}
+      title={hasProjects ? text.unsentTitle : text.silentTitle}
+      detail={hasProjects ? (detail ?? text.unsentDetail) : text.silentDetail}
       confirm={confirm ?? text.signOutAnyway}
       focusAfter={focusAfter}
       onConfirm={onConfirm}
       onClose={onClose}
     >
-      <PathList items={projects.map((path) => ({ path }))} />
-      <Button
-        variant="outline"
-        className="justify-self-start"
-        onClick={onDownload}
-      >
-        {text.download}
-      </Button>
+      {hasProjects && (
+        <>
+          <PathList items={projects.map((path) => ({ path }))} />
+          <Button
+            variant="outline"
+            className="justify-self-start"
+            onClick={onDownload}
+          >
+            {text.download}
+          </Button>
+          {isSilent && (
+            <p className="text-sm text-muted-foreground">{text.silentToo}</p>
+          )}
+        </>
+      )}
       {problem && (
         <p role="status" className="text-sm wrap-anywhere text-destructive">
           {problem}

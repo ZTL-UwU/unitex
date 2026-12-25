@@ -1,6 +1,6 @@
 import { ApiError, type Account } from "@unitex/server-api"
 import { strFromU8, unzipSync } from "fflate"
-import { beforeEach, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { openProjectMemory } from "../src/device-state.ts"
 import { holdOpen } from "../src/project-lock.ts"
@@ -19,7 +19,9 @@ import { createStore } from "../src/store.ts"
 import {
   addCopy,
   databaseNames,
+  editsElsewhere,
   fakeClient,
+  fakeTime,
   links,
   listed,
   mainText,
@@ -37,6 +39,7 @@ beforeEach(() => {
   links.length = 0
   localStorage.clear()
 })
+afterEach(() => void vi.useRealTimers())
 
 /** One window's connection to a server, with `account` signed in. */
 function connectionOf(
@@ -278,7 +281,8 @@ test("before signing out, asks for what no database has yet", async () => {
   )
   mainText(there.project).insert(0, "Just typed. ")
 
-  const unsent = await accounts.unsentOf(ann)
+  const { projects: unsent, isSilent } = await accounts.unsentOf(ann)
+  expect(isSilent).toBe(false)
   expect(unsent.map((project) => project.id).sort()).toEqual(
     [id, idElsewhere].sort()
   )
@@ -321,7 +325,8 @@ test("downloads what any window and the disk have of a project", async () => {
   mainText(windows[1]!.project).insert(0, "Two. ")
   vi.mocked(BroadcastChannel.prototype.postMessage).mockRestore()
 
-  const { zip } = await accounts.download(ann, await accounts.unsentOf(ann))
+  const { projects } = await accounts.unsentOf(ann)
+  const { zip } = await accounts.download(ann, projects)
   const [text] = Object.entries(unzipSync(zip)).flatMap(([path, bytes]) =>
     path.endsWith(".typ") ? [strFromU8(bytes)] : []
   )
@@ -422,3 +427,106 @@ test("deletes nothing of someone who signs in again meanwhile", async () => {
   expect(await databaseNames()).toContain(copies.name)
   expect(await stateOf(again, next)).toBeDefined()
 })
+
+test("goes on sending a file after errors that pass", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  const ann = newAccount()
+  const { server, files } = connectionOf(ann)
+  const accounts = accountCopies(server)
+  const { copies } = accounts.homeOf(ann)
+  const id = newId()
+  await copies.follow([listed(id)])
+  const { hash } = await addCopy(copies, id, { hasFile: false })
+  const take = server.client.uploadFile
+  let failures = 0
+  server.client.uploadFile = async (...input) => {
+    if (++failures <= 3) throw new ApiError(503, "unavailable", "Later")
+    await take(...input)
+  }
+
+  const later = fakeTime()
+  const sending = accounts.sendUnsent(ann)
+  await vi.waitFor(() => expect(links).toHaveLength(1))
+  const [link] = links
+  link!.onStatus(true)
+  link!.onScope(true)
+  link!.onSynced()
+  link!.onAllStored()
+  await later(40_000)
+  expect(await sending).toBe(true)
+  expect([...files]).toEqual([hash])
+}, 20_000)
+
+test("does not wait for a minute to send what nobody can add", async () => {
+  const ann = newAccount()
+  const { server } = connectionOf(ann)
+  const accounts = accountCopies(server)
+  const { copies } = accounts.homeOf(ann)
+  const id = newId()
+  await copies.follow([listed(id)])
+  await addCopy(copies, id)
+  const { updates, channel } = await editsElsewhere(
+    copies.storage,
+    id,
+    "",
+    " one",
+    " two"
+  )
+  channel.close()
+  await copies.storage.documents.append(id, updates[1]!)
+
+  const later = fakeTime()
+  const done = vi.fn()
+  const sending = accounts.sendUnsent(ann).then(done)
+  await vi.waitFor(() => expect(links).toHaveLength(1))
+  const [link] = links
+  link!.onStatus(true)
+  link!.onScope(true)
+  link!.onSynced()
+  link!.onAllStored()
+  await later(28_000)
+  expect(done).not.toHaveBeenCalled()
+  await later(12_000)
+  await sending
+  expect(done).toHaveBeenCalledExactlyOnceWith(false)
+  vi.useRealTimers()
+
+  // Whoever signs out can take it along, although it is not in the project.
+  const { projects } = await accounts.unsentOf(ann)
+  expect(projects).toMatchObject([{ id }])
+  const { zip } = await accounts.download(ann, projects)
+  expect(strFromU8(unzipSync(zip)["changes-not-added.txt"]!)).toBe(" two")
+}, 20_000)
+
+test("waits only once for a window that sleeps, and says so", async () => {
+  const ann = newAccount()
+  const { server } = connectionOf(ann)
+  const accounts = accountCopies(server)
+  const { copies } = accounts.homeOf(ann)
+  const id = newId()
+  await copies.follow([listed(id)])
+  const { change } = await addCopy(copies, id)
+  expect((await accounts.unsentOf(ann)).isSilent).toBe(false)
+
+  // It has its lock, and does not hear the question.
+  let wake = () => {}
+  await new Promise<void>((held) => {
+    void navigator.locks.request(
+      `unitex-window ${server.origin} sleeping`,
+      () => {
+        held()
+        return new Promise<void>((done) => (wake = done))
+      }
+    )
+  })
+  expect(await accounts.unsentOf(ann)).toEqual({ projects: [], isSilent: true })
+
+  // Something is unsent here as well, so it looks several times.
+  await change((text) => text.insert(0, "Unsent. "))
+  const startedAt = performance.now()
+  const { projects, isSilent } = await accounts.unsentOf(ann)
+  expect(performance.now() - startedAt).toBeLessThan(5500)
+  expect(projects).toMatchObject([{ id }])
+  expect(isSilent).toBe(true)
+  wake()
+}, 20_000)

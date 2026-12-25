@@ -3,6 +3,7 @@ import type { Account } from "@unitex/server-api"
 import { useState, type RefObject } from "react"
 
 import { fileNameOf, saveFile } from "../device-files.ts"
+import type { UnsentWork } from "../server/account-copies.ts"
 import type { CopiedProject } from "../server/copies.ts"
 import type { Site } from "./site.tsx"
 
@@ -10,16 +11,21 @@ interface Unsent {
   site: Site
   account: Account
   projects: CopiedProject[]
+  /** A window did not answer, so nobody knows what is in it. */
+  isSilent?: boolean
   /** What the person wants all the same. */
   goOn: () => Promise<void>
 }
 
 /** What the server does not have yet. What cannot be read cannot be kept. */
-export const listUnsent = ({ copies }: Site, account: Account) =>
-  copies.unsentOf(account).catch((error: unknown): CopiedProject[] => {
+const findUnsent = ({ copies }: Site, account: Account) =>
+  copies.unsentOf(account).catch((error: unknown): UnsentWork => {
     console.warn("The offline copies could not be read:", error)
-    return []
+    return { projects: [], isSilent: false }
   })
+/** Only the projects. It does not say if a window did not answer. */
+export const listUnsent = async (site: Site, account: Account) =>
+  (await findUnsent(site, account)).projects
 
 /** Asks before something deletes edits that no server has. */
 export function useUnsentDialog({
@@ -64,6 +70,7 @@ export function useUnsentDialog({
       <UnsentDialog
         open={unsent.open}
         projects={unsent.about?.projects.map(({ name }) => name) ?? []}
+        isSilent={unsent.about?.isSilent}
         detail={detail}
         confirm={confirm}
         focusAfter={focusAfter}
@@ -113,10 +120,11 @@ export function useSignOut({
       void tryTo(async () => {
         // Without the server, nobody can sign out.
         await site.connection.client.getSession()
-        const projects = await listUnsent(site, account)
+        const { projects, isSilent } = await findUnsent(site, account)
         const goOn = () => site.copies.signOut(account, onSignedOut)
-        if (projects.length > 0) show({ site, account, projects, goOn })
-        else await goOn()
+        if (projects.length > 0 || isSilent) {
+          show({ site, account, projects, isSilent, goOn })
+        } else await goOn()
       }),
     dialog,
   }

@@ -1,7 +1,8 @@
 import { ApiError } from "@unitex/server-api"
-import { beforeEach, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import * as Y from "yjs"
 
+import { textIn } from "../src/server/left-over.ts"
 import { openCopies, type OfflineCopies } from "../src/server/copies.ts"
 import {
   openServerDocument,
@@ -9,7 +10,9 @@ import {
 } from "../src/server/server-document.ts"
 import {
   addCopy,
+  editsElsewhere,
   fakeClient,
+  fakeTime,
   homeWith,
   links,
   type FakeLink,
@@ -17,6 +20,7 @@ import {
   mainText,
   newAccount,
   newId,
+  passedOn,
   stateOf,
   storedText,
 } from "./fake-server.ts"
@@ -28,6 +32,7 @@ vi.mock("../src/server/link.ts", async () => ({
 beforeEach(() => {
   links.length = 0
 })
+afterEach(() => void vi.useRealTimers())
 
 async function newCopy(options?: { hasFile: boolean }) {
   const copies = openCopies(crypto.randomUUID(), newAccount())
@@ -204,5 +209,162 @@ test("what a viewer has here waits until they may edit again", async () => {
   await session.save()
   expect(await storedText(copies, id)).toBe("Repaired. Unsent. Hello")
   expect(await hasUnsent(copies, id)).toBe(true)
+  await session.close()
+})
+
+test("counts a file as unsent also if the server never answers", async () => {
+  const { copies, id, hash } = await newCopy()
+  const { client, files } = fakeClient()
+  files.add(hash)
+  const { session, link } = await open(homeWith(copies, client), id)
+  connect(link)
+  await vi.waitFor(() => expect(client.findMissingFiles).toHaveBeenCalled())
+  client.findMissingFiles = vi.fn(() => new Promise<never>(() => {}))
+  const blob = { hash: await session.storage.blobs.put(added), size: 1 }
+  session.project.addFiles([{ path: "b.png", blob }])
+  link.onAllStored()
+  await vi.waitFor(() => expect(session.sync.getState().hasUnsent).toBe(true))
+  await session.close()
+})
+
+test("still offers a file that was added while the server was asked", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  const { copies, id } = await newCopy()
+  const { client } = fakeClient()
+  client.findMissingFiles = vi.fn(() => new Promise<never>(() => {}))
+  const { session, link } = await open(homeWith(copies, client), id)
+  connect(link)
+  await vi.waitFor(() => expect(client.findMissingFiles).toHaveBeenCalled())
+  const blob = { hash: await session.storage.blobs.put(added), size: 1 }
+  session.project.addFiles([{ path: "b.png", blob }])
+  link.onAllStored()
+  // The question about the first file still runs, so this one is not known.
+  expect(session.sync.getState().hasUnsent).toBe(false)
+  link.onEnd("no-access")
+  await vi.waitFor(() =>
+    expect(session.sync.getState()).toMatchObject({
+      isDeleted: false,
+      hasUnsent: true,
+    })
+  )
+  await session.close()
+})
+
+test.each([false, true])(
+  "what the server sent is not unsent if it comes in another order, mayWrite %s",
+  async (mayWrite) => {
+    const { copies, id, hash } = await newCopy()
+    const { client, files } = fakeClient()
+    files.add(hash)
+    const { session, link } = await open(homeWith(copies, client), id)
+    link.onStatus(true)
+    link.onScope(mayWrite)
+    link.onSynced()
+    link.onAllStored()
+    const seen: boolean[] = []
+    session.sync.subscribe(() => seen.push(session.sync.getState().hasUnsent))
+    const { updates, channel } = await editsElsewhere(
+      copies.storage,
+      id,
+      copies.name,
+      " one",
+      " two"
+    )
+    channel.postMessage(passedOn(updates[1]!, true))
+    await vi.waitFor(async () =>
+      expect((await copies.storage.documents.load(id)).updates).toHaveLength(2)
+    )
+    expect(session.sync.getWaiting()).toBeNull()
+    await session.save()
+    expect(await hasUnsent(copies, id)).toBe(false)
+
+    channel.postMessage(passedOn(updates[0]!, true))
+    await vi.waitFor(() =>
+      expect(mainText(session.project).toString()).toBe("Hello one two")
+    )
+    channel.close()
+    await session.close()
+    expect(seen).not.toContain(true)
+    expect(await hasUnsent(copies, id)).toBe(false)
+  }
+)
+
+test("says that an edit is stuck only once the server has not brought what is missing", async () => {
+  const { copies, id, hash } = await newCopy()
+  const { client, files } = fakeClient()
+  files.add(hash)
+  const { session, link } = await open(homeWith(copies, client), id)
+  const { sync } = session
+  connect(link)
+  link.onStatus(false)
+  const { updates, channel } = await editsElsewhere(
+    copies.storage,
+    id,
+    copies.name,
+    " one",
+    " two"
+  )
+  const later = fakeTime()
+  channel.postMessage(passedOn(updates[1]!))
+  await later(60_000)
+  // The window that has gone may have sent it.
+  expect(sync.getState()).toMatchObject({
+    hasUnsent: true,
+    isSending: true,
+    isStuck: false,
+  })
+  link.onStatus(true)
+  link.onScope(true)
+  link.onSynced()
+  await later(250)
+  expect(sync.getState()).toMatchObject({
+    hasUnsent: true,
+    isSending: false,
+    isStuck: true,
+  })
+  expect(textIn(sync.getWaiting()!)).toBe(" two")
+
+  // What is typed meanwhile is sent, and stays when the other is dropped.
+  mainText(session.project).insert(0, "New. ")
+  expect(sync.getState()).toMatchObject({ isSending: true, isStuck: true })
+  await sync.dropStuck()
+  expect(sync.getState()).toMatchObject({ isSending: true, isStuck: false })
+  link.onAllStored()
+  expect(sync.getState()).toMatchObject({ hasUnsent: false, isSending: false })
+  vi.useRealTimers()
+  channel.close()
+  await session.close()
+  expect(await storedText(copies, id)).toBe("New. Hello")
+  expect(await hasUnsent(copies, id)).toBe(false)
+}, 20_000)
+
+test("a repair of what the server sent is unsent until the server has it", async () => {
+  const { copies, id, hash } = await newCopy()
+  const { client, files } = fakeClient()
+  files.add(hash)
+  const { session, link } = await open(homeWith(copies, client), id)
+  connect(link)
+  const { doc } = session.project
+  const text = mainText(session.project)
+  // As the editor does, in the middle of the change.
+  text.observe((_, { origin }) => {
+    if (origin !== link.provider) return
+    text.insert(text.length, " repaired")
+  })
+  const { updates, channel } = await editsElsewhere(
+    copies.storage,
+    id,
+    copies.name,
+    " theirs"
+  )
+  channel.close()
+  Y.applyUpdate(doc, updates[0]!, link.provider)
+  expect(text.toString()).toBe("Hello theirs repaired")
+  expect(session.sync.getState().hasUnsent).toBe(true)
+  await session.save()
+  expect(await hasUnsent(copies, id)).toBe(true)
+  link.onAllStored()
+  await session.save()
+  expect(await hasUnsent(copies, id)).toBe(false)
   await session.close()
 })

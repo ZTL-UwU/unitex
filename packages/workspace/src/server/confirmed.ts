@@ -84,6 +84,81 @@ export function isConfirmed(doc: Y.Doc, known: Confirmed | null): boolean {
   return true
 }
 
+/** Whether the server has all that is in one Yjs update. */
+export const hasUpdate = (confirmed: Confirmed, update: Uint8Array): boolean =>
+  rangesOf(Y.decodeUpdate(update)).every(([part, client, ...range]) =>
+    covers(confirmed[part].get(client), ...range)
+  )
+
+/** Whether the document has at least the beginning of what is in the update. */
+export const hasPartOf = (doc: Y.Doc, update: Uint8Array): boolean =>
+  rangesOf(Y.decodeUpdate(update)).some(
+    ([, client, start]) => start < Y.getState(doc.store, client)
+  )
+
+/**
+ * An update without the edits that are in another one, or null if none are
+ * left. One that is only partly in there stays.
+ */
+export function without(
+  update: Uint8Array,
+  removed: Uint8Array
+): Uint8Array | null {
+  const all = nothingConfirmed()
+  addUpdate(all, removed)
+  const { structs, ds } = Y.decodeUpdate(update)
+  const isIn = (
+    part: keyof Confirmed,
+    client: number,
+    clock: number,
+    length: number
+  ) => covers(all[part].get(client), clock, clock + length)
+
+  const kept = new Map<number, typeof structs>()
+  let isSame = true
+  for (const struct of structs) {
+    const { client, clock } = struct.id
+    const isGap = struct instanceof Y.Skip
+    const isRemoved = !isGap && isIn("edits", client, clock, struct.length)
+    if (isRemoved) isSame = false
+    const list = kept.get(client) ?? []
+    // Yjs wants a gap only between two edits.
+    if (!isGap && !isRemoved) list.push(struct)
+    else if (list.length > 0) list.push(new Y.Skip(struct.id, struct.length))
+    kept.set(client, list)
+  }
+  for (const [client, list] of kept) {
+    while (list.at(-1) instanceof Y.Skip) list.pop()
+    if (list.length === 0) kept.delete(client)
+  }
+  const deleted = [...ds.clients].flatMap(([client, list]) => {
+    const left = list.filter(
+      ({ clock, len }) => !isIn("deletions", client, clock, len)
+    )
+    if (left.length < list.length) isSame = false
+    return left.length > 0 ? [[client, left] as const] : []
+  })
+  if (isSame) return update
+  if (kept.size === 0 && deleted.length === 0) return null
+
+  // As Yjs writes an update. All of its numbers have this one form.
+  const encoder = new Y.UpdateEncoderV1()
+  const write = (...numbers: number[]) => {
+    for (const number of numbers) encoder.writeLen(number)
+  }
+  write(kept.size)
+  for (const [client, list] of kept) {
+    write(list.length, client, list[0]!.id.clock)
+    for (const struct of list) struct.write(encoder, 0)
+  }
+  write(deleted.length)
+  for (const [client, list] of deleted) {
+    write(client, list.length)
+    for (const { clock, len } of list) write(clock, len)
+  }
+  return encoder.toUint8Array()
+}
+
 /** Where the first range is that ends at `at` or later. */
 function find(ranges: number[], at: number): number {
   let [low, high] = [0, ranges.length / 2]

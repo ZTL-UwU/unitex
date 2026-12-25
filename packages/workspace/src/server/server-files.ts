@@ -11,11 +11,18 @@ import { ApiError, type Client } from "@unitex/server-api"
 import { whenUploadsAllow } from "../project-lock.ts"
 import { createStore, type Store } from "../store.ts"
 
+export interface UploadProblem {
+  hash: ContentHash
+  error: unknown
+  /** The server does not want it. Any other error may have passed soon. */
+  isFinal: boolean
+}
+
 export interface FilesState {
   /** Files that the server does not have yet, and that are here, so far. */
   unsent: readonly ContentHash[]
   /** Why the server did not take one of them. It is tried again. */
-  uploadProblems: readonly { hash: ContentHash; error: unknown }[]
+  uploadProblems: readonly UploadProblem[]
   /** Counts what arrived, so that whoever shows a file looks again. */
   arrived: number
 }
@@ -206,7 +213,9 @@ export function createServerFiles(options: {
       const failure = failures.get(hash)
       // One lost connection is nothing to tell anyone.
       const isWorth = failure && (isFinal(failure.error) || failure.count > 1)
-      return isWorth ? { hash, error: failure.error } : []
+      if (!isWorth) return []
+      const { error } = failure
+      return { hash, error, isFinal: isFinal(error) }
     })
     const isSame =
       shown.length === unsent.length &&

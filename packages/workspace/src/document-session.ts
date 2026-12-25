@@ -9,6 +9,14 @@ import * as Y from "yjs"
 
 import type { BrowserStorage } from "./indexeddb.ts"
 import { holdOpen } from "./project-lock.ts"
+import {
+  addUpdate,
+  hasPartOf,
+  hasUpdate,
+  nothingConfirmed,
+  without,
+} from "./server/confirmed.ts"
+import { takePending } from "./server/left-over.ts"
 
 /**
  * Why edits are not stored. `full`: there is no space left. `too-large`: they
@@ -47,6 +55,10 @@ const TOUCH_INTERVAL = 60_000
 /** Before looking for what is missing, which mostly is on its way. */
 const FIRST_SEARCH_MS = 500
 const MAX_SEARCH_MS = 60_000
+/** After as many in vain, which take half a minute, nobody has it. */
+const MANY_SEARCHES = 5
+/** Another window can change the stored document in between. */
+const MANY_DROPS = 5
 
 type Message =
   | {
@@ -60,14 +72,23 @@ type Message =
   /** The stored document is being deleted, with edits that nobody may keep. */
   | { type: "deleting" }
   | { type: "deleted" }
+  /** The person gave up on these edits, which nobody could add. */
+  | { type: "dropped"; update: Uint8Array }
 
 /** A document that is stored here while it is open, whatever is in it. */
 export interface KeptDocument extends Omit<DocumentSession, "project"> {
   readonly doc: Y.Doc
   /** Stores what the document has now, and gives it to the other windows. */
   share(): void
-  /** Edits are here that build on something that is not. Nobody sees them. */
-  isWaiting(): boolean
+  /** Edits that build on something that is not here. Nobody sees them. */
+  getWaiting(): Uint8Array | null
+  /** Neither the other windows nor the storage have what those build on. */
+  isStuck(): boolean
+  /**
+   * Deletes the edits that are stuck, for all windows. Says whether they are
+   * gone. If not, all is as before.
+   */
+  dropStuck(): Promise<boolean>
   /** Runs `work`, which deletes the stored document. No window stores then. */
   deleteStored(work: () => Promise<void>): Promise<void>
 }
@@ -85,9 +106,12 @@ export interface KeepOptions {
   isReadOnly(): boolean
   /** Something was edited here, or in another window, that may be unsent. */
   onEdit(update: Uint8Array): void
-  /** `isWaiting` changed. */
+  /** `getWaiting` or `isStuck` changed. */
   onWaiting(): void
-  /** This came from the server, here or in another window. */
+  /**
+   * This came from the server, here or in another window. It can still wait for
+   * something else here.
+   */
   onServerEdit(update: Uint8Array): void
   /** The stored document was deleted, here or in another window. */
   onDeleted(): void
@@ -173,6 +197,11 @@ export async function keepDocument(
   let waiting: Uint8Array | null = null
   let searchTimer: ReturnType<typeof setTimeout> | undefined
   let searchDelay = FIRST_SEARCH_MS
+  /** What all of the last searches were for, and how many those are. */
+  let sought: Uint8Array | null = null
+  let searches = 0
+  /** The last one read the storage. Otherwise, what is missing can be there. */
+  let hasLooked = false
 
   const send = (message: Message) => channel.postMessage(message)
   const hello = (isAnswer = false) =>
@@ -182,6 +211,8 @@ export async function keepDocument(
   channel.onmessage = ({ data }: MessageEvent<Message>) => {
     if (data.type === "update") {
       if (isForgotten) return
+      // First, so that what has to wait here never counts as unsent.
+      if (data.isFromServer) copy?.onServerEdit(data.update)
       const rest = add(
         data.update,
         data.isFromServer && copy ? copy.server : channel
@@ -193,6 +224,8 @@ export async function keepDocument(
     }
     if (data.type === "deleting") return forget()
     if (data.type === "deleted") return copy?.onDeleted()
+    if (data.type === "dropped") return void drop(data.update)
+    if (data.type !== "hello") return
     // It has repairs that are not for others, and nothing else of its own.
     if (isForgotten || copy?.isReadOnly()) return
     send({
@@ -216,22 +249,26 @@ export async function keepDocument(
 
   /** Takes out of Yjs what it could not add yet. */
   function holdBack(): Uint8Array | null {
-    const { pendingStructs, pendingDs } = doc.store
-    doc.store.pendingStructs = null
-    doc.store.pendingDs = null
-    const rest = [pendingStructs?.update, pendingDs]
-      .filter((update) => !!update)
-      .map((update) => Y.convertUpdateFormatV2ToV1(update!))
-    if (rest.length === 0) return null
-    setWaiting(Y.mergeUpdates(waiting ? [waiting, ...rest] : rest))
+    const rest = takePending(doc)
+    if (!rest) return null
+    setWaiting(waiting ? Y.mergeUpdates([waiting, rest]) : rest)
     searchTimer ??= setTimeout(() => void search(), searchDelay)
-    return Y.mergeUpdates(rest)
+    return rest
   }
 
   function setWaiting(next: Uint8Array | null) {
     const isNew = !next !== !waiting
     waiting = next
+    if (!waiting) stopSearching()
     if (isNew) copy?.onWaiting()
+  }
+
+  /** So that the next edit that waits is looked for at once. */
+  function stopSearching() {
+    clearTimeout(searchTimer)
+    searchTimer = undefined
+    searchDelay = FIRST_SEARCH_MS
+    sought = null
   }
 
   /** Always as edits of a window, so they count as unsent. */
@@ -241,7 +278,9 @@ export async function keepDocument(
     waiting = null
     add(update, channel)
     // Now that it is clear whether anything still waits.
-    if (!waiting) copy?.onWaiting()
+    if (waiting) return
+    stopSearching()
+    copy?.onWaiting()
   }
   // Not at once, because the editor may be in the middle of a change.
   const onChanged = () => waiting && queueMicrotask(addWaiting)
@@ -249,7 +288,17 @@ export async function keepDocument(
   /** The other window has what is missing, or it has stored it and is gone. */
   async function search() {
     searchTimer = undefined
-    if (!waiting) return void (searchDelay = FIRST_SEARCH_MS)
+    if (!waiting) return
+    // Only now, because the windows had to have time for an answer.
+    if (hasLooked) searches++
+    hasLooked = false
+    // What came since may only be late, so that is a new search.
+    if (!sought || !isAllOf(sought, waiting)) {
+      sought = waiting
+      searches = 0
+      searchDelay = FIRST_SEARCH_MS
+    }
+    if (isStuck()) copy?.onWaiting()
     hello()
     searchDelay = Math.min(2 * searchDelay, MAX_SEARCH_MS)
     searchTimer = setTimeout(() => void search(), searchDelay)
@@ -257,7 +306,62 @@ export async function keepDocument(
       const { updates } = await documents.load(id)
       if (!waiting || isForgotten || isStopped) return
       if (updates.length > 0) add(Y.mergeUpdates(updates), channel)
+      hasLooked = true
     })
+  }
+
+  const isStuck = () =>
+    searches >= MANY_SEARCHES &&
+    sought !== null &&
+    waiting !== null &&
+    isAllOf(sought, waiting)
+
+  /** Deletes edits that wait, and nothing else. Says whether they are gone. */
+  async function drop(dropped: Uint8Array): Promise<boolean> {
+    // What is just being stored can have them.
+    while (saving) await saving
+    // They are no longer stuck, so they stay.
+    if (isForgotten || isStopped || hasPartOf(doc, dropped)) return false
+    const before = unsaved
+    unsaved = unsaved.flatMap((update) => without(update, dropped) ?? [])
+    const wasUnsaved =
+      unsaved.length < before.length ||
+      unsaved.some((update, i) => update !== before[i])
+    const isGone = await dropStored(dropped).catch((error: unknown) => {
+      console.warn("Edits could not be deleted:", error)
+      return false
+    })
+    if (isForgotten || isStopped) return false
+    if (!isGone || hasPartOf(doc, dropped)) {
+      if (wasUnsaved || isGone) {
+        unsaved.push(dropped)
+        saveSoon()
+      }
+      return false
+    }
+    if (waiting) setWaiting(without(waiting, dropped))
+    return true
+  }
+
+  async function dropStored(dropped: Uint8Array): Promise<boolean> {
+    // Looks again each time, because `compact` does not say if it did nothing.
+    for (let i = 0; i < MANY_DROPS; i++) {
+      const { updates, cursor } = await documents.load(id)
+      const stored = new Y.Doc()
+      for (const update of updates) Y.applyUpdate(stored, update)
+      const pending = takePending(stored)
+      const state = Y.encodeStateAsUpdate(stored)
+      const isAdded = hasPartOf(stored, dropped)
+      stored.destroy()
+      // Another window had what was missing.
+      if (isAdded) return false
+      const rest = pending && without(pending, dropped)
+      if (rest === pending) return true
+      if (isForgotten) return false
+      const next = rest ? Y.mergeUpdates([state, rest]) : state
+      await documents.compact(id, cursor, next)
+    }
+    return false
   }
 
   function setSaveProblem(problem: SaveProblem | null) {
@@ -326,6 +430,9 @@ export async function keepDocument(
     const isFromServer = copy !== undefined && origin === copy.server
     // The editor can repair it at once, and that is an edit of this window.
     const isRelayed = isRelaying && (isFromServer || origin === channel)
+    // Yjs puts half of such a repair into this update as well: what it adds,
+    // and not what it deletes. All of it comes in the next one.
+    if (isFromServer || isRelayed) update = withoutClient(update, doc)
     if (!isFromServer && !isRelayed && copy?.isReadOnly()) return
     if (!isRelayed) send({ type: "update", update, isFromServer })
     if (isFromServer) copy.onServerEdit(update)
@@ -426,7 +533,15 @@ export async function keepDocument(
       send({ type: "update", update, isFromServer: false })
       saveSoon()
     },
-    isWaiting: () => waiting !== null,
+    getWaiting: () => waiting,
+    isStuck,
+    async dropStuck() {
+      const dropped = waiting
+      if (!dropped || !isStuck() || !(await drop(dropped))) return false
+      // Each deletes it again, because it may just have stored it.
+      send({ type: "dropped", update: dropped })
+      return true
+    },
     async deleteStored(work) {
       forget()
       send({ type: "deleting" })
@@ -446,6 +561,20 @@ function saveProblemOf(error: unknown): SaveProblem {
   const problem = storageProblemOf(error)
   if (problem === "limit") return "too-large"
   return problem === "full" ? "full" : "failed"
+}
+
+/** Without what this window has added itself. */
+function withoutClient(update: Uint8Array, { store, clientID }: Y.Doc) {
+  const own = Y.getState(store, clientID)
+  if (own === 0) return update
+  return Y.diffUpdate(update, Y.encodeStateVector(new Map([[clientID, own]])))
+}
+
+/** Whether `update` has nothing that is not in `all`. */
+function isAllOf(all: Uint8Array, update: Uint8Array): boolean {
+  const known = nothingConfirmed()
+  addUpdate(known, all)
+  return hasUpdate(known, update)
 }
 
 /** For work that the next attempt makes up for. */

@@ -23,6 +23,7 @@ import * as Y from "yjs"
 
 import { guessMain } from "./guess-main.ts"
 import { whileClosed } from "./project-lock.ts"
+import { withLeftOver } from "./server/left-over.ts"
 import { newProject, type Language } from "./templates.ts"
 import { packZip, unpackZip } from "./zip.ts"
 
@@ -178,10 +179,12 @@ export async function* readFiles(
 /** The files as a zip. What could not be read is in `problems`. */
 export async function exportProject(
   project: Project,
-  storage: ProjectStorage
+  storage: ProjectStorage,
+  /** Edits that could not be added to it. */
+  leftOver: Uint8Array | null = null
 ): Promise<{ zip: Bytes; problems: BlobProblem[] }> {
   const { files, problems } = await exportFiles(project, storage.blobs)
-  return { zip: await packZip(files), problems }
+  return { zip: await packZip(withLeftOver(files, leftOver)), problems }
 }
 
 /** The same for a project that is not open. Null if it cannot be. */

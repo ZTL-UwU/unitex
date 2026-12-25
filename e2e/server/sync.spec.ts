@@ -22,6 +22,12 @@ async function downloadedText(page: Page, click: () => Promise<void>) {
 const textOf = async ({ text }: Person) =>
   (await text.textContent())!.replaceAll("\u00a0", " ")
 
+/**
+ * A Yjs update that inserts "Written too late." after text of an edit that
+ * nobody has.
+ */
+const lateEdit = "AQEHBYQHBBFXcml0dGVuIHRvbyBsYXRlLgA="
+
 /** One black pixel. */
 const picture = {
   name: "dot.png",
@@ -155,6 +161,104 @@ test("signing out deletes the copies, and warns before it loses any", async ({
   const left = await page.evaluate(() => JSON.stringify(localStorage))
   expect(left).not.toContain(id)
   expect(left).not.toContain("ann@example")
+})
+
+test("signing out says so if another window does not answer", async ({
+  ann,
+}) => {
+  const { page } = ann
+  const id = await ann.create("Asleep")
+  const other = await page.context().newPage()
+  // As if the browser had put it to sleep: it holds its lock and hears nothing.
+  await other.addInitScript(() => {
+    const property = Object.getOwnPropertyDescriptor(
+      BroadcastChannel.prototype,
+      "onmessage"
+    )!
+    Object.defineProperty(BroadcastChannel.prototype, "onmessage", {
+      ...property,
+      set(this: BroadcastChannel, listener: unknown) {
+        if (this.name.startsWith("unitex-unsent")) return
+        property.set!.call(this, listener)
+      },
+    })
+  })
+  await other.goto(`/server/projects/${id}`)
+  await expect(lines(other)).toContainText("The beginning.")
+
+  const signOut = async () => {
+    await button(page, /account of/).click()
+    await page.getByRole("menuitem", { name: "Sign out" }).click()
+  }
+  await signOut()
+  const question = page.getByRole("alertdialog")
+  await expect(question).toContainText("Another window did not answer")
+  await question.getByRole("button", { name: "Cancel" }).click()
+  await other.close()
+  await signOut()
+  await expect(button(page, "Sign in")).toBeVisible()
+})
+
+test("says that a change can never be added, and lets go of it", async ({
+  ann,
+}) => {
+  const { page } = ann
+  const id = await ann.create("Gap")
+  await expect(button(page, "Sending changes")).toHaveCount(0)
+  // The last edit of a window that is gone, without the one before it.
+  await page.evaluate(
+    async ({ id, edit }) => {
+      const databases = await indexedDB.databases()
+      const name = databases.find(({ name }) =>
+        name?.startsWith("unitex-server ")
+      )!.name!
+      const update = Uint8Array.from(atob(edit), (c) => c.charCodeAt(0))
+      const channel = new BroadcastChannel(`unitex-project-${name}-${id}`)
+      channel.postMessage({ type: "update", update, isFromServer: false })
+      channel.close()
+    },
+    { id, edit: lateEdit }
+  )
+  await expect(button(page, "Sending changes")).toBeVisible()
+  const notice = page.getByText("Some of your changes cannot be added")
+  // It first looks for what is missing, for half a minute.
+  await expect(notice).toBeVisible({ timeout: 45_000 })
+  await expect(button(page, "Sending changes")).toHaveCount(0)
+  const { name, content } = await download(page, () =>
+    button(page, "Download the text").click()
+  )
+  expect(name).toBe("Gap, changes not added.txt")
+  expect(content.toString()).toBe("Written too late.")
+
+  const discard = async () => {
+    await button(page, "Discard these changes").click()
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Discard these changes" })
+      .click()
+    await expect(page.getByRole("alertdialog")).toHaveCount(0)
+  }
+  // The browser refuses to write, so it is still there.
+  await page.evaluate(() => {
+    const { put } = IDBObjectStore.prototype
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException("No", "UnknownError")
+    }
+    Object.assign(window, {
+      allowWriting: () => (IDBObjectStore.prototype.put = put),
+    })
+  })
+  await discard()
+  await expect(page.getByText("could not be deleted")).toBeVisible()
+  await expect(notice).toBeVisible()
+  await page.evaluate("void allowWriting()")
+  await discard()
+  await expect(notice).toHaveCount(0)
+  await expect(ann.text).toContainText("The beginning.")
+  // It is not on the disk either.
+  await page.goto("/")
+  await expect(row(page, "Gap")).toBeVisible()
+  await expect(row(page, "Gap")).not.toContainText("not sent")
 })
 
 test("what someone may do changes while they are there", async ({

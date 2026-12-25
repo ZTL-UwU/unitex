@@ -29,6 +29,7 @@ import {
   type CopiedProject,
   type OfflineCopies,
 } from "./copies.ts"
+import { takePending, withLeftOver } from "./left-over.ts"
 import {
   openServerDocument,
   type ServerDocument,
@@ -63,10 +64,10 @@ export interface AccountCopies {
    */
   sendUnsent(account: Known): Promise<boolean>
   /**
-   * The projects that would lose something if this account signed out now.
-   * Waits a moment for what is on its way.
+   * What would be lost if this account signed out now. Waits a moment for what
+   * is on its way.
    */
-  unsentOf(account: Known): Promise<CopiedProject[]>
+  unsentOf(account: Known): Promise<UnsentWork>
   /** All files of these projects as they are here, in one zip. */
   download(
     account: Known,
@@ -81,6 +82,12 @@ export interface AccountCopies {
   isWaiting(): Promise<boolean>
   /** Lets go of the databases, for `forgetServer`. */
   close(): Promise<void>
+}
+
+export interface UnsentWork {
+  projects: CopiedProject[]
+  /** A window did not answer, so there may be more in it. */
+  isSilent: boolean
 }
 
 /** How long signing out waits for the server to confirm the last edits. */
@@ -120,16 +127,20 @@ const nextChange = (sync: ServerSync) =>
     const stops = [sync.subscribe(finish), sync.files.subscribe(finish)]
   })
 
-/** Stays until the server has everything, or does not want the rest. */
+/** Stays until the server has everything, or can never get the rest. */
 async function untilSent(session: ServerDocument, isOver: () => boolean) {
   const { sync } = session
   const until = Date.now() + SEND_MS
   while (Date.now() < until && !isOver()) {
     const changed = nextChange(sync)
-    const { isReadOnly, end, isSending } = sync.getState()
+    const { isReadOnly, end, isSending, isStuck } = sync.getState()
     if (isReadOnly || end || !(await sync.checkUnsent())) return
-    // Only what was refused is left.
-    if (sync.files.getState().uploadProblems.length > 0 && !isSending) return
+    // Only what was refused is left, or what nobody can add. An error that
+    // passes is no reason to stop.
+    const { uploadProblems } = sync.files.getState()
+    const isRefused = uploadProblems.every(({ isFinal }) => isFinal)
+    const isLeft = uploadProblems.length > 0 || isStuck
+    if (isLeft && isRefused && !isSending) return
     await changed
   }
 }
@@ -287,7 +298,10 @@ export function accountCopies(
         if (!(await sync.checkUnsent())) return []
         const { name, role, end } = sync.getState()
         const isLost = end === "no-access" || end === "project-deleted"
-        const unstored = isStored ? null : Y.encodeStateAsUpdate(project.doc)
+        const waiting = sync.getWaiting()
+        const state = Y.encodeStateAsUpdate(project.doc)
+        const all = waiting ? Y.mergeUpdates([state, waiting]) : state
+        const unstored = isStored ? null : all
         return [{ id, name, role, isLost, unstored }]
       })
     )
@@ -315,8 +329,15 @@ export function accountCopies(
     .request(windowLock + thisWindow, () => new Promise(() => {}))
     .catch(console.warn)
 
-  /** Asks all windows. Then the database has everything that it can have. */
-  async function askWindows(account: string): Promise<OpenUnsent[]> {
+  /**
+   * Asks all windows. Then the database has everything that it can have. Those
+   * in `silent` did not answer before, so nothing waits for them once more.
+   * Afterwards it has those that did not answer now.
+   */
+  async function askWindows(
+    account: string,
+    silent: Set<string>
+  ): Promise<OpenUnsent[]> {
     const { held = [] } = await navigator.locks.query()
     const missing = new Set(
       held.flatMap(({ name = "" }) =>
@@ -327,17 +348,22 @@ export function accountCopies(
     const question = crypto.randomUUID()
     const found: OpenUnsent[] = []
     const answered = new Promise<void>((done) => {
-      if (missing.size === 0) return done()
+      const look = () => {
+        if ([...missing].every((window) => silent.has(window))) done()
+      }
       questions.set(question, (window, unsent) => {
         found.push(...unsent)
         missing.delete(window)
-        if (missing.size === 0) done()
+        look()
       })
+      look()
     })
     post({ type: "ask", question, account })
     const here = await unsentHere(account)
     await Promise.race([answered, wait(ANSWER_MS)])
     questions.delete(question)
+    silent.clear()
+    for (const window of missing) silent.add(window)
     return [...here, ...found]
   }
   /** From the last question, for the download. One for each window. */
@@ -363,8 +389,8 @@ export function accountCopies(
     return rest.ok ? rest.project : null
   }
 
-  async function listAllUnsent(home: ServerHome) {
-    const open = await askWindows(home.copies.account.id)
+  async function listAllUnsent(home: ServerHome, silent: Set<string>) {
+    const open = await askWindows(home.copies.account.id, silent)
     const unsent = await listUnsent(home.copies).catch(
       (error: unknown): CopiedProject[] => {
         console.warn("The offline copies could not be read:", error)
@@ -416,10 +442,13 @@ export function accountCopies(
       const home = homeOf(account)
       void sendUnsent(account).catch(console.warn)
       const end = Date.now() + LAST_EDITS_MS
+      const silent = new Set<string>()
       for (;;) {
-        const unsent = await listAllUnsent(home)
+        const projects = await listAllUnsent(home, silent)
         const canWait = server.getState().status === "ready" && Date.now() < end
-        if (!unsent.some(canSend) || !canWait) return unsent
+        if (!projects.some(canSend) || !canWait) {
+          return { projects, isSilent: silent.size > 0 }
+        }
         await wait(AGAIN_MS)
       }
     },
@@ -434,10 +463,11 @@ export function accountCopies(
           missing.push(name)
           continue
         }
-        const { files: own, problems } = await exportFiles(
+        const { files: known, problems } = await exportFiles(
           opened,
           storage.blobs
         )
+        const own = withLeftOver(known, takePending(opened.doc))
         opened.doc.destroy()
         let folder = projects.length > 1 ? `${fileNameOf(name)}/` : ""
         for (let i = 2; names.has(folder.toLowerCase()); i++) {

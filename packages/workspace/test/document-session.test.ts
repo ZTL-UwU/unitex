@@ -1,20 +1,31 @@
 import {
   createProject,
+  openProject,
   openStoredProject,
   type Project,
   type ProjectId,
   type ProjectStorage,
 } from "@unitex/project-model"
 import { MemoryDocumentStore } from "@unitex/project-model/memory"
-import { expect, test, vi } from "vitest"
+import { afterEach, expect, test, vi } from "vitest"
 import * as Y from "yjs"
 
 import {
   keepDocument,
   openDocument,
   type DocumentSession,
+  type KeepOptions,
 } from "../src/document-session.ts"
-import { openIndexedDbStorage } from "../src/indexeddb.ts"
+import { openIndexedDbStorage, type BrowserStorage } from "../src/indexeddb.ts"
+import {
+  addUpdate,
+  hasUpdate,
+  nothingConfirmed,
+} from "../src/server/confirmed.ts"
+import { takePending, textIn } from "../src/server/left-over.ts"
+import { editsElsewhere, fakeTime, passedOn } from "./fake-server.ts"
+
+afterEach(() => void vi.useRealTimers())
 
 const newStorage = () => openIndexedDbStorage(`session-${crypto.randomUUID()}`)
 
@@ -199,6 +210,26 @@ test("does not wait for a slow save when the window closes", async () => {
   )
 })
 
+/** A window of a copy of a project on a server. */
+async function openCopy(
+  storage: BrowserStorage,
+  id: ProjectId,
+  options: Partial<KeepOptions> = {}
+) {
+  const kept = await keepDocument(storage, id, {
+    scope: "ann",
+    server: {},
+    isReadOnly: () => false,
+    onEdit: () => {},
+    onServerEdit: () => {},
+    onWaiting: () => {},
+    onDeleted: () => {},
+    isSafe: () => true,
+    ...options,
+  })
+  return kept.ok ? kept.kept : expect.fail(kept.problem.type)
+}
+
 test("a copy keeps no repairs of people who can only read, and tells no other account", async () => {
   const storage = newStorage()
   const id = await store(storage)
@@ -240,4 +271,325 @@ test("a copy keeps no repairs of people who can only read, and tells no other ac
     Y.applyUpdate(stored, update)
   }
   expect(keysOf(stored)).toEqual(["from-server", "typed"])
+})
+
+test("asks the other windows for what an edit builds on", async () => {
+  const storage = newStorage()
+  const id = await store(storage)
+  const { updates, channel } = await editsElsewhere(
+    storage,
+    id,
+    "",
+    " one",
+    " two"
+  )
+  const asked = vi.fn()
+  channel.onmessage = ({ data }: MessageEvent<{ type: string }>) => {
+    if (data.type === "hello") asked()
+  }
+  const session = await open(storage, id)
+  await vi.waitFor(() => expect(asked).toHaveBeenCalledOnce())
+  // The first got lost on the way, and that window has not stored it either.
+  asked.mockImplementation(() => channel.postMessage(passedOn(updates[0]!)))
+  channel.postMessage(passedOn(updates[1]!))
+  await vi.waitFor(() => expect(textOf(session)).toBe("Hello one two"), {
+    timeout: 3000,
+  })
+  channel.close()
+  await session.close()
+  expect(await storedText(storage, id)).toBe("Hello one two")
+})
+
+test("looks in the storage for what an edit builds on", async () => {
+  const storage = newStorage()
+  const id = await store(storage)
+  const { updates, channel } = await editsElsewhere(
+    storage,
+    id,
+    "",
+    " one",
+    " two"
+  )
+  const session = await open(storage, id)
+  await storage.documents.append(id, updates[0]!)
+  channel.postMessage(passedOn(updates[1]!))
+  await vi.waitFor(() => expect(textOf(session)).toBe("Hello one two"), {
+    timeout: 3000,
+  })
+  channel.close()
+  await session.close()
+})
+
+test("tells an edit that is late from one that nobody can add", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  const storage = newStorage()
+  const id = await store(storage)
+  const { updates, channel } = await editsElsewhere(
+    storage,
+    id,
+    "ann",
+    " one",
+    " two",
+    " three",
+    " four"
+  )
+  const [one, two, , four] = updates.map((update) => passedOn(update))
+  const [a, b] = [await openCopy(storage, id), await openCopy(storage, id)]
+  const later = fakeTime()
+  channel.postMessage(two)
+  await later(28_000)
+  expect(a.getWaiting()).not.toBeNull()
+  expect(a.isStuck()).toBe(false)
+  channel.postMessage(one)
+  await later(500)
+  expect(a.getWaiting()).toBeNull()
+
+  // While the storage cannot be read, what is missing may be there.
+  const load = vi.spyOn(storage.documents, "load")
+  load.mockRejectedValue(new Error("No"))
+  channel.postMessage(four)
+  await later(90_000)
+  expect(a.isStuck()).toBe(false)
+  load.mockRestore()
+  await later(380_000)
+  expect(a.isStuck()).toBe(true)
+  expect(b.isStuck()).toBe(true)
+
+  // Only the person drops it, and then it is gone everywhere.
+  expect(await a.dropStuck()).toBe(true)
+  await later(500)
+  expect(a.getWaiting()).toBeNull()
+  expect(b.getWaiting()).toBeNull()
+  vi.useRealTimers()
+  channel.close()
+  await a.close()
+  await b.close()
+  const stored = new Y.Doc()
+  for (const update of (await storage.documents.load(id)).updates) {
+    Y.applyUpdate(stored, update)
+  }
+  expect(stored.store.pendingStructs).toBeNull()
+  expect(await storedText(storage, id)).toBe("Hello one two")
+}, 30_000)
+
+test("looks for the next late edit at once, however long the last one took", async () => {
+  const storage = newStorage()
+  const id = await store(storage)
+  const { updates, channel } = await editsElsewhere(
+    storage,
+    id,
+    "ann",
+    " one",
+    " two",
+    " three",
+    " four"
+  )
+  const [one, two, , four] = updates.map((update) => passedOn(update))
+  const kept = await openCopy(storage, id)
+  const later = fakeTime()
+  channel.postMessage(two)
+  await later(20_000)
+  channel.postMessage(one)
+  await later(250)
+  expect(kept.getWaiting()).toBeNull()
+
+  await storage.documents.append(id, updates[2]!)
+  channel.postMessage(four)
+  await later(250)
+  expect(kept.getWaiting()).not.toBeNull()
+  await later(1000)
+  expect(kept.getWaiting()).toBeNull()
+  vi.useRealTimers()
+  channel.close()
+  await kept.close()
+})
+
+test("answers no messages that it does not know", async () => {
+  const storage = newStorage()
+  const id = await store(storage)
+  const kept = await openCopy(storage, id)
+  const channel = new BroadcastChannel(`unitex-project-ann-${id}`)
+  const heard: string[] = []
+  channel.onmessage = ({ data }: MessageEvent<{ type: string }>) =>
+    heard.push(data.type)
+  const vector = Y.encodeStateVector(new Y.Doc())
+  channel.postMessage({ type: "of a later version", vector })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(heard).not.toContain("update")
+  channel.postMessage({ type: "hello", vector, isAnswer: true })
+  await vi.waitFor(() => expect(heard).toContain("update"))
+  channel.close()
+  await kept.close()
+})
+
+/** Two windows with an edit that is stuck, each with its own storage. */
+async function openWithStuck() {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  const name = `session-${crypto.randomUUID()}`
+  const [storage, other] = [
+    openIndexedDbStorage(name),
+    openIndexedDbStorage(name),
+  ]
+  const id = await store(storage)
+  const { updates, channel } = await editsElsewhere(
+    storage,
+    id,
+    "ann",
+    " one",
+    " two"
+  )
+  const [a, b] = [await openCopy(storage, id), await openCopy(other, id)]
+  const later = fakeTime()
+  return {
+    storage,
+    other,
+    id,
+    a,
+    b,
+    later,
+    /** What the stuck edit builds on. */
+    base: updates[0]!,
+    async getStuck() {
+      channel.postMessage(passedOn(updates[1]!))
+      channel.close()
+      await later(40_000)
+      expect(a.isStuck()).toBe(true)
+      expect(b.getWaiting()).not.toBeNull()
+    },
+    async close() {
+      vi.useRealTimers()
+      await a.close()
+      await b.close()
+    },
+    /** What the database has and cannot be added. */
+    async storedWaiting() {
+      const doc = new Y.Doc()
+      for (const update of (await storage.documents.load(id)).updates) {
+        Y.applyUpdate(doc, update)
+      }
+      return takePending(doc)
+    },
+  }
+}
+
+test.each(["refuses it at first", "is slow"])(
+  "a discarded edit does not come back from a window whose storage %s",
+  async (how) => {
+    const { other, b, a, later, ...all } = await openWithStuck()
+    const append = other.documents.append.bind(other.documents)
+    let goOn = () => {}
+    vi.spyOn(other.documents, "append").mockImplementation(async (...input) => {
+      if (how !== "is slow") throw new Error("No")
+      await new Promise<void>((resolve) => (goOn = resolve))
+      await append(...input)
+    })
+    await all.getStuck()
+    expect(await a.dropStuck()).toBe(true)
+    await later(500)
+    if (how === "is slow") goOn()
+    else vi.mocked(other.documents.append).mockRestore()
+    await later(5000)
+    expect(b.getWaiting()).toBeNull()
+    expect(await all.storedWaiting()).toBeNull()
+    await all.close()
+    expect(await all.storedWaiting()).toBeNull()
+  },
+  20_000
+)
+
+test("discards only the stuck edit if the database has another late one", async () => {
+  const { storage, id, a, ...all } = await openWithStuck()
+  await all.getStuck()
+  const late = await editsElsewhere(storage, id, "ann", " x", " late")
+  late.channel.close()
+  await storage.documents.append(id, late.updates[1]!)
+  expect(await a.dropStuck()).toBe(true)
+  await all.later(500)
+  await all.close()
+  expect(textIn((await all.storedWaiting())!)).toBe(" late")
+  await storage.documents.append(id, late.updates[0]!)
+  expect(await storedText(storage, id)).toBe("Hello x late")
+})
+
+test("discards an edit also if the stored document changes meanwhile", async () => {
+  const { storage, a, ...all } = await openWithStuck()
+  await all.getStuck()
+  // As when another window has just made one update of all.
+  const compact = vi.spyOn(storage.documents, "compact")
+  compact.mockResolvedValueOnce().mockResolvedValueOnce()
+  expect(await a.dropStuck()).toBe(true)
+  expect(compact).toHaveBeenCalledTimes(3)
+  expect(await all.storedWaiting()).toBeNull()
+  await all.close()
+})
+
+test("says if an edit could not be discarded, and keeps it everywhere", async () => {
+  const { storage, a, b, ...all } = await openWithStuck()
+  await all.getStuck()
+  const compact = vi.spyOn(storage.documents, "compact")
+  compact.mockRejectedValue(new Error("No"))
+  expect(await a.dropStuck()).toBe(false)
+  await all.later(500)
+  expect(a.isStuck()).toBe(true)
+  expect(b.getWaiting()).not.toBeNull()
+  expect(await all.storedWaiting()).not.toBeNull()
+  compact.mockRestore()
+  expect(await a.dropStuck()).toBe(true)
+  await all.later(500)
+  expect(b.getWaiting()).toBeNull()
+  await all.close()
+})
+
+test("keeps a stuck edit whose base turns up in the database after all", async () => {
+  const { storage, id, a, ...all } = await openWithStuck()
+  await all.getStuck()
+  // From the window that seemed to be gone.
+  await storage.documents.append(id, all.base)
+  expect(await a.dropStuck()).toBe(false)
+  await all.close()
+  expect(await storedText(storage, id)).toBe("Hello one two")
+})
+
+test("a repair of someone who only reads stays in their window as a whole", async () => {
+  const storage = newStorage()
+  const id = await store(storage)
+  const server = {}
+  const confirmed = nothingConfirmed()
+  const reader = await openCopy(storage, id, {
+    server,
+    isReadOnly: () => true,
+    onServerEdit: (update) => addUpdate(confirmed, update),
+  })
+  const other = await openCopy(storage, id, { isReadOnly: () => true })
+  const textOfDoc = (doc: Y.Doc) => {
+    const opened = openProject(doc)
+    return opened.ok ? mainText(opened.project) : expect.fail("Damaged")
+  }
+  const text = textOfDoc(reader.doc)
+  // As the editor does with line ends, in the middle of the change.
+  text.observe((_, { origin }) => {
+    if (origin !== server) return
+    reader.doc.transact(() => {
+      text.delete(5, 2)
+      text.insert(5, "\n")
+    })
+  })
+  const { updates, channel } = await editsElsewhere(
+    storage,
+    id,
+    "ann",
+    "\r\rEnd"
+  )
+  channel.close()
+  Y.applyUpdate(reader.doc, updates[0]!, server)
+  expect(text.toString()).toBe("Hello\nEnd")
+  await vi.waitFor(() =>
+    expect(textOfDoc(other.doc).toString()).toBe("Hello\r\rEnd")
+  )
+  await reader.save()
+  expect(await storedText(storage, id)).toBe("Hello\r\rEnd")
+  expect(hasUpdate(confirmed, updates[0]!)).toBe(true)
+  expect(confirmed.edits.has(reader.doc.clientID)).toBe(false)
+  await reader.close()
+  await other.close()
 })
