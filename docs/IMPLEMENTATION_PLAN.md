@@ -282,6 +282,10 @@ The planned result is exact pdfLaTeX, XeLaTeX and LuaLaTeX builds for web users.
 
 > **Decision point 4.** You review W6's results before any public server turns the worker on.
 
+## Replacing Texyon
+
+Trials and tasks R1 to R12 have [their own plan](RTEX_MIGRATION.md). R1 has started.
+
 ## Later
 
 Comments, version history and two-way folder sync get their own plan after phase 4. C1 already stores snapshots and leaves room for the comments document.
