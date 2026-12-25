@@ -7,6 +7,7 @@ import {
   UploadIcon,
 } from "lucide-react"
 
+import { useFrame } from "../frame/frame-context.ts"
 import { useText } from "../text.ts"
 import { Message } from "./message.tsx"
 
@@ -53,6 +54,7 @@ export function EmptyProject({
   onAddFiles?: () => void
 }) {
   const text = useText()
+  const frame = useFrame()
   return (
     <Message
       icon={<FilePlusIcon />}
@@ -61,7 +63,14 @@ export function EmptyProject({
       actions={
         <>
           {onNewFile && (
-            <Button size="sm" onClick={onNewFile}>
+            <Button
+              size="sm"
+              onClick={() => {
+                // Its name is asked for there.
+                frame?.showFiles()
+                onNewFile()
+              }}
+            >
               <FilePlusIcon data-icon="inline-start" />
               {text.newFile}
             </Button>

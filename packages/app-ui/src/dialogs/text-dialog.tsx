@@ -17,6 +17,7 @@ import {
 import { Input } from "@unitex/ui/components/input"
 import { type ReactNode, useId, useRef, useState } from "react"
 
+import { selectName } from "../files/file-name.tsx"
 import { useText } from "../text.ts"
 
 /** What `onSubmit` returns: why the text was refused, or null if it was not. */
@@ -156,12 +157,4 @@ function TextForm({
       </DialogFooter>
     </form>
   )
-}
-
-/** Selects `intro` in `chapters/intro.tex`, which is what people change. */
-function selectName(input: HTMLInputElement) {
-  const { value } = input
-  const start = value.lastIndexOf("/") + 1
-  const dot = value.lastIndexOf(".")
-  input.setSelectionRange(start, dot > start ? dot : value.length)
 }

@@ -272,6 +272,10 @@ test("what someone may do changes while they are there", async ({
   await expect(ben.text).toContainText("The beginning.")
   await expect(button(page, "Read only")).toBeVisible()
   await expect(button(page, /New file|Add files/)).toHaveCount(0)
+  await file(page, "main.tex").click({ button: "right" })
+  await file(page, "main.tex").press("F2")
+  await expect(page.getByRole("menu")).toHaveCount(0)
+  await expect(page.getByRole("tree").getByRole("textbox")).toHaveCount(0)
   await ben.type("Not allowed. ")
   await expect(ben.text).not.toContainText("Not allowed.")
 
@@ -281,6 +285,20 @@ test("what someone may do changes while they are there", async ({
   await ben.type("Allowed now. ")
   await expect(ann.text).toContainText("Allowed now.")
   await expect(ann.text).not.toContainText("Not allowed.")
+
+  // A name that they were typing stays, and they hear why it is of no use.
+  await button(page, "New file").click()
+  const name = page.getByRole("textbox", { name: "New file" })
+  await name.fill("notes.tex")
+  await ann.call("PATCH", member, { role: "viewer" })
+  await expect(name).toHaveAccessibleDescription(/^You can read this project/)
+  await page.keyboard.press("Enter")
+  await expect(name).toHaveValue("notes.tex")
+  await page.keyboard.press("Escape")
+  await expect(name).toHaveCount(0)
+  await expect(button(page, /New file|Add files/)).toHaveCount(0)
+  await ann.call("PATCH", member, { role: "editor" })
+  await expect(button(page, "Read only")).toHaveCount(0)
 
   // What the server does not take from a viewer waits until they may edit.
   await ben.goOffline()

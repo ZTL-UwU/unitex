@@ -289,11 +289,17 @@ export function EditorFrame({
     else setFilesInSheet((open) => !open)
   }, [wide])
 
+  const showFiles = useCallback(
+    () => (wide ? setFilesDocked : setFilesInSheet)(true),
+    [wide]
+  )
+
   const frame = useMemo<Frame>(
     () => ({
       size,
       filesOpen: wide ? filesDocked : filesInSheet,
       toggleFiles,
+      showFiles,
       filePicked: () => {
         setFilesInSheet(false)
         if (view === "preview") setView("split")
@@ -315,6 +321,7 @@ export function EditorFrame({
       filesDocked,
       filesInSheet,
       toggleFiles,
+      showFiles,
       problemsOpen,
       view,
       lastIn,

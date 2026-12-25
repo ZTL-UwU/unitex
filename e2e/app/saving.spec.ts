@@ -92,6 +92,58 @@ test("keeps two windows with one project the same", async ({
   await expect(lines(third)).toContainText("second window")
 })
 
+test("keeps the name that someone types while others change the files", async ({
+  page,
+  context,
+}) => {
+  await createProject(page, "Naming", "LaTeX")
+  await waitForEditor(page)
+  const name = (page: Page, label = "New file") =>
+    page.getByRole("tree").getByRole("textbox", { name: label })
+  const addFile = async (page: Page, path: string) => {
+    await page.getByRole("button", { name: "New file" }).click()
+    await name(page).fill(path)
+  }
+  await addFile(page, "text/one.tex")
+  await page.keyboard.press("Enter")
+  await expect(tab(page, "one.tex")).toBeVisible()
+  const other = await context.newPage()
+  await other.goto(page.url())
+  await waitForEditor(other)
+
+  await addFile(page, "two.tex")
+  await addFile(other, "two.tex")
+  await other.keyboard.press("Enter")
+  // It was free when they typed it.
+  await expect(name(page)).toHaveAccessibleDescription(
+    "The project already has text/two.tex."
+  )
+  await file(other, "text").press("Delete")
+  await other
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Delete" })
+    .click()
+  await expect(page.getByRole("tree").getByTitle("text/one.tex")).toHaveCount(0)
+  await expect(name(page)).toHaveValue("two.tex")
+  await expect(name(page)).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(file(other, "two.tex")).toHaveAttribute("title", "text/two.tex")
+
+  // The other renames the same file, which moves its row.
+  await file(page, "main.tex").press("F2")
+  await page.keyboard.type("paper")
+  await file(other, "main.tex").press("F2")
+  await name(other, "Rename or move").fill("zz/main.tex")
+  await other.keyboard.press("Enter")
+  await expect(
+    page.getByRole("tree").getByTitle("zz", { exact: true })
+  ).toBeVisible()
+  await page.keyboard.type("s")
+  await expect(name(page, "Rename or move")).toHaveValue("papers.tex")
+  await page.keyboard.press("Enter")
+  await expect(file(other, "papers.tex")).toHaveAttribute("title", "papers.tex")
+})
+
 test("follows a rename in another window, and keeps text deleted there", async ({
   page,
   context,
@@ -104,7 +156,9 @@ test("follows a rename in another window, and keeps text deleted there", async (
   const other = await context.newPage()
   await other.goto(page.url())
   await file(other, "references.bib").press("F2")
-  await other.getByRole("textbox", { name: "Path" }).fill("sources.bib")
+  await other
+    .getByRole("textbox", { name: "Rename or move" })
+    .fill("sources.bib")
   await other.keyboard.press("Enter")
   await expect(tab(page, "sources.bib")).toBeVisible()
 

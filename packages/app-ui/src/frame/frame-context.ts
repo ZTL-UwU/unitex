@@ -13,6 +13,7 @@ export interface Frame {
   size: FrameSize
   filesOpen: boolean
   toggleFiles: () => void
+  showFiles: () => void
   /** Closes the files if they lie over the editor. */
   filePicked: () => void
   problemsOpen: boolean

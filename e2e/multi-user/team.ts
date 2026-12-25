@@ -97,10 +97,10 @@ export class Writer {
 
   async move(name: string, path: string) {
     await file(this.page, name).press("F2")
-    const dialog = this.page.getByRole("dialog", { name: "Rename or move" })
-    await dialog.getByRole("textbox", { name: "Path" }).fill(path)
-    await dialog.getByRole("button", { name: "Save" }).click()
-    await expect(dialog).toBeHidden()
+    const input = this.page.getByRole("textbox", { name: "Rename or move" })
+    await input.fill(path)
+    await input.press("Enter")
+    await expect(input).toBeHidden()
   }
 }
 

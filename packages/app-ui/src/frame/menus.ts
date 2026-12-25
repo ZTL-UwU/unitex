@@ -70,10 +70,18 @@ export function useMenus({
     onSelect === undefined
       ? []
       : [{ type: "command", label, onSelect } as const]
+  const { onNewFile } = file ?? {}
+  const newFile =
+    onNewFile &&
+    (() => {
+      // Its name is asked for there.
+      frame?.showFiles()
+      onNewFile()
+    })
   const files = file
     ? [
         [
-          ...command(text.newFile, file.onNewFile),
+          ...command(text.newFile, newFile),
           ...command(text.addFiles, file.onAddFiles),
         ],
         [

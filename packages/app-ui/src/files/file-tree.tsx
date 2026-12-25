@@ -17,15 +17,22 @@ import {
   FileTextIcon,
   ImageIcon,
 } from "lucide-react"
-import { type KeyboardEvent, useMemo, useRef, useState } from "react"
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 
 import { useFrame } from "../frame/frame-context.ts"
 import { moveRowFocus } from "../roving-focus.ts"
 import { useText } from "../text.ts"
-import { FileName } from "./file-name.tsx"
+import { baseName, FileName } from "./file-name.tsx"
+import { NameInput, type Naming } from "./name-input.tsx"
 import { PeopleDots } from "../people/people-dots.tsx"
 import type { Person } from "../people/collaborators.tsx"
-import { type ProjectFile, type TreeRow, treeRows } from "./tree-rows.ts"
+import {
+  foldersOf,
+  type NewRow,
+  type ProjectFile,
+  type TreeRow,
+  treeRows,
+} from "./tree-rows.ts"
 
 /** Each kind has its own shape, and a quiet tint that finds it faster. */
 const kinds = [
@@ -48,16 +55,30 @@ function KindIcon({ name }: { name: string }) {
   return <Icon className={cn("size-4 shrink-0", color)} />
 }
 
+function FolderIcon({ expanded }: { expanded: boolean }) {
+  return (
+    <ChevronRightIcon
+      className={cn(
+        "size-4 shrink-0 text-muted-foreground transition-transform",
+        expanded && "rotate-90"
+      )}
+    />
+  )
+}
+
 /** A file, or a folder and all that is in it. */
 export type TreeItem =
   { kind: "file"; id: string; path: string } | { kind: "folder"; path: string }
 
 /** What people can do with files, besides opening them. */
 export interface FileActions {
-  /** `folder` is its path, or "" for the project's root. */
+  /**
+   * Asks for its name with `naming`. `folder` is its path, or "" for the
+   * project's root.
+   */
   onNewFile: (folder: string) => void
   onAddFiles: (folder: string) => void
-  /** Renames or moves. */
+  /** Renames or moves, and asks with `naming` too. */
   onRename: (item: TreeItem) => void
   onDelete: (item: TreeItem) => void
   onSetMain: (id: string) => void
@@ -80,6 +101,8 @@ export function FileTree({
   expandedFolders,
   onExpandedFoldersChange,
   onOpen,
+  onSelect,
+  naming = null,
   actions,
 }: {
   files: readonly ProjectFile[]
@@ -92,15 +115,32 @@ export function FileTree({
   expandedFolders: ReadonlySet<string>
   onExpandedFoldersChange: (folders: ReadonlySet<string>) => void
   onOpen: (id: string) => void
+  /** The focus is on this row now. */
+  onSelect?: (item: TreeItem) => void
+  /** What gets a name now, in a row of the tree. */
+  naming?: Naming | null
   actions?: FileActions
 }) {
   const text = useText()
   const frame = useFrame()
   /** The row whose menu is open. Null for the space below the rows. */
   const [menuRow, setMenuRow] = useState<TreeRow | null>(null)
+  const newIn = naming?.kind === "new" ? naming.folder : null
+  const renamed =
+    naming?.kind === "file"
+      ? files.find(({ id }) => id === naming.id)?.path
+      : naming?.kind === "folder"
+        ? naming.path
+        : undefined
+  const shown = useMemo(() => {
+    // Someone else can move it into a closed folder meanwhile.
+    const open = renamed && new Set([...expandedFolders, ...foldersOf(renamed)])
+    return treeRows(files, open || expandedFolders, newIn)
+  }, [files, expandedFolders, newIn, renamed])
+  /** Those of files and folders. */
   const rows = useMemo(
-    () => treeRows(files, expandedFolders),
-    [files, expandedFolders]
+    () => shown.filter((row): row is TreeRow => row.kind !== "new"),
+    [shown]
   )
   const list = useRef<HTMLDivElement>(null)
   const typed = useRef({ text: "", at: 0 })
@@ -124,9 +164,27 @@ export function FileTree({
     frame?.filePicked()
   }
   const focus = (index: number) =>
-    list.current?.querySelectorAll<HTMLElement>("[data-row]")[index]?.focus()
+    list.current
+      ?.querySelector<HTMLElement>(
+        `[data-row="${CSS.escape(rows[index]?.path ?? "")}"]`
+      )
+      ?.focus()
+
+  /** The focus goes from the input to a row. */
+  const comesBack = useRef(false)
+  useEffect(() => {
+    if (naming || !comesBack.current) return
+    comesBack.current = false
+    const row = list.current?.querySelector<HTMLElement>(
+      '[data-row][tabindex="0"]'
+    )
+    // An empty tree has none, but is in something that can have the focus.
+    const around = list.current?.closest<HTMLElement>('[tabindex="-1"]')
+    ;(row ?? around)?.focus()
+  }, [naming])
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.target instanceof HTMLInputElement) return
     const index = rows.findIndex((row) => row.path === focused)
     const row = rows[index]
     if (!row || moveRowFocus(event)) return
@@ -165,6 +223,17 @@ export function FileTree({
     return rows.find(({ path }) => path === element?.dataset.row) ?? null
   }
 
+  // Deep folders keep half of the width for the name.
+  const indent = (depth: number) => ({
+    paddingLeft: `min(${depth * 0.875 + 0.5}rem, 50%)`,
+  })
+  const isNamed = (row: TreeRow | NewRow) =>
+    naming?.kind === "file"
+      ? row.kind === "file" && row.id === naming.id
+      : naming?.kind === "folder"
+        ? row.kind === "folder" && row.path === naming.path
+        : row.kind === "new"
+
   const tree = (
     <div
       ref={list}
@@ -173,7 +242,31 @@ export function FileTree({
       className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2"
       onKeyDown={onKeyDown}
     >
-      {rows.map((row) => {
+      {shown.map((row) => {
+        if (naming && isNamed(row)) {
+          return (
+            <NameInput
+              // A file that someone else moves meanwhile keeps its input.
+              key={`naming ${naming.kind === "file" ? naming.id : row.path}`}
+              naming={naming}
+              row={row}
+              style={indent(row.depth)}
+              icon={(name) =>
+                row.kind === "folder" ? (
+                  <FolderIcon expanded={row.expanded} />
+                ) : (
+                  <KindIcon name={baseName(name)} />
+                )
+              }
+              onEnd={(path) => {
+                // Someone who made a file writes in it now.
+                comesBack.current = path === null || naming.kind !== "new"
+                if (path !== null) setFocused(path)
+              }}
+            />
+          )
+        }
+        if (row.kind === "new") return null
         const active = row.kind === "file" && row.id === activeId
         return (
           <div
@@ -192,20 +285,15 @@ export function FileTree({
               active &&
                 "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
             )}
-            // Deep folders keep half of the width for the name.
-            style={{
-              paddingLeft: `min(${row.depth * 0.875 + 0.5}rem, 50%)`,
+            style={indent(row.depth)}
+            onFocus={() => {
+              setFocused(row.path)
+              onSelect?.(row)
             }}
-            onFocus={() => setFocused(row.path)}
             onClick={() => activate(row)}
           >
             {row.kind === "folder" ? (
-              <ChevronRightIcon
-                className={cn(
-                  "size-4 shrink-0 text-muted-foreground transition-transform",
-                  row.expanded && "rotate-90"
-                )}
-              />
+              <FolderIcon expanded={row.expanded} />
             ) : (
               <KindIcon name={row.name} />
             )}
@@ -257,21 +345,23 @@ export function FileTree({
     </div>
   )
 
-  if (!actions) return tree
+  // Always there, so that a name being typed outlives the right to edit.
   return (
-    <ContextMenu>
+    <ContextMenu disabled={!actions}>
       <ContextMenuTrigger
         render={tree}
         onContextMenu={(event) => setMenuRow(rowAt(event.target))}
         onTouchStart={(event) => setMenuRow(rowAt(event.target))}
       />
       <ContextMenuContent className="min-w-52">
-        <RowMenu
-          row={menuRow}
-          mainId={mainId}
-          actions={actions}
-          onOpen={activate}
-        />
+        {actions && (
+          <RowMenu
+            row={menuRow}
+            mainId={mainId}
+            actions={actions}
+            onOpen={activate}
+          />
+        )}
       </ContextMenuContent>
     </ContextMenu>
   )
@@ -289,7 +379,10 @@ function RowMenu({
   onOpen: (row: TreeRow) => void
 }) {
   const text = useText()
-  const folder = row?.kind === "folder" ? row.path : ""
+  const folder =
+    row?.kind === "folder"
+      ? row.path
+      : (foldersOf(row?.path ?? "").at(-1) ?? "")
   return (
     <>
       {row?.kind === "file" ? (
@@ -302,6 +395,10 @@ function RowMenu({
               {text.setAsMain}
             </ContextMenuItem>
           )}
+          <ContextMenuSeparator />
+          <ContextMenuItem onClick={() => actions.onNewFile(folder)}>
+            {text.newFile}
+          </ContextMenuItem>
         </>
       ) : (
         <>

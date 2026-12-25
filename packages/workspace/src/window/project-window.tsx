@@ -337,9 +337,11 @@ function OpenProject({
   }, [onSaveProblem, canLose])
 
   const [report, setReport] = useState<Report | null>(null)
-  const { actions: allActions, dialogs } = useFileActions(workbench, setReport)
+  const fileActions = useFileActions(workbench, setReport)
+  const { actions: allActions, dialogs } = fileActions
   const actions = isReadOnly ? undefined : allActions
-  const onNewFile = actions && (() => actions.onNewFile(""))
+  const onNewFile =
+    actions && (() => actions.onNewFile(fileActions.selectedFolder()))
   const onAddFiles = actions && (() => actions.onAddFiles(""))
   const pdf = usePdf(compile, name)
   const hasPages = usePreviewValue(
@@ -511,6 +513,8 @@ function OpenProject({
               files.open(id as FileId)
               focusUnlessTouch(files)
             }}
+            onSelect={fileActions.select}
+            naming={fileActions.naming}
             actions={actions}
             onNewFile={onNewFile}
             onAddFiles={onAddFiles}

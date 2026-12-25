@@ -65,9 +65,6 @@ export const english = {
   setAsMain: "Set as main file",
   create: "Create",
   save: "Save",
-  path: "Path",
-  pathDetail: (example: string) =>
-    `Put folder names in front to place it in a folder: ${example}`,
   deleteFile: (name: string) => `Delete ${name}?`,
   deleteFileDetail: "Its content is deleted for good.",
   deleteFolder: (name: string) => `Delete the folder ${name}?`,

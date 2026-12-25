@@ -13,7 +13,7 @@ export function FilesPanel({
   onAddFiles,
   ...tree
 }: ComponentProps<typeof FileTree> & {
-  /** For a new file in the project's root folder. */
+  /** For a new file in the folder of what is selected. */
   onNewFile?: () => void
   onAddFiles?: () => void
 }) {
@@ -43,13 +43,12 @@ export function FilesPanel({
           />
         )}
       </div>
-      {tree.files.length > 0 ? (
-        <FileTree {...tree} />
-      ) : (
+      {tree.files.length === 0 && !tree.naming && (
         <p className="px-4 py-1 text-sm text-muted-foreground">
           {text.noFiles}
         </p>
       )}
+      <FileTree {...tree} />
     </div>
   )
 }

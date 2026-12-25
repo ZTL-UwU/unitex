@@ -28,6 +28,14 @@ export function FileName({
   )
 }
 
+/** Selects `intro` in `chapters/intro.tex`, which is what people change. */
+export function selectName(input: HTMLInputElement) {
+  const { value } = input
+  const start = value.lastIndexOf("/") + 1
+  const dot = value.lastIndexOf(".")
+  input.setSelectionRange(start, dot > start ? dot : value.length)
+}
+
 export function baseName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1)
 }

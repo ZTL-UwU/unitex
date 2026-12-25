@@ -21,57 +21,195 @@ import {
 import { fromMenu } from "../menus.ts"
 import { expect, test } from "./server.ts"
 
+/** Where a new file, or one with another name, gets it. */
+const newName = (page: Page) =>
+  page.getByRole("tree").getByRole("textbox", { name: "New file" })
+const otherName = (page: Page) =>
+  page.getByRole("tree").getByRole("textbox", { name: "Rename or move" })
+
+/** In the folder of the open file, or of what has the focus in the tree. */
 async function newFile(page: Page, path: string) {
   await page.getByRole("button", { name: "New file" }).click()
-  const dialog = page.getByRole("dialog", { name: "New file" })
-  await dialog.getByRole("textbox", { name: "Path" }).fill(path)
-  await dialog.getByRole("button", { name: "Create" }).click()
-  return dialog
+  await expect(newName(page)).toBeFocused()
+  await newName(page).fill(path)
+  await page.keyboard.press("Enter")
 }
 
 async function rename(page: Page, name: string, path: string) {
   await file(page, name).press("F2")
-  const dialog = page.getByRole("dialog", { name: "Rename or move" })
-  await dialog.getByRole("textbox", { name: "Path" }).fill(path)
-  await dialog.getByRole("button", { name: "Save" }).click()
-  return dialog
+  await expect(otherName(page)).toBeFocused()
+  await otherName(page).fill(path)
+  await page.keyboard.press("Enter")
 }
+
+const rowNames = (page: Page) =>
+  page
+    .getByRole("treeitem")
+    .evaluateAll((rows) => rows.map((row) => row.getAttribute("title")))
 
 test("creates files and refuses bad names in plain words", async ({ page }) => {
   await createProject(page, "Files", "LaTeX")
   await waitForEditor(page)
-  await expect(await newFile(page, "chapters/intro.tex")).toBeHidden()
+  await newFile(page, "chapters/intro.tex")
+  await expect(newName(page)).toHaveCount(0)
   await expect(tab(page, "intro.tex")).toHaveAttribute("aria-selected", "true")
+  await expect(file(page, "intro.tex")).toHaveAttribute("aria-selected", "true")
   await expect(file(page, "chapters")).toHaveAttribute("aria-expanded", "true")
   // The caret is in the new file, ready to type.
   await page.keyboard.type("First words")
   await expect(lines(page)).toHaveText("First words")
 
+  await file(page, "main.tex").focus()
+  const below = file(page, "main.tex")
+  await page.getByRole("button", { name: "New file" }).click()
+  const place = await below.boundingBox()
+  // Nobody is told off before they typed anything.
+  await expect(page.getByRole("tree").getByRole("alert")).toHaveCount(0)
   for (const [path, why] of [
-    ["", "Enter a name."],
     ["Main.tex", "The project already has main.tex."],
     ["chapters", "A file and a folder need different names."],
     ["../up.tex", "A name cannot be “.” or “..”."],
     ["aux.tex", "Windows or Git reserve this name."],
     ["what?.tex", "Names cannot contain"],
   ] as const) {
-    const dialog = await newFile(page, path)
-    await expect(dialog).toContainText(why)
-    await page.keyboard.press("Escape")
-    await expect(dialog).toBeHidden()
+    await newName(page).fill(path)
+    await expect(page.getByRole("tree").getByRole("alert")).toContainText(why)
+    await page.keyboard.press("Enter")
+    await expect(newName(page)).toBeFocused()
+    await expect(newName(page)).toHaveValue(path)
+  }
+  expect(await below.boundingBox()).toEqual(place)
+  await newName(page).fill("")
+  await expect(newName(page)).toHaveAccessibleDescription("")
+  await page.keyboard.press("Enter")
+  await expect(newName(page)).toHaveAccessibleDescription(/^Enter a name\./)
+
+  // There is more to come after a dot, so nothing blinks while someone types.
+  await newName(page).fill("notes.")
+  await expect(newName(page)).toHaveAccessibleDescription("")
+  await page.keyboard.press("Enter")
+  await expect(newName(page)).toHaveAccessibleDescription(/end with a dot/)
+  await page.keyboard.type("tex")
+  await expect(newName(page)).toHaveAccessibleDescription("")
+  // The keys of the tree are letters and arrows of the name here.
+  await page.keyboard.press("Home")
+  await page.keyboard.type("my m")
+  await page.keyboard.press("Delete")
+  await page.keyboard.press("Enter")
+  await expect(tab(page, "my motes.tex")).toHaveAttribute(
+    "aria-selected",
+    "true"
+  )
+  expect(await rowNames(page)).toEqual([
+    "chapters",
+    "chapters/intro.tex",
+    "main.tex",
+    "my motes.tex",
+    "references.bib",
+  ])
+})
+
+test("asks for a name in the folder that the file is for", async ({ page }) => {
+  await createProject(page, "Folders", "LaTeX")
+  await waitForEditor(page)
+  await newFile(page, "chapters/one.tex")
+  await file(page, "chapters").click()
+  await expect(file(page, "one.tex")).toHaveCount(0)
+
+  // Escape leaves everything as it was, and the focus in the tree.
+  await menuItem(
+    page,
+    file(page, "chapters").getByTitle(/^Actions/),
+    "New file"
+  )
+  await expect(newName(page)).toBeFocused()
+  const row = page.getByRole("treeitem").filter({
+    has: page.getByRole("textbox"),
+  })
+  await expect(row).toHaveAttribute("aria-level", "2")
+  await page.keyboard.type("draft.tex")
+  await page.keyboard.press("Escape")
+  await expect(newName(page)).toHaveCount(0)
+  await expect(file(page, "chapters")).toBeFocused()
+
+  // An input method has an Enter of its own.
+  await fromMenu(page, "File", "New file")
+  await expect(newName(page)).toBeFocused()
+  await newName(page).dispatchEvent("keydown", {
+    key: "Enter",
+    isComposing: true,
+  })
+  await expect(newName(page)).toHaveAccessibleDescription("")
+  await page.keyboard.type("two.tex")
+  await page.keyboard.press("Enter")
+  await expect(tab(page, "two.tex")).toHaveAttribute("aria-selected", "true")
+
+  // Beside the file whose menu it is.
+  await file(page, "main.tex").click({ button: "right" })
+  await page.getByRole("menuitem", { name: "New file" }).click()
+  await expect(newName(page)).toBeFocused()
+  await expect(row).toHaveAttribute("aria-level", "1")
+  await page.keyboard.press("Escape")
+  await expect(file(page, "main.tex")).toBeFocused()
+
+  // The files open for it if they are hidden.
+  await page.getByRole("button", { name: "Hide files" }).click()
+  await fromMenu(page, "File", "New file")
+  await expect(newName(page)).toBeFocused()
+  await expect(newName(page)).toBeInViewport({ ratio: 1 })
+  await page.keyboard.type("three.tex")
+  await page.keyboard.press("Enter")
+  await expect(tab(page, "three.tex")).toHaveAttribute("aria-selected", "true")
+
+  expect(await rowNames(page)).toEqual([
+    "chapters",
+    "chapters/one.tex",
+    "chapters/two.tex",
+    "main.tex",
+    "references.bib",
+    "three.tex",
+  ])
+})
+
+test("creates a file when someone goes on with something else", async ({
+  page,
+}) => {
+  await createProject(page, "Elsewhere", "LaTeX")
+  await waitForEditor(page)
+  const start = async (name: string) => {
+    await page.getByRole("button", { name: "New file" }).click()
+    await expect(newName(page)).toBeFocused()
+    await page.keyboard.type(name)
   }
 
-  // Another name can be typed right away, where the caret was.
-  const dialog = await newFile(page, "aux.tex")
-  await expect(dialog.getByRole("textbox")).toBeFocused()
-  await page.keyboard.press("Home")
-  await page.keyboard.type("my-")
-  // Coming back to the field does not select a part of it again.
-  await page.keyboard.press("Tab")
-  await dialog.getByRole("textbox").fill("sub/my-aux.tex")
-  await expect(dialog.getByRole("textbox")).toHaveValue("sub/my-aux.tex")
-  await page.keyboard.press("Enter")
-  await expect(tab(page, "my-aux.tex")).toHaveAttribute("aria-selected", "true")
+  // Without a name, there is nothing to create. The click still counts.
+  await start("")
+  await file(page, "references.bib").click()
+  await expect(newName(page)).toHaveCount(0)
+  await expect(tab(page, "references.bib")).toHaveAttribute(
+    "aria-selected",
+    "true"
+  )
+  // Nor with a name that it cannot have.
+  await start("main.tex")
+  await lines(page).click()
+  await expect(newName(page)).toHaveCount(0)
+  await expect(page.getByRole("treeitem")).toHaveCount(2)
+
+  await start("zz.tex")
+  await lines(page).click()
+  await expect(newName(page)).toHaveCount(0)
+  await expect(file(page, "zz.tex")).toHaveCount(1)
+  // They stay where they went.
+  await expect(tab(page, "references.bib")).toHaveAttribute(
+    "aria-selected",
+    "true"
+  )
+  await start("a/b.tex")
+  await file(page, "main.tex").click()
+  await expect(file(page, "b.tex")).toHaveCount(1)
+  await expect(tab(page, "main.tex")).toHaveAttribute("aria-selected", "true")
+  await expect(page.getByRole("treeitem")).toHaveCount(5)
 })
 
 test("renames and moves an open file without losing its place", async ({
@@ -98,9 +236,20 @@ test("renames and moves an open file without losing its place", async ({
     "title",
     "source/paper.typ"
   )
-  await expect(await rename(page, "source", "source/deeper")).toContainText(
+  await expect(file(page, "source")).toBeFocused()
+  await rename(page, "source", "source/deeper")
+  await expect(otherName(page)).toHaveAccessibleDescription(
     "A folder cannot be moved into itself."
   )
+  await page.keyboard.press("Escape")
+
+  // Only the name is selected, and not what kind of file it is.
+  await file(page, "paper.typ").press("F2")
+  await expect(otherName(page)).toHaveValue("source/paper.typ")
+  await page.keyboard.type("essay")
+  await page.keyboard.press("Enter")
+  await expect(file(page, "essay.typ")).toBeFocused()
+  await expect(tab(page, "essay.typ")).toHaveAttribute("aria-selected", "true")
 })
 
 test("deletes the open file, the main file and a folder", async ({ page }) => {
@@ -132,8 +281,26 @@ test("deletes the open file, the main file and a folder", async ({ page }) => {
   await expect(page.getByText("No main file")).toBeVisible()
   await expect(page.getByText("No file open")).toBeVisible()
 
+  // The button of an empty project, with the files hidden.
+  await file(page, "references.bib").press("Delete")
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Delete" })
+    .click()
+  await page.getByRole("button", { name: "Hide files" }).click()
+  const button = page
+    .getByRole("main")
+    .getByRole("button", { name: "New file" })
+  await button.click()
+  await expect(newName(page)).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("navigation", { name: "Files" })).toBeFocused()
+
   // A new document takes its place by itself.
-  await newFile(page, "paper.tex")
+  await button.click()
+  await expect(newName(page)).toBeFocused()
+  await page.keyboard.type("paper.tex")
+  await page.keyboard.press("Enter")
   await expect(file(page, "paper.tex")).toContainText("Main")
   await isBuilt(page)
 })

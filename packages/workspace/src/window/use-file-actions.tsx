@@ -5,11 +5,12 @@ import {
   foldersOf,
   ImportReport,
   PathList,
-  TextDialog,
   useDialog,
   useText,
   whyNotStored,
   type FileActions,
+  type NamedItem,
+  type Naming,
   type Refusal,
   type TreeItem,
 } from "@unitex/app-ui"
@@ -19,10 +20,12 @@ import type {
   ProjectPath,
   SkippedFile,
 } from "@unitex/project-model"
-import { useMemo } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { addFilesTo } from "../add-files.ts"
 import { pickFiles } from "../device-files.ts"
+import { findNameProblem } from "../name-problem.ts"
+import { useStore } from "../store.ts"
 import type { Workbench } from "../workbench.ts"
 
 const documents = { latex: /\.(tex|ltx)$/i, typst: /\.typ$/i }
@@ -35,14 +38,13 @@ export interface Report {
   detail?: string
 }
 
-/** Creates, adds, renames and deletes files, and the dialogs for it. */
+/** Creates, adds, renames and deletes files, with what asks people about it. */
 export function useFileActions(
   { storage, document: { project }, files, isReadOnly }: Workbench,
   report: (report: Report) => void
 ) {
   const text = useText()
-  const newFile = useDialog<{ folder: string }>()
-  const rename = useDialog<TreeItem>()
+  const [named, setNamed] = useState<NamedItem | null>(null)
   const remove = useDialog<TreeItem>()
   const replace = useDialog<{
     paths: ProjectPath[]
@@ -52,11 +54,20 @@ export function useFileActions(
     skipped: SkippedFile[]
     keptAsBinary: KeptAsBinary[]
   }>()
-  const { show: showNewFile } = newFile
-  const { show: showRename } = rename
   const { show: showRemove } = remove
   const { show: showReplace } = replace
   const { show: showAdded } = added
+
+  /** Opens the folders that a path is in. */
+  const showFolders = useCallback(
+    (path: string) => {
+      const { expandedFolders } = files.getState()
+      files.setExpandedFolders(
+        new Set([...expandedFolders, ...foldersOf(path)])
+      )
+    },
+    [files]
+  )
 
   const actions = useMemo<FileActions>(() => {
     const canBeMain = (path: string) => {
@@ -97,9 +108,12 @@ export function useFileActions(
       }
     }
     return {
-      onNewFile: (folder) => showNewFile({ folder }),
+      onNewFile: (folder) => {
+        if (folder) showFolders(`${folder}/`)
+        setNamed({ kind: "new", folder })
+      },
       onAddFiles: (folder) => void addFiles(folder),
-      onRename: showRename,
+      onRename: setNamed,
       onDelete: showRemove,
       onSetMain: (id) => project.setMain(id as FileId),
       canBeMain,
@@ -111,21 +125,40 @@ export function useFileActions(
     isReadOnly,
     text,
     report,
-    showNewFile,
-    showRename,
+    showFolders,
     showRemove,
     showReplace,
     showAdded,
   ])
 
-  const createFile = (path: string): Refusal => {
+  const filesIn = (folder: string) =>
+    project.view.files.filter(({ path }) => path.startsWith(`${folder}/`))
+
+  /** Where the focus was last in the tree, if no file was opened since. */
+  const selected = useRef<TreeItem | null>(null)
+  const { activeId } = useStore(files)
+  useEffect(() => void (selected.current = null), [activeId])
+  /** For a new file: the folder that is selected, or that of the file. */
+  const selectedFolder = () => {
+    const item = selected.current
+    if (item?.kind === "folder" && filesIn(item.path).length > 0) {
+      return item.path
+    }
+    const file =
+      (item?.kind === "file" && project.file(item.id as FileId)) ||
+      (activeId && project.file(activeId))
+    return file ? (foldersOf(file.path).at(-1) ?? "") : ""
+  }
+
+  const createFile = (path: string, open: boolean): Refusal => {
     const result = project.addFiles([{ path, text: "" }])
     if (!result.ok) return describeProblem(result.problem, text)
     const [id] = result.ids as [FileId]
     if (!project.view.main && actions.canBeMain(path)) project.setMain(id)
-    newFile.close()
-    files.open(id)
-    files.focus()
+    if (open) {
+      files.open(id)
+      files.focus()
+    } else showFolders(path)
     return null
   }
 
@@ -135,12 +168,9 @@ export function useFileActions(
         ? project.renameFile(item.id as FileId, path)
         : project.renameFolder(item.path, path)
     if (!result.ok) return describeProblem(result.problem, text)
-    const { expandedFolders } = files.getState()
-    if (item.kind === "file") {
-      files.setExpandedFolders(
-        new Set([...expandedFolders, ...foldersOf(path)])
-      )
-    } else {
+    if (item.kind === "file") showFolders(path)
+    else {
+      const { expandedFolders } = files.getState()
       const moved = [...expandedFolders].map((folder) =>
         folder === item.path || folder.startsWith(`${item.path}/`)
           ? path + folder.slice(item.path.length)
@@ -148,12 +178,36 @@ export function useFileActions(
       )
       files.setExpandedFolders(new Set(moved))
     }
-    rename.close()
     return null
   }
 
-  const filesIn = (folder: string) =>
-    project.view.files.filter(({ path }) => path.startsWith(`${folder}/`))
+  /** Someone else can delete what gets a name. */
+  const isThere =
+    named?.kind === "file"
+      ? project.file(named.id as FileId) !== null
+      : named?.kind !== "folder" || filesIn(named.path).length > 0
+  const naming: Naming | null =
+    named && isThere
+      ? {
+          ...named,
+          check(path) {
+            if (isReadOnly()) return text.readOnlyDetail
+            const item = named.kind === "new" ? null : named
+            const problem = findNameProblem(project.view.files, path, item)
+            return problem && describeProblem(problem, text)
+          },
+          submit(path, open) {
+            if (isReadOnly()) return text.readOnlyDetail
+            const refusal =
+              named.kind === "new"
+                ? createFile(path, open)
+                : renameItem(named, path)
+            if (refusal === null) setNamed(null)
+            return refusal
+          },
+          cancel: () => setNamed(null),
+        }
+      : null
 
   const deleteItem = (item: TreeItem) => {
     if (item.kind === "file") {
@@ -166,33 +220,9 @@ export function useFileActions(
     remove.close()
   }
 
-  const example =
-    project.view.target?.language === "typst"
-      ? "chapters/intro.typ"
-      : "chapters/intro.tex"
   const { about: doomed } = remove
   const dialogs = (
     <>
-      <TextDialog
-        open={newFile.open}
-        title={text.newFile}
-        label={text.path}
-        hint={text.pathDetail(example)}
-        submit={text.create}
-        value={newFile.about?.folder && `${newFile.about.folder}/`}
-        onSubmit={createFile}
-        onClose={newFile.close}
-      />
-      <TextDialog
-        open={rename.open}
-        title={text.renameOrMove}
-        label={text.path}
-        hint={text.pathDetail(example)}
-        submit={text.save}
-        value={rename.about?.path}
-        onSubmit={(path) => renameItem(rename.about!, path)}
-        onClose={rename.close}
-      />
       <ConfirmDialog
         open={remove.open}
         destructive
@@ -242,5 +272,6 @@ export function useFileActions(
       />
     </>
   )
-  return { actions, dialogs }
+  const select = (item: TreeItem) => void (selected.current = item)
+  return { actions, naming, select, selectedFolder, dialogs }
 }
