@@ -69,6 +69,20 @@ test("the catalog pins exact versions", () => {
   }
 })
 
+test("the container image installs the same packages and versions", () => {
+  const dockerfile = read("Dockerfile")
+  // Its installation is cached, so it copies each manifest on its own.
+  const copied = [...dockerfile.matchAll(/^COPY (\S+\/package\.json) /gm)]
+  expect(copied.map(([, file]) => file).sort()).toEqual([...files].sort())
+  const node = read(".node-version").trim()
+  const versions = [...dockerfile.matchAll(/^FROM node:([\d.]+)/gm)]
+  expect(versions.map(([, version]) => version)).toEqual([node, node])
+  const { packageManager } = JSON.parse(read("package.json")) as {
+    packageManager: string
+  }
+  expect(dockerfile).toContain(` ${packageManager.split("+")[0]}\n`)
+})
+
 test("only the approved packages depend on Monaco and Texyon", () => {
   const without = (name: string, ...allowed: string[]) =>
     users(name, (m) => ({ ...runtime(m), ...m.devDependencies })).filter(

@@ -6,6 +6,7 @@ import {
 } from "@unitex/project-model"
 import { accountSchema } from "@unitex/server-api"
 import { getConnInfo } from "@hono/node-server/conninfo"
+import { sql } from "drizzle-orm"
 import { Hono } from "hono"
 
 import packageJson from "../package.json" with { type: "json" }
@@ -21,12 +22,50 @@ import { createProjectRoutes } from "./project-routes.ts"
 import { requireAccess } from "./projects.ts"
 import { createWebApp } from "./web-app.ts"
 
+/** How long a health check waits for Postgres before answering 503. */
+const HEALTH_TIMEOUT_MS = 2_000
+
 export interface Parts {
   config: Config
   db: Database
   auth: Auth
   blobs: BlobStore
   packages: Packages
+  healthTimeoutMs?: number
+}
+
+/**
+ * Checks that Postgres answers, reusing an in-flight check so a hung query
+ * cannot pile up connections when health is asked repeatedly.
+ */
+function createHealthCheck(db: Database, timeoutMs = HEALTH_TIMEOUT_MS) {
+  let pending: Promise<boolean> | null = null
+  return async (): Promise<boolean> => {
+    pending ??= Promise.resolve()
+      .then(() => db.execute(sql`select 1`))
+      .then(
+        () => {
+          pending = null
+          return true
+        },
+        () => {
+          pending = null
+          return false
+        }
+      )
+    let timer: NodeJS.Timeout | undefined
+    try {
+      return await Promise.race([
+        pending,
+        new Promise<false>((resolve) => {
+          timer = setTimeout(() => resolve(false), timeoutMs)
+          timer.unref()
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
 }
 
 /** Who is asking, and whether they may. The sync server needs the same. */
@@ -96,6 +135,11 @@ export function createApp(parts: Parts): Hono {
     release: packageJson.version,
     api: API_RANGE,
   }
+  const checkHealth = createHealthCheck(db, parts.healthTimeoutMs)
+  app.get("/api/health", async (context) => {
+    const ok = await checkHealth()
+    return context.json({ ok }, ok ? 200 : 503)
+  })
   app.get(VERSION_ROUTE, (context) => context.json(version))
   if (config.oidc) {
     app.get(AUTH_PATH + OIDC_CALLBACK, ({ req }) =>

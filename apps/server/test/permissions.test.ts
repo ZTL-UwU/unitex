@@ -205,7 +205,8 @@ test("nobody can tell a project of others from none at all", async () => {
 
 test("no route is there without a declared permission", () => {
   const declared = new Set<string>([
-    // The two that have to be reachable by a plain link or by any version.
+    // Unversioned routes that do not belong to the app client API.
+    "GET /api/health",
     "GET /api/version",
     ...Object.values(routes).map(
       ({ method, path }) => `${method} /api/v1${path}`

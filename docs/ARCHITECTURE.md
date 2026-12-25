@@ -546,6 +546,10 @@ Once a day it deletes uploaded files that no project has and that are over a day
 
 The server uses up to 20 connections to Postgres. `DATABASE_URL` must not go through a pooler that shares connections between transactions, such as PgBouncer in transaction mode, because the lock for updating the tables belongs to a connection.
 
+`GET /api/health` checks that Postgres answers `select 1` within 2 seconds and returns `200` or `503` without version or error details. It needs no account and reuses an in-flight check so a hung query cannot pile up connections.
+
+In the container image, the server runs as the non-root `node` user with a read-only root file system, `UNITEX_HOST=0.0.0.0`, `UNITEX_WEB_FOLDER=/app/web` and `UNITEX_DATA_FOLDER=/data`. `compose.yaml` binds the server port to `127.0.0.1` by default (`UNITEX_BIND_ADDRESS`) and mounts Postgres 18 at `/var/lib/postgresql`.
+
 ### Accounts and roles
 
 - **The first account** becomes the administrator, and needs a setup code. The server prints the code when it starts without any account, and makes a new one at each start. The administrator has no access to projects of others.

@@ -1,0 +1,58 @@
+services:
+  postgres:
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: unitex
+      POSTGRES_DB: unitex
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (e.g. openssl rand -hex 24)}
+    volumes:
+      # Postgres 18 stores its versioned data directory under /var/lib/postgresql.
+      - postgres_data:/var/lib/postgresql
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      # Needed by the official entrypoint to fix volume ownership and drop to postgres.
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U unitex -d unitex"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  server:
+    build:
+      context: .
+    restart: unless-stopped
+    # Eight concurrent 50 MiB uploads use ~920 MiB, so do not cap memory at 1 GB.
+    # SHUTDOWN_MS in the server is 10 s; give it a little longer to drain.
+    stop_grace_period: 15s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      UNITEX_URL: ${UNITEX_URL:?Set UNITEX_URL in .env (e.g. https://unitex.example)}
+      UNITEX_SECRET: ${UNITEX_SECRET:?Set UNITEX_SECRET in .env (e.g. openssl rand -hex 32)}
+      DATABASE_URL: ${DATABASE_URL:-postgres://unitex:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/unitex}
+    ports:
+      - "${UNITEX_BIND_ADDRESS:-127.0.0.1}:${UNITEX_PORT:-3000}:${UNITEX_PORT:-3000}"
+    volumes:
+      - unitex_data:/data
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  postgres_data:
+  unitex_data:
