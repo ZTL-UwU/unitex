@@ -53,6 +53,7 @@ packages/
   compiler-typst     typst.ts driver
   compiler-texyon    Texyon driver (see Licensing)
   compiler-node      runs command-line compilers; used by desktop and compile-worker
+  language-typst     completes and explains Typst, with Tinymist
   preview            page viewer for every output format
   workspace          connects storage, editor, compilers and preview behind the screens
 ```
@@ -458,7 +459,7 @@ We connect language servers through Monaco's own completion, hover and diagnosti
 
 A package that knows a language implements `LanguageService` from `packages/editor`, and the app passes it to `createEditor`. So those packages do not depend on Monaco, and the editor does not know which language server is behind them.
 
-- **Typst:** Tinymist. A local process on desktop, and in the browser the WASM build that Tinymist attaches to each release. The one on npm dates from January 2025. The version must have the same Typst version as our typst.ts.
+- **Typst:** Tinymist. A local process on desktop, and in the browser our build of its WASM package. The version must have the same Typst version as our typst.ts. See [below](#tinymist-in-the-browser).
 - **LaTeX on desktop:** TexLab, as a separate process.
 - **LaTeX in the browser:** `packages/language-latex`, from three sources:
   - **Our own lists** of commands, environments, packages and BibTeX fields, written by us. They work before the first build and without Texyon.
@@ -466,6 +467,21 @@ A package that knows a language implements `LanguageService` from `packages/edit
   - **Texyon's command list,** which the app asks for after a build with other packages than before. It has thousands of names without a description, so they come last, and the insides of packages are left out.
 
 A completion changes only the text at the caret, never another place, because someone else may have moved that in the meantime. When someone else edits the line behind the caret or adds one above, Monaco closes the list, so an item never replaces text that has moved.
+
+`packages/workspace/src/language-services.ts` connects both to a project. It loads them with the editor, reads LaTeX files ahead, and passes on the engine's commands. It starts Tinymist only when the project is Typst's and its first page is there, because nothing may delay that. If one of them fails to load, the editor goes on without it.
+
+### Tinymist in the browser
+
+`packages/language-typst` runs it in a worker of its own, 32 MB of WebAssembly. Its bindings take and return the messages of the Language Server Protocol, so only `worker-client.ts`, `tinymist-worker.ts` and `engine.ts` know about the browser. The desktop app can keep the rest.
+
+- **Files:** it has every text of the project open. Changes are sent as one small edit, before a question or when someone stops typing, because it builds the document after each. Files use `untitled:` URIs, because it does not decode `file:` ones in a browser. It says which binary files it needs. Pictures are sent empty.
+- **A main file of our own:** it has no fonts, and formulas without any stop the build, which labels and citations come from. So it builds a hidden file that includes the main file and hides formulas and pictures.
+- **Packages** come from `/typst-packages/`, with the code of `compiler-typst`. They arrive after the first question about them.
+- **What we add:** paths of files and names of fonts, because its browser build lists neither. We cannot complete the names of packages, because we have no index of the registry.
+- **Documentation** is Markdown from packages and other people's files. HTML, pictures and links other than to websites are removed, and Monaco does not trust the rest.
+- **When it fails:** a crash, a failed download or 20 seconds without an answer restart it once. After that the editor goes on without it.
+
+**Our build.** `tooling/tinymist/build.ts` takes a pinned commit of Tinymist, removes what the table under [Licensing](#licensing) names, and builds the web package with a pinned toolchain and Tinymist's lockfile. The package, 11.5 MB, lies next to the script, and `tinymist-web` in the catalog of `pnpm-workspace.yaml` points to it. After an update, replace it, change the name in the catalog, and run `pnpm install`, which writes the new checksum to the lockfile.
 
 ## Self-hosting
 
@@ -540,16 +556,17 @@ Project files come from other people, and TeX is a programming language.
 
 ## Licensing
 
-Our code is MIT. Two components have other terms.
+Our code is MIT. Three components have other terms.
 
 | Component | Licence | Handling |
 |---|---|---|
 | Texyon WASM engine | AGPL 3.0 or later, because it includes MuPDF. The TypeScript in the same npm package is MIT. | Optional engine, downloaded separately |
 | TexLab | GPL 3.0 | Separate process, downloaded or already installed |
+| Tinymist's web build | Apache-2.0, but it contains `typst-ansi-hl` (EUPL-1.2) and `ansi_colours` (LGPL-3.0-or-later) for one command that we never use | We build it without that command and those two. The licence check refuses the released one. |
 
 Some grammars in `tm-grammars` are GPL, among them gnuplot, which LaTeX embeds. We leave them out. The script that makes our grammar list refuses them.
 
-The About dialog shows the licence texts of everything in the build, from `third-party-notices.txt`. `apps/web/vite/notices.ts` writes that file from the packages that the build really contains, and fails if one has no licence text. The list of Rust crates in Typst's compiler comes from cargo-about, through `apps/web/licenses/typst-crates.ts`. Run it again when typst.ts is updated.
+The About dialog shows the licence texts of everything in the build, from `third-party-notices.txt`. `apps/web/vite/notices.ts` writes that file from the packages that the build really contains, and fails if one has no licence text. The list of Rust crates in Typst's compiler and in Tinymist comes from cargo-about, through `apps/web/licenses/typst-crates.ts`. Run it again when either is updated.
 
 Rules for Texyon:
 
@@ -588,7 +605,7 @@ Also watch:
 - **`monaco-editor` in Electron** works: C4 ran it in Electron 45.8.2 on Linux. macOS and Windows are untested.
 - **Texyon and bibliographies.** BibTeX runs in the browser, beside Texyon. Documents that need Biber or MakeIndex need a local or server build at first.
 - **Texyon's worker runs documents of other people.** The page's own policy is enough for it. The server and the desktop app still send its two scripts with a narrower one, from `@unitex/compiler-texyon/policy`. It lets them read only the app's assets and the package bundle, which has to be on the app's origin and answer range requests.
-- **typst.ts is a release candidate.** Move to 0.8.0 when it is out. It needs `'unsafe-eval'`, which only its worker gets. The server and the desktop app send that one script with its own policy, from `@unitex/compiler-typst/policy`. The worker may then connect to nothing, and the page hands it everything. Jumps between source and page wait for L2, because its bindings do not have them.
+- **typst.ts is a release candidate.** Move to 0.8.0 when it is out. It needs `'unsafe-eval'`, which only its worker gets. The server and the desktop app send that one script with its own policy, from `@unitex/compiler-typst/policy`. The worker may then connect to nothing, and the page hands it everything. Tinymist's worker gets a policy in the same way, from `@unitex/language-typst/policy`, without `'unsafe-eval'`. Jumps between source and page are still open, because its bindings do not have them.
 
 ## References
 

@@ -55,8 +55,17 @@ test("the catalog pins exact versions", () => {
     .split("\n")
     .filter((line) => line.trim() && !line.trim().startsWith("#"))
   expect(lines.length).toBeGreaterThan(20)
+  // A package that we built, in this repository, with its checksum in the lockfile.
+  const built = /^ {2}([\w-]+): (file:tooling\/\S+-\d+\.\d+\.\d+-[\w.]+\.tgz)$/
+  const lockfile = read("pnpm-lock.yaml")
   for (const line of lines) {
-    expect(line).toMatch(/^ {2}\S+: "?\d+\.\d+\.\d+(-[\w.]+)?"?$/)
+    const [, name, file] = built.exec(line) ?? []
+    if (name && file) {
+      const [, checksum] = lockfile.split(`\n  ${name}@${file}:\n`)
+      expect(checksum).toMatch(
+        /^ {4}resolution: \{integrity: sha512-[\w+/]{86}==,/
+      )
+    } else expect(line).toMatch(/^ {2}\S+: "?\d+\.\d+\.\d+(-[\w.]+)?"?$/)
   }
 })
 

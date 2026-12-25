@@ -1,0 +1,22 @@
+{
+  "name": "@unitex/language-typst",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Typst completion and explanations, from Tinymist",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./policy": "./src/policy.ts"
+  },
+  "scripts": {
+    "build": "vite build --ssr src/index.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@unitex/compiler-typst": "workspace:*",
+    "@unitex/editor": "workspace:*",
+    "@unitex/project-model": "workspace:*",
+    "tinymist-web": "catalog:"
+  }
+}

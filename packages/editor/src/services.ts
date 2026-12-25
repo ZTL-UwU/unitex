@@ -100,6 +100,8 @@ export interface Completion {
   sort?: string
   /** Ask for the next completions at once, as behind `\cite{`. */
   asksAgain?: boolean
+  /** Show the parameters of the call at the caret at once. */
+  describesCall?: boolean
   /** Changes elsewhere, such as an import at the top. */
   edits?: TextEdit[]
 }

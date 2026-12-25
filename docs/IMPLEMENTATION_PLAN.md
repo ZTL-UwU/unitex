@@ -179,7 +179,9 @@ Result: several people edit one project on a server installed with two container
 
 After trying phase 1, the user asked for completion, so L1 to L3 come before the rest of phase 2, and L3 includes L1. `LanguageService` in `packages/editor` is what both implement.
 
-**L2. Typst language features.** Connect completion, hover and signatures of Tinymist's web build, which is attached to its releases since npm only has one from January 2025. Jumps between source and page, for C7's driver, need a build of our own and stay open.
+**L2. Typst language features.** Connect completion, hover and signatures of Tinymist's web build. We build it ourselves, because the released one contains two crates under the EUPL and the LGPL. See "Tinymist in the browser" in [ARCHITECTURE.md](ARCHITECTURE.md). Jumps between source and page, for C7's driver, need more bindings than Tinymist has and stay open.
+
+*Done when:* a new project completes functions, parameters, labels from other files, citations and packages, and someone else's edit never misplaces an insertion.
 
 **L3. LaTeX completion.** Connects L1 and Texyon's command list to Monaco. L1 and L3 are both `packages/language-latex`, with the checked list in `test/complete.test.ts`.
 

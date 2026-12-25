@@ -21,14 +21,14 @@ import { loadAssets, type Assets } from "./assets.ts"
 import { Downloads } from "./downloads.ts"
 import { EventQueue } from "./event-queue.ts"
 import type { BuildResult, PackageArchive } from "./messages.ts"
-import { archiveName } from "./packages.ts"
+import { ownFolder, ownUrl } from "./own-url.ts"
+import { archiveName, packageLimits } from "./packages.ts"
 import { cjkMessages, packageMessages, type PackageProblem } from "./text.ts"
 import { WorkerClient } from "./worker-client.ts"
 
 /** The version of Typst inside typst.ts 0.8.0-rc4. */
 const typstVersion = "0.15.1"
 
-const maxArchiveBytes = 32 * 2 ** 20
 const maxCjkFontBytes = 64 * 2 ** 20
 /** For one compile, counting those that packages import. */
 const maxPackages = 100
@@ -85,9 +85,7 @@ class Resources {
   #assets: Promise<Assets> | null = null
 
   constructor({ packagesUrl, cjkFontUrls = [] }: TypstDriverOptions) {
-    this.packagesUrl = packagesUrl
-      ? ownUrl(packagesUrl).replace(/\/?$/, "/")
-      : null
+    this.packagesUrl = packagesUrl ? ownFolder(packagesUrl) : null
     this.cjkFontUrls = cjkFontUrls.map(ownUrl)
   }
 
@@ -103,14 +101,6 @@ class Resources {
   startWorker() {
     return new WorkerClient(this.assets())
   }
-}
-
-function ownUrl(url: string): string {
-  const { protocol, host, href } = new URL(url, location.href)
-  if (protocol !== location.protocol || host !== location.host) {
-    throw usage(`Not on this page's origin: ${href}`)
-  }
-  return href
 }
 
 interface Running {
@@ -374,7 +364,7 @@ class TypstSession implements Session {
         else if (tried.size > maxPackages) problems.set(name, "too-many")
         else {
           const download = await orSlow(
-            downloads.get(packagesUrl + file, maxArchiveBytes),
+            downloads.get(packagesUrl + file, packageLimits.archiveBytes),
             wait
           )
           if (download.ok) archives.push({ name, data: download.data })

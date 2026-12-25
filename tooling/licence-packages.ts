@@ -52,6 +52,14 @@ const reviewed = new Map([
   ],
 ])
 
+/** What a package does not say about itself, but contains. */
+const refused = new Map([
+  [
+    "tinymist-web@0.15.14",
+    "its WebAssembly contains typst-ansi-hl 0.5.0 (EUPL-1.2) and ansi_colours 1.2.3 (LGPL-3.0-or-later)",
+  ],
+])
+
 const gpl =
   /\b[AL]?GPL(?:v?\d|\b)|GNU\s+(?:(?:Affero|Lesser|Library)\s+)?General\s+Public\s+Licen[cs]e|gnu\.org\/licenses\/(?:old-licenses\/)?[al]?gpl/i
 
@@ -88,6 +96,8 @@ export function packages(root: string) {
     const chain = parent ? parent + " -> " + id : id
     checked.set(dir, chain)
     const external = relative(root, dir).includes("node_modules/")
+    const reason = refused.get(id)
+    if (reason) throw new Error(`${chain}: ${reason}.`)
     if (
       dir !== wasm &&
       !permitted(pkg.license ?? "") &&

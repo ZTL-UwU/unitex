@@ -7,7 +7,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./policy": "./src/policy.ts"
+    "./policy": "./src/policy.ts",
+    "./shared": "./src/shared.ts",
+    "./test-archives": "./test/tar.ts"
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts",

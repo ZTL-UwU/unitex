@@ -3,6 +3,10 @@ import {
   texyonWorkerPolicy,
 } from "@unitex/compiler-texyon/policy"
 import { isTypstWorker, typstWorkerPolicy } from "@unitex/compiler-typst/policy"
+import {
+  isTinymistWorker,
+  tinymistWorkerPolicy,
+} from "@unitex/language-typst/policy"
 import { pagePolicy } from "@unitex/workspace/policy"
 import type { Connect, Plugin } from "vite"
 
@@ -18,7 +22,7 @@ const devWorkerPolicy = (scripts: string) =>
 const devPolicy = (path: string) =>
   path.endsWith("/typst-worker.ts")
     ? devWorkerPolicy("'unsafe-eval' 'wasm-unsafe-eval'")
-    : /\/texyon-(?:worker|engine)\.ts$/.test(path)
+    : /\/(?:texyon-(?:worker|engine)|tinymist-worker)\.ts$/.test(path)
       ? devWorkerPolicy("'wasm-unsafe-eval'")
       : devPagePolicy
 
@@ -27,7 +31,9 @@ const policy = (path: string, origin: string) =>
     ? typstWorkerPolicy
     : isTexyonWorker(path)
       ? texyonWorkerPolicy([`${origin}/assets/`, `${origin}/texlive-packages/`])
-      : pagePolicy
+      : isTinymistWorker(path)
+        ? tinymistWorkerPolicy
+        : pagePolicy
 
 /**
  * Sends the content security policies, so that what they forbid already fails

@@ -327,6 +327,9 @@ catalogs:
     tailwindcss:
       specifier: 4.3.5
       version: 4.3.5
+    tinymist-web:
+      specifier: file:tooling/tinymist/tinymist-web-0.15.14-unitex.1.tgz
+      version: file:tooling/tinymist/tinymist-web-0.15.14-unitex.1.tgz
     tm-grammars:
       specifier: 1.34.1
       version: 1.34.1
@@ -516,6 +519,9 @@ importers:
       '@unitex/editor':
         specifier: workspace:*
         version: link:../../packages/editor
+      '@unitex/language-typst':
+        specifier: workspace:*
+        version: link:../../packages/language-typst
       '@unitex/preview':
         specifier: workspace:*
         version: link:../../packages/preview
@@ -680,6 +686,21 @@ importers:
         specifier: workspace:*
         version: link:../project-model
 
+  packages/language-typst:
+    dependencies:
+      '@unitex/compiler-typst':
+        specifier: workspace:*
+        version: link:../compiler-typst
+      '@unitex/editor':
+        specifier: workspace:*
+        version: link:../editor
+      '@unitex/project-model':
+        specifier: workspace:*
+        version: link:../project-model
+      tinymist-web:
+        specifier: 'catalog:'
+        version: file:tooling/tinymist/tinymist-web-0.15.14-unitex.1.tgz
+
   packages/monaco-yjs:
     dependencies:
       y-protocols:
@@ -817,6 +838,9 @@ importers:
       '@unitex/language-latex':
         specifier: workspace:*
         version: link:../language-latex
+      '@unitex/language-typst':
+        specifier: workspace:*
+        version: link:../language-typst
       '@unitex/monaco-yjs':
         specifier: workspace:*
         version: link:../monaco-yjs
@@ -3797,6 +3821,10 @@ packages:
     resolution: {integrity: sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==}
     engines: {node: '>=12.0.0'}
 
+  tinymist-web@file:tooling/tinymist/tinymist-web-0.15.14-unitex.1.tgz:
+    resolution: {integrity: sha512-fxc3lQIps4TgUfmJPk/5o9ihZ+DIrR0LKu/h4YuLZUd7qoEruEDQ+xycDKLsh9V66NbK+wUEiwyHJLwc1pYcQg==, tarball: file:tooling/tinymist/tinymist-web-0.15.14-unitex.1.tgz}
+    version: 0.15.14-unitex.1
+
   tinyrainbow@3.2.1:
     resolution: {integrity: sha512-r3yUlyWK2Y942xGPwo7OOb0Qsb6/XtFfcyZxbCbvHjhg5BsyjbWwaWIrubnOprzT22aJQo5JgC4ChRlg6AscgA==}
     engines: {node: '>=14.0.0'}
@@ -6573,6 +6601,8 @@ snapshots:
     dependencies:
       fdir: 6.5.0(picomatch@4.0.7)
       picomatch: 4.0.7
+
+  tinymist-web@file:tooling/tinymist/tinymist-web-0.15.14-unitex.1.tgz: {}
 
   tinyrainbow@3.2.1: {}
 

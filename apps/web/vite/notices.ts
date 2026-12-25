@@ -19,7 +19,8 @@ const texyonList = join(packages, "compiler-texyon/THIRD_PARTY_NOTICES.txt")
  * Typst's crates are in `typst-crates.txt`, and the few grammars that the editor
  * uses, of the hundreds in the package, in the editor's list.
  */
-const listedElsewhere = /^(?:@myriaddreamin\/typst-ts-.*|tm-grammars)$/
+const listedElsewhere =
+  /^(?:@myriaddreamin\/typst-ts-.*|tinymist-web|tm-grammars)$/
 
 /** Used by the style sheet, whose imports Tailwind resolves by itself. */
 const inStyles = [

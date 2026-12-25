@@ -52,7 +52,11 @@ export async function openWorkbench(
     onPageClick: (location) => void jumpToSource(location),
     onOpenLink: (url) => window.open(url, "_blank", "noopener,noreferrer"),
   })
-  const languages = languageServices({ project, compile })
+  const languages = languageServices({
+    project,
+    compile,
+    typst: { blobs: storage.blobs, preview: compile.preview },
+  })
   const files = openFiles({
     project,
     memory,

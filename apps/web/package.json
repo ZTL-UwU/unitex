@@ -18,6 +18,7 @@
     "@unitex/compiler-texyon": "workspace:*",
     "@unitex/compiler-typst": "workspace:*",
     "@unitex/editor": "workspace:*",
+    "@unitex/language-typst": "workspace:*",
     "@unitex/preview": "workspace:*",
     "@unitex/project-model": "workspace:*",
     "@unitex/ui": "workspace:*",

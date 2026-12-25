@@ -5,7 +5,11 @@ import { defineProject } from "vitest/config"
 export default defineProject({
   // All that the tests load, because Vite reloads them when it finds more.
   optimizeDeps: {
-    entries: ["test/*.test.ts", "../editor/src/*.ts"],
+    entries: [
+      "test/*.test.ts",
+      "../editor/src/*.ts",
+      "../language-typst/src/*.ts",
+    ],
     include: ["yjs", "fflate", "zod", "react", "react-dom/client"],
   },
   // Vite would also look into what is replaced by a mock.

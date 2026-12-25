@@ -40,6 +40,7 @@ packages/compiler-api     interfaces, engine selection, scheduling
 packages/compiler-typst   typst.ts driver
 packages/compiler-texyon  Texyon driver
 packages/compiler-node    runs command-line compilers
+packages/language-typst   completes and explains Typst, with Tinymist
 packages/preview          page viewer for every output format
 packages/workspace        connects storage, editor, compilers and preview
 e2e                       Playwright tests

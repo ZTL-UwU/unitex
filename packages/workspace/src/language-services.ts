@@ -1,12 +1,13 @@
 import type { CommandInfo } from "@unitex/compiler-api"
 import type { LanguageService } from "@unitex/editor"
 import type { LatexLanguage } from "@unitex/language-latex"
-import type { Project } from "@unitex/project-model"
+import type { TypstLanguage } from "@unitex/language-typst"
+import type { BlobStore, Project } from "@unitex/project-model"
 
-import type { CompileSession } from "./compile-session.ts"
+import type { CompileSession, CompileState } from "./compile-session.ts"
 
 export interface LanguageServices {
-  /** Loads the languages. An editor without them is better than none. */
+  /** Loads the languages. An editor without one of them is better than none. */
   load(): Promise<LanguageService[]>
   dispose(): void
 }
@@ -14,16 +15,22 @@ export interface LanguageServices {
 /** How long nothing happens before the texts are read, in milliseconds. */
 const PAUSE = 1000
 
+/** On the page's own origin. Every shell serves Typst's packages there. */
+const PACKAGES_URL = "/typst-packages/"
+
 /** Completes and explains the texts of one project. */
 export function languageServices({
   project,
   compile,
+  typst: forTypst,
 }: {
   project: Project
   compile: Pick<CompileSession, "getState" | "subscribe" | "commands">
+  /** Typst is not completed without it. */
+  typst?: { blobs: BlobStore; preview: CompileSession["preview"] }
 }): LanguageServices {
   let latex: LatexLanguage | null = null
-  let loading: Promise<LanguageService[]> | null = null
+  let typst: TypstLanguage | null = null
   let commands: readonly CommandInfo[] = []
   /** The packages that `commands` belongs to. Null before the first answer. */
   let known: string | null = null
@@ -56,39 +63,81 @@ export function languageServices({
     known = requirement
   }
 
+  /** Its 32 MB must not delay the first page, nor load for LaTeX. */
+  function startTypst() {
+    if (!typst || project.view.target?.language !== "typst") return
+    if (isBusy(compile.getState(), forTypst!.preview)) return
+    typst.start()
+  }
+
   const subscriptions = [
     project.onChange(readLater),
+    project.onChange(startTypst),
+    compile.subscribe(startTypst),
+    ...(forTypst ? [forTypst.preview.subscribe(startTypst)] : []),
     compile.subscribe(() => {
       if ((compile.getState().live?.result ?? null) !== seen) readLater()
     }),
   ]
 
-  async function load(): Promise<LanguageService[]> {
-    try {
-      const { createLatexLanguage } = await import("@unitex/language-latex")
-      latex = createLatexLanguage({
-        files: () =>
-          project.view.files.map(({ id, path }) => ({
-            path,
-            text: () => project.textOf(id),
-          })),
-        engineCommands: () => commands,
-      })
-      readLater()
-      return latex.services
-    } catch (error) {
-      console.error("The completions could not be loaded:", error)
-      loading = null
-      return []
-    }
-  }
+  const loadLatex = once(async () => {
+    const { createLatexLanguage } = await import("@unitex/language-latex")
+    latex = createLatexLanguage({
+      files: () =>
+        project.view.files.map(({ id, path }) => ({
+          path,
+          text: () => project.textOf(id),
+        })),
+      engineCommands: () => commands,
+    })
+    readLater()
+    return latex.services
+  })
+
+  const loadTypst = once(async () => {
+    if (!forTypst) return []
+    const { createTypstLanguage } = await import("@unitex/language-typst")
+    if (isDisposed) return []
+    typst = createTypstLanguage({
+      project,
+      blobs: forTypst.blobs,
+      packagesUrl: PACKAGES_URL,
+    })
+    startTypst()
+    return [typst]
+  })
 
   return {
-    load: () => (loading ??= load()),
+    load: async () => (await Promise.all([loadLatex(), loadTypst()])).flat(),
     dispose() {
       isDisposed = true
       clearTimeout(timer)
       for (const stop of subscriptions) stop()
+      typst?.dispose()
     },
   }
+}
+
+/** After a failure, the next call tries again. */
+function once(load: () => Promise<LanguageService[]>) {
+  let loading: Promise<LanguageService[]> | null = null
+  return () =>
+    (loading ??= load().catch((error: unknown) => {
+      console.error("The completions could not be loaded:", error)
+      loading = null
+      return []
+    }))
+}
+
+/** Until the first page is there, or it is clear that none will come. */
+function isBusy(
+  { problem, choice, live }: CompileState,
+  preview: CompileSession["preview"]
+): boolean {
+  if (problem) return false
+  if (!choice) return true
+  if (!live || live.failure) return false
+  if (!live.result) return true
+  const { pageCount, failed } = preview.getState()
+  return live.previewRevision !== null && pageCount === 0 && !failed
 }

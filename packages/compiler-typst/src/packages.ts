@@ -1,3 +1,11 @@
+/** For one package. */
+export const packageLimits = {
+  archiveBytes: 32 * 2 ** 20,
+  /** After decompression. */
+  bytes: 64 * 2 ** 20,
+  files: 20_000,
+}
+
 /**
  * The archive name of a package from Typst's public registry, such as
  * `cetz-0.3.4.tar.gz` for `@preview/cetz:0.3.4`, or null for anything else. The

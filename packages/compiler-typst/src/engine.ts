@@ -24,10 +24,10 @@ import type {
   Replies,
   Request,
 } from "./messages.ts"
+import { packageLimits } from "./packages.ts"
 import { gapMessage } from "./text.ts"
 
-/** For one package, and for all packages of a worker together. */
-const packageLimits = { bytes: 64 * 2 ** 20, files: 20_000 }
+/** For all packages of a worker together. */
 const allPackagesLimit = 256 * 2 ** 20
 
 /**

@@ -1,0 +1,62 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -6713,7 +6713,6 @@
+  "ttf-parser",
+  "typlite",
+  "typst",
+- "typst-ansi-hl",
+  "typst-bundle",
+  "typst-html",
+  "typst-pdf",
+--- a/crates/tinymist/Cargo.toml
++++ b/crates/tinymist/Cargo.toml
+@@ -72,7 +72,6 @@
+ typst-timing.workspace = true
+ typst-html.workspace = true
+ typst-shim.workspace = true
+-typst-ansi-hl.workspace = true
+ typstfmt.workspace = true
+ typstyle-core.workspace = true
+ unicode-script.workspace = true
+--- a/crates/tinymist/src/cmd.rs
++++ b/crates/tinymist/src/cmd.rs
+@@ -36,29 +36,6 @@
+ 
+ /// Here are implemented the handlers for each command.
+ impl ServerState {
+-    /// Export a range of the current document as Ansi highlighted text.
+-    pub fn export_ansi_hl(&mut self, mut args: Vec<JsonValue>) -> AnySchedulableResponse {
+-        let path = get_arg!(args[0] as PathBuf);
+-        let opts = get_arg_or_default!(args[1] as ExportSyntaxRangeOpts);
+-
+-        let output = self.select_range(path, opts.range, |source, range| {
+-            let mut text_in_range = source.text();
+-            if let Some(range) = range {
+-                text_in_range = text_in_range
+-                    .get(range)
+-                    .ok_or_else(|| internal_error("cannot get text in range"))?;
+-            }
+-
+-            typst_ansi_hl::Highlighter::default()
+-                .for_discord()
+-                .with_soft_limit(2000)
+-                .highlight(text_in_range)
+-                .map_err(|e| internal_error(format!("cannot highlight: {e}")))
+-        })?;
+-
+-        just_ok(JsonValue::String(output))
+-    }
+-
+     /// Export a range of the current file's AST.
+     pub fn export_ast(&mut self, mut args: Vec<JsonValue>) -> AnySchedulableResponse {
+         let path = get_arg!(args[0] as PathBuf);
+--- a/crates/tinymist/src/server.rs
++++ b/crates/tinymist/src/server.rs
+@@ -334,7 +334,6 @@
+             .with_command_("tinymist.exportMarkdown", State::export_markdown)
+             .with_command_("tinymist.exportTeX", State::export_tex)
+             .with_command_("tinymist.exportQuery", State::export_query)
+-            .with_command("tinymist.exportAnsiHighlight", State::export_ansi_hl)
+             .with_command("tinymist.exportAst", State::export_ast)
+             .with_command("tinymist.doClearCache", State::clear_cache)
+             .with_command("tinymist.pinMain", State::pin_document)

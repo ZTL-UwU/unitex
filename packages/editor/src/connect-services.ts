@@ -32,6 +32,28 @@ const kinds: Record<CompletionKind, monaco.languages.CompletionItemKind> = {
   text: Kind.Text,
 }
 
+/** Asks for the next completions and for the parameters of the call, as if typed. */
+const askForBoth = "unitex.askForBoth"
+monaco.editor.addCommand({
+  id: askForBoth,
+  run() {
+    const editor = monaco.editor
+      .getEditors()
+      .find((editor) => editor.hasTextFocus())
+    editor?.trigger("", "editor.action.triggerSuggest", { auto: true })
+    editor?.trigger("", "editor.action.triggerParameterHints", {})
+  },
+})
+
+const commandOf = ({ asksAgain, describesCall }: Completion) =>
+  asksAgain && describesCall
+    ? askForBoth
+    : asksAgain
+      ? "editor.action.triggerSuggest"
+      : describesCall
+        ? "editor.action.triggerParameterHints"
+        : null
+
 /**
  * Connects the services to Monaco, until the returned function is called.
  * Monaco asks for every model of a language, so `fileOf` says which are ours.
@@ -205,7 +227,8 @@ function completionList(
 function completionItem(
   item: Completion
 ): Omit<monaco.languages.CompletionItem, "range"> {
-  const { label, labelDetail, hint, insert = label, asksAgain } = item
+  const { label, labelDetail, hint, insert = label } = item
+  const command = commandOf(item)
   return {
     label:
       labelDetail || hint
@@ -220,9 +243,7 @@ function completionItem(
       : undefined,
     filterText: item.filter,
     sortText: item.sort,
-    command: asksAgain
-      ? { id: "editor.action.triggerSuggest", title: "" }
-      : undefined,
+    command: command ? { id: command, title: "" } : undefined,
     additionalTextEdits: item.edits?.map((edit) => ({
       range: {
         startLineNumber: edit.line,

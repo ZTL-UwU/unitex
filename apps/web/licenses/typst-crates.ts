@@ -1,12 +1,14 @@
 /**
  * Writes `typst-crates.txt`: the licences of the Rust crates inside the
- * WebAssembly files of typst.ts, which its packages do not contain.
+ * WebAssembly files of typst.ts and Tinymist, which their packages do not
+ * contain.
  *
  *     git clone --depth 1 --branch v<version> \
- *       https://github.com/Myriad-Dreamin/typst.ts <folder>
- *     node apps/web/licenses/typst-crates.ts <folder>
+ *       https://github.com/Myriad-Dreamin/typst.ts <typst.ts>
+ *     node apps/web/licenses/typst-crates.ts <typst.ts> <tinymist>
  *
- * Needs Cargo and cargo-about. The folder is code of others: use an empty one.
+ * Tinymist's source is what `tooling/tinymist/build.ts` leaves in `source`.
+ * Needs Cargo and cargo-about. The folders are code of others: use empty ones.
  */
 import { execFileSync } from "node:child_process"
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -24,13 +26,16 @@ interface License {
   used_by: { crate: Crate }[]
 }
 
-const source = process.argv[2]
-if (!source) throw new Error("Name the folder with the source of typst.ts")
+const [typst, tinymist] = process.argv.slice(2)
+if (!typst || !tinymist) {
+  throw new Error("Name the folders with the source of typst.ts and Tinymist")
+}
 
 /** With the features that its own `package.json` files build with. */
 const licenses = [
-  ["compiler", "web,misc"],
-  ["renderer", "web"],
+  [resolve(typst, "packages/compiler"), "web,misc"],
+  [resolve(typst, "packages/renderer"), "web"],
+  [resolve(tinymist, "crates/tinymist"), "web,no-content-hint"],
 ].flatMap(([folder, features]) => {
   const answer = execFileSync(
     "cargo",
@@ -38,7 +43,7 @@ const licenses = [
       ...["about", "generate", "--format", "json", "--no-default-features"],
       ...["--features", features!, "--config"],
       join(import.meta.dirname, "about.toml"),
-      ...["--manifest-path", resolve(source, `packages/${folder}/Cargo.toml`)],
+      ...["--manifest-path", join(folder!, "Cargo.toml")],
     ],
     {
       encoding: "utf8",
@@ -77,7 +82,7 @@ for (const [label, { manifest_path }] of crates) {
   }
 }
 
-const heading = `Typst's compiler and page renderer contain these Rust crates.
+const heading = `Typst's compiler, page renderer and language server contain these Rust crates.
 The fonts named in typst-assets' notice are not in them, except Foxit's.
 
 `
