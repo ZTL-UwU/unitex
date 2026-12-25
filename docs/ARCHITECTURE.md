@@ -267,6 +267,16 @@ On the way to a unitex server, only build requests and events cross the WebSocke
 
 Compilers read project text from Yjs, not from Monaco, because collaborators can edit files that are not open in the editor.
 
+### Jumps between source and page
+
+A PDF with SyncTeX data needs neither its session nor the `synctex` command for jumps. `readSynctex` in `@unitex/compiler-node/synctex` reads the data once and then answers both ways. It runs in Node and in browsers. It is for the drivers that run latexmk, and for the viewer when a server built the PDF.
+
+- **Agreement:** the answers are those of the `synctex` command, except where another one is better for people. `test/generate-synctex.ts` records what the command says about the samples and about a document whose words name their own line.
+- **From page to source,** a click on a word gives the line of the space after the word. The command prefers the space before it, which is often still the line above. A click on blank paper or on the page number gives the nearest text, and not the line where TeX finished the page.
+- **From source to page,** the first box is where the text of the line starts. The command puts the box with the most material first, which can be in the middle of a paragraph. A line that prints nothing leads to the nearest one within 50 lines that does.
+- **Files:** the caller names the project's files, and no other path is ever returned. Text from files that TeX wrote, such as the bibliography, leads to the last place in the project before it.
+- **Limits:** SyncTeX knows lines but no columns. The data can come from someone else's build, so its unpacked size and number of records are limited. Data that breaks off gives the pages before the break.
+
 ### Choosing an engine
 
 The project says what it needs. Each machine decides how to provide it.

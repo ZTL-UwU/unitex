@@ -1,0 +1,53 @@
+% Two columns, and everything that puts text somewhere else than its line:
+% contents, notes, figures, a table, a bibliography and an index.
+\documentclass[twocolumn]{article}
+\usepackage{graphicx}
+\usepackage{makeidx}
+\usepackage{iftex}
+\makeindex
+
+\ifpdftex
+  \newcommand{\chinese}[1]{(Chinese needs another engine)}
+\else
+  \usepackage{fontspec}
+  \newfontfamily\cjk{Noto Sans CJK SC}
+  \newcommand{\chinese}[1]{{\cjk #1}}
+\fi
+
+\title{Where Lines End Up}
+\author{Sample Author}
+\date{2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A short abstract that fills
+a few lines of the source
+and a few lines of the page.
+\end{abstract}
+
+\tableofcontents
+
+\input{章节/引言}
+
+\section{Tables}
+A table takes its place on the page long after its lines were read.
+\begin{table}
+  \centering
+  \begin{tabular}{lr}
+    Name  & Count \\ \hline
+    Apple & 12    \\
+    Pear  & 7     \\
+  \end{tabular}
+  \caption{Fruit in the basket.}
+\end{table}
+Some text follows the table\index{table} in the source.
+
+\input{chapters/results}
+
+\bibliographystyle{plain}
+\bibliography{refs}
+
+\printindex
+\end{document}
