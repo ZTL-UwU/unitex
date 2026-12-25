@@ -41,4 +41,4 @@ with the missing requirement and are not counted as passes.
 3. Run `node samples/check.mjs <id>` against the real compiler to verify exact
    page counts, line numbers, and messages. Set `"verified": false` if a
    required tool or package is unavailable on your machine.
-4. Run `pnpm test --project tooling` to verify manifest schemas and paths.
+4. Run `bun run test --project tooling` to verify manifest schemas and paths.

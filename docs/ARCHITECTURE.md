@@ -377,7 +377,7 @@ The interface uses shadcn/ui with preset `b27GcrRo`:
 Create the workspace with:
 
 ```sh
-pnpm dlx shadcn@4.24.1 init -t vite --monorepo -b base -p b27GcrRo -n <name>
+bunx shadcn@4.24.1 init -t vite --monorepo -b base -p b27GcrRo -n <name>
 ```
 
 This creates a new `<name>` folder. The parent folder must not contain a `package.json`, or the command fails. It produces `apps/web` and `packages/ui`, and we add the other packages to it.
@@ -526,7 +526,7 @@ A completion changes only the text at the caret, never another place, because so
 - **Documentation** is Markdown from packages and other people's files. HTML, pictures and links other than to websites are removed, and Monaco does not trust the rest.
 - **When it fails:** a crash, a failed download or 20 seconds without an answer restart it once. After that the editor goes on without it.
 
-**Our build.** `tooling/tinymist/build.ts` takes a pinned commit of Tinymist, removes what the table under [Licensing](#licensing) names, and builds the web package with a pinned toolchain and Tinymist's lockfile. The package, 11.5 MB, lies next to the script, and `tinymist-web` in the catalog of `pnpm-workspace.yaml` points to it. After an update, replace it, change the name in the catalog, and run `pnpm install`, which writes the new checksum to the lockfile.
+**Our build.** `tooling/tinymist/build.ts` takes a pinned commit of Tinymist, removes what the table under [Licensing](#licensing) names, and builds the web package with a pinned toolchain and Tinymist's lockfile. The package, 11.5 MB, lies next to the script, and `tinymist-web` in the catalog of the root `package.json` points to it. After an update, replace it, change the name in the catalog, and run `bun install`, which writes the new checksum to the lockfile.
 
 ## Self-hosting
 
@@ -652,8 +652,8 @@ Rules for Texyon:
 1. Only `compiler-texyon` refers to it, and no other package imports that one directly.
 2. It loads on demand in its own worker and is never in the main bundle.
 3. The About page links to the source of the exact version in use. If we patch it, we publish the patches.
-4. `UNITEX_TEXYON=off pnpm --filter @unitex/web build` leaves it out. The default is `on`. Other values fail.
-5. CI runs `pnpm run licences` after the build. Then `pnpm licences:off` builds just the web app under `node_modules/.cache/without-texyon` and checks it. Browser tests use the first build.
+4. `UNITEX_TEXYON=off bun run --filter @unitex/web build` leaves it out. The default is `on`. Other values fail.
+5. CI runs `bun run licences` after the build. Then `bun run licences:off` builds just the web app under `node_modules/.cache/without-texyon` and checks it. Browser tests use the first build.
 
 The check follows installed production dependencies and reads package metadata and licence files. It accepts MIT, ISC, 0BSD, BSD-2-Clause, BSD-3-Clause, Apache-2.0, OFL-1.1, BlueOak-1.0.0, CC-BY-4.0 and CC0-1.0. One permitted alternative suffices for OR. AND requires both. Missing or unknown terms need a review in `tooling/licence-packages.ts` with the exact version, file and reason.
 

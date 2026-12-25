@@ -285,7 +285,7 @@ Comments, version history and two-way folder sync get their own plan after phase
 ## How the work runs
 
 - **One task, one checkout, one pull request.** Agents work in separate worktrees and edit only the packages their task names.
-- **As many agents at a time as have independent tasks and fit in memory.** This machine has 30 GB, so only one of them runs `pnpm check`, browser tests or Docker, and one more a build or Electron. TeX Live images are large and the disk is 90% full (67 GB left).
+- **As many agents at a time as have independent tasks and fit in memory.** This machine has 30 GB, so only one of them runs `bun run verify`, browser tests or Docker, and one more a build or Electron. TeX Live images are large and the disk is 90% full (67 GB left).
 - **Interfaces change in one place.** An agent that needs a change to F2's interfaces stops and reports it. Opus makes the change separately.
 - **Every brief includes** the task text above, the relevant architecture sections, allowed folders, and an instruction to check current documentation for each library.
 - **Review:** a new Neon agent with high effort reviews all Astra and Neon work, and Opus work on C2, B1, B2, B5, D1, D3, D4, W1 and W2. The coordinating thread reviews the rest.

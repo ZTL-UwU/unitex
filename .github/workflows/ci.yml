@@ -12,12 +12,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  TURBO_TELEMETRY_DISABLED: 1
-
 jobs:
   # One job, because private repositories are billed per job, rounded up.
-  # The steps are those of `pnpm check`.
+  # The steps are those of `bun run verify`.
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -34,27 +31,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Reads the version from packageManager in package.json.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm format:check
-      # Typed lint needs up to 3.7 GB, see tooling/lint.ts. Node only allows
-      # itself 2 GB on this runner, which has 8 GB.
-      - run: pnpm lint
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-      - run: pnpm typecheck
+      - run: bun ci
+      - run: bun fmt --check
+      - run: bun lint
+      - run: bun run check
       # The server's tests only run on a real Postgres, the next step. That runs
       # all of them, and can have two transactions at a time.
-      - run: pnpm test --project '!@unitex/server'
-      - run: pnpm vitest run --project @unitex/server
+      - run: bun run test --project '!@unitex/server'
+      - run: bun run vitest run --project @unitex/server
         env:
           UNITEX_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/postgres
-      - run: pnpm build
-      - run: pnpm run licences
-      - run: pnpm licences:off
-      - run: pnpm test:e2e
+      - run: bun run build
+      - run: bun run licences
+      - run: bun run licences:off
+      - run: bun run test:e2e

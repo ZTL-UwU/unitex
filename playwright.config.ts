@@ -14,10 +14,10 @@ export default defineConfig({
   reporter: "list",
   use: { baseURL: url },
   projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],
-  // Serves the existing production build; run `pnpm build` first.
+  // Serves the existing production build; run `bun run build` first.
   webServer: {
     command:
-      "pnpm --filter @unitex/web preview --host 127.0.0.1 --port 4173 --strictPort",
+      "bun run --cwd apps/web preview --host 127.0.0.1 --port 4173 --strictPort",
     url,
   },
 })

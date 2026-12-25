@@ -22,7 +22,7 @@ function packageWith(name: string, files: Record<string, string>): string {
 }
 
 test.each([
-  ["/w/node_modules/.pnpm/yjs@13.0.0/node_modules/yjs/dist/yjs.mjs", "yjs"],
+  ["/w/node_modules/.bun/yjs@13.0.0/node_modules/yjs/dist/yjs.mjs", "yjs"],
   ["/w/node_modules/@base-ui/react/esm/a.js", "@base-ui/react"],
   ["\0/w/node_modules/react/index.js?commonjs-module", "react"],
   ["/w/packages/editor/src/index.ts", undefined],

@@ -18,7 +18,7 @@ test("the migrations make the tables of schema.ts", async () => {
   const { idx } = read("_journal.json").entries.at(-1)
   const last = read(`${String(idx).padStart(4, "0")}_snapshot.json`)
   const missing = await generateMigration(last, generateDrizzleJson(schema))
-  expect(missing, "run `pnpm --filter @unitex/server migration`").toEqual([])
+  expect(missing, "run `bun run --filter @unitex/server migration`").toEqual([])
 })
 
 describe("projects in Postgres", () => {

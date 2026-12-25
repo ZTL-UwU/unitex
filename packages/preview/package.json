@@ -11,7 +11,7 @@
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts",
-    "typecheck": "tsc && tsc -p samples"
+    "check": "bun check --no-script && bun check --no-script -p samples"
   },
   "dependencies": {
     "@myriaddreamin/typst-ts-renderer": "catalog:",

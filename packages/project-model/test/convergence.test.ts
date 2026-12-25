@@ -23,7 +23,7 @@ import {
 } from "./helpers.ts"
 
 /**
- * Longer runs: `UNITEX_SEQUENCES=20000 pnpm test --project
+ * Longer runs: `UNITEX_SEQUENCES=20000 bun run test --project
  * @unitex/project-model convergence`. `UNITEX_SEED` sets the first seed, so a
  * failure is repeated with its seed and one sequence.
  */

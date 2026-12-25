@@ -9,8 +9,8 @@
  *
  * Needs Linux on x86-64, Git, rustup, a C compiler, cargo-about and about 2 GB.
  * Set CARGO_BUILD_JOBS to use fewer processors. Writes `tinymist-web-<version>.tgz`
- * and says its checksum. Put it next to this script and its name into the catalog of
- * `pnpm-workspace.yaml`. After an update, run `typst-crates.ts` in
+ * and says its checksum. Put it next to this script and its name into the catalog of the
+ * root `package.json`. After an update, run `typst-crates.ts` in
  * `apps/web/licenses` with the folder `source`, too.
  */
 import { execFileSync } from "node:child_process"

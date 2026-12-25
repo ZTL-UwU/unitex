@@ -1,0 +1,78 @@
+# Bun is the package manager, the type checker, the linter and the formatter.
+# Node runs the rest: Vite, Vitest, Playwright and the server.
+
+[install]
+exact = true
+# A package can only import what it depends on.
+linker = "isolated"
+# In seconds: a day, in which most hijacked versions are found.
+minimumReleaseAge = 86400
+
+[fmt]
+semi = false
+trailingComma = "es5"
+# `apps/server/drizzle` is written by drizzle-kit.
+ignorePatterns = ["docs/", "apps/server/drizzle/"]
+
+[fmt.sortTailwindcss]
+stylesheet = "./packages/ui/src/styles/globals.css"
+functions = ["cn", "cva"]
+
+[lint]
+plugins = ["./tooling/eslint/boundaries.js"]
+maxWarnings = 0
+reportUnusedDisableDirectives = "error"
+
+[lint.rules]
+"@typescript-eslint/consistent-type-imports" = "error"
+"@typescript-eslint/no-floating-promises" = "error"
+"@typescript-eslint/no-misused-promises" = "error"
+"@typescript-eslint/no-require-imports" = "error"
+
+# The rules of React's compiler, which find effects and refs that go wrong.
+[[lint.overrides]]
+files = [
+  "apps/{web,desktop}/**",
+  "packages/{ui,app-ui,editor,preview,workspace}/**",
+]
+[lint.overrides.rules]
+"react-hooks/exhaustive-deps" = "warn"
+"react-hooks/static-components" = "error"
+"react-hooks/use-memo" = "error"
+"react-hooks/preserve-manual-memoization" = "error"
+"react-hooks/incompatible-library" = "warn"
+"react-hooks/immutability" = "error"
+"react-hooks/globals" = "error"
+"react-hooks/refs" = "error"
+"react-hooks/set-state-in-effect" = "error"
+"react-hooks/error-boundaries" = "error"
+"react-hooks/purity" = "error"
+"react-hooks/set-state-in-render" = "error"
+"react-hooks/unsupported-syntax" = "warn"
+"react-hooks/config" = "error"
+"react-hooks/gating" = "error"
+"react-hooks/rules-of-hooks" = "error"
+
+# tooling/ names the restricted packages in order to police them.
+[[lint.overrides]]
+files = ["**"]
+excludeFiles = ["tooling/**"]
+rules = { "unitex/boundaries" = "error" }
+
+# Components take data and callbacks as props. Fetching, storage and workers are
+# app logic and belong in other packages.
+[[lint.overrides]]
+files = ["packages/ui/src/**"]
+[lint.overrides.rules]
+no-restricted-globals = [
+  "error",
+  { name = "fetch", message = "packages/ui contains no app logic." },
+  { name = "XMLHttpRequest", message = "packages/ui contains no app logic." },
+  { name = "WebSocket", message = "packages/ui contains no app logic." },
+  { name = "EventSource", message = "packages/ui contains no app logic." },
+  { name = "Worker", message = "packages/ui contains no app logic." },
+  { name = "SharedWorker", message = "packages/ui contains no app logic." },
+  { name = "indexedDB", message = "packages/ui contains no app logic." },
+  { name = "localStorage", message = "packages/ui contains no app logic." },
+  { name = "sessionStorage", message = "packages/ui contains no app logic." },
+]

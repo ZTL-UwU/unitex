@@ -19,7 +19,6 @@ export const test = base.extend<
 >({
   sampleServer: [
     // Playwright reads the fixtures a function needs from its first parameter.
-    // eslint-disable-next-line no-empty-pattern
     async ({}, use, { parallelIndex }) => {
       const root = resolve(import.meta.dirname, "../apps/web")
       const outDir = `node_modules/.sample-${parallelIndex}`

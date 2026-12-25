@@ -8,18 +8,18 @@ A realtime collaborative editor for LaTeX and Typst, for the web and the desktop
 
 ## Development
 
-You need Node.js 26 (the exact version is in `.node-version`) and [pnpm](https://pnpm.io/installation).
+You need Node.js 26 (the exact version is in `.node-version`) and [Bun](https://bun.com/docs/installation) 1.5.
 
 ```sh
-pnpm install
-pnpm dev --filter @unitex/web   # web app at http://localhost:5173
-pnpm build                      # build everything
-pnpm run licences               # check dependencies and the last shell builds
-pnpm licences:off               # build and check the web app without Texyon
-pnpm check                      # all CI checks, including both builds
+bun install
+bun run --filter @unitex/web dev   # web app at http://localhost:5173
+bun run build                      # build everything
+bun run licences                   # check dependencies and the last shell builds
+bun run licences:off               # build and check the web app without Texyon
+bun run verify                     # all CI checks, including both builds
 ```
 
-The first `pnpm check` downloads Chromium for Playwright. [AGENTS.md](AGENTS.md) describes the layout and conventions.
+The first `bun run verify` downloads Chromium for Playwright. [AGENTS.md](AGENTS.md) describes the layout and conventions.
 
 ## Self-hosting
 

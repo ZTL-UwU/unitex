@@ -20,7 +20,7 @@ export interface UnitexServer {
 }
 
 /**
- * The server as it is installed, from the last `pnpm build`, with an empty
+ * The server as it is installed, from the last `bun run build`, with an empty
  * database and data folder that are gone afterwards. PGlite is Postgres in this process.
  */
 export async function startUnitexServer(
@@ -28,7 +28,7 @@ export async function startUnitexServer(
   settings: Record<string, string> = {}
 ): Promise<UnitexServer> {
   await access(main).catch(() => {
-    throw new Error("Run `pnpm build` first")
+    throw new Error("Run `bun run build` first")
   })
   const db = await PGlite.create()
   const database = new PGLiteSocketServer({
@@ -95,7 +95,6 @@ export const test = base.extend<
 >({
   server: [
     // Playwright reads the fixtures a function needs from its first parameter.
-    // eslint-disable-next-line no-empty-pattern
     async ({}, use, { parallelIndex }) => {
       const server = await startUnitexServer(4210 + parallelIndex)
       await use(server)

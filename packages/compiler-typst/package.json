@@ -13,7 +13,7 @@
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts",
-    "typecheck": "tsc"
+    "check": "bun check --no-script"
   },
   "dependencies": {
     "@myriaddreamin/typst-ts-web-compiler": "catalog:",

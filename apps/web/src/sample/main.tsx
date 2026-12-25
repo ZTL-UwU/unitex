@@ -1,6 +1,6 @@
 /**
  * The app's layout and states with made-up data, for development and the
- * end-to-end tests. `pnpm dev --filter @unitex/web`, then /sample.html.
+ * end-to-end tests. `bun run --filter @unitex/web dev`, then /sample.html.
  *
  * The production build starts from index.html, which never imports this.
  */

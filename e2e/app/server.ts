@@ -78,7 +78,6 @@ export const test = base.extend<
 >({
   appServer: [
     // Playwright reads the fixtures a function needs from its first parameter.
-    // eslint-disable-next-line no-empty-pattern
     async ({}, use, { parallelIndex }) => {
       const outDir = `node_modules/.app-${parallelIndex}`
       await build({

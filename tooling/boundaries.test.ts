@@ -1,20 +1,41 @@
-import { ESLint } from "eslint"
-import tseslint from "typescript-eslint"
+import { execFile } from "node:child_process"
 import { describe, expect, test } from "vitest"
 
-// Runs the repository's real ESLint config on code that is not on disk. Rules
-// that need type information are off, because they only accept existing files.
-const eslint = new ESLint({
-  cwd: new URL("..", import.meta.url).pathname,
-  overrideConfig: tseslint.configs.disableTypeChecked,
-})
+const root = new URL("..", import.meta.url).pathname
+
+interface Message {
+  ruleId: string | null
+  fatal?: boolean
+}
+
+/** Runs `bun lint`, with the repository's own rules, on code that is not on disk. */
+function lint(filePath: string, code: string) {
+  const args = ["lint", "--no-script", "--no-type-aware", "--format", "json"]
+  return new Promise<Message[]>((resolve, reject) => {
+    const bun = execFile(
+      "bun",
+      [...args, "--stdin", "--stdin-filename", filePath],
+      { cwd: root },
+      // It fails if it finds something. If it cannot run, it prints no JSON.
+      (_error, stdout, stderr) => {
+        try {
+          const results = JSON.parse(stdout) as { messages: Message[] }[]
+          expect(results, `${filePath} is linted`).toHaveLength(1)
+          resolve(results[0]!.messages)
+        } catch (error) {
+          reject(new Error(stderr || stdout, { cause: error }))
+        }
+      }
+    )
+    bun.stdin!.end(code)
+  })
+}
 
 async function brokenRules(filePath: string, code: string) {
-  const [result] = await eslint.lintText(code, { filePath })
-  expect(result, `${filePath} is linted`).toBeDefined()
-  const fatal = result!.messages.filter((message) => message.fatal)
+  const messages = await lint(filePath, code)
+  const fatal = messages.filter((message) => message.fatal)
   expect(fatal, "the sample parses").toEqual([])
-  return result!.messages
+  return messages
     .map((message) => message.ruleId)
     .filter(
       (id) => id === "unitex/boundaries" || id === "no-restricted-globals"

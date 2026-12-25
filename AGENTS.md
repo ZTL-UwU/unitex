@@ -4,21 +4,25 @@ Realtime collaborative LaTeX and Typst editor: a web app and an Electron app fro
 
 ## Commands
 
-Needs the Node version in `.node-version` and pnpm. pnpm switches itself to the version in `package.json`.
+Needs the Bun version from `packageManager` in `package.json` and the Node version from `.node-version`. Bun installs packages, checks types, lints and formats, all set up in `bunfig.toml`. Node runs the rest: Vite, Playwright, the server, and Vitest, whose browser mode `bun test` does not have.
 
-| Command                                  | Does                                                                       |
-| ---------------------------------------- | -------------------------------------------------------------------------- |
-| `pnpm install`                           | Install                                                                    |
-| `pnpm build`                             | Build everything into each `dist/`                                         |
-| `pnpm run licences`                      | Check production dependencies and the last shell builds                    |
-| `pnpm licences:off`                      | Build and check the web app without Texyon                                 |
-| `pnpm check`                             | Everything CI runs: format, lint, types, unit tests, builds, licences, e2e |
-| `pnpm dev --filter @unitex/web`          | Web app with live reload                                                   |
-| `pnpm format`                            | Fix formatting                                                             |
-| `pnpm test --project @unitex/ui`         | Unit tests of one package                                                  |
-| `pnpm dev --filter @unitex/server`       | Server, with its settings from `apps/server/.env`                          |
-| `pnpm --filter @unitex/server migration` | Write the migration after a change to `schema.ts`                          |
-| `pnpm test:e2e`                          | Playwright against the last `pnpm build`; downloads Chromium once          |
+| Command                                     | Does                                                                       |
+| ------------------------------------------- | -------------------------------------------------------------------------- |
+| `bun install`                               | Install                                                                    |
+| `bun run build`                             | Build everything into each `dist/`                                         |
+| `bun run verify`                            | Everything CI runs: format, lint, types, unit tests, builds, licences, e2e |
+| `bun fmt`                                   | Fix formatting                                                             |
+| `bun lint --fix`                            | Lint, and fix what can be fixed                                            |
+| `bun run check`                             | Types of every package. `bun check` in a package checks only that one      |
+| `bun run test --project @unitex/ui`         | Unit tests of one package                                                  |
+| `bun run test:e2e`                          | Playwright against the last `bun run build`; downloads Chromium once       |
+| `bun run licences`                          | Check production dependencies and the last shell builds                    |
+| `bun run licences:off`                      | Build and check the web app without Texyon                                 |
+| `bun run --filter @unitex/web dev`          | Web app with live reload                                                   |
+| `bun run --filter @unitex/server dev`       | Server, with its settings from `apps/server/.env`                          |
+| `bun run --filter @unitex/server migration` | Write the migration after a change to `schema.ts`                          |
+
+`bun test` and `bun build` are Bun's own commands, not our scripts. Always write `bun run test` and `bun run build`.
 
 ## Layout
 
@@ -50,17 +54,17 @@ tooling                   lint rules and tests of the repository itself
 ## Conventions
 
 - **Packages export TypeScript source.** Apps bundle it with Vite. A package's own `build` only checks that it bundles; nothing reads its `dist/`.
-- **Dependencies:** `pnpm add --filter @unitex/<package> <name>`. The exact version goes into `catalog` in `pnpm-workspace.yaml`, and the package refers to it as `catalog:`. Never write `^` or `~`. Tools used everywhere (TypeScript, Vite, Vitest, ESLint) are installed at the root only.
+- **Dependencies:** `bun add --filter @unitex/<package> --catalog <name>`. The exact version goes into `catalog` in the root `package.json`, and the package refers to it as `catalog:`. Never write `^` or `~`. Tools used everywhere (Vite, Vitest, Playwright) are installed at the root only. Install scripts of packages never run.
 - **TypeScript:** extend `tsconfig.browser.json` for browser code, or `tsconfig.base.json` otherwise, which has no DOM or Node types. Relative imports include the extension: `./file.ts`.
 - **Unit tests** sit beside the code as `*.test.ts`, or in the package's `test/`. A package that needs a real browser adds its own `vitest.config.ts`.
 - **Server tests** use PGlite, a Postgres inside the test process. Set `UNITEX_TEST_DATABASE_URL` to run them on a real server, as CI does. Only that shows races.
 - **Server routes** are declared in `packages/server-api/src/routes.ts`, each with who may call it. `apps/server/test/permissions.test.ts` needs a line for every route.
 - **End-to-end tests** import `test` from `e2e/fixtures.ts`, which fails a test on any request to another origin.
-- **shadcn components:** `pnpm dlx shadcn@4.24.1 add <name> -c apps/web`. They go into `packages/ui`. Then run `pnpm lint --fix && pnpm format`.
+- **shadcn components:** `bunx shadcn@4.24.1 add <name> -c apps/web`. They go into `packages/ui`. Move the versions it adds into the catalog. Then run `bun lint --fix && bun fmt`.
 
 ## Package boundaries
 
-`pnpm lint` enforces these through `tooling/eslint/boundaries.js`, and `pnpm test` proves that violations fail. Don't disable them.
+`bun lint` enforces these through `tooling/eslint/boundaries.js`, and `bun run test` proves that violations fail. Don't disable them.
 
 - Only `packages/editor` imports `monaco-editor`. Tests in `packages/monaco-yjs` may too; its runtime code may not, not even types.
 - Only `packages/compiler-texyon` refers to `@texyon/wasm`, because its engine is AGPL.
@@ -74,9 +78,9 @@ tooling                   lint rules and tests of the repository itself
 
 - **Only Opus agents edit UI:** `packages/ui`, `packages/app-ui`, `packages/preview`, page code in `apps/web` and `apps/desktop`, editor themes, and all text users see. If another agent's task needs a UI change, stop and report it.
 - **Shared interfaces change in one place.** If you need a change to the types in `packages/project-model` or `packages/compiler-api`, stop and report it instead of making it.
-- **One task, one worktree, one pull request.** Edit only the packages your task names, plus `pnpm-workspace.yaml` and `pnpm-lock.yaml` when you add a dependency.
+- **One task, one worktree, one pull request.** Edit only the packages your task names, plus the root `package.json` and `bun.lock` when you add a dependency.
 - **Check each library's current documentation.** Don't rely on memory for APIs or versions.
-- **Lockfile conflict:** rebase, take the base branch's `pnpm-lock.yaml`, run `pnpm install`, and commit the result. Never merge it by hand.
+- **Lockfile conflict:** rebase, take the base branch's `bun.lock`, run `bun install`, and commit the result. Never merge it by hand.
 - **No secrets in the repository,** including in tests and examples.
-- **Memory is limited.** Only one agent at a time runs `pnpm check`, browser tests or Docker, and one more a build or Electron. Your task names the lock files. Stop dev servers when you finish.
-- **Done** means `pnpm check` passes and the task's "done when" is shown by a test or recorded output.
+- **Memory is limited.** Only one agent at a time runs `bun run verify`, browser tests or Docker, and one more a build or Electron. Your task names the lock files. Stop dev servers when you finish.
+- **Done** means `bun run verify` passes and the task's "done when" is shown by a test or recorded output.

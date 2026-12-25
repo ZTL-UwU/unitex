@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "node --watch --env-file-if-exists=.env src/main.ts",
     "build": "vite build --ssr src/main.ts",
-    "typecheck": "tsc",
+    "check": "bun check --no-script",
     "migration": "drizzle-kit generate"
   },
   "devDependencies": {

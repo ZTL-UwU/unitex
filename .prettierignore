@@ -1,9 +1,0 @@
-dist/
-.turbo/
-coverage/
-playwright-report/
-test-results/
-pnpm-lock.yaml
-docs/
-# Written by drizzle-kit.
-apps/server/drizzle/

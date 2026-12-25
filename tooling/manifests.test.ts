@@ -14,6 +14,10 @@ type Manifest = {
 const root = new URL("..", import.meta.url).pathname
 const read = (file: string) => readFileSync(root + file, "utf8")
 const load = (file: string) => JSON.parse(read(file)) as Manifest
+const workspace = JSON.parse(read("package.json")) as {
+  packageManager: string
+  workspaces: { catalog: Record<string, string> }
+}
 const files = globSync("{apps,packages}/*/package.json", { cwd: root })
 
 const runtime = (m: Manifest) => ({
@@ -48,24 +52,19 @@ describe.each(["package.json", ...files])("%s", (file) => {
 })
 
 test("the catalog pins exact versions", () => {
-  const catalog = /^catalog:\n((?: {2}.*\n?)+)/m.exec(
-    read("pnpm-workspace.yaml")
-  )![1]!
-  const lines = catalog
-    .split("\n")
-    .filter((line) => line.trim() && !line.trim().startsWith("#"))
-  expect(lines.length).toBeGreaterThan(20)
+  const { catalog } = workspace.workspaces
+  expect(Object.keys(catalog).length).toBeGreaterThan(20)
   // A package that we built, in this repository, with its checksum in the lockfile.
-  const built = /^ {2}([\w-]+): (file:tooling\/\S+-\d+\.\d+\.\d+-[\w.]+\.tgz)$/
-  const lockfile = read("pnpm-lock.yaml")
-  for (const line of lines) {
-    const [, name, file] = built.exec(line) ?? []
-    if (name && file) {
-      const [, checksum] = lockfile.split(`\n  ${name}@${file}:\n`)
-      expect(checksum).toMatch(
-        /^ {4}resolution: \{integrity: sha512-[\w+/]{86}==,/
+  const built = /^file:(tooling\/\S+-\d+\.\d+\.\d+-[\w.]+\.tgz)$/
+  const lockfile = read("bun.lock")
+  for (const [name, version] of Object.entries(catalog)) {
+    const [, file] = built.exec(version) ?? []
+    if (file) {
+      const [, resolved] = lockfile.split(
+        `\n    "${name}": ["${name}@${file}", `
       )
-    } else expect(line).toMatch(/^ {2}\S+: "?\d+\.\d+\.\d+(-[\w.]+)?"?$/)
+      expect(resolved, name).toMatch(/^\{\}, "sha512-[\w+/]{86}=="\],/)
+    } else expect(version, name).toMatch(/^\d+\.\d+\.\d+(-[\w.]+)?$/)
   }
 })
 
@@ -77,10 +76,8 @@ test("the container image installs the same packages and versions", () => {
   const node = read(".node-version").trim()
   const versions = [...dockerfile.matchAll(/^FROM node:([\d.]+)/gm)]
   expect(versions.map(([, version]) => version)).toEqual([node, node])
-  const { packageManager } = JSON.parse(read("package.json")) as {
-    packageManager: string
-  }
-  expect(dockerfile).toContain(` ${packageManager.split("+")[0]}\n`)
+  const bun = workspace.packageManager.replace("@", ":")
+  expect(dockerfile).toContain(`COPY --from=oven/${bun}-slim@sha256:`)
 })
 
 test("only the approved packages depend on Monaco and Texyon", () => {

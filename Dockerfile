@@ -1,15 +1,9 @@
-FROM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS base
-ENV PNPM_HOME="/pnpm" \
-    PATH="/pnpm:$PATH" \
-    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
-    ELECTRON_SKIP_BINARY_DOWNLOAD=1
-RUN npm install --global --no-fund --no-audit pnpm@12.30.1
-
-FROM base AS deps
+FROM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS manifests
+COPY --from=oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /src
 # Copy only manifests, patches, and local tarballs so this layer stays cached
 # when only source files change.
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json bun.lock bunfig.toml ./
 COPY patches/ ./patches/
 COPY tooling/tinymist/*.tgz ./tooling/tinymist/
 COPY apps/compile-worker/package.json ./apps/compile-worker/
@@ -30,14 +24,18 @@ COPY packages/project-model/package.json ./packages/project-model/
 COPY packages/server-api/package.json ./packages/server-api/
 COPY packages/ui/package.json ./packages/ui/
 COPY packages/workspace/package.json ./packages/workspace/
-RUN pnpm install --frozen-lockfile
 
-FROM deps AS build
+# Only what the server needs to run. Its build contains our own packages. Peers
+# are optional here: Better Auth would bring Vitest and more along.
+FROM manifests AS production
+RUN bun install --frozen-lockfile --production --omit peer \
+      --filter @unitex/server --linker hoisted \
+ && rm -rf node_modules/@unitex node_modules/.cache
+
+FROM manifests AS build
+RUN bun install --frozen-lockfile
 COPY . .
-RUN pnpm --filter @unitex/web build \
- && pnpm --filter @unitex/server build \
- && pnpm --filter @unitex/server deploy --prod /deploy \
- && rm -rf /deploy/node_modules/@unitex /deploy/node_modules/.pnpm/@unitex+*
+RUN bun run --cwd apps/web build && bun run --cwd apps/server build
 
 FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
 WORKDIR /app
@@ -47,7 +45,7 @@ ENV NODE_ENV=production \
     UNITEX_WEB_FOLDER=/app/web \
     UNITEX_DATA_FOLDER=/data
 
-COPY --from=build /deploy/node_modules ./node_modules
+COPY --from=production /src/node_modules ./node_modules
 COPY --from=build /src/apps/server/package.json ./package.json
 COPY --from=build /src/apps/server/dist ./dist
 COPY --from=build /src/apps/server/drizzle ./drizzle

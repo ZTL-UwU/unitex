@@ -88,7 +88,6 @@ function textOf(node) {
 
 const isImportMeta = (node) => node?.type === "MetaProperty"
 
-/** @type {import("eslint").Rule.RuleModule} */
 const boundaries = {
   meta: {
     type: "problem",
@@ -154,4 +153,4 @@ const boundaries = {
   },
 }
 
-export default { rules: { boundaries } }
+export default { meta: { name: "unitex" }, rules: { boundaries } }

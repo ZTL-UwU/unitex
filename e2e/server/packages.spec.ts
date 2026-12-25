@@ -47,7 +47,6 @@ async function startPackageSites() {
 const test = base.extend({
   server: [
     // Playwright reads the fixtures a function needs from its first parameter.
-    // eslint-disable-next-line no-empty-pattern
     async ({}, use, { parallelIndex }) => {
       const sites = await startPackageSites()
       const server = await startUnitexServer(4210 + parallelIndex, {

@@ -116,7 +116,7 @@ export function FirstPreview({
   const step = { queued: text.queued, loading: text.loading, running: null }
   return (
     // As wide as the page that comes, which leaves space for a scroll bar.
-    <div className="flex size-full justify-center overflow-hidden p-4 [scrollbar-gutter:stable]">
+    <div className="flex size-full [scrollbar-gutter:stable] justify-center overflow-hidden p-4">
       <div className="flex aspect-[1/1.414] h-fit w-full items-center justify-center bg-card ring-1 ring-foreground/10">
         <div role="status" className="flex flex-col items-center gap-1 text-sm">
           <Spinner

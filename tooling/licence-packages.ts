@@ -168,7 +168,7 @@ export function packages(root: string) {
       if (child) visit(child, chain)
       else if (pkg.dependencies?.[name] && !pkg.optionalDependencies?.[name])
         throw new Error(
-          `${chain} -> ${name}: missing package. Run pnpm install.`
+          `${chain} -> ${name}: missing package. Run bun install.`
         )
     }
     return chain

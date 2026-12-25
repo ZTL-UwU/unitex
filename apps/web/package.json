@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc"
+    "check": "bun check --no-script"
   },
   "dependencies": {
     "@tanstack/react-router": "catalog:",

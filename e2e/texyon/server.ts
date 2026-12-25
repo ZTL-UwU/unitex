@@ -37,7 +37,6 @@ export const test = base.extend<
 >({
   texyonServer: [
     // Playwright reads the fixtures a function needs from its first parameter.
-    // eslint-disable-next-line no-empty-pattern
     async ({}, use, { parallelIndex }) => {
       const web = join(root, "apps/web")
       const outDir = `node_modules/.texyon-${parallelIndex}`

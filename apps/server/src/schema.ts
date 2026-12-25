@@ -17,7 +17,7 @@ import {
 } from "drizzle-orm/pg-core"
 
 /**
- * The tables. After a change, `pnpm --filter @unitex/server migration` writes
+ * The tables. After a change, `bun run --filter @unitex/server migration` writes
  * the migration, and a test fails if you forget. Never edit one that has been
  * released.
  */
