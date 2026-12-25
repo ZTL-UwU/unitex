@@ -179,7 +179,7 @@ Result: several people edit one project on a server installed with two container
 
 After trying phase 1, the user asked for completion, so L1 to L3 come before the rest of phase 2, and L3 includes L1. `LanguageService` in `packages/editor` is what both implement.
 
-**L2. Typst language features.** Connect completion, hover and signatures of Tinymist's web build. We build it ourselves, because the released one contains two crates under the EUPL and the LGPL. See "Tinymist in the browser" in [ARCHITECTURE.md](ARCHITECTURE.md). Jumps between source and page, for C7's driver, need more bindings than Tinymist has and stay open.
+**L2. Typst language features.** Connect completion, hover and signatures of Tinymist's web build. We build it ourselves, because the released one contains two crates under the EUPL and the LGPL. See "Tinymist" in [ARCHITECTURE.md](ARCHITECTURE.md). Jumps between source and page, for C7's driver, need more bindings than Tinymist has and stay open.
 
 *Done when:* a new project completes functions, parameters, labels from other files, citations and packages, and someone else's edit never misplaces an insertion.
 
@@ -230,12 +230,12 @@ Result: an app that works without an account and uses the compilers on your comp
 **D6. SyncTeX reader.** Jumps in both directions without needing the `synctex` command.
 *Done when:* results match `synctex` on the sample projects.
 
-**D7. Desktop screens.** Local projects, toolchain setup, missing-tool help, outside-change prompt, shell-escape approval, Texyon download consent, and Typst packages and the Chinese, Japanese and Korean font, which the main process has to download. Also a way to see and forget the sites whose links open without asking, which D1 keeps in `sites.json`.
+**D7. Desktop screens.** Local projects, toolchain setup, missing-tool help, outside-change prompt, shell-escape approval, Texyon download consent, and Typst packages and the Chinese, Japanese and Korean font, which the main process has to download. Also a way to see and forget the sites whose links open without asking, which D1 keeps in `sites.json`. And a way to get TexLab, with its licence (GPL 3.0) and size (10 MB): `findTexlab`, `downloadTexlab` and `cancelTexlabDownload` are there.
 
 **D8. Several servers and sharing.** Connect to several servers, handle incompatible versions, upload a local project with history as a separate choice.
 *Done when:* a default upload contains none of the text deleted earlier.
 
-**D9. TexLab and Tinymist.** Separate processes connected to Monaco. TexLab is downloaded or already installed, never bundled.
+**D9. TexLab and Tinymist.** Separate processes connected to Monaco. TexLab is downloaded or already installed, never bundled. Built: see "TexLab on desktop" in the architecture. Tinymist stays a WebAssembly worker, for the reasons under "Tinymist" there.
 *Done when:* killing either process does not affect editing.
 
 **D10. Installers.** Linux, macOS and Windows builds in CI, without Texyon bundled. "Installers" in the architecture has the settings that worked. The app needs an icon.

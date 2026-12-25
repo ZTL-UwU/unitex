@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process"
+import { spawn, type ChildProcess, type StdioOptions } from "node:child_process"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 
@@ -22,56 +22,91 @@ const isWindows = process.platform === "win32"
 /** How long to wait for something that should happen at once. */
 const patienceMs = 2000
 
+/** A command that runs, and everything that it started. */
+export interface RunningCommand {
+  child: ChildProcess
+  /**
+   * The exit code, or null if a signal ended it. Rejects if it cannot start.
+   * When the promise settles, nothing that the command started runs any more.
+   * The one exception is a program that left its process group on purpose, which
+   * a document can only start if shell escape is on.
+   */
+  ended: Promise<number | null>
+  /** Ends it and everything it started, at once. */
+  stop(): void
+}
+
 /**
- * Runs a command without a shell and returns its exit code, or null if a signal
- * ended it. When the promise settles, nothing that the command started runs any
- * more. The one exception is a program that left its process group on purpose,
- * which a document can only start if shell escape is on.
- *
- * On Linux and macOS, the same is true shortly after the app ends or crashes.
+ * Starts a command without a shell. On Linux and macOS, it also ends shortly
+ * after the app ends or crashes.
  */
-export async function runCommand(
+export function startCommand(
   { program, args, cwd, env }: Command,
-  { signal, onOutput }: RunOptions
-): Promise<number | null> {
-  signal.throwIfAborted()
+  stdio: StdioOptions
+): RunningCommand {
   const child = spawn(program, args, {
     cwd,
     env,
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio,
     // Makes a process group of its own, which can be ended as a whole.
     detached: !isWindows,
     windowsHide: true,
   })
-  child.stdout.on("data", onOutput)
-  child.stderr.on("data", onOutput)
   const closed = new Promise((resolve) => child.once("close", resolve))
   const exited = new Promise<number | null>((resolve, reject) => {
     child.once("exit", resolve)
     child.once("error", reject)
   })
   const { pid } = child
-  if (pid === undefined) return exited
+  if (pid === undefined) return { child, ended: exited, stop: () => {} }
 
   const guard = isWindows ? null : startGuard(pid)
   let stopped: Promise<void> | undefined
-  const stop = () => {
-    stopped ??= stopTree(child, pid)
+  /** Then the system may give its number to another process. */
+  let isOver = false
+  const end = async () => {
+    try {
+      return await exited
+    } finally {
+      isOver = true
+      if (!isWindows) await stopGroup(pid)
+      await stopped
+      guard?.kill("SIGKILL")
+      // What left the group could hold the pipes open.
+      await Promise.race([closed, delay(patienceMs, null, { ref: false })])
+      child.stdout?.destroy()
+      child.stderr?.destroy()
+    }
   }
+  return {
+    child,
+    ended: end(),
+    stop() {
+      if (!isOver) stopped ??= stopTree(child, pid)
+    },
+  }
+}
+
+/** Runs a command to its end, and returns its exit code as `ended` does. */
+export async function runCommand(
+  command: Command,
+  { signal, onOutput }: RunOptions
+): Promise<number | null> {
+  signal.throwIfAborted()
+  const { child, ended, stop } = startCommand(command, [
+    "ignore",
+    "pipe",
+    "pipe",
+  ])
+  child.stdout!.on("data", onOutput)
+  child.stderr!.on("data", onOutput)
   signal.addEventListener("abort", stop)
   // It can have happened during the calls above.
   if (signal.aborted) stop()
   try {
-    return await exited
+    return await ended
   } finally {
     signal.removeEventListener("abort", stop)
-    if (!isWindows) await stopGroup(pid)
-    await stopped
-    guard?.kill("SIGKILL")
-    // What left the group could hold the pipes open.
-    await Promise.race([closed, delay(patienceMs, null, { ref: false })])
-    child.stdout.destroy()
-    child.stderr.destroy()
   }
 }
 

@@ -1,6 +1,6 @@
 import type { CommandInfo } from "@unitex/compiler-api"
 import type { LanguageService } from "@unitex/editor"
-import type { LatexLanguage } from "@unitex/language-latex"
+import type { LatexLanguage, LatexServer } from "@unitex/language-latex"
 import type { TypstLanguage } from "@unitex/language-typst"
 import type { BlobStore, Project } from "@unitex/project-model"
 
@@ -23,11 +23,14 @@ export function languageServices({
   project,
   compile,
   typst: forTypst,
+  latexServer,
 }: {
   project: Project
   compile: Pick<CompileSession, "getState" | "subscribe" | "commands">
   /** Typst is not completed without it. */
   typst?: { blobs: BlobStore; preview: CompileSession["preview"] }
+  /** It is closed with the project. */
+  latexServer?: LatexServer
 }): LanguageServices {
   let latex: LatexLanguage | null = null
   let typst: TypstLanguage | null = null
@@ -89,6 +92,7 @@ export function languageServices({
           text: () => project.textOf(id),
         })),
       engineCommands: () => commands,
+      server: latexServer,
     })
     readLater()
     return latex.services
@@ -114,6 +118,7 @@ export function languageServices({
       clearTimeout(timer)
       for (const stop of subscriptions) stop()
       typst?.dispose()
+      latexServer?.close()
     },
   }
 }

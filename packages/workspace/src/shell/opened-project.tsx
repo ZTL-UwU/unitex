@@ -18,7 +18,13 @@ export function OpenedProject({
   ...props
 }: Pick<
   ProjectWindowProps,
-  "home" | "id" | "engines" | "accountMenu" | "report" | "onCloseReport"
+  | "home"
+  | "id"
+  | "engines"
+  | "connectLatexServer"
+  | "accountMenu"
+  | "report"
+  | "onCloseReport"
 > & {
   menu: ShellMenu
 }) {

@@ -8,6 +8,8 @@ import {
 } from "@unitex/project-model"
 import { z } from "zod"
 
+import { texlabRequests } from "./texlab.ts"
+
 // Keep copies made by Electron and the main process small. Only the last
 // message of a large transfer writes.
 export const chunkSize = 1024 * 1024
@@ -110,6 +112,7 @@ export const requests = {
     input: z.enum(["light", "dark", "system"]),
     output: z.undefined(),
   },
+  ...texlabRequests,
 }
 
 /** What the main process tells the page. */

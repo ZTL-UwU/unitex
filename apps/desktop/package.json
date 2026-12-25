@@ -16,7 +16,9 @@
   "dependencies": {
     "@tanstack/react-router": "catalog:",
     "@unitex/app-ui": "workspace:*",
+    "@unitex/compiler-node": "workspace:*",
     "@unitex/compiler-typst": "workspace:*",
+    "@unitex/language-latex": "workspace:*",
     "@unitex/language-typst": "workspace:*",
     "@unitex/project-model": "workspace:*",
     "@unitex/ui": "workspace:*",

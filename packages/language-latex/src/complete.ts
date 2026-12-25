@@ -40,6 +40,7 @@ import { escapeMarkdown, markdownCode } from "./plain-text.ts"
 import type { ProjectIndex } from "./project-index.ts"
 import { summarize, type BibEntry } from "./scan-bib.ts"
 import { isCitation, isReference } from "./scan-tex.ts"
+import { fileOf, symbolOf, type ServerCompletions } from "./server.ts"
 import { describeLabel, isMaths, type TexFile } from "./tex-file.ts"
 
 export interface Knowledge {
@@ -48,21 +49,33 @@ export interface Knowledge {
   engineCommands: () => readonly CommandInfo[]
 }
 
-/** Everything that can follow at a place, or null if there is nothing. */
+/** What the line before the caret is in, or null if it is only prose. */
+export function lineContext({ lineText, column }: TextPlace) {
+  const before = lineText.slice(0, column - 1)
+  const inLine = contextAt(before)
+  if (!inLine) return null
+  const maths = /(?:^|[^\\])(?:\\\\)*\\([[(])$/.exec(before)
+  const isHere = inLine.command !== null || inLine.open.length > 0 || maths
+  return isHere || mayContinue(before) ? { inLine, maths } : null
+}
+
+/**
+ * Everything that can follow at a place, or null if there is nothing. `more` is
+ * what a language server says about the same place.
+ */
 export function completeLatex(
   place: TextPlace,
-  { index, engineCommands }: Knowledge
+  { index, engineCommands }: Knowledge,
+  more: ServerCompletions | null = null
 ): Completions | null {
   const { path, line, column, lineText } = place
   const before = lineText.slice(0, column - 1)
   const after = lineText.slice(column - 1)
 
   // Most calls come from prose. They end here, without reading the file.
-  const inLine = contextAt(before)
-  if (!inLine) return null
-  const maths = /(?:^|[^\\])(?:\\\\)*\\([[(])$/.exec(before)
-  const isHere = inLine.command !== null || inLine.open.length > 0 || maths
-  if (!isHere && !mayContinue(before)) return null
+  const outer = lineContext(place)
+  if (!outer) return null
+  const { inLine, maths } = outer
 
   const text = place.text()
   const offset = lineOffset(text, line) + column - 1
@@ -92,9 +105,10 @@ export function completeLatex(
       index,
       engine: engineCommands(),
       isPackage: /\.(?:sty|cls|def|clo|cfg)$/i.test(path),
+      more: more?.items ?? [],
     })
   }
-  return argumentAt(argument!, {
+  const own = argumentAt(argument!, {
     typed: paragraph.slice(argument!.start),
     after,
     column,
@@ -102,7 +116,41 @@ export function completeLatex(
     offset,
     index,
     path,
+    more: more?.items ?? [],
   })
+  return more && !isOfProject(argument!) ? withMore(own, more) : own
+}
+
+/** Whether the project alone decides what fits. A server sees only one file. */
+function isOfProject({ command, isOption }: Argument): boolean {
+  const name = command?.replace("*", "") ?? ""
+  if (isOption) return name === "hyperref"
+  return (
+    /^(?:end|label|bibitem)$/.test(name) ||
+    isReference(name) ||
+    isCitation(name) ||
+    takesFile(name) ||
+    takesTerm.test(name)
+  )
+}
+
+/** Adds what our lists do not have, behind them. */
+function withMore(
+  own: Completions | null,
+  more: ServerCompletions
+): Completions | null {
+  const known = new Set(own?.items.map(({ label }) => label))
+  const kind = own?.items[0]?.kind ?? "constant"
+  const items = more.items
+    .filter(({ label }) => !known.has(label))
+    .map(({ label }, i): Completion => ({
+      label,
+      kind,
+      sort: `1${String(i).padStart(5, "0")}`,
+    }))
+  if (own) return { ...own, items: [...own.items, ...items] }
+  if (items.length === 0) return null
+  return { from: more.from + 1, to: more.to + 1, items }
 }
 
 // ---- Commands ----
@@ -111,6 +159,8 @@ export function completeLatex(
 const namesNew =
   /^(?:(?:New|Provide)(?:Expandable)?DocumentCommand|newcommand|providecommand|newrobustcmd|DeclareRobustCommand|DeclareMathOperator|DeclarePairedDelimiter\w*|newlength|newsavebox|newif|DeclareSIUnit|[gex]?def|newfontfamily)$/
 const namesOld = /^(?:renewcommand|renewrobustcmd|RenewDocumentCommand|let)$/
+/** From a glossary. */
+const takesTerm = /^(?:gls(?:pl|text|desc)?|Gls(?:pl)?|acr(?:short|long|full))$/
 /** Text within a formula. */
 const isText = /^(?:text\w*|mbox|intertext|operatorname|tag|label)$/
 const takesUnit =
@@ -127,6 +177,7 @@ interface CommandPlace {
   index: ProjectIndex
   engine: readonly CommandInfo[]
   isPackage: boolean
+  more: ServerCompletions["items"]
 }
 
 /** What people most likely mean, in this order. */
@@ -140,7 +191,7 @@ const tiers = {
   neutral: 3,
   /** For a formula, but this is text, or the reverse. */
   elsewhere: 4,
-  /** Only the engine knows it. */
+  /** Only the engine or a language server knows it. */
   engine: 5,
   /** From a package that the project does not load. */
   missing: 6,
@@ -249,6 +300,18 @@ function commandsAt(at: CommandPlace): Completions | null {
       tiers.engine,
       commandItem(name, (optionalFirst ? "[]" : "") + braces, onlyName)
     )
+  }
+  for (const { label: name, detail } of at.more) {
+    if (ranked.has(`\\${name}`)) continue
+    // The name that is being typed, or one that is in `project`.
+    if (detail === "user-defined") continue
+    if (!at.isPackage && isInternal(name, inEngine)) continue
+    const symbol = symbolOf(detail)
+    add(tiers.engine, {
+      ...commandItem(name, "", onlyName),
+      ...(symbol && { kind: "symbol" }),
+      hint: symbol ?? fileOf(detail),
+    })
   }
 
   return {
@@ -512,6 +575,7 @@ interface ArgumentPlace {
   offset: number
   index: ProjectIndex
   path: string
+  more: ServerCompletions["items"]
 }
 
 function environmentItems(at: ArgumentPlace): Completions {
@@ -538,6 +602,10 @@ function environmentItems(at: ArgumentPlace): Completions {
       .replace(/\{\}/g, () => `{$${++place}}`)
     const from = path.split("/").at(-1)
     all.set(name, { name, from, about: "", args: braces, tier: 1 })
+  }
+  for (const { label: name, detail } of at.more) {
+    if (all.has(name) || detail === "user-defined") continue
+    all.set(name, { name, from: fileOf(detail), about: "", tier: 1 })
   }
 
   const items = [...all.values()]
@@ -646,9 +714,7 @@ function argumentAt(
       : keysAt(at, plainItems(missing, "label"))
   }
   if (name === "bibitem" && isFirst) return keysAt(at, missingEntries(index))
-  if (
-    /^(?:gls(?:pl|text|desc)?|Gls(?:pl)?|acr(?:short|long|full))$/.test(name)
-  ) {
+  if (takesTerm.test(name)) {
     const items = index.terms().map(({ name, text }): Completion => ({
       label: name,
       kind: "variable",

@@ -1,3 +1,4 @@
+import type { LatexServer } from "@unitex/language-latex"
 import type { ProjectId, ProjectStorage } from "@unitex/project-model"
 
 import {
@@ -44,6 +45,9 @@ export interface Workbench {
 /** Where a project is: in this browser, or on a server. */
 export type ProjectHome = ProjectStorage | ServerHome
 
+/** Connects a project to a language server of this machine. */
+export type ConnectLatexServer = (id: ProjectId) => LatexServer
+
 /** The project's storage, and what keeps it in sync if anything does. */
 async function openAt(home: ProjectHome, id: ProjectId) {
   if ("client" in home) {
@@ -63,7 +67,8 @@ async function openAt(home: ProjectHome, id: ProjectId) {
 export async function openWorkbench(
   home: ProjectHome,
   id: ProjectId,
-  engines: readonly AvailableEngine[]
+  engines: readonly AvailableEngine[],
+  connectLatexServer?: ConnectLatexServer
 ): Promise<
   | { ok: true; workbench: Workbench }
   | { ok: false; problem: ServerDocumentProblem }
@@ -88,6 +93,7 @@ export async function openWorkbench(
     project,
     compile,
     typst: { blobs: storage.blobs, preview: compile.preview },
+    latexServer: connectLatexServer?.(id),
   })
   const files = openFiles({
     project,

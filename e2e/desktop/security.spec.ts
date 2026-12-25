@@ -23,7 +23,18 @@ test("gives the page a few functions and nothing of Node", async ({
     }))
   ).toEqual({
     node: [],
-    bridge: ["getVersion", "setTheme", "storage", "onAboutChosen"],
+    bridge: [
+      "getVersion",
+      "setTheme",
+      "storage",
+      "completeLatex",
+      "explainLatex",
+      "closeLatex",
+      "findTexlab",
+      "downloadTexlab",
+      "cancelTexlabDownload",
+      "onAboutChosen",
+    ],
   })
   const isUnsafe = await app.evaluate(({ app }) =>
     app.commandLine.hasSwitch("no-sandbox")

@@ -8,15 +8,17 @@ import type {
 import { missingEntries } from "./complete.ts"
 import { lineOffset } from "./context.ts"
 import { entryTypes, fields } from "./data/bibliography.ts"
-import { escapeMarkdown } from "./plain-text.ts"
+import { escapeMarkdown, shorten } from "./plain-text.ts"
 import type { ProjectIndex } from "./project-index.ts"
 import { readFields } from "./scan-bib.ts"
+import type { ServerCompletions } from "./server.ts"
 
 const order = (i: number) => String(i).padStart(5, "0")
 
 export function completeBibtex(
   { path, line, column, lineText, text }: TextPlace,
-  index: ProjectIndex
+  index: ProjectIndex,
+  more: ServerCompletions | null = null
 ): Completions | null {
   const before = lineText.slice(0, column - 1)
   const after = lineText.slice(column - 1)
@@ -28,16 +30,18 @@ export function completeBibtex(
     return {
       from: column - type[1]!.length - 1,
       to: column + rest.length,
-      items: entryTypes.map(([name, about, usual], i) => ({
-        label: `@${name}`,
-        kind: "type",
-        hint: about.split(".")[0],
-        documentation: escapeMarkdown(about),
-        sort: order(i),
-        ...(hasBrace
-          ? {}
-          : { insert: entrySnippet(name, usual), isSnippet: true }),
-      })),
+      items: [...entryTypes, ...othersOf(more, entryTypes)].map(
+        ([name, about, usual = "author title year"], i) => ({
+          label: `@${name}`,
+          kind: "type",
+          hint: shorten(about.split(".")[0]!, 60),
+          documentation: escapeMarkdown(about),
+          sort: order(i),
+          ...(hasBrace
+            ? {}
+            : { insert: entrySnippet(name, usual), isSnippet: true }),
+        })
+      ),
     }
   }
 
@@ -66,14 +70,14 @@ export function completeBibtex(
   const known = readFields(entry.all)
   const rest = /^[\w-]*/.exec(after)![0]
   const hasValue = /^\s*=/.test(after.slice(rest.length))
-  const items = fields
+  const items = [...fields, ...othersOf(more, fields)]
     .filter(([name]) => !known.has(name))
     .map(([name, about], i): Completion => {
       const isWord = name === "month"
       return {
         label: name,
         kind: "parameter",
-        hint: about.split(/\.(?= )/, 1)[0],
+        hint: shorten(about.split(/\.(?= )/, 1)[0]!, 60),
         documentation: escapeMarkdown(about),
         sort: order(i),
         ...(hasValue
@@ -85,6 +89,20 @@ export function completeBibtex(
       }
     })
   return { from: column - typed.length, to: column + rest.length, items }
+}
+
+/** What a language server knows besides our list. */
+function othersOf(
+  more: ServerCompletions | null,
+  list: readonly (readonly [name: string, ...unknown[]])[]
+): [name: string, about: string, usual?: string][] {
+  const known = new Set(["preamble", "comment", ...list.map(([name]) => name)])
+  return (more?.items ?? [])
+    .map(({ label, about }): [string, string] => [
+      label.replace("@", ""),
+      shorten((about ?? "").replaceAll("`", ""), 400),
+    ])
+    .filter(([name]) => !known.has(name))
 }
 
 function entrySnippet(name: string, usual: string): string {

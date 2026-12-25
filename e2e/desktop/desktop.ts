@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { createServer, type Server } from "node:net"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { delimiter, join, resolve } from "node:path"
 
 import {
   _electron,
@@ -15,6 +15,13 @@ import {
 interface Running {
   app: ElectronApplication
   page: Page
+  /** The app's data folder. */
+  data: string
+}
+
+interface StartOptions {
+  /** A folder that comes first in the app's `PATH`. */
+  programs?: string
 }
 
 /**
@@ -22,7 +29,9 @@ interface Running {
  * folder. The app keeps its page from any network. What Chromium asks for by
  * itself goes to a proxy that answers nothing, and then the test fails.
  */
-export const test = base.extend<{ start: () => Promise<Running> }>({
+export const test = base.extend<{
+  start: (options?: StartOptions) => Promise<Running>
+}>({
   // Playwright wants to see which other fixtures it uses.
   start: async ({}, use) => {
     const outside: string[] = []
@@ -31,8 +40,10 @@ export const test = base.extend<{ start: () => Promise<Running> }>({
     const data = await mkdtemp(join(tmpdir(), "unitex-desktop-"))
     const running: ElectronApplication[] = []
 
-    await use(async () => {
+    await use(async ({ programs } = {}) => {
+      const path = [programs, process.env.PATH].filter(Boolean).join(delimiter)
       const app = await _electron.launch({
+        env: { ...(process.env as Record<string, string>), PATH: path },
         cwd: resolve(import.meta.dirname, "../../apps/desktop"),
         args: [
           // Opens no window on the desktop of whoever runs this.
@@ -48,7 +59,7 @@ export const test = base.extend<{ start: () => Promise<Running> }>({
         ],
       })
       running.push(app)
-      return { app, page: await app.firstWindow() }
+      return { app, page: await app.firstWindow(), data }
     })
 
     for (const app of running) await app.close().catch(() => {})

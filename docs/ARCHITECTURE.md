@@ -53,7 +53,7 @@ packages/
   compiler-api       interfaces, engine selection, scheduling
   compiler-typst     typst.ts driver
   compiler-texyon    Texyon driver (see Licensing)
-  compiler-node      runs command-line compilers; used by desktop and compile-worker
+  compiler-node      runs command-line compilers and language servers; used by desktop and compile-worker
   language-typst     completes and explains Typst, with Tinymist
   preview            page viewer for every output format
   workspace          connects storage, editor, compilers and preview behind the screens
@@ -520,11 +520,11 @@ A shell passes a storage, a list of engines and what its menus do to `ProjectWin
 
 - **Origin:** the page is at `app://unitex`, a scheme of our own. IndexedDB and `localStorage` belong to that address, so it must never change, or people lose their projects. Links that open the app from elsewhere need another scheme.
 - **Files:** the main process lists the files of the build when it starts, and serves only those. It sends the page's policy, and the narrower ones for the scripts of Typst and Tinymist, as the server does.
-- **Network:** the page cannot reach one. Its policy stops requests, but not WebRTC. So its session also has a proxy that cannot exist, and WebRTC may not go around that. Servers will need an exception in both, `connect-src` and `proxyBypassRules`. Downloads in the main process need a session of their own. Chromium itself would download a dictionary for its spell checker, so that has no language.
-- **Typst packages** and the Chinese, Japanese and Korean font need a download in the main process, which does not exist yet.
+- **Network:** the page cannot reach one. Its policy stops requests, but not WebRTC. So its session also has a proxy that cannot exist, and WebRTC may not go around that. Servers will need an exception in both, `connect-src` and `proxyBypassRules`. Downloads in the main process have a session of their own, `downloads`. Chromium itself would download a dictionary for its spell checker, so that has no language.
+- **Typst packages** and the Chinese, Japanese and Korean font need a download in the main process, which does not exist yet. The one of TexLab shows how.
 - **Page code** runs in Chromium's sandbox, without Node, and gets only the functions in `preload.ts`. The app never leaves its page, opens no second window and allows only two permissions: writing to the clipboard and keeping storage when the disk is nearly full.
 - **Links** come from other people's documents. Before an `http:` or `https:` link opens in the browser, the main process asks in a dialog of the system, once for each origin. It shows the address that opens, with other alphabets in host names as `xn--` and without the middle if it is long. A yes is kept in `sites.json` in the app's data folder, where the page cannot reach it. `mailto:` opens without asking, with only the people, the subject and the text. Everything else does nothing, and so do links with a user name or more than 2,000 characters. One link is handled at a time, and others are dropped meanwhile.
-- **What is left for a script in the page:** it can read and change the projects stored there. It can send data out only in the address of a link, to a site that the person allowed, now or before. It can also fill in a mail, which the person would have to send, replace what is in the clipboard, and open the system's dialog for saving a file.
+- **What is left for a script in the page:** it can read and change the projects stored there. It can send data out only in the address of a link, to a site that the person allowed, now or before. It can also fill in a mail, which the person would have to send, replace what is in the clipboard, and open the system's dialog for saving a file. It can have TexLab downloaded, and ask it about any text.
 - **Closing:** the page stores the last edits when its window closes, the app quits or the system stops it. If they could not be stored, the app asks before it closes. If the page's process crashes, the edits of the last fraction of a second can be lost, and the app offers to reload or quit.
 - **Window:** Electron remembers its size and place, except the place on Wayland, which does not tell. The window appears once the page is drawn, so it does not flash. The system's buttons lie over the top bar.
 - **Shortcuts:** the menu leaves out Ctrl+M and Ctrl+W, which people use in the editor.
@@ -640,9 +640,9 @@ We connect language servers through Monaco's own completion, hover and diagnosti
 
 A package that knows a language implements `LanguageService` from `packages/editor`, and the app passes it to `createEditor`. So those packages do not depend on Monaco, and the editor does not know which language server is behind them.
 
-- **Typst:** Tinymist. A local process on desktop, and in the browser our build of its WASM package. The version must have the same Typst version as our typst.ts. See [below](#tinymist-in-the-browser).
-- **LaTeX on desktop:** TexLab, as a separate process.
-- **LaTeX in the browser:** `packages/language-latex`, from three sources:
+- **Typst:** Tinymist, in both apps our build of its WASM package. The version must have the same Typst version as our typst.ts. See [below](#tinymist).
+- **LaTeX on desktop:** what the browser has, and more names from [TexLab](#texlab-on-desktop) if the computer has it.
+- **LaTeX everywhere:** `packages/language-latex`, from three sources:
   - **Our own lists** of commands, environments, packages and BibTeX fields, written by us. They work before the first build and without Texyon.
   - **An index of the project:** labels, sources, files, and the commands and environments it defines. It reads a file again only when someone asks for a completion or pauses, and then only the part around the change. It ignores comments and verbatim text, and half-typed text hides nothing that follows.
   - **Texyon's command list,** which the app asks for after a build with other packages than before. It has thousands of names without a description, so they come last, and the insides of packages are left out.
@@ -651,9 +651,20 @@ A completion changes only the text at the caret, never another place, because so
 
 `packages/workspace/src/language-services.ts` connects both to a project. It loads them with the editor, reads LaTeX files ahead, and passes on the engine's commands. It starts Tinymist only when the project is Typst's and its first page is there, because nothing may delay that. If one of them fails to load, the editor goes on without it.
 
-### Tinymist in the browser
+### Tinymist
 
-`packages/language-typst` runs it in a worker of its own, 32 MB of WebAssembly. Its bindings take and return the messages of the Language Server Protocol, so only `worker-client.ts`, `tinymist-worker.ts` and `engine.ts` know about the browser. The desktop app can keep the rest.
+`packages/language-typst` runs it in a worker of its own, 32 MB of WebAssembly. Its bindings take and return the messages of the Language Server Protocol, so only `worker-client.ts`, `tinymist-worker.ts` and `engine.ts` know about the browser.
+
+The desktop app uses the same. We compared it with the native Tinymist 0.15.14, which has the same Typst version, on Linux:
+
+| | WebAssembly | Native |
+|---|---|---|
+| Completion after a change, 1 kB of text | 1.9 ms | 1.6 ms |
+| Completion after a change, 49 kB of text | 3.1 ms | 3.7 ms |
+| Memory with that text | 36 MB | 83 MB |
+| More to install or download | nothing | 33 MB, 78 MB unpacked |
+
+A native one would also read the disk itself, and its released programs contain the two parts that we remove, so we would have to build it for six platforms. The worker already keeps a crash away from the editor. Look at this again if projects get slow, or for something that only the native one can do.
 
 - **Files:** it has every text of the project open. Changes are sent as one small edit, before a question or when someone stops typing, because it builds the document after each. Files use `untitled:` URIs, because it does not decode `file:` ones in a browser. It says which binary files it needs. Pictures are sent empty.
 - **A main file of our own:** it has no fonts, and formulas without any stop the build, which labels and citations come from. So it builds a hidden file that includes the main file and hides formulas and pictures.
@@ -663,6 +674,24 @@ A completion changes only the text at the caret, never another place, because so
 - **When it fails:** a crash, a failed download or 20 seconds without an answer restart it once. After that the editor goes on without it.
 
 **Our build.** `tooling/tinymist/build.ts` takes a pinned commit of Tinymist, removes what the table under [Licensing](#licensing) names, and builds the web package with a pinned toolchain and Tinymist's lockfile. The package, 11.5 MB, lies next to the script, and `tinymist-web` in the catalog of the root `package.json` points to it. After an update, replace it, change the name in the catalog, and run `bun install`, which writes the new checksum to the lockfile.
+
+### TexLab on desktop
+
+`packages/language-latex` asks TexLab, if there is one, along with its own sources. Our own items win over TexLab's with the same name. Labels, sources, files and the commands of the project come only from us. If TexLab takes longer than 50 ms, the list appears without it, and the next key press asks again. Until that late answer is there, no list waits for TexLab, because the editor drops a list if someone types on before it is there. The text on hover comes from it only where we have none.
+
+`apps/desktop/src/main/texlab.ts` runs it, with `LanguageServer` from `@unitex/compiler-node/language-server`.
+
+- **It sees one text at a time, and no files.** Each question brings its text as the document `untitled:main.tex`. That has no folder, and TexLab then looks for nothing.
+- **Packages of the project:** it offers only commands of packages that the text loads. So the text gets one line in front, which loads the packages of the whole project. Positions are moved by that line.
+- **Programs:** its `PATH` has only a folder that does not exist. Building, chktex, formatting and the search for a TeX distribution are off in its settings, and we never send the requests for them.
+- **Versions** 5.21 up to, but not including, 6. Older ones do not work with such an address. Before you take a newer one, read what it does without a folder, and run the tests with `UNITEX_TEXLAB=<program>`.
+- **Which one:** the one that the app downloaded, or else one in the folders of `PATH`.
+- **Messages:** only the methods in `language-server.ts` are sent. Every request from the server is refused, and its other messages are ignored. A message has at most 32 MiB and an answer 10 seconds.
+- **When it fails:** it starts again after 1, 5 and 30 seconds, and then stays off until the project is opened again. The editor does not wait for it and shows no message.
+- **When it ends:** with the project, the page or the app, with everything that it started. It has the same guard process as a build.
+- **Download:** `texlab-download.ts` has the version, and the size and checksum for each platform. It fetches the official release from GitHub over HTTPS, in a session of its own, and only when the page asks. Nothing is written before the checksum is right. The program is at `texlab/<version>/` in the app's data folder.
+
+Its warnings, "Go to Definition" and formatting are not used. Only Linux was tried. The archives for the other platforms were downloaded and unpacked, but not started.
 
 ## Self-hosting
 
@@ -781,7 +810,7 @@ Our code is MIT. Three components have other terms.
 | Component | Licence | Handling |
 |---|---|---|
 | Texyon WASM engine | AGPL 3.0 or later, because it includes MuPDF. The TypeScript in the same npm package is MIT. | Optional engine, downloaded separately |
-| TexLab | GPL 3.0 | Separate process, downloaded or already installed |
+| TexLab | GPL 3.0 | Separate process, downloaded when the person asks for it or already installed. Never in a build. |
 | Tinymist's web build | Apache-2.0, but it contains `typst-ansi-hl` (EUPL-1.2) and `ansi_colours` (LGPL-3.0-or-later) for one command that we never use | We build it without that command and those two. The licence check refuses the released one. |
 
 Some grammars in `tm-grammars` are GPL, among them gnuplot, which LaTeX embeds. We leave them out. The script that makes our grammar list refuses them.

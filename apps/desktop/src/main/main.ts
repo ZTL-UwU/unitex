@@ -8,6 +8,7 @@ import { createLinkOpener } from "./link-opener.ts"
 import { createMenu } from "./menu.ts"
 import { answerRequests, tell } from "./messages.ts"
 import { storageWorker } from "./storage.ts"
+import { answerTexlab } from "./texlab-answers.ts"
 import { askToOpen, openWindow } from "./window.ts"
 
 /** From package.json, through `vite.main.config.ts`. */
@@ -79,6 +80,7 @@ if (app.requestSingleInstanceLock()) {
     })
     answerRequests({
       storage: storage.ask,
+      ...answerTexlab(),
       getVersion: () => __APP_VERSION__,
       setTheme: (theme) => void (nativeTheme.themeSource = theme),
     })

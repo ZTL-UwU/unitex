@@ -53,6 +53,7 @@ import { useStore } from "../store.ts"
 import { targetVersions } from "../templates.ts"
 import {
   openWorkbench,
+  type ConnectLatexServer,
   type ProjectHome,
   type Workbench,
 } from "../workbench.ts"
@@ -79,6 +80,8 @@ export interface ProjectWindowProps {
   id: ProjectId
   /** Of this machine. Keep the same list while the window is open. */
   engines: readonly AvailableEngine[]
+  /** If this machine has one. Keep the same function. */
+  connectLatexServer?: ConnectLatexServer
   onAllProjects: () => void
   /** For the menus. */
   app: AppCommands
@@ -93,7 +96,7 @@ export interface ProjectWindowProps {
 
 /** The window of one project. Fills its parent. */
 export function ProjectWindow(props: ProjectWindowProps) {
-  const { home, id, engines, onAllProjects } = props
+  const { home, id, engines, connectLatexServer, onAllProjects } = props
   const server = "client" in home ? home : null
   /** Counts how often this was opened again. */
   const [round, setRound] = useState(0)
@@ -105,7 +108,7 @@ export function ProjectWindow(props: ProjectWindowProps) {
   useEffect(() => {
     let isGone = false
     let close = () => {}
-    openWorkbench(home, id, engines)
+    openWorkbench(home, id, engines, connectLatexServer)
       .catch((error: unknown) => {
         console.error("The project could not be opened:", error)
         return { ok: false, problem: { type: "storage", error } } as const
@@ -120,7 +123,7 @@ export function ProjectWindow(props: ProjectWindowProps) {
       close()
       setOpened(null)
     }
-  }, [home, id, engines, round])
+  }, [home, id, engines, connectLatexServer, round])
 
   if (!opened) return <OpeningProject />
   if (!opened.ok) {

@@ -2,7 +2,11 @@ import type { CommandInfo } from "@unitex/compiler-api"
 import type { Completion, TextPlace } from "@unitex/editor/services"
 import type { ProjectPath } from "@unitex/project-model"
 
-import { createLatexLanguage, type LatexLanguage } from "../src/index.ts"
+import {
+  createLatexLanguage,
+  type LatexLanguage,
+  type LatexServer,
+} from "../src/index.ts"
 
 export type Files = Record<string, string | null>
 
@@ -12,7 +16,7 @@ export class TestProject {
   engine: CommandInfo[] = []
   readonly language: LatexLanguage
 
-  constructor(files: Files = {}) {
+  constructor(files: Files = {}, server?: LatexServer) {
     this.files = files
     this.language = createLatexLanguage({
       files: () =>
@@ -21,6 +25,7 @@ export class TestProject {
           text: () => text,
         })),
       engineCommands: () => this.engine,
+      server,
     })
   }
 

@@ -6,6 +6,7 @@ import { createLazyRoute, useNavigate } from "@tanstack/react-router"
 import { engines } from "./engines.ts"
 import { useDesktopMenu } from "./menu.ts"
 import { storage } from "./storage.ts"
+import { connectTexlab } from "./texlab.ts"
 
 export const Route = createLazyRoute("/projects/$id")({
   component: ProjectPage,
@@ -21,6 +22,7 @@ function ProjectPage() {
       id={id}
       home={storage}
       engines={engines}
+      connectLatexServer={connectTexlab}
       menu={menu}
     />
   ) : (

@@ -19,7 +19,11 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {})
   vi.spyOn(console, "error").mockImplementation(() => {})
   setTheme.mockReset()
-  answerRequests({ getVersion: () => "1.2.3", setTheme, storage: vi.fn() })
+  answerRequests({
+    getVersion: () => "1.2.3",
+    setTheme,
+    storage: vi.fn(),
+  } as unknown as Answers)
 })
 
 test("answers the page", async () => {
