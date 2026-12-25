@@ -1,10 +1,10 @@
 # Moving LaTeX in the browser from Texyon to realtime-tex
 
-Written 25 December 2026. Status: the first trial, R1, has started. Everything after it depends on its result.
+Written 25 December 2026. Status: the trials [R1](spikes/R1-luatex-wasm.md) and [R2](spikes/R2-snapshots.md) passed. R3 is next, and everything after it depends on its result.
 
 [realtime-tex](https://github.com/HenryXiaoYang/realtime-tex) (rtex) keeps LuaLaTeX running with the preamble loaded and typesets only the paragraph that changed. A full run in the background then corrects the pages. It has no WebAssembly support, so we would build our own version for the web.
 
-**Texyon stays until the new engine beats it on the documents of [S2](spikes/S2-texyon.md).** If R1 fails, the migration stops.
+**Texyon stays until the new engine beats it on the documents of [S2](spikes/S2-texyon.md).** If a trial fails, the migration stops.
 
 Looked at: rtex 0.0.11, 9 December 2026.
 
@@ -34,11 +34,11 @@ LuaHBTeX from the TeX Live 2026 sources, compiled with Emscripten, in a worker. 
 
 **Return to JavaScript while waiting.** Natively, rtex runs LuaTeX as a process that blocks until the next request. LuaTeX's `main_control` is a loop over global state, so a small patch can let it return when it waits and go on when called again. We then need neither shared memory, which requires cross-origin isolation, nor [JSPI](https://caniuse.com/wf-wasm-jspi), which not every browser has.
 
-**Snapshots.** Nothing is on the WebAssembly stack at such a point, so the engine's memory, globals and virtual files are its whole state. We can copy them and put them back. That would give:
+**Snapshots.** Nothing is on the WebAssembly stack at such a point, so the engine's memory, stack pointer and virtual files are its whole state. We can copy them and put them back, in about 20 ms. That gives:
 
 - a restart in milliseconds after a crash, an endless loop or a leak
 - one loaded preamble for the live engine and the background runs, instead of a second engine kept ready
-- background runs that start at the last page before the edit, instead of page 1
+- background runs that start at the last page before the edit, instead of page 1. A snapshot has 140 to 240 MB, so only a few fit into memory
 
 ### rtex core
 
@@ -58,11 +58,11 @@ The engine gets a package and worker of its own, so its GPL code stays apart fro
 
 ## Trials
 
-| ID | Question | Go on if |
-|---|---|---|
-| R1 | Is LuaTeX fast and small enough in WebAssembly? | On the three documents of S2, pages match native LuaHBTeX, a run takes at most 2.5 times as long, and memory stays under 1 GB, in Chromium, Firefox and WebKit |
-| R2 | Do the return to JavaScript and the snapshots work? | Putting a snapshot back takes under 100 ms, and 1,000 continued runs give identical pages |
-| R3 | Does the core work without threads? | It passes its own tests, and the 555 edits of S2 have a median under 50 ms |
+| ID | Question | Go on if | Result |
+|---|---|---|---|
+| R1 | Is LuaTeX fast and small enough in WebAssembly? | On the three documents of S2, pages match native LuaHBTeX, a run takes at most 2.5 times as long, and memory stays under 1 GB, in Chromium, Firefox and WebKit | [Pass](spikes/R1-luatex-wasm.md) |
+| R2 | Do the return to JavaScript and the snapshots work? | Putting a snapshot back takes under 100 ms, and 1,000 continued runs give identical pages | [Pass](spikes/R2-snapshots.md) |
+| R3 | Does the core work without threads? | It passes its own tests, and the 555 edits of S2 have a median under 50 ms | Not started |
 
 They run one after the other, and each ends with a report in `docs/spikes/`. For scale: 100 pages take 1.4 to 6 s natively on our test machine, depending on the fonts, so R2's third use matters for long documents.
 
