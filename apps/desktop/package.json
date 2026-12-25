@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
-  "description": "Electron shell",
+  "description": "Editor for LaTeX and Typst documents",
   "type": "module",
   "main": "dist/main/main.cjs",
   "exports": {
@@ -35,12 +35,18 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@electron/asar": "catalog:",
+    "@electron/fuses": "catalog:",
+    "@electron/get": "catalog:",
+    "@resvg/resvg-js": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
+    "app-builder-lib": "catalog:",
     "electron": "catalog:",
+    "electron-builder": "catalog:",
     "tailwindcss": "catalog:"
   }
 }

@@ -4,6 +4,7 @@ import {
   choose,
   download,
   editor,
+  expectHover,
   goTo,
   isBuilt,
   lines,
@@ -156,11 +157,8 @@ test("opens nothing in prose, and explains a source", async ({ page }) => {
   await expect(list(page)).toHaveCount(0)
   await goTo(page, "Last words.")
   await page.keyboard.insertText(" \\cite{x80}")
-  // What a build changes on the page closes the box.
   await isBuilt(page, { timeout: 30_000 })
-  await lines(page).getByText("x80").hover()
-  const box = page.locator(".monaco-hover:visible")
-  await expect(box).toContainText("Vertical diffusion")
+  await expectHover(lines(page).getByText("x80"), "Vertical diffusion")
 })
 
 test("someone else edits while the list is open", async ({ page, context }) => {

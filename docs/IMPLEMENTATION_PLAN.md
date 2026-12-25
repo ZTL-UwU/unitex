@@ -240,7 +240,7 @@ Result: an app that works without an account and uses the compilers on your comp
 **D9. TexLab and Tinymist.** Separate processes connected to Monaco. TexLab is downloaded or already installed, never bundled. Built: see "TexLab on desktop" in the architecture. Tinymist stays a WebAssembly worker, for the reasons under "Tinymist" there.
 *Done when:* killing either process does not affect editing.
 
-**D10. Installers.** Linux, macOS and Windows builds in CI, without Texyon bundled. "Installers" in the architecture has the settings that worked. The app needs an icon.
+**D10. Installers.** Built. See [Desktop releases](DESKTOP_RELEASE.md) for the Linux, macOS and Windows installers, checks and signing settings.
 *Done when:* each installer passes a start, edit and build test. Signing waits for your certificates.
 
 > **Decision point 2.** After finishing phase 3, you install it on your own server and invite someone.

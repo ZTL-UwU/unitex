@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test"
 import {
   choose,
   drawing,
+  expectHover,
   goTo,
   isBuilt,
   lines,
@@ -108,10 +109,8 @@ test("completes a function and its parameters", async ({ page }) => {
   ).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(page.locator(".parameter-hints-widget.visible")).toHaveCount(0)
-  await line(page, "Write here.").getByText("shout").hover()
-  const hover = page.locator(".monaco-hover:visible")
-  await expect(hover).toContainText("Says it louder.")
-  await expect(hover).toContainText("times: int = 1")
+  const word = line(page, "Write here.").getByText("shout")
+  await expectHover(word, "Says it louder.", "times: int = 1")
 })
 
 test("completes labels, citations and names from other files", async ({

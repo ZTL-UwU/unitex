@@ -1,0 +1,128 @@
+name: Installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/installers.yml
+      - apps/desktop/installers.ts
+      - apps/desktop/check-installer.ts
+      - apps/desktop/package.json
+      - apps/desktop/*.plist
+      - apps/desktop/vite*.config.ts
+      - apps/web/public/icon.svg
+      - e2e/desktop/installed.ts
+      - packages/preview/fonts/**
+      - tooling/licence*.ts
+      - tooling/notices.ts
+      - LICENSE
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  package:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26, macos-26-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    env:
+      OUT: node_modules/.cache/installers
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: bun ci
+      - run: bun run --filter @unitex/desktop build
+      - run: node apps/desktop/installers.ts
+      # A pristine copy for the installed file and licence comparisons.
+      - run: bun run --cwd apps/desktop install-electron
+      - name: Install, edit, reopen and remove the Debian package
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./"$OUT"/*.deb
+          test -f /etc/apparmor.d/unitex
+          node apps/desktop/check-installer.ts /opt/unitex
+          node e2e/desktop/installed.ts /usr/bin/unitex "$HOME/.config/unitex" texlab
+          sha256sum "$HOME/.config/unitex/projects.sqlite" > "$RUNNER_TEMP/projects.sha256"
+          # An upgrade leaves these for the new version to replace.
+          sudo sh /var/lib/dpkg/info/unitex.postrm upgrade 0.0.1
+          test -e /usr/bin/unitex -a -f /etc/apparmor.d/unitex
+          sudo apt-get purge -y unitex
+          test ! -e /opt/unitex/unitex -a ! -L /usr/bin/unitex
+          test ! -e /etc/apparmor.d/unitex
+          sha256sum -c "$RUNNER_TEMP/projects.sha256"
+      - name: Install the AppImage at a fixed path for Ubuntu AppArmor
+        if: runner.os == 'Linux'
+        run: |
+          chmod +x "$OUT"/*.AppImage
+          "$OUT"/*.AppImage --appimage-extract >/dev/null
+          # Without the profile it can't start, and says what to do.
+          test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
+          ! timeout 30 squashfs-root/AppRun --ozone-platform=headless 2> "$RUNNER_TEMP/refused.txt"
+          grep "Install the Debian package" "$RUNNER_TEMP/refused.txt"
+          sudo mv squashfs-root /opt/unitex
+          sudo chown -R root:root /opt/unitex
+          sudo apparmor_parser -r /opt/unitex/resources/apparmor-profile
+          node apps/desktop/check-installer.ts /opt/unitex AppImage
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/image"
+          node e2e/desktop/installed.ts /opt/unitex/AppRun "$XDG_CONFIG_HOME/unitex"
+          sha256sum "$XDG_CONFIG_HOME/unitex/projects.sqlite" > "$RUNNER_TEMP/image.sha256"
+          sudo apparmor_parser -R /opt/unitex/resources/apparmor-profile
+          sudo rm -r /opt/unitex
+          sha256sum -c "$RUNNER_TEMP/image.sha256"
+      - name: Copy from the disk image, edit, reopen and remove
+        if: runner.os == 'macOS'
+        run: |
+          volume="$RUNNER_TEMP/disk"
+          app="/Applications/unitex.app"
+          data="$HOME/Library/Application Support/unitex"
+          hdiutil attach -readonly -nobrowse -mountpoint "$volume" "$OUT"/*.dmg
+          ditto "$volume/unitex.app" "$app"
+          hdiutil detach "$volume"
+          node apps/desktop/check-installer.ts "$app"
+          node e2e/desktop/installed.ts "$app/Contents/MacOS/unitex" "$data" texlab
+          shasum -a 256 "$data/projects.sqlite" > "$RUNNER_TEMP/projects.sha256"
+          rm -r "$app"
+          shasum -a 256 -c "$RUNNER_TEMP/projects.sha256"
+      - name: Install per user, edit, reopen and uninstall
+        if: runner.os == 'Windows'
+        run: |
+          $setup = (Get-ChildItem "$env:OUT/*.exe").FullName
+          $app = "$env:LOCALAPPDATA\Programs\unitex"
+          $data = "$env:APPDATA\unitex"
+          if ((Start-Process $setup -ArgumentList /S -Wait -PassThru).ExitCode) { throw "Install failed" }
+          node apps/desktop/check-installer.ts "$app"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node e2e/desktop/installed.ts "$app\unitex.exe" "$data" texlab
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $before = (Get-FileHash "$data\projects.sqlite").Hash
+          if ((Start-Process "$app\Uninstall unitex.exe" -ArgumentList /S -Wait -PassThru).ExitCode) { throw "Uninstall failed" }
+          if (Test-Path "$app\unitex.exe") { throw "Executable remains" }
+          if ((Get-FileHash "$data\projects.sqlite").Hash -ne $before) { throw "Projects changed" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unitex-${{ matrix.os }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          path: |
+            node_modules/.cache/installers/*.AppImage
+            node_modules/.cache/installers/*.deb
+            node_modules/.cache/installers/*.dmg
+            node_modules/.cache/installers/*.exe
+            node_modules/.cache/installers/SHA256SUMS

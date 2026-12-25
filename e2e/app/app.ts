@@ -154,3 +154,19 @@ export const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGM4ISeHFTEMLQkAkL9BAbKfPiIAAAAASUVORK5CYII=",
   "base64"
 )
+
+/**
+ * Points at a word until the box that explains it says all of this. What a build
+ * changes on the page closes the box, and then people point there again.
+ */
+export async function expectHover(word: Locator, ...texts: string[]) {
+  const page = word.page()
+  const box = page.locator(".monaco-hover:visible")
+  await expect(async () => {
+    await page.mouse.move(0, 0)
+    await word.hover()
+    for (const text of texts) {
+      await expect(box).toContainText(text, { timeout: 4000 })
+    }
+  }).toPass({ timeout: 30_000 })
+}
