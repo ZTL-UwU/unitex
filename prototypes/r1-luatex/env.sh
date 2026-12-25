@@ -1,0 +1,3 @@
+W=$HOME/.cache/unitex-scratch/rtex-wasm
+export TMPDIR=$W/tmp; mkdir -p $TMPDIR
+OPTS="--disable-all-pkgs --enable-web2c --disable-tex --disable-etex --disable-ptex --disable-eptex --disable-uptex --disable-euptex --disable-aleph --disable-pdftex --disable-xetex --disable-luatex --disable-luajittex --disable-luajithbtex --enable-luahbtex --disable-mf --disable-mflua --disable-mfluajit --disable-mp --disable-pmp --disable-upmp --disable-synctex --disable-web-progs --disable-ipc --disable-shared --disable-largefile --without-x --without-system-harfbuzz --without-system-zlib --without-system-libpng --without-system-pplib --without-system-zziplib --without-system-kpathsea --disable-native-texlive-build --disable-dependency-tracking --disable-hitex"

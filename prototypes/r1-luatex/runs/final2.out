@@ -1,0 +1,12 @@
+chromium 161.0.8219.4 fpga {"compile":6,"runs":[{"code":0,"setup":18,"run":12010,"heapMB":266,"pdf":9258939}]} same as Node: true largest process 413 MB, all 478 MB, load 1.22
+firefox 162.0.1 fpga {"compile":31,"runs":[{"code":0,"setup":24,"run":12858,"heapMB":266,"pdf":9258939}]} same as Node: true largest process 477 MB, all 880 MB, load 1.45
+chromium 161.0.8219.4 hott {"compile":6,"runs":[{"code":0,"setup":17,"run":15083,"heapMB":266,"pdf":4009819}]} same as Node: true largest process 443 MB, all 509 MB, load 1.69
+firefox 162.0.1 hott {"compile":29,"runs":[{"code":0,"setup":19,"run":15642,"heapMB":266,"pdf":4009819}]} same as Node: true largest process 478 MB, all 949 MB, load 1.64
+chromium 161.0.8219.4 howell {"compile":6,"runs":[{"code":0,"setup":14,"run":24979,"heapMB":266,"pdf":10096972}]} same as Node: true largest process 446 MB, all 512 MB, load 2.46
+firefox 162.0.1 howell {"compile":28,"runs":[{"code":0,"setup":19,"run":22014,"heapMB":266,"pdf":10096972}]} same as Node: true largest process 531 MB, all 956 MB, load 2.13
+chromium 161.0.8219.4 fpga {"compile":6,"runs":[{"code":0,"setup":15,"run":10985,"heapMB":221,"pdf":9258939}]} same as Node: true largest process 426 MB, all 492 MB, load 2.04
+firefox 162.0.1 fpga {"compile":30,"runs":[{"code":0,"setup":20,"run":12486,"heapMB":221,"pdf":9258939}]} same as Node: true largest process 470 MB, all 875 MB, load 2.02
+chromium 161.0.8219.4 hott {"compile":5,"runs":[{"code":0,"setup":13,"run":14318,"heapMB":266,"pdf":4009819}]} same as Node: true largest process 449 MB, all 515 MB, load 1.79
+firefox 162.0.1 hott {"compile":31,"runs":[{"code":0,"setup":17,"run":16446,"heapMB":266,"pdf":4009819}]} same as Node: true largest process 481 MB, all 952 MB, load 1.96
+chromium 161.0.8219.4 howell {"compile":6,"runs":[{"code":0,"setup":15,"run":25213,"heapMB":266,"pdf":10096972}]} same as Node: true largest process 451 MB, all 517 MB, load 3.73
+firefox 162.0.1 howell {"compile":31,"runs":[{"code":0,"setup":19,"run":23756,"heapMB":266,"pdf":10096972}]} same as Node: true largest process 530 MB, all 949 MB, load 3.06

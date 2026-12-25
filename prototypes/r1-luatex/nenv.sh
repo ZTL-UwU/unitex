@@ -1,0 +1,1 @@
+export TEXMFCNF=/usr/share/texmf-dist/web2c SELFAUTODIR=/usr SELFAUTOPARENT=/ SELFAUTOLOC=/usr/bin TEXMFROOT=/usr TEXMFDIST=/usr/share/texmf-dist TEXMFMAIN=/usr/share/texmf-dist SOURCE_DATE_EPOCH=1700000000 FORCE_SOURCE_DATE=1

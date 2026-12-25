@@ -1,0 +1,19 @@
+{
+  start: 1644,
+  plain: 783.9,
+  again: false,
+  first: '22e8826e3b76 57385',
+  luc: 7
+}
+{
+  secondStart: 1482.1,
+  take: 105.1,
+  snapshotMB: 151,
+  files: 14,
+  streams: 5,
+  restore: [ 13.6, 16.9, 21.7 ],
+  run: [ 737.6, 993.7 ],
+  heapMB: 221
+}
+[ [ '22e8826e3b76 57385', 200 ] ] same as without: true
+{ other: 74.7, same: true }

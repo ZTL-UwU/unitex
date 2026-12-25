@@ -1,0 +1,5 @@
+{"doc":"howell","pages":177,"whole":35629,"untilFirstPage":2045,"withWaits":36298,"snapshots":9,"eachMs":150,"sizeMB":[156,202,225],"changedMB":[null,82.7,94.6,37.7,45.1,21.9,79.7,36.4,82.7],"same":true}
+{"from":1,"restore":21,"rest":24500,"same":true}
+{"from":81,"restore":19,"rest":13471,"same":true}
+{"from":161,"restore":30,"rest":1059,"same":true}
+{"edit":"ch_contact_implicit_control.tex","whole":26551,"editAt":58322,"pdfPages":177,"from":121,"restore":25,"rest":6975,"same":true,"differs":true}

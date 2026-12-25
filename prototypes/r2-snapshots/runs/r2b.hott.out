@@ -1,0 +1,5 @@
+{"doc":"hott","pages":490,"whole":18481,"untilFirstPage":1344,"withWaits":23983,"snapshots":25,"eachMs":128,"sizeMB":[142,185,197,197,207,207,220,225,240],"changedMB":[null,62.1,74.4,19.2,16.5,28.6,15.3,12,8.9,16.6,9.1,23.4,87.7,20.9,20.8,45.7,23.9,25.8,34.1,23,21.1,13.8,15.9,17.6,14.8],"same":true}
+{"from":1,"restore":17,"rest":14293,"same":true}
+{"from":241,"restore":17,"rest":7232,"same":true}
+{"from":481,"restore":20,"rest":687,"same":true}
+{"edit":"reals.tex","whole":16353,"editAt":43055,"pdfPages":490,"from":381,"restore":17,"rest":3084,"same":true,"differs":true}

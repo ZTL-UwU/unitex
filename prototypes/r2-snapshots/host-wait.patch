@@ -1,0 +1,135 @@
+--- a/texk/web2c/luatexdir/tex/maincontrol.c
++++ b/texk/web2c/luatexdir/tex/maincontrol.c
+@@ -998,6 +998,10 @@
+ 
+ */
+ 
++int host_wait = 0;
++
++void main_control_go_on(void);
++
+ void main_control(void)
+ {
+     main_control_state = goto_next;
+@@ -1005,6 +1009,16 @@
+     if (equiv(every_job_loc) != null) {
+         begin_token_list(equiv(every_job_loc), every_job_text);
+     }
++    main_control_go_on();
++}
++
++/*tex
++    The loop itself. With |host_wait| set, it returns between two commands. All
++    of its state is global then, so calling it again goes on with the next one.
++*/
++
++void main_control_go_on(void)
++{
+     while (1) {
+         if (main_control_state == goto_skip_token) {
+             main_control_state = goto_next;
+@@ -1026,7 +1040,7 @@
+         }
+         /*tex run the command */
+         (jump_table[(abs(mode) + cur_cmd)])();
+-        if (main_control_state == goto_return) {
++        if (main_control_state == goto_return || host_wait) {
+             return;
+         }
+     }
+--- a/texk/web2c/luatexdir/tex/mainbody.c
++++ b/texk/web2c/luatexdir/tex/mainbody.c
+@@ -513,6 +513,53 @@
+ }
+ 
+ 
++extern int host_wait;
++extern void main_control_go_on(void);
++
++static void finish_body(void)
++{
++    flush_node(text_dir_ptr);
++    /*tex Prepare for death. */
++    final_cleanup();
++    close_files_and_terminate();
++    do_final_end();
++}
++
++/*tex Goes on after a wait. Returns 1 if it waits again, and else it exits. */
++#ifdef __EMSCRIPTEN__
++__attribute__((used, visibility("default")))
++#endif
++int host_go_on(void)
++{
++    host_wait = 0;
++    main_control_go_on();
++    if (host_wait)
++        return 1;
++    finish_body();
++    return 0;
++}
++
++#ifdef __EMSCRIPTEN__
++__attribute__((used, visibility("default")))
++#endif
++int host_waits(void)
++{
++    return host_wait;
++}
++
++/*tex Forgets what was read ahead of open files, which may have changed. */
++#ifdef __EMSCRIPTEN__
++__attribute__((used, visibility("default")))
++#endif
++void host_sync_files(void)
++{
++    int k;
++    for (k = 1; k <= in_open; k++) {
++        if (input_file[k] != NULL)
++            fseek(input_file[k], ftell(input_file[k]), SEEK_SET);
++    }
++}
++
+ void main_body(void)
+ {
+     static char pdftex_map[] = "pdftex.map";
+@@ -588,10 +635,9 @@
+     synctexinitcommand();
+     /*tex Come to life. */
+     main_control();
+-    flush_node(text_dir_ptr);
+-    /*tex Prepare for death. */
+-    final_cleanup();
+-    close_files_and_terminate();
++    if (host_wait)
++        return;
++    finish_body();
+   FINAL_END:
+     do_final_end();
+ }
+--- a/texk/web2c/luatexdir/lua/ltexlib.c
++++ b/texk/web2c/luatexdir/lua/ltexlib.c
+@@ -3198,6 +3198,15 @@
+     return 0;
+ }
+ 
++extern int host_wait;
++
++static int tex_host_wait(lua_State * L)
++{
++    (void) L;
++    host_wait = 1;
++    return 0;
++}
++
+ static int tex_run_end(lua_State * L)
+ {
+     (void) L;
+@@ -3700,6 +3709,7 @@
+     /* test */
+     { "runtoks", runtoks },
+     { "quittoks", quittoks },
++    { "host_wait", tex_host_wait },
+     { "forcehmode", forcehmode },
+     { "getmodevalues", tex_getmodevalues },
+     /* private */
