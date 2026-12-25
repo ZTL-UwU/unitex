@@ -196,6 +196,15 @@ test("signs up with an invitation, and in again without", async () => {
     await first.client.getSession()
   )
 
+  // Someone who has an account comes with an invitation to one more project.
+  const other = await owner.client.createProject({ body: { name: "Talk" } })
+  const more = await owner.client.createInvitation({
+    params: { project: other.id },
+    body: { role: "editor" },
+  })
+  await signIn(again, more.token)
+  expect(await again.client.listProjects()).toHaveLength(2)
+
   // The provider's tokens are of no use to us, only to a thief.
   const [stored] = await usersWith(identity.email)
   const rows = await server.db

@@ -85,6 +85,9 @@ export function createApi(handlers: Handlers, guard: Guard): Hono {
       if (route.access !== "anyone" && !account) {
         throw new RequestError("signed-out", "Sign in first")
       }
+      if (route.access === "admin" && !account!.isAdmin) {
+        throw new RequestError("forbidden", "Only for administrators")
+      }
       const params = check(route.params, context.req.param(), "address")
       const role =
         typeof route.access === "object"

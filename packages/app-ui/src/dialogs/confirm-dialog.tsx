@@ -8,7 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@unitex/ui/components/alert-dialog"
-import type { ReactNode } from "react"
+import { useEffect, useRef, type ReactNode, type RefObject } from "react"
 
 import { useText } from "../text.ts"
 
@@ -22,6 +22,7 @@ export function ConfirmDialog({
   destructive = false,
   onConfirm,
   onClose,
+  focusAfter,
   children,
 }: {
   open: boolean
@@ -33,12 +34,20 @@ export function ConfirmDialog({
   destructive?: boolean
   onConfirm: () => void
   onClose: () => void
+  /** Takes the focus after confirming, if what had it before goes away. */
+  focusAfter?: RefObject<HTMLElement | null>
   children?: ReactNode
 }) {
   const text = useText()
+  const isConfirmed = useRef(false)
+  useEffect(() => {
+    if (open) isConfirmed.current = false
+  }, [open])
   return (
     <AlertDialog open={open} onOpenChange={(open) => !open && onClose()}>
-      <AlertDialogContent>
+      <AlertDialogContent
+        finalFocus={() => (isConfirmed.current && focusAfter?.current) || true}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle className="wrap-anywhere">{title}</AlertDialogTitle>
           <AlertDialogDescription>{detail}</AlertDialogDescription>
@@ -48,7 +57,10 @@ export function ConfirmDialog({
           <AlertDialogCancel>{cancel ?? text.cancel}</AlertDialogCancel>
           <AlertDialogAction
             variant={destructive ? "destructive" : "default"}
-            onClick={onConfirm}
+            onClick={() => {
+              isConfirmed.current = true
+              onConfirm()
+            }}
           >
             {confirm}
           </AlertDialogAction>

@@ -9,7 +9,7 @@ import {
   type Project,
   type Role,
 } from "@unitex/server-api"
-import { and, eq, gt, lte } from "drizzle-orm"
+import { and, eq, gt, isNull, lte } from "drizzle-orm"
 
 import type { Database } from "./database.ts"
 import { noProject, RequestError } from "./http.ts"
@@ -247,6 +247,10 @@ const isUsable = (token: string) =>
     gt(invitation.expiresAt, new Date())
   )
 
+/** Of a project, or those that are only for an account. */
+const isFor = (projectId: ProjectId | null) =>
+  projectId ? eq(invitation.projectId, projectId) : isNull(invitation.projectId)
+
 const toInvitation = (row: typeof invitation.$inferSelect) =>
   ({
     id: row.id,
@@ -257,19 +261,42 @@ const toInvitation = (row: typeof invitation.$inferSelect) =>
 
 export async function listInvitations(
   db: Database,
-  projectId: ProjectId
+  projectId: ProjectId | null
 ): Promise<Invitation[]> {
   const rows = await db
     .select()
     .from(invitation)
-    .where(
-      and(
-        eq(invitation.projectId, projectId),
-        gt(invitation.expiresAt, new Date())
-      )
-    )
+    .where(and(isFor(projectId), gt(invitation.expiresAt, new Date())))
     .orderBy(invitation.createdAt)
   return rows.map(toInvitation)
+}
+
+/** Also deletes those that have expired. */
+async function addInvitation(
+  tx: Database,
+  values: {
+    projectId: ProjectId | null
+    role: Invitation["role"] | null
+    createdBy: string
+  },
+  days: number
+) {
+  await tx
+    .delete(invitation)
+    .where(and(isFor(values.projectId), lte(invitation.expiresAt, new Date())))
+  const token = randomBytes(32).toString("base64url")
+  const createdAt = new Date()
+  const [row] = await tx
+    .insert(invitation)
+    .values({
+      id: randomUUID(),
+      ...values,
+      tokenHash: hashToken(token),
+      createdAt,
+      expiresAt: new Date(createdAt.getTime() + days * 24 * 60 * 60 * 1000),
+    })
+    .returning()
+  return { invitation: toInvitation(row!), token }
 }
 
 export const createInvitation = (
@@ -278,31 +305,9 @@ export const createInvitation = (
   actorId: string,
   { role, days }: { role: Invitation["role"]; days: number }
 ) =>
-  changeAccess(db, projectId, actorId, "manage", async (tx) => {
-    await tx
-      .delete(invitation)
-      .where(
-        and(
-          eq(invitation.projectId, projectId),
-          lte(invitation.expiresAt, new Date())
-        )
-      )
-    const token = randomBytes(32).toString("base64url")
-    const createdAt = new Date()
-    const [row] = await tx
-      .insert(invitation)
-      .values({
-        id: randomUUID(),
-        projectId,
-        role,
-        tokenHash: hashToken(token),
-        createdBy: actorId,
-        createdAt,
-        expiresAt: new Date(createdAt.getTime() + days * 24 * 60 * 60 * 1000),
-      })
-      .returning()
-    return { invitation: toInvitation(row!), token }
-  })
+  changeAccess(db, projectId, actorId, "manage", (tx) =>
+    addInvitation(tx, { projectId, role, createdBy: actorId }, days)
+  )
 
 export const revokeInvitation = (
   db: Database,
@@ -316,6 +321,21 @@ export const revokeInvitation = (
       .where(and(eq(invitation.projectId, projectId), eq(invitation.id, id)))
   })
 
+// Those that are only for an account. The route asks for an administrator.
+
+export const listServerInvitations = (db: Database) => listInvitations(db, null)
+
+export const createServerInvitation = (
+  db: Database,
+  actorId: string,
+  days: number
+) =>
+  addInvitation(db, { projectId: null, role: null, createdBy: actorId }, days)
+
+export async function revokeServerInvitation(db: Database, id: string) {
+  await db.delete(invitation).where(and(isFor(null), eq(invitation.id, id)))
+}
+
 const invalidInvitation = () =>
   new RequestError(
     "invitation-invalid",
@@ -326,12 +346,17 @@ export async function viewInvitation(db: Database, token: string) {
   const [row] = await db
     .select({ invitation, projectName: project.name, invitedBy: user.name })
     .from(invitation)
-    .innerJoin(project, eq(project.id, invitation.projectId))
+    .leftJoin(project, eq(project.id, invitation.projectId))
     .innerJoin(user, eq(user.id, invitation.createdBy))
     .where(isUsable(token))
   if (!row) throw invalidInvitation()
-  const { projectName, invitedBy } = row
-  return { projectName, invitedBy, ...toInvitation(row.invitation) }
+  const { projectName: name, invitedBy } = row
+  const { role, expiresAt } = toInvitation(row.invitation)
+  return {
+    invitedBy,
+    project: name === null ? null : { name, role },
+    expiresAt,
+  }
 }
 
 /**
@@ -344,8 +369,13 @@ export async function holdInvitation(tx: Database, token: string) {
     .from(invitation)
     .where(isUsable(token))
   if (!found) throw invalidInvitation()
-  await lockMembers(tx, found.projectId as ProjectId)
-  const [held] = await tx.select().from(invitation).where(isUsable(token))
+  if (found.projectId) await lockMembers(tx, found.projectId as ProjectId)
+  // Those without a project have only their own row to lock.
+  const [held] = await tx
+    .select()
+    .from(invitation)
+    .where(isUsable(token))
+    .for("update")
   if (!held) throw invalidInvitation()
   return held
 }
@@ -357,16 +387,20 @@ export async function join(
   userId: string
 ) {
   await tx.delete(invitation).where(eq(invitation.id, id))
-  await tx.insert(projectMember).values({ projectId, userId, role })
+  if (projectId && role) {
+    await tx.insert(projectMember).values({ projectId, userId, role })
+  }
 }
 
 export const acceptInvitation = (
   db: Database,
   userId: string,
   token: string
-): Promise<Project> =>
+): Promise<Project | null> =>
   db.transaction(async (tx) => {
     const held = await holdInvitation(tx, token)
+    // Whoever accepts one has an account already.
+    if (!held.projectId || !held.role) return null
     const projectId = held.projectId as ProjectId
     const current = await roleIn(tx, projectId, userId)
     if (!current) await join(tx, held, userId)

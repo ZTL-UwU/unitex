@@ -2,7 +2,7 @@
 
 A realtime collaborative editor for LaTeX and Typst, with a web app and a desktop app that share one codebase.
 
-Status: the web app edits, previews and exports projects that are stored in the browser. The server has accounts, projects, roles and files, but no screen uses it yet, and it does not sync. The desktop app is not built yet. Package versions and licences were checked on 23 December 2026.
+Status: the web app edits, previews and exports projects that are stored in the browser. The server has accounts, projects, roles and files. People can sign in, make projects on it and share them, but not open them yet, because it does not sync. The desktop app is not built yet. Package versions and licences were checked on 23 December 2026.
 
 ## Goals
 
@@ -126,10 +126,12 @@ Two paths that differ only in upper and lower case clash, because Windows and ma
 
 | | Yjs data | Account |
 |---|---|---|
-| Local project (desktop only) | SQLite in the app's data folder | Not needed |
+| Local project | On desktop SQLite in the app's data folder, in a browser IndexedDB | Not needed |
 | Server project | Postgres, with an offline copy on each device | Needed |
 
-The web app always needs an account, because browsers can clear local storage. Until accounts exist, it keeps projects in IndexedDB as an aid for development, and says so on its start screen. This storage, `@unitex/workspace/indexeddb`, later holds the offline copies of server projects.
+The web app works as plain files, without a server, and then keeps its projects in the browser. It says so on its start screen, because browsers can clear their storage. With a server, one list shows the projects of both places, and new ones go to the server unless someone chooses otherwise. This storage, `@unitex/workspace/indexeddb`, later also holds the offline copies of server projects.
+
+The web app finds out by itself whether a server is behind it, by asking for `/api/version`. An answer that is no version means plain files. If a server is down or speaks another API version, the start screen says so and the projects in the browser still open. `connectToServer` in `@unitex/workspace/server` does this, and knows who is signed in.
 
 Two windows with the same project send each other every edit through a `BroadcastChannel`. Each window saves its own edits, a fifth of a second after typing, and at once when the page is hidden. If saving fails, a bar says why and offers a download, the text stays in the window, and the app tries again. A window holds a lock on its open project, so no other window can delete it.
 
@@ -362,6 +364,7 @@ This creates a new `<name>` folder. The parent folder must not contain a `packag
 - **Preview controls:** page and zoom float over the pages, outside of what scrolls. The viewer leaves space for them under the last page, and "Fit page" and jumps from the source keep clear of them. The PDF is downloaded from the top bar.
 - **Keyboard:** F6 and Shift+F6 move between the panels, because the editor uses Tab itself. Splitters move with the arrow keys and close a panel with Enter. Delete closes a file tab.
 - **Title bar:** in Electron the top bar can be the title bar. It keeps clear of the window's buttons through the `titlebar-area-*` variables of Window Controls Overlay.
+- **Pages around it:** `/` is the list of projects, also for people who are not signed in. `/sign-in`, `/sign-up` and `/invite` are forms. A project on the server is at `/server/projects/<id>`, and one in the browser at `/projects/<id>`, so that a link says which of the two it means. Pages that need the server stay empty until it says who is signed in, so nobody sees a form that is not for them.
 - **Text:** all text is in `packages/app-ui/src/text.ts`, as one object that a translation can replace.
 - **Sample page:** `/sample.html` of the development server shows the layout and every state with made-up data. The production build does not contain it.
 
@@ -516,7 +519,7 @@ The server reads these environment variables. It does not start if one is wrong,
 | `DATABASE_URL` | required | `postgres://…` |
 | `UNITEX_HOST`, `UNITEX_PORT` | `127.0.0.1`, `3000` | Where it listens. A container needs `0.0.0.0`. |
 | `UNITEX_WEB_FOLDER` | `apps/web/dist` | The build of the web app |
-| `UNITEX_SIGN_UP` | `invitation` | Who can create an account: people with an invitation, also everyone from the sign-in provider (`oidc`), or everyone (`open`). With `invitation`, any member can still bring in people, by inviting them to a project of their own. |
+| `UNITEX_SIGN_UP` | `invitation` | Who can create an account: people with an invitation, also everyone from the sign-in provider (`oidc`), or everyone (`open`). With `invitation`, any member can still bring in people, by inviting them to a project of their own, and the administrator can invite people without a project. |
 | `UNITEX_TRUSTED_PROXIES` | `0` | How many reverse proxies in front add to `X-Forwarded-For`. Too few, and all people share one rate limit. With `0`, the log warns once if a request has that header. Too many, and anyone can evade it. |
 | `UNITEX_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | none | A sign-in provider. It has to allow `<UNITEX_URL>/api/v1/auth/callback/oidc`. If it is down, the server still runs and passwords still work. |
 
@@ -525,7 +528,9 @@ It updates its tables when it starts.
 ### Accounts and roles
 
 - **The first account** becomes the administrator, and needs a setup code. The server prints the code when it starts without any account, and makes a new one at each start. The administrator has no access to projects of others.
-- **Invitations** are to a project, let one person in, and expire after 7 days unless the owner chooses otherwise. They also allow creating an account. Everyone can own a project, so every member can bring people to the server. When someone stops being an owner, their open invitations end.
+- **Invitations** are links to a project. Each lets one person in, and expires after 7 days unless the owner chooses otherwise. They also allow creating an account. Everyone can own a project, so every member can bring people to the server. When someone stops being an owner, their open invitations end.
+- **Invitations without a project** only allow creating an account. The administrator makes them, and sees and revokes all of them.
+- **Removing someone** does not end the open links, and nobody can tell which of them that person has. So the app shows them and revokes them too, unless the owner unticks it.
 - **No mail server is needed,** and so nobody checks that an address belongs to an account. Therefore signing in through the provider never opens an account that was made with a password, even with the same address.
 - **Forgotten passwords:** `node dist/main.js reset-password <email>` prints a new one and ends all sessions of the account.
 
@@ -546,6 +551,9 @@ Project files come from other people, and TeX is a programming language.
 - **Knowing a hash is not enough to read a file.** Projects share the storage of files. The server records which project has which file, and only uploading the content adds a record.
 - **A project that someone has no access to** gives the same answer as one that does not exist.
 - **Other sites cannot act for someone.** The server refuses requests that change something unless they come from its own pages. Opening a WebSocket needs the same check, because browsers let any site do that.
+- **The token of an invitation** is after the `#` of its link, so it is in no log and no referrer. The app takes it out of the address at once and keeps it only in memory. It sends it in the body of a request.
+- **After signing in** people go to a project or to the list. The address of the sign-in page can only name a project by its ID, not an address, so no link can lead them to another site.
+- **What the sign-in provider answers** comes back in the address, where anyone can write. The app only looks up the code in its own texts.
 - **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is complete. Further ones get status 429.
 - **Commands are never synced.** Custom toolchains live only on the user's machine.
 - **No shell.** Commands are argument lists. File paths cannot contain `` ` `` or `$`.

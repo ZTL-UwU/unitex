@@ -132,6 +132,12 @@ const table: Record<Exclude<RouteName, "signOut">, [Call, ...string[]]> = {
                                                               ok,   no,    no,       no,    gone,   gone,    out],
   revokeInvitation: [(c, { params, invitation }) => c.revokeInvitation({ params: { ...params, invitation } }),
                                                               ok,   no,    no,       no,    gone,   gone,    out],
+  // Nobody here is an administrator. See projects.test.ts.
+  listServerInvitations: [(c) => c.listServerInvitations(),   no,   no,    no,       no,    no,     no,      out],
+  createServerInvitation: [(c) => c.createServerInvitation({ body: {} }),
+                                                              no,   no,    no,       no,    no,     no,      out],
+  revokeServerInvitation: [(c, { invitation }) => c.revokeServerInvitation({ params: { invitation } }),
+                                                              no,   no,    no,       no,    no,     no,      out],
   viewInvitation:   [(c, { token }) => c.viewInvitation({ body: { token } }),
                                                               ok,   ok,    ok,       ok,    ok,     ok,      ok],
   // Whoever has the link may come in, also after being removed.

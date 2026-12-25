@@ -20,7 +20,7 @@ import { eq } from "drizzle-orm"
 import type { Config } from "./config.ts"
 import { lockForTransaction, logError, type Database } from "./database.ts"
 import { RequestError } from "./http.ts"
-import { holdInvitation, join } from "./projects.ts"
+import { acceptInvitation, holdInvitation, join } from "./projects.ts"
 import * as schema from "./schema.ts"
 
 /** Where Better Auth lives. The provider sends browsers back to a path in it. */
@@ -259,6 +259,25 @@ export function createAuth(
                 isAdmin: isFirst,
               },
             }
+          },
+        },
+      },
+      session: {
+        create: {
+          // Someone who has an account came through the provider with an
+          // invitation. For a new account, it has just been used up.
+          async before({ userId }, context) {
+            if (context?.path !== "/callback/:id") return
+            const { invitation } = ((await getOAuthState()) ?? {}) as Record<
+              string,
+              unknown
+            >
+            if (typeof invitation !== "string") return
+            await acceptInvitation(db, userId, invitation).catch(
+              (error: unknown) => {
+                if (!(error instanceof RequestError)) throw error
+              }
+            )
           },
         },
       },

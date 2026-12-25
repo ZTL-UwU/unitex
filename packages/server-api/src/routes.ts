@@ -15,10 +15,11 @@ export const API_PREFIX = "/api/v1"
 export const MAX_FILE_BYTES = IMPORT_LIMITS.fileBytes
 
 /**
- * Who may call a route: anyone, anyone signed in, or members of the project
- * whose role allows the action. To everyone else the project does not exist.
+ * Who may call a route: anyone, anyone signed in, only administrators, or
+ * members of the project whose role allows the action. To everyone else the
+ * project does not exist.
  */
-export type Access = "anyone" | "account" | { project: Action }
+export type Access = "anyone" | "account" | "admin" | { project: Action }
 
 /** Raw content in place of JSON. */
 export const BYTES = "bytes"
@@ -107,6 +108,13 @@ export const invitationSchema = z.object({
 })
 export type Invitation = z.infer<typeof invitationSchema>
 
+/** One that gives an account and no project. */
+export const serverInvitationSchema = invitationSchema.omit({ role: true })
+export type ServerInvitation = z.infer<typeof serverInvitationSchema>
+
+/** How many days an invitation lasts. */
+const invitationDays = z.int().min(1).max(30).default(7)
+
 const inProject = z.object({ project: projectIdSchema })
 const inFile = inProject.extend({ hash: contentHashSchema })
 const inMember = inProject.extend({ user: userIdSchema })
@@ -158,7 +166,8 @@ export const routes = {
   /**
    * Answers with the provider's address, for the browser to go to. It comes
    * back to `returnTo`, with `?error=<code>` if signing in failed. A new
-   * account needs an invitation or the setup code here as in `signUp`.
+   * account needs an invitation or the setup code here as in `signUp`. For
+   * someone who has an account, this accepts the invitation.
    */
   signInWithOidc: {
     method: "POST",
@@ -263,7 +272,7 @@ export const routes = {
     params: inProject,
     body: z.object({
       role: invitedRoleSchema,
-      days: z.int().min(1).max(30).default(7),
+      days: invitationDays,
     }),
     answer: z.object({
       invitation: invitationSchema,
@@ -276,6 +285,29 @@ export const routes = {
     access: { project: "manage" },
     params: inProject.extend({ invitation: z.uuid() }),
   },
+  listServerInvitations: {
+    method: "GET",
+    path: "/invitations",
+    access: "admin",
+    answer: z.array(serverInvitationSchema),
+  },
+  /** Lets one person create an account, as `createInvitation` does. */
+  createServerInvitation: {
+    method: "POST",
+    path: "/invitations",
+    access: "admin",
+    body: z.object({ days: invitationDays }),
+    answer: z.object({
+      invitation: serverInvitationSchema,
+      token: invitationTokenSchema,
+    }),
+  },
+  revokeServerInvitation: {
+    method: "DELETE",
+    path: "/invitations/:invitation",
+    access: "admin",
+    params: z.object({ invitation: z.uuid() }),
+  },
   /** What someone sees before they accept. The token is the permission. */
   viewInvitation: {
     method: "POST",
@@ -283,19 +315,24 @@ export const routes = {
     access: "anyone",
     body: z.object({ token: invitationTokenSchema }),
     answer: z.object({
-      projectName: z.string(),
       invitedBy: z.string(),
-      role: invitedRoleSchema,
+      /** Null if the invitation is only for an account. */
+      project: z
+        .object({ name: z.string(), role: invitedRoleSchema })
+        .nullable(),
       expiresAt: z.int(),
     }),
   },
-  /** For a member this changes nothing, and the invitation stays unused. */
+  /**
+   * For a member this changes nothing, and the invitation stays unused. So does
+   * one that is only for an account, and the answer is null.
+   */
   acceptInvitation: {
     method: "POST",
     path: "/invitations/accept",
     access: "account",
     body: z.object({ token: invitationTokenSchema }),
-    answer: projectSchema,
+    answer: projectSchema.nullable(),
   },
 
   /** Which of these files the project does not have, so have to be uploaded. */

@@ -8,7 +8,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@unitex/ui/components/dialog"
-import { Field, FieldTitle } from "@unitex/ui/components/field"
+import {
+  Field,
+  FieldDescription,
+  FieldTitle,
+} from "@unitex/ui/components/field"
 import { useState } from "react"
 
 import { PathList } from "../dialogs/confirm-dialog.tsx"
@@ -22,35 +26,67 @@ const languages = [
   { value: "typst", label: "Typst" },
 ] as const
 
+/** Where a project is stored. */
+export type ProjectPlace = "server" | "browser"
+
 export function NewProjectDialog({
   open,
+  hasServer = false,
   onCreate,
   onClose,
 }: {
   open: boolean
-  onCreate: (name: string, language: Language) => Promise<Refusal>
+  /** Asks where. Otherwise, it is always the browser. */
+  hasServer?: boolean
+  onCreate: (
+    name: string,
+    language: Language,
+    place: ProjectPlace
+  ) => Promise<Refusal>
   onClose: () => void
 }) {
   const text = useText()
   const [language, setLanguage] = useState<Language>("latex")
+  const [chosenPlace, setPlace] = useState<ProjectPlace>("server")
+  const place = hasServer ? chosenPlace : "browser"
   return (
     <TextDialog
       open={open}
       title={text.newProject}
       label={text.name}
       submit={text.create}
-      onSubmit={(name) => (name ? onCreate(name, language) : text.nameNeeded)}
+      onSubmit={(name) =>
+        name ? onCreate(name, language, place) : text.nameNeeded
+      }
       onClose={onClose}
     >
-      <Field>
-        <FieldTitle id="new-project-language">{text.language}</FieldTitle>
-        <Segmented
-          aria-labelledby="new-project-language"
-          segments={languages}
-          value={language}
-          onChange={setLanguage}
-        />
-      </Field>
+      {hasServer && (
+        <Field>
+          <FieldTitle id="new-project-place">{text.where}</FieldTitle>
+          <Segmented
+            aria-labelledby="new-project-place"
+            segments={[
+              { value: "server", label: text.onTheServer },
+              { value: "browser", label: text.inThisBrowser },
+            ]}
+            value={place}
+            onChange={setPlace}
+          />
+          <FieldDescription>{text.whereDetail[place]}</FieldDescription>
+        </Field>
+      )}
+      {/* On the server, a project has no files until its content syncs. */}
+      {place === "browser" && (
+        <Field>
+          <FieldTitle id="new-project-language">{text.language}</FieldTitle>
+          <Segmented
+            aria-labelledby="new-project-language"
+            segments={languages}
+            value={language}
+            onChange={setLanguage}
+          />
+        </Field>
+      )}
     </TextDialog>
   )
 }

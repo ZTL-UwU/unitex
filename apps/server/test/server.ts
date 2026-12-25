@@ -160,14 +160,8 @@ export async function startServer(options: Partial<Config> = {}) {
     /** Someone with an account and no projects. */
     async person(name: string): Promise<Person> {
       admin ??= await signUp("admin")
-      const { id } = await admin.client.createProject({ body: { name: "x" } })
-      const { token } = await admin.client.createInvitation({
-        params: { project: id },
-        body: { role: "viewer" },
-      })
-      const person = await signUp(name, token)
-      await admin.client.deleteProject({ params: { project: id } })
-      return person
+      const { token } = await admin.client.createServerInvitation({ body: {} })
+      return signUp(name, token)
     },
 
     async addMember(project: ProjectId, { id }: Person, role: Role) {

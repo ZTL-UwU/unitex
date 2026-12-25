@@ -198,6 +198,29 @@ test("deletes only files that nothing needs", async () => {
   expect(await left()).toHaveLength(2)
 })
 
+test("asks about files that others add while it asks", async () => {
+  const storage = newStorage()
+  const id = await createFromTemplate(storage, "X", "typst")
+  const project = await openIn(storage, id)
+  const asked: string[][] = []
+  await addFilesTo(
+    { project, blobs: storage.blobs },
+    "",
+    ["main.typ", "a.typ", "b.typ"].map((name) => new File(["mine"], name)),
+    async (paths) => {
+      asked.push([...paths])
+      if (asked.length > 1) return false
+      project.addFiles([{ path: "A.typ", text: "theirs" }])
+      return true
+    }
+  )
+  expect(asked).toEqual([["main.typ"], ["A.typ"]])
+  const textAt = (path: string) => project.textOf(project.fileAt(path)!.id)
+  expect(textAt("main.typ")).toBe("mine")
+  expect(textAt("A.typ")).toBe("theirs")
+  expect(textAt("b.typ")).toBe("mine")
+})
+
 test("adds files, and replaces only what it may", async () => {
   const storage = newStorage()
   const id = await createFromTemplate(storage, "X", "typst")

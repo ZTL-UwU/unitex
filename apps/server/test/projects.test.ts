@@ -150,6 +150,48 @@ describe("invitations", () => {
     ).toMatchObject({ role: "editor" })
   })
 
+  test("of an administrator can give an account and no project", async () => {
+    const own = await startServer()
+    const admin = await own.signUp("admin")
+    const invite = () => admin.client.createServerInvitation({ body: {} })
+    const { token, invitation } = await invite()
+    expect(await admin.client.listServerInvitations()).toEqual([invitation])
+    expect(
+      await own.browser().client.viewInvitation({ body: { token } })
+    ).toEqual({
+      invitedBy: "admin",
+      project: null,
+      expiresAt: invitation.expiresAt,
+    })
+    // Someone with an account has no use for it, and does not use it up.
+    expect(await admin.client.acceptInvitation({ body: { token } })).toBeNull()
+
+    const dee = await own.signUp("dee", token)
+    expect(await dee.client.listProjects()).toEqual([])
+    expect((await dee.client.getSession()).account!.isAdmin).toBe(false)
+
+    const revoked = await invite()
+    // Not one of a project, whose owners alone decide about it.
+    const { id } = await dee.client.createProject({ body: { name: "Mine" } })
+    const params = { project: id }
+    const theirs = await dee.client.createInvitation({
+      params,
+      body: { role: "viewer" },
+    })
+    for (const { invitation } of [revoked, theirs]) {
+      await admin.client.revokeServerInvitation({
+        params: { invitation: invitation.id },
+      })
+    }
+    expect(await dee.client.listInvitations({ params })).toHaveLength(1)
+    for (const used of [token, revoked.token]) {
+      await expect(own.signUp("eve", used)).rejects.toMatchObject({
+        code: "invitation-invalid",
+      })
+    }
+    await own.close()
+  })
+
   test("are not stored so that they can be used", async () => {
     const params = await sharedProject()
     const token = await invite(ann, params)

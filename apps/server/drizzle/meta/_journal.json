@@ -8,6 +8,13 @@
       "when": 1798153746712,
       "tag": "0000_start",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798156841409,
+      "tag": "0001_invitation_without_project",
+      "breakpoints": true
     }
   ]
 }

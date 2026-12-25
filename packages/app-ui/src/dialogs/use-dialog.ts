@@ -14,5 +14,11 @@ export function useDialog<T>() {
     () => setState(({ about }) => ({ open: false, about })),
     []
   )
-  return { ...state, show, close }
+  /** Changes what it is about, whether it is open or not. */
+  const update = useCallback(
+    (change: (about: T | null) => T | null) =>
+      setState(({ open, about }) => ({ open, about: change(about) })),
+    []
+  )
+  return { ...state, show, update, close }
 }

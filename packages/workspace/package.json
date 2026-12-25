@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./indexeddb": "./src/indexeddb.ts",
     "./policy": "./src/policy.ts",
-    "./window": "./src/window/project-window.tsx"
+    "./window": "./src/window/project-window.tsx",
+    "./server": "./src/server/index.ts"
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts",
@@ -24,6 +25,7 @@
     "@unitex/monaco-yjs": "workspace:*",
     "@unitex/preview": "workspace:*",
     "@unitex/project-model": "workspace:*",
+    "@unitex/server-api": "workspace:*",
     "@unitex/ui": "workspace:*",
     "lucide-react": "catalog:",
     "react": "catalog:",

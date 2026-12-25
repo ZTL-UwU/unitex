@@ -7,14 +7,17 @@ import {
   changeRole,
   createInvitation,
   createProject,
+  createServerInvitation,
   deleteProject,
   leaveProject,
   listInvitations,
   listMembers,
   listProjects,
+  listServerInvitations,
   removeMember,
   renameProject,
   revokeInvitation,
+  revokeServerInvitation,
   viewInvitation,
 } from "./projects.ts"
 
@@ -47,6 +50,11 @@ export const createProjectRoutes = (db: Database) =>
       createInvitation(db, project, account.id, body),
     revokeInvitation: ({ params: { project, invitation }, account }) =>
       revokeInvitation(db, project, account.id, invitation),
+    listServerInvitations: () => listServerInvitations(db),
+    createServerInvitation: ({ account, body }) =>
+      createServerInvitation(db, account.id, body.days),
+    revokeServerInvitation: ({ params: { invitation } }) =>
+      revokeServerInvitation(db, invitation),
     viewInvitation: ({ body }) => viewInvitation(db, body.token),
     acceptInvitation: ({ account, body }) =>
       acceptInvitation(db, account.id, body.token),

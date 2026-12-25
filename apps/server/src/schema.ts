@@ -1,7 +1,9 @@
 import { roleSchema } from "@unitex/server-api"
+import { sql } from "drizzle-orm"
 import {
   bigint,
   boolean,
+  check,
   index,
   pgEnum,
   pgTable,
@@ -122,15 +124,18 @@ export const projectMember = pgTable(
   ]
 )
 
-/** An invitation that nobody used yet. Using or revoking one deletes it. */
+/**
+ * An invitation that nobody used yet. Using or revoking one deletes it. Without
+ * a project and a role, it only lets someone create an account.
+ */
 export const invitation = pgTable(
   "invitation",
   {
     id: uuid().primaryKey(),
-    projectId: uuid("project_id")
-      .notNull()
-      .references(() => project.id, { onDelete: "cascade" }),
-    role: role().notNull(),
+    projectId: uuid("project_id").references(() => project.id, {
+      onDelete: "cascade",
+    }),
+    role: role(),
     /** SHA-256. The token itself is nowhere but in the link. */
     tokenHash: text("token_hash").notNull().unique(),
     createdBy: uuid("created_by")
@@ -139,7 +144,13 @@ export const invitation = pgTable(
     createdAt: time("created_at").notNull(),
     expiresAt: time("expires_at").notNull(),
   },
-  (table) => [index().on(table.projectId)]
+  (table) => [
+    index().on(table.projectId),
+    check(
+      "invitation_project_and_role",
+      sql`(${table.projectId} is null) = (${table.role} is null)`
+    ),
+  ]
 )
 
 /**

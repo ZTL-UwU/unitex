@@ -1,8 +1,22 @@
 import type { FailureReason, MissingItem } from "@unitex/compiler-api"
 import type { PathProblem } from "@unitex/project-model"
+import type { ErrorCode, Role } from "@unitex/server-api"
 import { createContext, useContext } from "react"
 
 import { timeAgo } from "./time-ago.ts"
+
+/** Such as "Ann, Ben and 3 others". */
+function listPeople(names: readonly string[]): string {
+  const shown = names.length > 4 ? names.slice(0, 3) : names
+  const others = names.length - shown.length
+  return new Intl.ListFormat("en").format([
+    ...shown,
+    ...(others > 0 ? [`${others} others`] : []),
+  ])
+}
+
+const day = (date: Date) =>
+  date.toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })
 
 /**
  * All text the components show, in one object. To translate, write a second
@@ -181,8 +195,7 @@ export const english = {
   name: "Name",
   language: "Language",
   nameNeeded: "Enter a name.",
-  changed: (date: Date) =>
-    `Changed ${date.toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}`,
+  changed: (date: Date) => `Changed ${day(date)}`,
   timeAgo: (date: Date, now: Date) => timeAgo(date, now, "en"),
   searchProjects: "Search projects",
   clearSearch: "Clear search",
@@ -195,6 +208,30 @@ export const english = {
     "All its files are deleted for good. There is no other copy unless you downloaded one.",
   projectIsOpen: (name: string) => `${name} is open in another window`,
   projectIsOpenDetail: "Close it there, then delete it.",
+  inThisBrowser: "In this browser",
+  onTheServer: "On the server",
+  localProjectsDetail:
+    "Projects marked “In this browser” are stored only here. Clearing this site’s data deletes them, so download a copy of what you want to keep.",
+  signedOutDetail: (hasLocal: boolean) =>
+    `Sign in to see your projects on the server.${hasLocal ? " Those below are stored only in this browser, and clearing its site data deletes them." : ""}`,
+  noAccountYet:
+    "Nobody has an account on this server yet. The first one becomes its administrator.",
+  createFirstAccount: "Create the first account",
+  where: "Where",
+  whereDetail: {
+    server: "You can share it, and open it on other devices.",
+    browser: "Only you can open it, and only here.",
+  },
+  nameNotAllowed: "Use a name without line breaks or invisible characters.",
+  deleteSharedDetail: (others: readonly string[]) =>
+    others.length === 0
+      ? "Nobody else has access. All its files are deleted for good."
+      : `${listPeople(others)} ${others.length === 1 ? "loses" : "lose"} access, and all its files are deleted for good.`,
+  leaveProject: (name: string) => `Leave ${name}?`,
+  leaveProjectDetail: "You can come back only if an owner invites you again.",
+  onlyOwner: (name: string) => `You are the only owner of ${name}`,
+  onlyOwnerDetail:
+    "A project always needs an owner. Before you leave, make someone else an owner. You can also delete the project.",
   importFailed: "Nothing was imported",
   importProblem: {
     "too-many-entries": "It has more than 5,000 files and folders.",
@@ -249,6 +286,187 @@ export const english = {
   crashed: "Something went wrong in the app",
   crashedDetail: "Text you typed before is saved. Reload the page to go on.",
   reload: "Reload",
+
+  serverProjectNotFound: "You cannot open this project",
+  serverProjectNotFoundDetail: (address: string) =>
+    `It was deleted, or you have no access to it as ${address}. Ask one of its owners for an invitation.`,
+  serverProjectNotReady: "This project cannot be opened yet",
+  serverProjectNotReadyDetail: (canShare: boolean) =>
+    `Editing projects on the server is still being built.${canShare ? " You can already share this one." : ""}`,
+
+  // The server
+  connecting: "Asking the server",
+  serverUnreachable: "The server cannot be reached",
+  serverUnreachableDetail:
+    "Check your connection. Projects in this browser still work.",
+  appOutdated: "This page is older than the server",
+  appOutdatedDetail:
+    "Reload it to sign in. Projects in this browser still work.",
+  serverOutdated: "The server is older than this app",
+  serverOutdatedDetail:
+    "Whoever runs it has to update it before you can sign in. Projects in this browser still work.",
+  serverProjectsFailed: "Your projects on the server could not be loaded",
+
+  // Why the server refused, in place of its own words
+  serverProblem: {
+    "invalid-request": "The server does not accept this.",
+    "hash-mismatch": "The file was damaged on its way. Try again.",
+    "signed-out": "You are signed out. Sign in and try again.",
+    "wrong-credentials":
+      "The address or the password is wrong. If you forgot your password, ask whoever runs this server for a new one.",
+    forbidden: "Your role does not allow this any more.",
+    "wrong-origin":
+      "The server expects another address in the browser. Ask whoever runs it for the right one.",
+    "invitation-needed":
+      "You need an invitation to create an account here. Ask someone who has one.",
+    "setup-code-wrong":
+      "This is not the code from the log. The server makes a new one each time it starts, so use the last.",
+    "not-found": "This no longer exists, or you have no access to it any more.",
+    "invitation-invalid":
+      "This invitation was used or taken back, or has expired.",
+    "email-taken": "There is already an account with this address. Sign in.",
+    "last-owner":
+      "A project always needs an owner. Make someone else an owner first.",
+    "too-large": "This is larger than the server accepts.",
+    "too-many-requests": "That was too many tries. Wait a minute.",
+    internal: "Something went wrong on the server. Try again later.",
+    "provider-unavailable":
+      "The other sign-in service cannot be reached now. Try later, or use a password.",
+    /** No answer at all. */
+    offline: "The server cannot be reached. Check your connection.",
+  } satisfies Record<ErrorCode | "offline", string>,
+
+  // Signing in. `provider` is the name that the server gives its provider.
+  signIn: "Sign in",
+  signOut: "Sign out",
+  createAccount: "Create account",
+  yourName: "Name",
+  yourNameDetail: "Others in your projects see it.",
+  email: "Email",
+  emailNotValid: "Enter an email address, such as ann@example.com.",
+  password: "Password",
+  passwordNeeded: "Enter your password.",
+  newPasswordDetail: "At least 10 characters.",
+  newPasswordNotValid: "Use 10 to 128 characters.",
+  showPassword: "Show password",
+  or: "or",
+  continueWith: (provider: string) => `Continue with ${provider}`,
+  noAccount: "No account yet?",
+  haveAccount: "Already have an account?",
+  accountByInvitation: "No account yet? Ask someone who has one to invite you.",
+  accountByProvider: (provider: string) =>
+    `No account yet? Continue with ${provider} to get one.`,
+  firstAccount: "Create the first account",
+  firstAccountDetail:
+    "It becomes the administrator of this server, who can invite others.",
+  setupCode: "Setup code",
+  setupCodeDetail:
+    "It shows that this server is yours. The server wrote it to its log when it started. With Docker Compose, “docker compose logs” shows the log.",
+  setupCodeNeeded: "Enter the code from the server’s log.",
+  /** By the code in the address that the provider's sign-in ends at. */
+  providerProblem: (provider: string): Record<string, string> => ({
+    account_not_linked: `There is an account with your address that was not made with ${provider}. Sign in with its password.`,
+    "email-taken": `There is an account with your address that was not made with ${provider}. Sign in with its password.`,
+    access_denied: `${provider} did not let you in.`,
+    email_not_found: `${provider} did not tell your email address, and an account needs one.`,
+  }),
+  providerFailed: (provider: string) =>
+    `Signing in with ${provider} did not work. Try again.`,
+
+  // Invitations
+  invitedTo: (project: string) => `Join ${project}`,
+  invitedToServer: "Create your account",
+  invitedBy: "Invited by",
+  yourRole: "Your role",
+  worksUntil: "Works until",
+  date: day,
+  signedInAs: "Signed in as",
+  join: "Join project",
+  signInAndJoin: "Sign in and join",
+  createAccountAndJoin: "Create account and join",
+  useOtherAccount: "Use another account",
+  invitationInvalid: "This invitation does not work any more",
+  invitationInvalidDetail:
+    "Each one lets one person in. It was used or taken back, or has expired. If you used it yourself, sign in. If not, ask for a new one.",
+  invitationMissing: "The invitation is not in this address",
+  invitationMissingDetail: "Open the whole link that you were sent once more.",
+  invitationNotNeeded: "You already have an account here",
+  invitationNotNeededDetail:
+    "This invitation only creates accounts. It still works for someone else.",
+
+  // Account
+  account: "Account",
+  accountOf: (name: string, initials: string) =>
+    `${initials}, account of ${name}`,
+  changePassword: "Change password",
+  changePasswordDetail: "This signs you out on your other devices.",
+  noPasswordWith: (provider: string) =>
+    `If you sign in with ${provider}, you change your password there.`,
+  currentPassword: "Current password",
+  newPassword: "New password",
+  currentPasswordWrong: "This is not your current password.",
+  passwordChanged: "Your password is changed",
+  passwordChangedDetail: "You are signed out on your other devices.",
+  inviteToServer: "Invite someone",
+  inviteToServerDetail:
+    "They get an account on this server, and no access to any project.",
+
+  // Sharing
+  role: {
+    owner: "Owner",
+    editor: "Editor",
+    commenter: "Commenter",
+    viewer: "Viewer",
+  } satisfies Record<Role, string>,
+  roleDetail: {
+    owner: "Can also share and delete the project",
+    editor: "Can change text and files",
+    commenter: "Can read and comment",
+    viewer: "Can only read",
+  } satisfies Record<Role, string>,
+  shareProject: (name: string) => `Share ${name}`,
+  membersOf: (name: string) => `Members of ${name}`,
+  members: "Members",
+  you: "You",
+  roleOf: (name: string) => `Role of ${name}`,
+  onlyOwnerHere: "The only owner. A project always needs one.",
+  remove: "Remove",
+  removeMember: (name: string) => `Remove ${name}`,
+  removeMemberTitle: (name: string) => `Remove ${name}?`,
+  removeMemberDetail: "They lose access to the project at once.",
+  alsoRevoke: (count: number) =>
+    count === 1
+      ? "Also revoke the open link"
+      : `Also revoke the ${count} open links`,
+  alsoRevokeDetail: "Anyone who has an open link can use it to come back.",
+  giveUpOwner: "Stop being an owner?",
+  giveUpOwnerDetail:
+    "You can no longer share or delete the project. Only another owner can change that.",
+  change: "Change",
+  inviteByLink: "Invite by link",
+  inviteRole: "Role",
+  expiresAfter: "Expires after",
+  days: (count: number) => (count === 1 ? "1 day" : `${count} days`),
+  createLink: "Create link",
+  invitationLink: "Invitation link",
+  copyLink: "Copy link",
+  copied: "Copied",
+  notCopied: "Select the link and copy it.",
+  linkDetail: "Send it to one person. It lets one in, and is shown only now.",
+  openInvitations: "Open links",
+  invitationFor: (role: Role | null) =>
+    ({
+      owner: "For an owner",
+      editor: "For an editor",
+      commenter: "For a commenter",
+      viewer: "For a viewer",
+      account: "For an account",
+    })[role ?? "account"],
+  invitationTimes: (createdAt: Date, expiresAt: Date, now: Date) =>
+    `Made ${timeAgo(createdAt, now, "en")}, works until ${day(expiresAt)}`,
+  revoke: "Revoke",
+  revokeInvitation: (what: string, times: string) =>
+    `Revoke the link ${what.toLowerCase()}, ${times.toLowerCase()}`,
 
   // Saving
   notSaved: "Your latest changes are not saved",

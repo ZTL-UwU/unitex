@@ -8,6 +8,8 @@ The app should look like shadcn/ui as it comes, in its inset layout. Take a comp
 - **Text:** 14 px, medium for titles and what is selected, `text-muted-foreground` for the rest. 12 px for group labels, badges and second lines. 24 px semibold only for the title of a page.
 - **Colour** means something: an error, a warning, an exact or approximate build, a person, or the kind of a file (`--kind-*`, for icons only). `contrast.test.ts` checks every pair, also on tints. Add new ones there.
 - **Components:** `Badge` for a status, `Segmented` to choose between a few things in view, `Message` for what happened (`fill` is an `Empty` in place of content, `bar` is an `Alert` above it), `IconButton` for every button without text, `Item` for rows of a page, `InputGroup` for search.
+- **Forms** that fill a page have one column of 384 px with the title at its start, one button as wide as the column, and errors at the field they are about. That field gets the focus. `FormPage` and `ServerForm` do this.
+- **Lists of people and projects:** the name, and a second line of 12 px for the rest, such as "On the server · Editor". On phones, controls go below the name rather than cut it.
 - **Preview:** page and zoom float over the pages in one pill, and the last page scrolls clear of it. Notices are above the pages and never cover them. What acts on the whole project, such as "Download PDF", is in the top bar.
 - **Monaco** has the colours of the panel and the popovers. `themes.ts` has the colours, and `editor.css` the radii and shadows.
 - **Calm:** no gradients, no animation when something appears by itself, and nothing that moves other things while it loads. Keep its place, disabled or empty.
