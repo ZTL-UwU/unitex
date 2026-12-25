@@ -1,3 +1,5 @@
+import { availableParallelism } from "node:os"
+
 import { defineConfig, devices } from "@playwright/test"
 
 const url = "http://127.0.0.1:4173"
@@ -5,9 +7,11 @@ const url = "http://127.0.0.1:4173"
 export default defineConfig({
   testDir: "e2e",
   forbidOnly: !!process.env.CI,
-  // Each worker runs the tests of a file one after another. Several engines at
-  // once take much memory, so not more.
-  workers: Number(process.env.E2E_WORKERS ?? 2),
+  // Several engines can be in memory at once, even in a single worker.
+  workers: Number(
+    process.env.E2E_WORKERS ??
+      (process.env.CI ? 2 : Math.min(6, availableParallelism()))
+  ),
   // An engine takes a while to load on CI, where two tests share two cores.
   timeout: 60_000,
   expect: { timeout: 15_000 },

@@ -1,8 +1,7 @@
-import { resolve } from "node:path"
-
-import { build, preview } from "vite"
+import { preview } from "vite"
 
 import { isTypstWorker, typstWorkerPolicy } from "@unitex/compiler-typst/policy"
+import { buildPage, uncompressed, web } from "../build.ts"
 import { expect, test as base } from "../fixtures.ts"
 import { policy } from "../policy.ts"
 
@@ -34,29 +33,20 @@ export const test = base.extend<
 >({
   typstServer: [
     // Playwright reads the fixtures a function needs from its first parameter.
-    async ({}, use, { parallelIndex }) => {
-      const root = resolve(import.meta.dirname, "../../apps/web")
-      const outDir = `node_modules/.typst-${parallelIndex}`
-      await build({
-        root,
-        logLevel: "error",
-        build: {
-          outDir,
-          emptyOutDir: true,
-          reportCompressedSize: false,
-          chunkSizeWarningLimit: 5000,
-          rolldownOptions: {
-            input: resolve(root, "src/sample/typst/index.html"),
-          },
-        },
-      })
+    async ({}, use, worker) => {
+      const { parallelIndex } = worker
+      const outDir = await buildPage(
+        worker,
+        "typst",
+        "src/sample/typst/index.html"
+      )
       const state: TypstServer = {
         url: "",
         workerPolicy: typstWorkerPolicy,
         requests: [],
       }
       const server = await preview({
-        root,
+        root: web,
         logLevel: "error",
         build: { outDir },
         preview: {
@@ -65,6 +55,7 @@ export const test = base.extend<
           strictPort: true,
         },
         plugins: [
+          uncompressed,
           {
             name: "policies",
             configurePreviewServer({ middlewares }) {

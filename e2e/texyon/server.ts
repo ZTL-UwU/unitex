@@ -6,8 +6,9 @@ import {
   isTexyonWorker,
   texyonWorkerPolicy,
 } from "@unitex/compiler-texyon/policy"
-import { build, preview } from "vite"
+import { preview } from "vite"
 
+import { buildPage, uncompressed, web } from "../build.ts"
 import { expect, test as base } from "../fixtures.ts"
 import { policy } from "../policy.ts"
 
@@ -37,22 +38,13 @@ export const test = base.extend<
 >({
   texyonServer: [
     // Playwright reads the fixtures a function needs from its first parameter.
-    async ({}, use, { parallelIndex }) => {
-      const web = join(root, "apps/web")
-      const outDir = `node_modules/.texyon-${parallelIndex}`
-      await build({
-        root: web,
-        logLevel: "error",
-        build: {
-          outDir,
-          emptyOutDir: true,
-          reportCompressedSize: false,
-          chunkSizeWarningLimit: 5000,
-          rolldownOptions: {
-            input: join(web, "src/sample/texyon/index.html"),
-          },
-        },
-      })
+    async ({}, use, worker) => {
+      const { parallelIndex } = worker
+      const outDir = await buildPage(
+        worker,
+        "texyon",
+        "src/sample/texyon/index.html"
+      )
       const port = 4220 + parallelIndex
       const url = `http://127.0.0.1:${port}/`
       const state: TexyonServer = {
@@ -66,6 +58,7 @@ export const test = base.extend<
         build: { outDir },
         preview: { host: "127.0.0.1", port, strictPort: true },
         plugins: [
+          uncompressed,
           {
             name: "policies-and-packages",
             configurePreviewServer({ middlewares }) {

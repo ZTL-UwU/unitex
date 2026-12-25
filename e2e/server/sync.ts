@@ -1,13 +1,12 @@
 import type { Browser, Page } from "@playwright/test"
 
 import { lines, replaceAll, waitForEditor } from "../app/app.ts"
+import { expect, test as base } from "../fixtures.ts"
 import { openGate, type Gate } from "./gate.ts"
 import {
-  expect,
   password,
   people,
   startUnitexServer,
-  test as base,
   type UnitexServer,
 } from "./server.ts"
 
@@ -101,49 +100,50 @@ async function arrive(browser: Browser, { url }: UnitexServer, gate: Gate) {
 }
 
 /** Ann runs the server. Ben has an account there. */
-export const test = base.extend<{ ann: Person; ben: Person }, { gate: Gate }>({
-  /** Between the browsers and the server. */
-  gate: [
-    // Playwright reads the fixtures a function needs from its first parameter.
-    async ({}, use, { parallelIndex }) => {
-      const gate = await openGate(4230 + parallelIndex, 4250 + parallelIndex)
-      await use(gate)
-      await gate.close()
-    },
-    { scope: "worker" },
-  ],
-  server: [
-    async ({ gate }, use) => {
-      const url = `http://127.0.0.1:${gate.port}`
-      const server = await startUnitexServer(gate.port + 20, {
-        UNITEX_URL: url,
-      })
-      await use({ ...server, url })
-      await server.stop()
-    },
-    { scope: "worker" },
-  ],
-  ann: async ({ browser, server, gate, signIn }, use) => {
+export const test = base.extend<{
+  gate: Gate
+  server: UnitexServer
+  ann: Person
+  ben: Person
+}>({
+  // A test may cut every connection or sign someone out. Start each with
+  // a fresh database, data folder and accounts.
+  gate: async ({}, use, { parallelIndex }) => {
+    const gate = await openGate(4230 + parallelIndex, 4250 + parallelIndex)
+    await use(gate)
+    await gate.close()
+  },
+  server: async ({ gate }, use) => {
+    const url = `http://127.0.0.1:${gate.port}`
+    const server = await startUnitexServer(gate.port + 20, {
+      UNITEX_URL: url,
+    })
+    await use({ ...server, url })
+    await server.stop()
+  },
+  baseURL: ({ server }, use) => use(server.url),
+  ann: async ({ browser, server, gate }, use) => {
     const ann = await arrive(browser, server, gate)
-    await signIn(ann.page, "ann")
+    await ann.call("POST", "/sign-up", {
+      ...people.ann,
+      password,
+      setupCode: server.setupCode,
+    })
     await use(ann)
     await ann.page.context().close()
   },
-  ben: async ({ browser, server, gate, ann, signIn }, use) => {
+  ben: async ({ browser, server, gate, ann }, use) => {
     const ben = await arrive(browser, server, gate)
     const { token } = await ann.call<{ token: string }>(
       "POST",
       "/invitations",
-      {
-        days: 1,
-      }
+      { days: 1 }
     )
-    // Refused if the account is there from another test.
-    await ben.page.request.post(`${server.url}/api/v1/sign-up`, {
-      data: { ...people.ben, password, invitation: token },
-      headers: { origin: server.url },
+    await ben.call("POST", "/sign-up", {
+      ...people.ben,
+      password,
+      invitation: token,
     })
-    await signIn(ben.page, "ben")
     await use(ben)
     await ben.page.context().close()
   },

@@ -11,12 +11,16 @@ test("builds every Typst sample", async ({ page }) => {
   await page.route("**/fonts/cjk.ttc", (route) =>
     route.fulfill({ body: cjkFont })
   )
+  // Keep the compiler module and fonts. Each project still gets a new worker.
+  await page.evaluate(() => {
+    globalThis.keptDriver = typstTest.createDriver({
+      cjkFontUrls: ["/fonts/cjk.ttc"],
+    })
+  })
   for (const sample of typstSamples) {
     await test.step(sample.id, async () => {
       const { build, pages } = await page.evaluate(async (files) => {
-        const session = await typstTest.open(files, {
-          cjkFontUrls: ["/fonts/cjk.ttc"],
-        })
+        const session = await typstTest.open(files, keptDriver!)
         const build = await session.compile()
         const pages = await session.draw()
         await session.close()

@@ -62,29 +62,34 @@ export class PreviewPage {
 
   /** Waits until everything near the view is drawn, and stays so. */
   async settled(): Promise<void> {
-    let before = ""
-    await expect(async () => {
-      const now = await this.page.evaluate(() => {
-        const box = document.querySelector(".preview-pages")!
-        const view = box.getBoundingClientRect()
-        const sheets = [...box.querySelectorAll("[role=group]")].filter(
-          (sheet) => {
-            const { top, bottom } = sheet.getBoundingClientRect()
-            return bottom > view.top && top < view.bottom
-          }
-        )
-        const drawings = sheets.map((sheet) =>
-          sheet.querySelector("canvas, img")
-        )
-        if (sheets.length === 0 || drawings.includes(null)) return ""
-        return `${look(view.height)} ${drawings
-          .map((drawing) => (drawing as HTMLCanvasElement).width)
-          .join()}`
+    const stable = () =>
+      this.page.evaluate(async () => {
+        const snapshot = () => {
+          const box = document.querySelector(".preview-pages")
+          if (!box) return ""
+          const view = box.getBoundingClientRect()
+          const sheets = [...box.querySelectorAll("[role=group]")].filter(
+            (sheet) => {
+              const { top, bottom } = sheet.getBoundingClientRect()
+              return bottom > view.top && top < view.bottom
+            }
+          )
+          const drawings = sheets.map((sheet) =>
+            sheet.querySelector("canvas, img")
+          )
+          if (sheets.length === 0 || drawings.includes(null)) return ""
+          return `${look(view.height)} ${drawings
+            .map((drawing) => (drawing as HTMLCanvasElement).width)
+            .join()}`
+        }
+        // Start comparing as soon as the drawings arrive. Keep the full
+        // interval between samples, including the viewer's zoom debounce.
+        const before = snapshot()
+        if (!before) return false
+        await new Promise((done) => setTimeout(done, 250))
+        return snapshot() === before
       })
-      const isSame = now !== "" && now === before
-      before = now
-      expect(isSame).toBe(true)
-    }).toPass({ intervals: [250], timeout: 15_000 })
+    await expect.poll(stable, { intervals: [25], timeout: 15_000 }).toBe(true)
   }
 
   async scrollTo(number: number, offset = 0): Promise<void> {

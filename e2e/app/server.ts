@@ -5,12 +5,11 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
 import type { Page } from "@playwright/test"
-import { build, preview, type Plugin } from "vite"
+import { preview, type Plugin } from "vite"
 
+import { buildPage, uncompressed, web } from "../build.ts"
 import { expect, test as base } from "../fixtures.ts"
 import { packageOf } from "../typst/archives.ts"
-
-const root = resolve(import.meta.dirname, "../../apps/web")
 
 /**
  * The app as users get it, but with the fake driver for LaTeX unless a test asks
@@ -21,7 +20,7 @@ const fakeLatex: Plugin = {
   enforce: "pre",
   resolveId: (source, importer) =>
     source === "./engines.ts" && importer?.endsWith("/src/project-page.tsx")
-      ? resolve(root, "src/sample/engines.ts")
+      ? resolve(web, "src/sample/engines.ts")
       : null,
 }
 
@@ -32,10 +31,7 @@ export interface AppServer {
 }
 
 /** The packages of TeX Live that the tests need, in one file. */
-const texlive = resolve(
-  root,
-  "../../packages/compiler-texyon/test/packages.ttb"
-)
+const texlive = resolve(web, "../../packages/compiler-texyon/test/packages.ttb")
 
 /**
  * Serves one package of Typst's and some of TeX Live's, and answers everything
@@ -78,19 +74,9 @@ export const test = base.extend<
 >({
   appServer: [
     // Playwright reads the fixtures a function needs from its first parameter.
-    async ({}, use, { parallelIndex }) => {
-      const outDir = `node_modules/.app-${parallelIndex}`
-      await build({
-        root,
-        logLevel: "error",
-        plugins: [fakeLatex],
-        build: {
-          outDir,
-          emptyOutDir: true,
-          reportCompressedSize: false,
-          chunkSizeWarningLimit: 5000,
-        },
-      })
+    async ({}, use, worker) => {
+      const { parallelIndex } = worker
+      const outDir = await buildPage(worker, "app", "index.html", [fakeLatex])
       const registryRequests: string[] = []
       const registry = await startRegistry(registryRequests)
       const { port } = registry.address() as AddressInfo
@@ -100,9 +86,10 @@ export const test = base.extend<
       process.env.UNITEX_TEXYON_PACKAGES = `http://127.0.0.1:${port}`
       process.env.UNITEX_ENGINE_CACHE = cacheDir
       const server = await preview({
-        root,
+        root: web,
         logLevel: "error",
         build: { outDir },
+        plugins: [uncompressed],
         preview: {
           host: "127.0.0.1",
           port: 4190 + parallelIndex,

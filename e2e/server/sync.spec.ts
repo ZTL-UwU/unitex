@@ -4,6 +4,9 @@ import { strFromU8, unzipSync } from "fflate"
 import { choose, download, file, lines, tab } from "../app/app.ts"
 import { expect, test, type Person } from "./sync.ts"
 
+// Each test has its own server, database and network connections.
+test.describe.configure({ mode: "parallel" })
+
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name })
 

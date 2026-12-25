@@ -6,6 +6,9 @@ import {
 } from "./preview-files.ts"
 import { expect, kinds, type PreviewPage, test } from "./preview.ts"
 
+// Otherwise one worker runs all the formats long after its neighbours finish.
+test.describe.configure({ mode: "parallel" })
+
 const state = ({ page }: PreviewPage) =>
   page.evaluate(() => samplePreview.preview.getState())
 

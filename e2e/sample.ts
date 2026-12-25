@@ -1,8 +1,7 @@
-import { resolve } from "node:path"
-
 import type { Page } from "@playwright/test"
-import { build, preview } from "vite"
+import { preview } from "vite"
 
+import { buildPage, uncompressed, web } from "./build.ts"
 import { expect, test as base } from "./fixtures.ts"
 import { policy } from "./policy.ts"
 
@@ -19,22 +18,14 @@ export const test = base.extend<
 >({
   sampleServer: [
     // Playwright reads the fixtures a function needs from its first parameter.
-    async ({}, use, { parallelIndex }) => {
-      const root = resolve(import.meta.dirname, "../apps/web")
-      const outDir = `node_modules/.sample-${parallelIndex}`
-      await build({
-        root,
-        logLevel: "error",
-        build: {
-          outDir,
-          emptyOutDir: true,
-          rolldownOptions: { input: resolve(root, "sample.html") },
-        },
-      })
+    async ({}, use, worker) => {
+      const { parallelIndex } = worker
+      const outDir = await buildPage(worker, "sample", "sample.html")
       const server = await preview({
-        root,
+        root: web,
         logLevel: "error",
         build: { outDir },
+        plugins: [uncompressed],
         preview: {
           host: "127.0.0.1",
           port: 4200 + parallelIndex,

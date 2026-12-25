@@ -101,7 +101,13 @@ test("completes a function and its parameters", async ({ page }) => {
   await page.keyboard.press("Enter")
   await expect(line(page, "Write here.")).toContainText("#text(fill: red)")
 
-  // And explains what is under the pointer.
+  // Let the build report the empty shout() and dismiss the parameter hints.
+  // Either can close the hover while Tinymist is answering.
+  await expect(
+    page.getByRole("button", { name: /missing argument: body/ })
+  ).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.locator(".parameter-hints-widget.visible")).toHaveCount(0)
   await line(page, "Write here.").getByText("shout").hover()
   const hover = page.locator(".monaco-hover:visible")
   await expect(hover).toContainText("Says it louder.")

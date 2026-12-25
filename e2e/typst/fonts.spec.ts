@@ -120,7 +120,9 @@ test("previews are right after every change of the project's fonts", async ({
 }) => {
   const steps = await page.evaluate(
     async ({ start, edits }) => {
-      const changes = await typstTest.open(start)
+      // Only the built-in fonts and compiler module are shared between workers.
+      const driver = typstTest.createDriver()
+      const changes = await typstTest.open(start, driver)
       const steps = []
       const now = { ...start }
       for (const { files, removed } of [{ files: {} }, ...edits]) {
@@ -129,7 +131,7 @@ test("previews are right after every change of the project's fonts", async ({
         Object.assign(now, files)
         for (const path of removed ?? []) delete now[path]
         // One that knows nothing of the fonts before.
-        const fresh = await typstTest.open(now)
+        const fresh = await typstTest.open(now, driver)
         await fresh.compile()
         steps.push({
           warnings: build.items.map(({ message }) => message.slice(0, 12)),
@@ -137,6 +139,7 @@ test("previews are right after every change of the project's fonts", async ({
           pages: await changes.draw(),
           expected: await fresh.draw(),
         })
+        await fresh.close()
       }
       return steps
     },
