@@ -17,6 +17,8 @@ const latexmk = {
   build: [
     "latexmk",
     "-norc",
+    "-r",
+    "{latexmkrc}",
     "{engineArgs}",
     "{shellEscape}",
     "-synctex=1",
@@ -64,6 +66,10 @@ describe("refuses", () => {
     delete copy[key]
     return copy
   }
+  const latexmkWithout = (...names: string[]) => ({
+    ...latexmk,
+    build: latexmk.build.filter((argument) => !names.includes(argument)),
+  })
   test.each<[string, object]>([
     [
       "a program picked by the project",
@@ -86,6 +92,17 @@ describe("refuses", () => {
     ],
     ["a build without the main file", { ...typst, build: ["typst", "{out}"] }],
     ["a build without the output folder", { ...typst, build: ["t", "{main}"] }],
+    ["latexmk without -norc", latexmkWithout("-norc")],
+    ["latexmk without our file", latexmkWithout("-r", "{latexmkrc}")],
+    ["our file without -r", latexmkWithout("-r")],
+    [
+      "latexmk as an argument of another program",
+      { ...latexmk, build: ["perl", "C:\\tex\\latexmk.pl", "{main}", "{out}"] },
+    ],
+    [
+      "our file for another program",
+      { ...typst, build: [...typst.build, "-r", "{latexmkrc}"] },
+    ],
     ["LaTeX without engines", without("engineArgs")],
     ["a placeholder without its arguments", without("shellEscape")],
     ["Typst with engines", { ...typst, engineArgs: { pdflatex: [] } }],

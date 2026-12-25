@@ -239,6 +239,15 @@ A collaborator controls only names and contents, and can make neither links nor 
 
 **What can still be lost.** New files and deletions have no gap. When the app replaces a file, there are two system calls between the last look and the rename, about 10 microseconds. A program that puts its own new file there by renaming at that moment loses it. A program that writes into the old file does not, because the app looks at it again afterwards and puts it back. If a program keeps the old file open and writes much later, it writes into a file that no longer has a name. Disks without hard links, such as exFAT, have the 10 microseconds for new files too, and changes to the old file in them are lost.
 
+A build reads the files while it runs. So the [compiler runner](#running-local-compilers) tells the folder what to hold, waits until that is written, and expects no change until it asks for the next one. This is all that it knows about the folder:
+
+```ts
+interface ProjectFolder {
+  readonly root: string;
+  write(files: ReadonlyMap<ProjectPath, FileContent>): Promise<void>; // all files
+}
+```
+
 ### Sharing a local project
 
 The user picks a server and signs in, and the app uploads the project. It uploads a fresh copy of the current text, because old versions may contain things the user deleted on purpose. Including history can become a separate choice.
@@ -402,8 +411,8 @@ Any command-line compiler can be described in a manifest:
   "language": "latex",
   "probe": ["pdflatex", "--version"],
   "version": "TeX Live (\\d{4})",
-  "build": ["latexmk", "-norc", "{engineArgs}", "{shellEscape}", "-synctex=1", "-file-line-error",
-            "-interaction=nonstopmode", "-outdir={out}", "{main}"],
+  "build": ["latexmk", "-norc", "-r", "{latexmkrc}", "{engineArgs}", "{shellEscape}", "-synctex=1",
+            "-file-line-error", "-interaction=nonstopmode", "-outdir={out}", "{main}"],
   "engineArgs": { "pdflatex": ["-pdf"], "xelatex": ["-pdfxe"], "lualatex": ["-pdflua"] },
   "shellEscape": { "off": ["-no-shell-escape"], "on": ["-shell-escape"] },
   "output": "{out}/{jobname}.pdf",
@@ -416,7 +425,30 @@ Any command-line compiler can be described in a manifest:
 
 Manifests are read only from the app's own configuration folder. Their schema has a separate entry point, `@unitex/compiler-api/toolchain`, and everything synced refuses unknown keys, so a manifest cannot travel with a project.
 
+`{latexmkrc}` stands for a configuration file of the app, not of the project. A manifest that runs latexmk must have `-norc` and `-r {latexmkrc}`, or it is refused. `readManifests` reads the folder and lists each file it cannot use, with the reason.
+
 We ship presets for latexmk, Tectonic and the Typst CLI.
+
+### Running local compilers
+
+`packages/compiler-node` turns a manifest into a driver, for one project folder:
+
+```ts
+const driver = createToolchainDriver({ manifest, folder, outputFolder });
+```
+
+- **Finding programs:** in the folders of `PATH`, but never in the project, the output folder or the current folder. On macOS also where a terminal would look, because an app started from the Dock gets a short `PATH`. On Windows only `.exe` and `.com`, because batch files need `cmd.exe`, which reads commands out of arguments.
+- **Arguments:** each placeholder is filled in once and stays one argument, whatever characters it has. A file name that would be read as an option is reported as a problem of the document.
+- **Environment:** a short list of variables is passed on, in `environment.ts`. It has the person's own folders, language and time zone. Secrets and variables that change how a compiler works stay out. Only Typst gets proxy settings, for its packages.
+- **latexmk** gets our configuration, which makes it start its tools without a shell. The probe checks that this works with the installed version, and otherwise the toolchain cannot be used. Versions from 4.75 on were tried. The person's own `.latexmkrc` is not read.
+- **One build at a time** for each project folder, also with several sessions.
+- **Stopping:** cancel, the time limit, `close` and the end of the app stop everything that the build started. On Linux and macOS each build is a process group, and a small guard process ends it even if the app crashes. On Windows `taskkill /T` ends the tree. If the app crashes there, a build runs on until it is finished.
+- **Output folder:** in the app's data, never in the project. It has one folder for each engine, toolchain version and choice about shell escape, so auxiliary files never mix. It stays between builds, and is emptied for a clean build and after a build that was stopped, also by a crash. Nothing in it is trusted: links are not followed.
+- **Fonts:** TeX normally keeps an index of fonts and fonts it made in the person's own TeX folder (`TEXMFVAR`). A build may read them there, but writes new ones into its output folder. That copies an index that exists. Someone who has never used LuaLaTeX waits about 15 seconds at the first LuaLaTeX build of each project. Stopping a build does not throw this away.
+- **Limits:** 16 MiB printed, 1 GiB in the output folder, 256 MiB for the PDF, and the time from the build options. More than that counts as a crash of the engine.
+- **SyncTeX:** the preview carries the data and the session's `previewFiles` the paths, for `readSynctex`.
+
+Only Linux with TeX Live was tested so far.
 
 ## Interface
 
@@ -720,10 +752,13 @@ Project files come from other people, and TeX is a programming language.
 - **A collaborator cannot break a project** by sending damaged edits, or by raising its schema version so that no app opens it. They can still delete its content, like every editor, or use up its limits, so that others have to continue in a copy. [Editing together](#editing-together) has the limits.
 - **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is stored. Further ones get status 429. Eight files of 50 MiB at once brought the server from 170 MiB to about 800 MiB with a disk, and to between 840 and 920 MiB with S3.
 - **Commands are never synced.** Custom toolchains live only on the user's machine.
-- **No shell.** Commands are argument lists. File paths cannot contain `` ` `` or `$`.
+- **No shell.** Commands are argument lists, and latexmk starts its tools without a shell. A version of latexmk where that does not work is refused.
 - **Nothing a collaborator adds is written outside the project folder,** through links or otherwise, and files that programs run by themselves are not written at all. See [Project folder on desktop](#project-folder-on-desktop).
 - **latexmk runs with `-norc`,** because a project's `.latexmkrc` is executable Perl.
-- **Shell escape is off.** Each person approves it per project, on their own machine.
+- **Shell escape is off.** Each person approves it per project, on their own machine. After that, a document can do whatever the person can, and a program it starts can outlive the build.
+- **A document can read every file that the person can read,** and put it into the PDF. TeX has no reliable setting against this, so it also holds without shell escape. Whoever then shares the PDF shares the file. Typst reads only the project folder and packages.
+- **A LaTeX document can write** only to the project folder and the output folder. The person's own TeX folder is only read. This needs latexmk with our configuration.
+- **Biber before 2.22 and LuaTeX before 1.17** are refused, unless shell escape is approved.
 - **The server's LaTeX worker** has no internet access and no app secrets, and has time and memory limits. It never gets the Docker socket, which would effectively give it control of the host.
 - **gVisor** is recommended for public instances. The host must have it installed.
 

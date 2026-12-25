@@ -15,7 +15,8 @@
     "check": "bun check --no-script"
   },
   "dependencies": {
-    "@unitex/compiler-api": "workspace:*"
+    "@unitex/compiler-api": "workspace:*",
+    "@unitex/project-model": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:"

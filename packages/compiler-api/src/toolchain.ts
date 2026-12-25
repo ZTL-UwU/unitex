@@ -22,8 +22,11 @@ import { z } from "zod"
  * - `{out}`: an absolute path of an output folder outside the project.
  * - `{engineArgs}`: the arguments in `engineArgs` for the project's engine.
  * - `{shellEscape}`: the arguments in `shellEscape` for the user's choice.
+ * - `{latexmkrc}`: a file of the app with which latexmk starts its tools without
+ *   a shell. Only as `-r {latexmkrc}`, and required for latexmk.
  *
- * The last two are arguments of their own and become any number of arguments.
+ * `{engineArgs}` and `{shellEscape}` are arguments of their own and become any
+ * number of arguments. `{latexmkrc}` is a whole argument, too.
  */
 export const placeholders = [
   "main",
@@ -31,6 +34,7 @@ export const placeholders = [
   "out",
   "engineArgs",
   "shellEscape",
+  "latexmkrc",
 ] as const
 
 const placeholdersIn = (argument: string) =>
@@ -43,6 +47,9 @@ const commandSchema = z
   .array(argumentSchema)
   .min(1)
   .refine((command) => command[0] !== "", "Names no program")
+
+const isLatexmk = (argument: string) =>
+  /(^|[/\\])latexmk(\.[a-z]+)?$/i.test(argument)
 
 const isPattern = (source: string) => {
   try {
@@ -107,9 +114,16 @@ export const toolchainManifestSchema = z
     manifest.probe.forEach((argument, i) => check(["probe", i], argument, []))
 
     const inside = ["main", "jobname", "out"]
+    const runsLatexmk = manifest.build.some(isLatexmk)
     manifest.build.forEach((argument, i) => {
       // The project must not choose the program.
       if (i === 0) return check(["build", 0], argument, [])
+      if (argument === "{latexmkrc}") {
+        if (!runsLatexmk || manifest.build[i - 1] !== "-r") {
+          report(["build", i], "Only for latexmk, after -r")
+        }
+        return
+      }
       const whole = argument === "{engineArgs}" || argument === "{shellEscape}"
       if (!whole) check(["build", i], argument, inside)
     })
@@ -117,6 +131,13 @@ export const toolchainManifestSchema = z
     const used = manifest.build.flatMap(placeholdersIn)
     for (const name of ["main", "out"]) {
       if (!used.includes(name)) report(["build"], `{${name}} is missing`)
+    }
+    // Without these, files of the project could run commands.
+    if (
+      runsLatexmk &&
+      !(manifest.build.includes("-norc") && used.includes("latexmkrc"))
+    ) {
+      report(["build"], "latexmk needs -norc and -r {latexmkrc}")
     }
     for (const name of ["engineArgs", "shellEscape"] as const) {
       if (used.includes(name) !== (manifest[name] !== undefined)) {
