@@ -15,13 +15,13 @@ test("the production build loads without outside requests", async ({
   await page.goto("/", { waitUntil: "networkidle" })
 
   await expect(page.getByRole("heading", { name: "unitex" })).toBeVisible()
-  const interLoaded = await page.evaluate(async () => {
+  const fontLoaded = await page.evaluate(async () => {
     await document.fonts.ready
     return [...document.fonts].some(
-      (font) => font.family.includes("Inter") && font.status === "loaded"
+      (font) => font.family.includes("Geist") && font.status === "loaded"
     )
   })
-  expect(interLoaded, "Inter is served by the app").toBe(true)
+  expect(fontLoaded, "Geist is served by the app").toBe(true)
   expect(errors).toEqual([])
 })
 

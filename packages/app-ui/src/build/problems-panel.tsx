@@ -142,7 +142,7 @@ export function ProblemsPanel({
                     aria-disabled={!canOpen}
                     tabIndex={index === tabStop ? 0 : -1}
                     className={cn(
-                      "flex w-full items-start gap-2 rounded-lg px-2 py-1 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                      "flex w-full items-start gap-2 rounded-lg px-2 py-1 text-left font-mono text-[0.8125rem] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                       canOpen ? "hover:bg-muted" : "cursor-default"
                     )}
                     onFocus={() => setFocused(index)}
@@ -169,7 +169,7 @@ export function ProblemsPanel({
                       </span>
                       {place && (
                         <span
-                          className="max-w-full truncate text-muted-foreground tabular-nums"
+                          className="max-w-full truncate text-muted-foreground"
                           title={place}
                         >
                           {place}

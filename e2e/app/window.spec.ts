@@ -63,7 +63,7 @@ test("lists the licences of what it contains", async ({ page }) => {
     "tw-animate-css",
     "typst 0.15.1",
     "Fonts for Typst",
-    "JetBrains Mono",
+    "geist-mono",
     "Texyon 0.4.0, the engine       AGPL-3.0-or-later",
   ]) {
     await expect(notices).toContainText(name)

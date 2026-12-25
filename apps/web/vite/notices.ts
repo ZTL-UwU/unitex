@@ -27,7 +27,8 @@ const inStyles = [
   "tailwindcss",
   "tw-animate-css",
   "shadcn",
-  "@fontsource-variable/inter",
+  "@fontsource-variable/geist",
+  "@fontsource-variable/geist-mono",
 ].map((name) => join(packages, "ui/node_modules", name))
 
 /** The folder of the npm package that a module belongs to. */

@@ -361,11 +361,9 @@ export function buildAll() {
   const packages: PackageNotice[] = [
     readPackageNotice(
       new URL(
-        import.meta.resolve("@fontsource-variable/jetbrains-mono/package.json")
+        import.meta.resolve("@fontsource-variable/geist-mono/package.json")
       ),
-      new URL(
-        import.meta.resolve("@fontsource-variable/jetbrains-mono/LICENSE")
-      )
+      new URL(import.meta.resolve("@fontsource-variable/geist-mono/LICENSE"))
     ),
     readPackageNotice(
       new URL("package.json", tmIndexUrl),

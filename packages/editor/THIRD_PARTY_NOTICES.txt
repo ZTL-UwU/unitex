@@ -6,11 +6,11 @@ This file lists third-party fonts and syntax grammars shipped by @unitex/editor.
 The editor colour themes in src/themes.ts are unitex's own (MIT).
 
 ================================================================================
-Package: @fontsource-variable/jetbrains-mono@5.3.1
-Source:  https://fontsource.org/fonts/jetbrains-mono
+Package: @fontsource-variable/geist-mono@5.3.1
+Source:  https://fontsource.org/fonts/geist-mono
 License: OFL-1.1
 --------------------------------------------------------------------------------
-Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git) GeistMono-Italic[wght].ttf: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

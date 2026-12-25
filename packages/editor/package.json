@@ -15,7 +15,7 @@
     "typecheck": "tsc && tsc -p scripts/tsconfig.json"
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "catalog:",
+    "@fontsource-variable/geist-mono": "catalog:",
     "@shikijs/monaco": "catalog:",
     "@unitex/compiler-api": "workspace:*",
     "@unitex/project-model": "workspace:*",

@@ -360,7 +360,7 @@ The interface uses shadcn/ui with preset `b27GcrRo`:
 | Primitives | Base UI |
 | Colours | Neutral for the base, theme and charts |
 | Icons | Lucide |
-| Font | Inter, for headings too |
+| Font | Geist, for headings too. The preset has Inter. |
 | Radius | Default |
 | Styling | Tailwind CSS 4 with CSS variables |
 
@@ -374,7 +374,7 @@ This creates a new `<name>` folder. The parent folder must not contain a `packag
 
 - **Components:** add them with the shadcn CLI, into `packages/ui`. `app-ui` and `preview` import from there and don't define their own buttons or dialogs.
 - **Tailwind sources:** the generated CSS scans only `apps` and `packages/ui`. Add `@source` lines for `app-ui`, `editor`, `preview` and `workspace`, or their styles will be missing.
-- **Offline:** Inter is installed as a package, so no font is fetched from the internet.
+- **Offline:** Geist and Geist Mono are installed as packages, so no font is fetched from the internet.
 - **Extra colours:** the preset is almost entirely grey. `globals.css` adds colours for six collaborator cursors, warnings, exact and approximate builds, and the icons of three kinds of files, and nothing else. It also darkens four of the preset's colours in light mode, `--muted-foreground`, `--ring`, `--destructive` and `--sidebar-accent`, which were too faint. A test in `packages/ui` checks them all in both modes: 4.5:1 for text, 3:1 for icons, cursors and the focus ring, and cursors that differ with each kind of colour blindness.
 - **Look:** [DESIGN.md](DESIGN.md) says which surfaces, sizes and components to use.
 - **Never colour alone:** a symbol or text always says the same. Exact is `=` and approximate is `≈`.
@@ -427,7 +427,7 @@ Everything is bundled and served by us, because desktop must work offline and se
 - **Grammars:** each one is its own chunk, loaded together with the languages it embeds when a file first needs it. A script makes the list and checks licences. Languages we leave out show as plain text, and so does a file whose grammar fails to load.
 - **Language rules:** we write the bracket and comment rules for LaTeX, Typst and BibTeX, because neither library has them.
 - **Themes:** `themes.ts` has one light and one dark theme in the app's greys. A test compares them with `globals.css` and checks the contrast of every text colour. The editor follows the `dark` class of the page.
-- **Font:** JetBrains Mono, served by us. Latin text needs 40 kB, and italics 43 kB more.
+- **Font:** Geist Mono, served by us. Latin text needs 23 kB, and italics 26 kB more.
 - **Isolation:** only `packages/editor` imports `monaco-editor`. Tests in `packages/monaco-yjs` may too.
 - **Security policy:** the editor works under the policy below, which is `pagePolicy` in `@unitex/workspace/policy`. The development servers and the end-to-end tests send it too. `connect-src 'self'` is there for the [preview viewer](#preview-viewer). The rest of the app adds what it needs, such as WebSockets. Vite must not put fonts into the CSS as `data:` URLs, so each app sets `assetsInlineLimit`.
 
