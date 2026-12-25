@@ -3,12 +3,12 @@ import { useEffect, useState } from "react"
 
 import { desktop } from "./desktop.ts"
 
-/** The menu of the top bar, whose About dialog the system's menu opens too. */
+/** For the top bar's menus. The system's menu opens the same About dialog. */
 export function useDesktopMenu() {
   const [version, setVersion] = useState("")
   useEffect(() => void desktop.getVersion().then(setVersion, console.error), [])
   const menu = useShellMenu(version)
-  const { showAbout } = menu
-  useEffect(() => desktop.onAboutChosen(showAbout), [showAbout])
+  const { onAbout } = menu.app
+  useEffect(() => desktop.onAboutChosen(onAbout), [onAbout])
   return menu
 }

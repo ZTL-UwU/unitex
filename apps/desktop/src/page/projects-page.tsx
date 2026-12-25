@@ -1,7 +1,6 @@
 import {
   ImportReport,
   Message,
-  MoreMenu,
   NewProjectDialog,
   ProjectsScreen,
   TopBar,
@@ -32,7 +31,7 @@ import { storage } from "./storage.ts"
 export function ProjectsPage() {
   const text = useText()
   const navigate = useNavigate()
-  const { items, themeMenu, dialog } = useDesktopMenu()
+  const { app, dialog } = useDesktopMenu()
   const [report, setReport] = useState<ListReport | null>(null)
   const [isImporting, setImporting] = useState(false)
   const newProject = useDialog<true>()
@@ -79,14 +78,7 @@ export function ProjectsPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <TopBar
-        menu={
-          <>
-            {themeMenu}
-            <MoreMenu label={text.more} items={items} />
-          </>
-        }
-      />
+      <TopBar app={app} />
       <ProjectsScreen
         projects={projects ?? null}
         busy={isImporting ? text.importing : null}

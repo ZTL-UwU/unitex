@@ -19,14 +19,12 @@ export function Segmented<T extends string>({
   segments,
   value,
   onChange,
-  iconsOnly = false,
   className,
   ...label
 }: {
   segments: readonly Segment<T>[]
   value: T
   onChange: (value: T) => void
-  iconsOnly?: boolean
   className?: string
 } & ({ "aria-label": string } | { "aria-labelledby": string })) {
   return (
@@ -45,14 +43,13 @@ export function Segmented<T extends string>({
           key={value}
           value={value}
           aria-label={label}
-          title={iconsOnly ? label : undefined}
           className={cn(
             "h-full min-w-0 flex-1 gap-1.5 rounded-2xl! border border-transparent px-2.5! text-muted-foreground hover:bg-transparent",
             "aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs dark:aria-pressed:border-input dark:aria-pressed:bg-input/30"
           )}
         >
           {icon}
-          {!iconsOnly && label}
+          {label}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

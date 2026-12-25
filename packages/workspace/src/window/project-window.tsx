@@ -1,6 +1,5 @@
 import {
   BuildButton,
-  BuildStatus,
   Collaborators,
   EditorFrame,
   EditorNotLoaded,
@@ -9,12 +8,13 @@ import {
   FileDeleted,
   FilesPanel,
   FileTabs,
+  MakingPdf,
   Message,
-  MoreMenu,
   NoFileOpen,
   NotSaved,
   OpeningProject,
   ProblemsPanel,
+  ReadOnlyBadge,
   SettingsDialog,
   targetName,
   TopBar,
@@ -23,14 +23,14 @@ import {
   useText,
   describeProblem,
   baseName,
-  type MenuItem,
+  type AppCommands,
   type Person,
 } from "@unitex/app-ui"
 import type { Diagnostic } from "@unitex/compiler-api"
-import { DownloadButton } from "@unitex/preview"
+import { usePreviewValue } from "@unitex/preview"
 import type { FileId, ProjectId } from "@unitex/project-model"
 import { can } from "@unitex/server-api"
-import { DownloadIcon, Settings2Icon, TriangleAlertIcon } from "lucide-react"
+import { TriangleAlertIcon } from "lucide-react"
 import {
   useCallback,
   useEffect,
@@ -80,10 +80,8 @@ export interface ProjectWindowProps {
   /** Of this machine. Keep the same list while the window is open. */
   engines: readonly AvailableEngine[]
   onAllProjects: () => void
-  /** What the shell adds to the menu. */
-  menuItems?: readonly MenuItem[]
-  /** `ThemeMenu`. */
-  themeMenu?: ReactNode
+  /** For the menus. */
+  app: AppCommands
   /** `AccountMenu`. */
   accountMenu?: ReactNode
   /** What went wrong in something that the shell added. */
@@ -253,8 +251,7 @@ const buildShortcut = isMac
 function OpenProject({
   workbench,
   onAllProjects,
-  menuItems = [],
-  themeMenu,
+  app,
   accountMenu,
   report: shellReport,
   onCloseReport,
@@ -298,6 +295,10 @@ function OpenProject({
   const onNewFile = actions && (() => actions.onNewFile(""))
   const onAddFiles = actions && (() => actions.onAddFiles(""))
   const pdf = usePdf(compile, name)
+  const hasPages = usePreviewValue(
+    compile.preview,
+    ({ pageCount }) => pageCount > 0
+  )
   const settings = useDialog<true>()
   const showSettings = isReadOnly ? undefined : () => settings.show(true)
   const [layout] = useState(() => {
@@ -347,6 +348,8 @@ function OpenProject({
   const activeFile = active && project.file(active.id)
   const { choice } = state
   const { target } = view
+  const canDownloadPdf =
+    hasPages && !pdf.isMaking && !state.problem && Boolean(choice?.chosen)
 
   return (
     <>
@@ -357,21 +360,25 @@ function OpenProject({
           <TopBar
             onAllProjects={onAllProjects}
             projectName={name}
-            connection={connection}
+            badge={isReadOnly && <ReadOnlyBadge />}
+            status={
+              <>
+                {connection}
+                {pdf.isMaking && <MakingPdf />}
+              </>
+            }
             people={
               people.length > 0 && (
                 <Collaborators people={people} onChoose={goToPerson} />
               )
             }
             onShare={onShare}
-            status={
-              <>
-                <BuildStatus build={build} />
-                <BuildButton
-                  shortcut={buildShortcut}
-                  onBuild={() => compile.build()}
-                />
-              </>
+            build={
+              <BuildButton
+                stage={build.stage}
+                shortcut={buildShortcut}
+                onBuild={() => compile.build()}
+              />
             }
             engine={
               choice &&
@@ -389,40 +396,16 @@ function OpenProject({
                 />
               )
             }
-            download={
-              <DownloadButton
-                preview={compile.preview}
-                onDownload={pdf.download}
-                isMakingPdf={pdf.isMaking}
-                disabled={state.problem !== null || !choice?.chosen}
-              />
-            }
-            menu={
-              <>
-                {accountMenu}
-                {themeMenu}
-                <MoreMenu
-                  label={text.more}
-                  items={[
-                    {
-                      label: text.downloadProject,
-                      icon: <DownloadIcon />,
-                      onSelect: () => void downloadProject(),
-                    },
-                    ...(showSettings
-                      ? [
-                          {
-                            label: text.projectSettings,
-                            icon: <Settings2Icon />,
-                            onSelect: showSettings,
-                          },
-                        ]
-                      : []),
-                    ...menuItems,
-                  ]}
-                />
-              </>
-            }
+            account={accountMenu}
+            app={app}
+            file={{
+              onNewFile,
+              onAddFiles,
+              onDownloadPdf: canDownloadPdf ? pdf.download : null,
+              onDownloadProject: () => void downloadProject(),
+              onSettings: showSettings,
+              onAllProjects,
+            }}
           />
         }
         notice={
@@ -435,6 +418,7 @@ function OpenProject({
               />
             )}
             {notice?.(() => void downloadProject())}
+            {pdf.notice}
             {report && (
               <ReportBar report={report} onClose={() => setReport(null)} />
             )}
@@ -514,6 +498,7 @@ function OpenProject({
         problems={
           <ProblemsPanel
             problems={problems}
+            trouble={build.trouble}
             onOpen={({ file, range }) => {
               if (file?.in !== "project") return
               const { line = 1, column } = range ?? {}
@@ -533,7 +518,6 @@ function OpenProject({
               notArrived={notArrived}
               isOnline={isOnline}
               onDownload={pdf.download}
-              pdfNotice={pdf.notice}
             />
           </>
         }
@@ -609,11 +593,7 @@ function EditorBox({ files }: { files: OpenFiles }) {
 function FrameFollower({ workbench }: { workbench: Workbench }) {
   const frame = useFrame()
   useEffect(
-    () =>
-      workbench.onShowPreview(() => {
-        if (frame?.view !== "editor") return
-        frame.setView(frame.size === "narrow" ? "preview" : "split")
-      }),
+    () => workbench.onShowPreview(() => frame?.showPreview()),
     [workbench, frame]
   )
 

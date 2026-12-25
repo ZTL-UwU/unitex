@@ -17,11 +17,14 @@ export interface Frame {
   filePicked: () => void
   problemsOpen: boolean
   setProblemsOpen: (open: boolean) => void
-  /** Opens the problems, also when only the preview is showing. */
   showProblems: () => void
   /** Never `split` in a narrow window. */
   view: FrameView
   setView: (view: FrameView) => void
+  /** Makes room for the preview if there is none. */
+  showPreview: () => void
+  /** What last had the focus in the editor. */
+  lastInEditor: () => HTMLElement | null
 }
 
 export const FrameContext = createContext<Frame | null>(null)

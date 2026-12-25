@@ -4,7 +4,7 @@
  *
  * The production build starts from index.html, which never imports this.
  */
-import { NoProjectOpen, ThemeMenu, TopBar } from "@unitex/app-ui"
+import { type AppCommands, NoProjectOpen, TopBar } from "@unitex/app-ui"
 import { TooltipProvider } from "@unitex/ui/components/tooltip"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
@@ -20,12 +20,16 @@ globalThis.MonacoEnvironment = { globalAPI: true }
 
 function Sample({ name }: { name: string | null }) {
   const { theme, setTheme } = useTheme()
-  const menu = <ThemeMenu theme={theme} onThemeChange={setTheme} />
+  const app: AppCommands = {
+    theme,
+    onThemeChange: setTheme,
+    onAbout: () => {},
+  }
 
   if (name === "no-project") {
     return (
       <div className="flex h-svh flex-col bg-sidebar">
-        <TopBar menu={menu} />
+        <TopBar app={app} />
         <main className="min-h-0 flex-1 sm:p-2 sm:pt-0">
           <div className="size-full bg-background max-sm:border-t sm:rounded-xl sm:panel-edge">
             <NoProjectOpen onNew={() => {}} onOpen={() => {}} />
@@ -36,39 +40,38 @@ function Sample({ name }: { name: string | null }) {
   }
   if (name && name in states) {
     const state: SampleState = states[name as keyof typeof states]
-    return <SampleWindow state={state} menu={menu} />
+    return <SampleWindow state={state} app={app} />
   }
   return (
-    <main className="flex flex-col items-start gap-6 p-6">
-      <div className="flex w-full items-center justify-between">
-        <h1 className="text-lg font-medium">Sample pages</h1>
-        {menu}
-      </div>
-      {name === "colours" ? (
-        <Colours />
-      ) : (
-        <ul className="flex flex-col gap-1.5 text-sm underline underline-offset-4">
-          <li>
-            <a href="?state=no-project">No project open</a>
-          </li>
-          {Object.entries(states).map(([id, { title }]) => (
-            <li key={id}>
-              <a href={`?state=${id}`}>{title}</a>
+    <>
+      <TopBar projectName="Sample pages" app={app} />
+      <main className="flex flex-col items-start gap-6 p-6">
+        {name === "colours" ? (
+          <Colours />
+        ) : (
+          <ul className="flex flex-col gap-1.5 text-sm underline underline-offset-4">
+            <li>
+              <a href="?state=no-project">No project open</a>
             </li>
-          ))}
-          {["svg", "bitmap", "typst", "pdf"].map((kind) => (
-            <li key={kind}>
-              <a href={`?state=main&preview=${kind}&pages=100`}>
-                100 pages, {kind}
-              </a>
+            {Object.entries(states).map(([id, { title }]) => (
+              <li key={id}>
+                <a href={`?state=${id}`}>{title}</a>
+              </li>
+            ))}
+            {["svg", "bitmap", "typst", "pdf"].map((kind) => (
+              <li key={kind}>
+                <a href={`?state=main&preview=${kind}&pages=100`}>
+                  100 pages, {kind}
+                </a>
+              </li>
+            ))}
+            <li>
+              <a href="?state=colours">Colours</a>
             </li>
-          ))}
-          <li>
-            <a href="?state=colours">Colours</a>
-          </li>
-        </ul>
-      )}
-    </main>
+          </ul>
+        )}
+      </main>
+    </>
   )
 }
 

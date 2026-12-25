@@ -72,6 +72,7 @@ function Region({
   hidden,
   className,
   children,
+  ref,
 }: {
   as?: "section" | "main" | "nav"
   label: string
@@ -79,9 +80,11 @@ function Region({
   /** The corners of the panel that this one fills, for the mark of the focus. */
   className?: string
   children: ReactNode
+  ref?: Ref<HTMLElement>
 }) {
   return (
     <Tag
+      ref={ref}
       data-region
       aria-label={label}
       tabIndex={-1}
@@ -96,6 +99,75 @@ function Region({
   )
 }
 
+/** The editor or the preview, and the problems below one of them. */
+function Column({
+  children,
+  problems,
+  problemsOpen,
+  problemsHeight,
+  onProblemsResized,
+}: {
+  children: ReactNode
+  /** The region of the problems, or null if they are in the other column. */
+  problems: ReactNode
+  problemsOpen: boolean
+  problemsHeight: number | null
+  /** By the person. Null if they are closed now. */
+  onProblemsResized: (height: number | null) => void
+}) {
+  const text = useText()
+  const panel = useRef<PanelImperativeHandle>(null)
+  const height = useEffectEvent(() => problemsHeight)
+
+  useEffect(() => {
+    const { current } = panel
+    if (!current || current.isCollapsed() !== problemsOpen) return
+    const chosen = height()
+    if (!problemsOpen) current.collapse()
+    else if (chosen) current.resize(chosen)
+    else current.expand()
+  }, [problemsOpen])
+
+  return (
+    <ResizablePanelGroup
+      orientation="vertical"
+      onLayoutChanged={(_, { isUserInteraction }) => {
+        const { current } = panel
+        if (!isUserInteraction || !current) return
+        onProblemsResized(
+          current.isCollapsed() ? null : current.getSize().inPixels
+        )
+      }}
+    >
+      <ResizablePanel id="content" minSize={96}>
+        {children}
+      </ResizablePanel>
+      {problems && (
+        <>
+          <ResizableHandle
+            id="problems-handle"
+            aria-label={text.resizeProblems}
+            className={line}
+          />
+          <ResizablePanel
+            id="problems"
+            panelRef={panel}
+            collapsible
+            collapsedSize={PROBLEMS_CLOSED}
+            defaultSize={
+              problemsOpen ? (problemsHeight ?? "28%") : PROBLEMS_CLOSED
+            }
+            minSize={112}
+            groupResizeBehavior="preserve-pixel-size"
+          >
+            {problems}
+          </ResizablePanel>
+        </>
+      )}
+    </ResizablePanelGroup>
+  )
+}
+
 /**
  * The window of an open project, laid out like shadcn's inset sidebar: the top
  * bar and the files lie on the window itself. The editor, the problems and the
@@ -105,8 +177,10 @@ function Region({
  * does not scroll, so the content scrolls.
  *
  * Slots stay mounted when panels close, when the view changes and when the
- * window gets narrower. The one exception is `files`, which moves between a
- * panel and a sheet, so its state is kept outside: see `FileTree`.
+ * window gets narrower. There are two exceptions. `files` moves between a panel
+ * and a sheet, so its state is kept outside: see `FileTree`. `problems` are
+ * below the editor, or below the preview while that is alone, so that their
+ * header is always in view.
  */
 export function EditorFrame({
   topBar,
@@ -139,23 +213,23 @@ export function EditorFrame({
   const narrow = size === "narrow"
   // In a narrow window one of the two has all the space, however small.
   const minWidth = narrow ? 0 : 280
-  const regionFocus = useRegionFocus()
+  const { handlers: regionFocus, lastIn } = useRegionFocus()
+  const editorRegion = useRef<HTMLElement>(null)
 
   const [initial] = useState(() => ({ ...usualLayout, ...defaultLayout }))
   const [filesDocked, setFilesDocked] = useState(initial.filesOpen)
   const [filesInSheet, setFilesInSheet] = useState(false)
   const [problemsOpen, setProblemsOpen] = useState(initial.problemsOpen)
+  const [problemsHeight, setProblemsHeight] = useState(initial.problemsHeight)
   const [chosenView, setView] = useState(initial.view)
   const view = narrow && chosenView === "split" ? "editor" : chosenView
 
   const work = useRef<GroupImperativeHandle>(null)
   const filesPanel = useRef<PanelImperativeHandle>(null)
-  const problemsPanel = useRef<PanelImperativeHandle>(null)
   /** The sizes that people chose. The panels forget them when they close. */
   const sizes = useRef({
     filesWidth: initial.filesWidth,
     editorShare: initial.editorShare,
-    problemsHeight: initial.problemsHeight,
   })
   const report = () =>
     onLayoutChange?.({
@@ -163,6 +237,7 @@ export function EditorFrame({
       view: chosenView,
       filesOpen: filesDocked,
       problemsOpen,
+      problemsHeight,
     })
   const reportChange = useEffectEvent(report)
 
@@ -177,15 +252,6 @@ export function EditorFrame({
   }, [filesShown])
 
   useEffect(() => {
-    const panel = problemsPanel.current
-    if (!panel || panel.isCollapsed() !== problemsOpen) return
-    const { problemsHeight } = sizes.current
-    if (!problemsOpen) panel.collapse()
-    else if (problemsHeight) panel.resize(problemsHeight)
-    else panel.expand()
-  }, [problemsOpen])
-
-  useEffect(() => {
     const { editorShare } = sizes.current
     const share = { editor: 1, split: editorShare, preview: 0 }[view]
     work.current?.setLayout({ editor: 100 * share, preview: 100 * (1 - share) })
@@ -195,7 +261,7 @@ export function EditorFrame({
   useEffect(() => {
     if (hasReported.current) reportChange()
     hasReported.current = true
-  }, [chosenView, filesDocked, problemsOpen])
+  }, [chosenView, filesDocked, problemsOpen, problemsHeight])
 
   const onFilesResized = ({ files = 0 }: Layout, byUser: boolean) => {
     if (!byUser || !wide) return
@@ -234,14 +300,25 @@ export function EditorFrame({
       },
       problemsOpen,
       setProblemsOpen,
-      showProblems: () => {
-        setProblemsOpen(true)
-        if (view === "preview") setView("split")
-      },
+      showProblems: () => setProblemsOpen(true),
       view,
       setView,
+      showPreview: () => {
+        if (view === "editor") setView(narrow ? "preview" : "split")
+      },
+      lastInEditor: () => lastIn(editorRegion.current),
     }),
-    [size, wide, filesDocked, filesInSheet, toggleFiles, problemsOpen, view]
+    [
+      size,
+      wide,
+      narrow,
+      filesDocked,
+      filesInSheet,
+      toggleFiles,
+      problemsOpen,
+      view,
+      lastIn,
+    ]
   )
 
   /** The corners of the raised panel that each part has. */
@@ -255,8 +332,21 @@ export function EditorFrame({
       : {
           text: "rounded-t-xl",
           problems: "rounded-b-xl",
-          preview: "rounded-xl",
+          preview: "rounded-t-xl",
         }
+  const problemsRegion = (
+    <Region label={text.problems} className={cn(!narrow && corners.problems)}>
+      {problems}
+    </Region>
+  )
+  const column = {
+    problemsOpen,
+    problemsHeight,
+    onProblemsResized: (height: number | null) => {
+      setProblemsOpen(height !== null)
+      if (height !== null) setProblemsHeight(height)
+    },
+  }
 
   return (
     <FrameContext value={frame}>
@@ -324,57 +414,20 @@ export function EditorFrame({
                   }
                 >
                   <ResizablePanel id="editor" collapsible minSize={minWidth}>
-                    <ResizablePanelGroup
-                      orientation="vertical"
-                      onLayoutChanged={(_, { isUserInteraction }) => {
-                        const panel = problemsPanel.current
-                        if (!isUserInteraction || !panel) return
-                        const isOpen = !panel.isCollapsed()
-                        if (isOpen) {
-                          sizes.current.problemsHeight =
-                            panel.getSize().inPixels
-                        }
-                        setProblemsOpen(isOpen)
-                        report()
-                      }}
+                    <Column
+                      {...column}
+                      problems={view !== "preview" && problemsRegion}
                     >
-                      <ResizablePanel id="text" minSize={96}>
-                        <Region
-                          as="main"
-                          label={text.editor}
-                          hidden={view === "preview"}
-                          className={cn(!narrow && corners.text)}
-                        >
-                          {editor}
-                        </Region>
-                      </ResizablePanel>
-                      <ResizableHandle
-                        id="problems-handle"
-                        aria-label={text.resizeProblems}
-                        className={line}
-                      />
-                      <ResizablePanel
-                        id="problems"
-                        panelRef={problemsPanel}
-                        collapsible
-                        collapsedSize={PROBLEMS_CLOSED}
-                        defaultSize={
-                          initial.problemsOpen
-                            ? (initial.problemsHeight ?? "28%")
-                            : PROBLEMS_CLOSED
-                        }
-                        minSize={112}
-                        groupResizeBehavior="preserve-pixel-size"
+                      <Region
+                        ref={editorRegion}
+                        as="main"
+                        label={text.editor}
+                        hidden={view === "preview"}
+                        className={cn(!narrow && corners.text)}
                       >
-                        <Region
-                          label={text.problems}
-                          hidden={view === "preview"}
-                          className={cn(!narrow && corners.problems)}
-                        >
-                          {problems}
-                        </Region>
-                      </ResizablePanel>
-                    </ResizablePanelGroup>
+                        {editor}
+                      </Region>
+                    </Column>
                   </ResizablePanel>
                   <ResizableHandle
                     id="preview-handle"
@@ -388,13 +441,18 @@ export function EditorFrame({
                     )}
                   />
                   <ResizablePanel id="preview" collapsible minSize={minWidth}>
-                    <Region
-                      label={text.preview}
-                      hidden={view === "editor"}
-                      className={cn(!narrow && corners.preview)}
+                    <Column
+                      {...column}
+                      problems={view === "preview" && problemsRegion}
                     >
-                      {preview}
-                    </Region>
+                      <Region
+                        label={text.preview}
+                        hidden={view === "editor"}
+                        className={cn(!narrow && corners.preview)}
+                      >
+                        {preview}
+                      </Region>
+                    </Column>
                   </ResizablePanel>
                 </ResizablePanelGroup>
               </div>

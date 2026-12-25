@@ -7,15 +7,17 @@ import {
   drawing,
   editor,
   goTo,
+  isBuilt,
   lines,
   menuItem,
+  problemCount,
   replaceAll,
   sheet,
-  status,
   useEngines,
   waitForEditor,
   zipOf,
 } from "./app.ts"
+import { fromMenu } from "../menus.ts"
 import { expect, test } from "./server.ts"
 
 // Everything here runs the real Texyon.
@@ -34,7 +36,7 @@ test("builds new projects exactly, and loads only what LaTeX needs", async ({
   page.context().on("request", (request) => loaded.push(request.url()))
   await createProject(page, "Exact", "LaTeX")
   await expect(drawing(page)).toBeVisible({ timeout: 30_000 })
-  await expect(status(page, "Up to date")).toBeVisible()
+  await isBuilt(page)
   await expect(
     page
       .getByRole("banner")
@@ -49,15 +51,15 @@ test("builds new projects exactly, and loads only what LaTeX needs", async ({
 test("shows an error of LaTeX where it is, and recovers", async ({ page }) => {
   await createProject(page, "Error", "LaTeX")
   await waitForEditor(page)
-  await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+  await isBuilt(page, { timeout: 30_000 })
   await goTo(page, "Another one")
   await page.keyboard.press("Enter")
   await page.keyboard.insertText("\\nonsense")
-  await expect(status(page, /error/)).toBeVisible()
+  await expect(problemCount(page, /error/)).toBeVisible()
   await expect(editor(page).locator(".squiggly-error")).toBeVisible()
   await expect(drawing(page)).toBeVisible()
 
-  await status(page, /error/).click()
+  await problemCount(page, /error/).click()
   await page.keyboard.press("Escape")
   await editor(page).click()
   await page.keyboard.press("Control+Home")
@@ -69,7 +71,7 @@ test("shows an error of LaTeX where it is, and recovers", async ({ page }) => {
   await page.keyboard.press("Shift+End")
   await page.keyboard.press("Delete")
   await expect(lines(page)).not.toContainText("nonsense")
-  await expect(status(page, "Up to date")).toBeVisible()
+  await isBuilt(page)
   await expect(page.getByText("No problems")).toBeVisible()
 })
 
@@ -86,7 +88,7 @@ test("goes from Texyon's pages to the text, and back", async ({ page }) => {
   await expect(page.getByText("of 3", { exact: true })).toBeAttached({
     timeout: 30_000,
   })
-  await expect(status(page, "Up to date")).toBeVisible()
+  await isBuilt(page)
   await goTo(page, "Third words")
   await page.keyboard.press("Alt+Enter")
   await expect(drawing(page, 3)).toBeInViewport()
@@ -113,23 +115,23 @@ test.describe("packages of TeX Live", () => {
     await waitForEditor(page)
     await replaceAll(page, article("\\usepackage{fontspec}", "With a package."))
     await expect(drawing(page)).toBeVisible({ timeout: 30_000 })
-    await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+    await isBuilt(page, { timeout: 30_000 })
     const asked = () =>
       appServer.registryRequests.filter((url) => url === "/texlive2026.ttb")
         .length
     const before = asked()
     expect(before).toBeGreaterThan(1)
     await page.reload()
-    await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+    await isBuilt(page, { timeout: 30_000 })
     expect(asked()).toBe(before)
   })
 
   test("are named when there are none", async ({ page }) => {
     await createProject(page, "Missing", "LaTeX")
     await waitForEditor(page)
-    await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+    await isBuilt(page, { timeout: 30_000 })
     await replaceAll(page, article("\\usepackage{no-such-thing}", "Text"))
-    await expect(status(page, /error/)).toBeVisible()
+    await expect(problemCount(page, /error/)).toBeVisible()
     await expect(problems(page)).toContainText(
       "File `no-such-thing.sty' not found"
     )
@@ -178,7 +180,7 @@ test("sends the policy of Texyon's two workers", async ({ request, page }) => {
     for (const name of names) named.add(name)
   })
   await createProject(page, "Policy", "LaTeX")
-  await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+  await isBuilt(page, { timeout: 30_000 })
   const { origin } = new URL(page.url())
   expect(named.size).toBe(2)
   for (const name of named) {
@@ -200,7 +202,7 @@ test("says when the pages lack something", async ({ page }) => {
   await expect(page.getByText("Some text may be missing here")).toBeVisible({
     timeout: 30_000,
   })
-  await expect(status(page, /error/)).toBeVisible()
+  await expect(problemCount(page, /error/)).toBeVisible()
 })
 
 test("calls Texyon approximate for a project that needs pdfLaTeX", async ({
@@ -220,7 +222,7 @@ test("calls Texyon approximate for a project that needs pdfLaTeX", async ({
     page.getByText("No exact engine for pdfLaTeX, TeX Live 2026")
   ).toBeVisible()
   await expect(drawing(page)).toBeVisible({ timeout: 30_000 })
-  const click = () => page.getByRole("button", { name: "Download PDF" }).click()
+  const click = () => fromMenu(page, "File", "Download PDF")
   await click()
   const ask = page.getByRole("alertdialog", { name: "This PDF is approximate" })
   const pdf = await download(page, () =>

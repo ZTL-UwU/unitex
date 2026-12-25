@@ -11,16 +11,17 @@ import {
   drawing,
   file,
   goTo,
+  isBuilt,
   lines,
   menuItem,
   png,
-  status,
   tab,
   unzip,
   useEngines,
   waitForEditor,
   zipOf,
 } from "./app.ts"
+import { fromMenu } from "../menus.ts"
 import { expect, test } from "./server.ts"
 
 for (const [language, main, title] of [
@@ -38,7 +39,7 @@ for (const [language, main, title] of [
     await expect(tab(page, main)).toHaveAttribute("aria-selected", "true")
 
     await expect(drawing(page)).toBeVisible({ timeout: 30_000 })
-    await expect(status(page, "Up to date")).toBeVisible()
+    await isBuilt(page)
     await expect.poll(() => picture(page, "")).not.toBe("")
     const before = await picture(page)
 
@@ -48,17 +49,17 @@ for (const [language, main, title] of [
     await expect
       .poll(() => picture(page, before), { timeout: 10_000 })
       .not.toBe(before)
-    await expect(status(page, "Up to date")).toBeVisible()
+    await isBuilt(page)
 
     const pdf = await download(page, () =>
-      page.getByRole("button", { name: "Download PDF" }).click()
+      fromMenu(page, "File", "Download PDF")
     )
     expect(pdf.name).toBe("Short paper.pdf")
     expect(pdf.content.subarray(0, 5).toString()).toBe("%PDF-")
     expect(pdf.content.toString("latin1")).toContain("%%EOF")
 
     const zip = await download(page, () =>
-      menuItem(page, page.getByRole("button", { name: "More" }), "Download")
+      fromMenu(page, "File", "Download project")
     )
     expect(zip.name).toBe("Short paper.zip")
     const files = unzip(zip.content)
@@ -179,7 +180,7 @@ test("gives back the same files that it imported from a zip", async ({
   await expect(tab(page, "main.typ")).toBeVisible()
   await expect(drawing(page)).toBeVisible({ timeout: 30_000 })
   const zip = await download(page, () =>
-    menuItem(page, page.getByRole("button", { name: "More" }), "Download")
+    fromMenu(page, "File", "Download project")
   )
   expect(unzip(zip.content)).toEqual(unzip(zipOf(paper)))
 

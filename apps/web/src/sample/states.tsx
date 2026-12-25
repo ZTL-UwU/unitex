@@ -1,5 +1,6 @@
 import {
-  type BuildState,
+  type BuildStage,
+  type BuildTrouble,
   type Connection,
   EmptyProject,
   EngineFailed,
@@ -28,7 +29,9 @@ export interface SampleState {
   openFiles?: readonly ProjectFile[]
   activeId?: string | null
   expanded?: readonly string[]
-  build?: BuildState
+  /** Of the build that runs. */
+  stage?: BuildStage
+  trouble?: BuildTrouble
   problems?: readonly Diagnostic[]
   problemsOpen?: boolean
   engines?: readonly EngineOption[]
@@ -54,7 +57,7 @@ export const states = {
     title: "Empty project",
     files: [],
     openFiles: [],
-    build: { state: "idle" },
+    trouble: "not-built",
     problems: [],
     editorMessage: <EmptyProject onNewFile={ignore} onAddFiles={ignore} />,
     previewMessage: <NothingToPreview />,
@@ -62,20 +65,19 @@ export const states = {
   "no-file-open": { title: "No file open", openFiles: [], activeId: null },
   "first-preview": {
     title: "First preview loading",
-    build: { state: "loading" },
+    stage: "loading",
     problems: [],
     previewMessage: <FirstPreview stage="loading" />,
   },
   "document-errors": {
     title: "Document errors, last good preview kept",
-    build: { state: "done", errors: 2, warnings: 2 },
     problems: data.errors,
     problemsOpen: true,
     notice: () => <OldPreview errors={2} />,
   },
   "engine-failed": {
     title: "Engine failed, another one offered",
-    build: { state: "failed" },
+    trouble: "failed",
     problems: [],
     previewMessage: (
       <EngineFailed
@@ -89,7 +91,7 @@ export const states = {
   },
   "engine-failed-with-preview": {
     title: "Engine failed, last good preview kept",
-    build: { state: "failed" },
+    trouble: "failed",
     problems: [],
     notice: () => (
       <EngineFailed
@@ -104,7 +106,7 @@ export const states = {
   },
   "missing-package": {
     title: "Package missing",
-    build: { state: "missing" },
+    trouble: "missing",
     problems: [],
     previewMessage: (
       <SomethingMissing items={data.missingPackage} onRetry={ignore} />
@@ -112,7 +114,7 @@ export const states = {
   },
   "missing-several": {
     title: "Packages and a font missing",
-    build: { state: "missing" },
+    trouble: "missing",
     problems: [],
     previewMessage: (
       <SomethingMissing items={data.missingSeveral} onRetry={ignore} />
@@ -120,7 +122,7 @@ export const states = {
   },
   "missing-toolchain": {
     title: "Toolchain missing",
-    build: { state: "missing" },
+    trouble: "missing",
     problems: [],
     activeEngine: "latexmk",
     previewMessage: (
@@ -140,6 +142,7 @@ export const states = {
       <NoExactEngine target={data.target} engine="Texyon" onClose={close} />
     ),
   },
+  building: { title: "A build that takes a while", stage: "running" },
   offline: { title: "Offline", connection: "offline" },
   reconnecting: { title: "Reconnecting", connection: "reconnecting" },
   crowded: {
@@ -148,7 +151,6 @@ export const states = {
     openFiles: data.manyOpenFiles,
     activeId: data.deepFile,
     expanded: foldersOf(data.deepFile),
-    build: { state: "done", errors: 2, warnings: 162 },
     problems: data.manyProblems,
     problemsOpen: true,
     notice: () => <OldPreview errors={2} />,
@@ -159,7 +161,6 @@ export const states = {
     openFiles: data.typstFiles.slice(0, 3),
     activeId: "main.typ",
     mainId: "main.typ",
-    build: { state: "done", errors: 1, warnings: 0 },
     problems: data.typstErrors,
     target: data.typstTarget,
     engines: data.typstEngines,

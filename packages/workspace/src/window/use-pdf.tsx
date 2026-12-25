@@ -23,7 +23,7 @@ type PdfProblem =
   | { type: "errors" }
   | { type: "failed"; error: unknown }
 
-/** The button that makes the PDF people keep, and what it has to say. */
+/** Makes the PDF people keep, and has something to say about it. */
 export function usePdf(compile: CompileSession, projectName: string) {
   const text = useText()
   const [isMaking, setMaking] = useState(false)

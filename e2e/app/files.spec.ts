@@ -8,15 +8,17 @@ import {
   editor,
   file,
   goTo,
+  isBuilt,
   lines,
   menuItem,
   png,
+  problemCount,
   replaceAll,
-  status,
   tab,
   unzip,
   waitForEditor,
 } from "./app.ts"
+import { fromMenu } from "../menus.ts"
 import { expect, test } from "./server.ts"
 
 async function newFile(page: Page, path: string) {
@@ -86,9 +88,9 @@ test("renames and moves an open file without losing its place", async ({
   await page.keyboard.type(" kept")
   await expect(lines(page)).toContainText("Introduction kept")
   // `references.bib` was beside it, and is not any more.
-  await expect(status(page, "1 error")).toBeVisible({ timeout: 20_000 })
+  await expect(problemCount(page, "1 error")).toBeVisible({ timeout: 20_000 })
   await rename(page, "references.bib", "text/references.bib")
-  await expect(status(page, "Up to date")).toBeVisible()
+  await isBuilt(page)
 
   await rename(page, "text", "source")
   await expect(file(page, "source")).toHaveAttribute("aria-expanded", "true")
@@ -133,7 +135,7 @@ test("deletes the open file, the main file and a folder", async ({ page }) => {
   // A new document takes its place by itself.
   await newFile(page, "paper.tex")
   await expect(file(page, "paper.tex")).toContainText("Main")
-  await expect(status(page, "Up to date")).toBeVisible()
+  await isBuilt(page)
 })
 
 test("builds from another main file", async ({ page }) => {
@@ -150,11 +152,7 @@ test("builds from another main file", async ({ page }) => {
   await expect(page.getByText("/ 3")).toBeVisible()
 
   // The other way to do it, together with the compiler.
-  await menuItem(
-    page,
-    page.getByRole("button", { name: "More" }),
-    "Project settings"
-  )
+  await fromMenu(page, "File", "Project settings")
   const settings = page.getByRole("dialog", { name: "Project settings" })
   await settings.getByRole("combobox", { name: "Main file" }).click()
   await page.getByRole("option", { name: "main.tex" }).click()
@@ -199,7 +197,7 @@ test("adds files, asks before it replaces, and shows pictures", async ({
   await tab(page, "main.typ").click()
   await goTo(page, "- Another one")
   await page.keyboard.insertText('\n#image("dot.png")')
-  await expect(status(page, "Up to date")).toBeVisible({ timeout: 20_000 })
+  await isBuilt(page, { timeout: 20_000 })
 
   await add([text("references.bib", "% new"), text("notes.txt", "n")])
   const ask = page.getByRole("alertdialog", { name: "Replace references.bib?" })
@@ -215,9 +213,9 @@ test("adds files, asks before it replaces, and shows pictures", async ({
 
 test("shows the pages of a PDF in the project", async ({ page }) => {
   await createProject(page, "Pdf", "Typst")
-  await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+  await isBuilt(page, { timeout: 30_000 })
   const { content } = await download(page, () =>
-    page.getByRole("button", { name: "Download PDF" }).click()
+    fromMenu(page, "File", "Download PDF")
   )
   await choose(
     page,
@@ -266,7 +264,7 @@ test("keeps every file as it is in the editor", async ({ page }) => {
   await replaceAll(page, text)
   await expect(drawing(page)).toBeVisible()
   const zip = await download(page, () =>
-    menuItem(page, page.getByRole("button", { name: "More" }), "Download")
+    fromMenu(page, "File", "Download project")
   )
   const files = unzip(zip.content)
   expect(Buffer.from(files["main.tex"]!).toString()).toBe(text)

@@ -1,4 +1,4 @@
-import { type FocusEvent, type KeyboardEvent, useRef } from "react"
+import { type FocusEvent, type KeyboardEvent, useCallback, useRef } from "react"
 
 /**
  * F6 and Shift+F6 move between the `[data-region]` elements inside, as in
@@ -7,7 +7,12 @@ import { type FocusEvent, type KeyboardEvent, useRef } from "react"
  */
 export function useRegionFocus() {
   const last = useRef(new WeakMap<Element, HTMLElement>())
-  return {
+  /** What had it last in one of them. */
+  const lastIn = useCallback(
+    (region: Element | null) => (region && last.current.get(region)) ?? null,
+    []
+  )
+  const handlers = {
     onFocus: (event: FocusEvent<HTMLElement>) => {
       const region = event.target.closest("[data-region]")
       if (region) last.current.set(region, event.target)
@@ -30,4 +35,5 @@ export function useRegionFocus() {
       ;(usable ? target : region).focus()
     },
   }
+  return { handlers, lastIn }
 }

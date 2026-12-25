@@ -1,5 +1,6 @@
 import {
-  BuildStatus,
+  type AppCommands,
+  BuildButton,
   Collaborators,
   ConnectionStatus,
   EditorFrame,
@@ -14,13 +15,8 @@ import {
   TopBar,
 } from "@unitex/app-ui"
 import type { Diagnostic } from "@unitex/compiler-api"
-import {
-  DownloadButton,
-  PreviewControls,
-  PreviewNotice,
-  PreviewPages,
-} from "@unitex/preview"
-import { type CSSProperties, type ReactNode, useState } from "react"
+import { PreviewControls, PreviewNotice, PreviewPages } from "@unitex/preview"
+import { type CSSProperties, useState } from "react"
 
 import * as data from "./data.ts"
 import { EditorBox, SampleDiff, useSampleEditor } from "./editor.tsx"
@@ -31,17 +27,18 @@ const ignore = () => {}
 
 export function SampleWindow({
   state,
-  menu,
+  app,
 }: {
   state: SampleState
-  menu: ReactNode
+  app: AppCommands
 }) {
   const {
     files = data.files,
     problems = data.warnings,
     engines = data.engines as readonly EngineOption[],
     connection = "online",
-    build = { state: "done", errors: 0, warnings: 2 },
+    stage = null,
+    trouble = null,
     titleBar,
   } = state
   const [open, setOpen] = useState<readonly ProjectFile[]>(
@@ -107,8 +104,14 @@ export function SampleWindow({
         topBar={
           <TopBar
             projectName={data.projectName}
-            connection={<ConnectionStatus connection={connection} />}
-            status={<BuildStatus build={build} />}
+            status={<ConnectionStatus connection={connection} />}
+            build={
+              <BuildButton
+                stage={stage}
+                shortcut={{ keys: "Control+S", label: "Ctrl+S" }}
+                onBuild={ignore}
+              />
+            }
             engine={
               <EnginePicker
                 engines={engines}
@@ -125,14 +128,15 @@ export function SampleWindow({
               />
             }
             onShare={ignore}
-            download={
-              <DownloadButton
-                preview={preview}
-                onDownload={ignore}
-                disabled={Boolean(state.previewMessage)}
-              />
-            }
-            menu={menu}
+            app={app}
+            file={{
+              onNewFile: ignore,
+              onAddFiles: ignore,
+              onDownloadPdf: state.previewMessage ? null : ignore,
+              onDownloadProject: ignore,
+              onSettings: ignore,
+              onAllProjects: ignore,
+            }}
           />
         }
         files={
@@ -158,7 +162,13 @@ export function SampleWindow({
             {state.diff ? <SampleDiff /> : <EditorBox editor={editor} />}
           </FileTabs>
         }
-        problems={<ProblemsPanel problems={problems} onOpen={openProblem} />}
+        problems={
+          <ProblemsPanel
+            problems={problems}
+            trouble={trouble}
+            onOpen={openProblem}
+          />
+        }
         preview={
           <PreviewPanel
             notice={

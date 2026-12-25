@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import { fromMenu } from "./menus.ts"
 import { expect, test } from "./sample.ts"
 
 interface Range {
@@ -171,9 +172,8 @@ test("a file comes back as it was left", async ({ page, openSample }) => {
   await expect.poll(state).toEqual(left)
 
   // The same when the whole panel was hidden.
-  const view = page.getByRole("group", { name: "View" })
-  await view.getByRole("button", { name: "Preview" }).click()
-  await view.getByRole("button", { name: "Split" }).click()
+  await fromMenu(page, "View", "Preview")
+  await fromMenu(page, "View", "Editor and preview")
   await expect.poll(state).toEqual(left)
 })
 
@@ -391,7 +391,8 @@ test("the menu and the palette only offer what works", async ({
   await openSample("main")
   await expect(editorText(page)).toContainText("Methods")
   await editorText(page).getByText("covers a full").click({ button: "right" })
-  await expect(page.getByRole("menuitem")).toHaveText([
+  const items = page.getByRole("menu").getByRole("menuitem")
+  await expect(items).toHaveText([
     /^Show in preview/,
     /^Change All Occurrences/,
     /^Cut/,
@@ -400,7 +401,7 @@ test("the menu and the palette only offer what works", async ({
     /^Command Palette/,
   ])
   await page.keyboard.press("Escape")
-  await expect(page.getByRole("menuitem")).toHaveCount(0)
+  await expect(items).toHaveCount(0)
 
   await page.keyboard.press("F1")
   const palette = page.getByRole("textbox", { name: "Type to narrow" })

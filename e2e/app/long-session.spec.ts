@@ -7,8 +7,8 @@ import {
   choose,
   drawing,
   goTo,
+  isBuilt,
   menuItem,
-  status,
   waitForEditor,
   zipOf,
 } from "./app.ts"
@@ -106,7 +106,7 @@ test("stays fast and small over 200 edits in 50 pages", async ({
   )
   await waitForEditor(page)
   await expect(drawing(page)).toBeVisible({ timeout: 60_000 })
-  await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+  await isBuilt(page, { timeout: 30_000 })
   await expect(page.getByText(`/ ${SECTIONS}`)).toBeVisible()
 
   await goTo(page, `Edited in section ${PLACE}: start`)

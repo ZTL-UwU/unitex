@@ -8,7 +8,6 @@ import {
   NotUploaded,
   OpeningProject,
   PageProblem,
-  ReadOnlyBadge,
   SyncEnded,
   useText,
   whyRefused,
@@ -183,13 +182,10 @@ export function SyncStatus({
   const state = useStore(sync)
   const isStored = useIsStored(workbench)
   return (
-    <>
-      <ConnectionStatus
-        connection={useSettled(connectionOf(state))}
-        changes={changesOf(state, isStored)}
-      />
-      {state.isReadOnly && <ReadOnlyBadge />}
-    </>
+    <ConnectionStatus
+      connection={useSettled(connectionOf(state))}
+      changes={changesOf(state, isStored)}
+    />
   )
 }
 

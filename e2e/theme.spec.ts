@@ -1,4 +1,5 @@
 import { findProblems } from "./accessibility.ts"
+import { fromMenu } from "./menus.ts"
 import { expect, test } from "./sample.ts"
 
 test("the theme switches and is remembered", async ({ page, openSample }) => {
@@ -7,20 +8,16 @@ test("the theme switches and is remembered", async ({ page, openSample }) => {
   const root = page.locator("html")
   const background = () =>
     page.evaluate(() => getComputedStyle(document.body).backgroundColor)
-  const choose = async (theme: string) => {
-    await page.getByRole("button", { name: /^Theme/ }).click()
-    await page.getByRole("menuitemradio", { name: theme }).click()
-  }
 
   await expect(root).toHaveClass("dark")
   const dark = await background()
-  await choose("Light")
+  await fromMenu(page, "View", "Light")
   await expect(root).toHaveClass("light")
   expect(await background()).not.toBe(dark)
   await page.reload()
   await expect(root).toHaveClass("light")
 
-  await choose("System")
+  await fromMenu(page, "View", "System")
   await expect(root).toHaveClass("dark")
   await page.emulateMedia({ colorScheme: "light" })
   await expect(root).toHaveClass("light")
@@ -96,6 +93,10 @@ test("menus and the narrow window are accessible", async ({
   await page.getByRole("button", { name: /^Engine/ }).click()
   await expect(page.getByRole("menu")).toBeVisible()
   await check("engine menu")
+  await page.keyboard.press("Escape")
+  await page.getByRole("menuitem", { name: "View" }).click()
+  await expect(page.getByRole("menuitemradio").first()).toBeVisible()
+  await check("menu bar")
   await page.keyboard.press("Escape")
 
   await page.setViewportSize({ width: 390, height: 800 })

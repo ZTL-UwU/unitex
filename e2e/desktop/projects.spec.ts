@@ -4,8 +4,8 @@ import {
   drawing,
   fillNewProject,
   goTo,
+  isBuilt,
   lines,
-  status,
   waitForEditor,
 } from "../app/app.ts"
 import { expect, test } from "./desktop.ts"
@@ -33,7 +33,7 @@ test("writes a Typst project without a network, and keeps every word", async ({
   await fillNewProject(page, "Short paper", "Typst")
   await waitForEditor(page)
   await expect(drawing(page)).toBeVisible({ timeout: 30_000 })
-  await expect(status(page, "Up to date")).toBeVisible()
+  await isBuilt(page)
   await expect.poll(() => picture(page)).not.toBe("")
   const before = await picture(page)
   await goTo(page, "= Introduction")

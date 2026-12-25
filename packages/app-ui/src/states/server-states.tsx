@@ -22,7 +22,7 @@ import { Segmented } from "../segmented.tsx"
 import { useText } from "../text.ts"
 import { Message } from "./message.tsx"
 
-/** For the top bar, beside `ConnectionStatus`. */
+/** For the top bar, beside the name of the project. */
 export function ReadOnlyBadge() {
   const text = useText()
   return (
@@ -36,7 +36,7 @@ export function ReadOnlyBadge() {
         }
       >
         <EyeIcon data-icon="inline-start" />
-        <span className="max-sm:sr-only">{text.readOnly}</span>
+        <span className="max-md:sr-only">{text.readOnly}</span>
       </PopoverTrigger>
       <PopoverContent align="start" aria-label={text.readOnly}>
         <PopoverDescription>{text.readOnlyDetail}</PopoverDescription>

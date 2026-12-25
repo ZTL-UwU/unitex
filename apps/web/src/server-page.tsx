@@ -1,6 +1,5 @@
 import {
   CannotOpen,
-  MoreMenu,
   PageMessage,
   PageLoading,
   TopBar,
@@ -63,35 +62,26 @@ export function useServerProblem() {
  */
 export function ServerPage({
   title,
-  topBar,
   children,
 }: {
   /** Of the browser's tab. */
   title: string
-  /** `menu` goes at its end. */
-  topBar?: (menu: ReactNode) => ReactNode
   children: (state: ReadyServer) => ReactNode
 }) {
   const text = useText()
   const navigate = useNavigate()
   const state = useServer()
   const problem = useServerProblem()
-  const { items, themeMenu, dialog } = useShellMenu(__APP_VERSION__)
+  const { app, dialog } = useShellMenu(__APP_VERSION__)
   useDocumentTitle(title)
   const goHome = () => void navigate({ to: "/" })
 
   if (state.status === "none") {
     return <CannotOpen problem="address" onAllProjects={goHome} />
   }
-  const menu = (
-    <>
-      {themeMenu}
-      <MoreMenu label={text.more} items={items} />
-    </>
-  )
   return (
     <div className="flex h-full flex-col">
-      {topBar?.(menu) ?? <TopBar onAllProjects={goHome} menu={menu} />}
+      <TopBar onAllProjects={goHome} app={app} />
       {state.status === "ready" ? (
         children(state)
       ) : problem ? (

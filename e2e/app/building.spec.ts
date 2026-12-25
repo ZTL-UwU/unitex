@@ -6,13 +6,15 @@ import {
   drawing,
   editor,
   goTo,
+  isBuilt,
   lines,
   menuItem,
+  problemCount,
   sheet,
-  status,
   useEngines,
   waitForEditor,
 } from "./app.ts"
+import { fromMenu } from "../menus.ts"
 import { expect, test } from "./server.ts"
 
 const problems = (page: Page) =>
@@ -28,9 +30,9 @@ test("shows an error where it is, keeps the preview, and recovers", async ({
 }) => {
   await createProject(page, "Error", "Typst")
   await waitForEditor(page)
-  await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+  await isBuilt(page, { timeout: 30_000 })
   await addLine(page, "- Another one", "#nonsense")
-  await expect(status(page, "1 error")).toBeVisible()
+  await expect(problemCount(page, "1 error")).toBeVisible()
   await expect(
     page.getByText("This preview is from before the error")
   ).toBeVisible()
@@ -38,7 +40,7 @@ test("shows an error where it is, keeps the preview, and recovers", async ({
   await expect(editor(page).locator(".squiggly-error")).toBeVisible()
 
   // From the problem to its place.
-  await status(page, "1 error").click()
+  await problemCount(page, "1 error").click()
   await page.keyboard.press("Escape")
   await editor(page).click()
   await page.keyboard.press("Control+Home")
@@ -49,7 +51,7 @@ test("shows an error where it is, keeps the preview, and recovers", async ({
   await page.keyboard.press("Shift+End")
   await page.keyboard.press("Delete")
   await expect(lines(page)).not.toContainText("nonsense")
-  await expect(status(page, "Up to date")).toBeVisible()
+  await isBuilt(page)
   await expect(page.getByText("No problems")).toBeVisible()
   await expect(
     page.getByText("This preview is from before the error")
@@ -67,7 +69,7 @@ test("loads a package through the server of the page", async ({
     "- Another one",
     '#import "@preview/greet:1.2.3": greet\n#greet("Ada")'
   )
-  await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+  await isBuilt(page, { timeout: 30_000 })
   expect(appServer.registryRequests).toContain("/greet-1.2.3.tar.gz")
   // Kept on the disk: the registry is asked once.
   const before = appServer.registryRequests.length
@@ -118,7 +120,7 @@ test("sends the policies of the page and of Typst's worker", async ({
   const scripts: string[] = []
   page.on("worker", (worker) => scripts.push(new URL(worker.url()).pathname))
   await createProject(page, "Policy", "Typst")
-  await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+  await isBuilt(page, { timeout: 30_000 })
   const typst = scripts.find((path) => path.includes("typst-worker"))!
   expect(await policyOf(typst)).toBe(
     "default-src 'none'; script-src 'unsafe-eval'; base-uri 'none'"
@@ -132,15 +134,21 @@ test("says what to do after an engine crashed", async ({ page }) => {
   await addLine(page, "\\item Another one", "% fake-crash: x")
   await expect(page.getByText("Texyon stopped working")).toBeVisible()
   await expect(page.getByText("Your text is safe.")).toBeVisible()
-  await expect(status(page, "Build failed")).toBeVisible()
   // The pages from before stay.
   await expect(drawing(page)).toBeVisible()
+  // Without the preview, the problems say it and lead there.
+  await fromMenu(page, "View", "Editor")
+  await page
+    .getByRole("region", { name: "Problems" })
+    .getByRole("button", { name: "Build failed" })
+    .click()
+  await expect(drawing(page)).toBeInViewport()
   await goTo(page, "fake-crash")
   await page.keyboard.press("Shift+Home")
   await page.keyboard.press("Delete")
   await page.getByRole("button", { name: "Try again" }).click()
   await expect(page.getByText("Texyon stopped working")).toBeHidden()
-  await expect(status(page, "Up to date")).toBeVisible()
+  await isBuilt(page)
 })
 
 test("offers another engine after a failure, and switches when asked", async ({
@@ -179,11 +187,7 @@ test("names an approximate engine before its PDF is kept", async ({ page }) => {
     page.getByText("No exact engine for XeLaTeX, TeX Live 2026")
   ).toBeVisible()
   await expect(drawing(page)).toBeVisible()
-  const click = () =>
-    page
-      .getByRole("banner")
-      .getByRole("button", { name: "Download PDF" })
-      .click()
+  const click = () => fromMenu(page, "File", "Download PDF")
   await click()
   const ask = page.getByRole("alertdialog", {
     name: "This PDF is approximate",
@@ -203,9 +207,7 @@ test("takes the exact engine for the PDF without asking", async ({ page }) => {
   await useEngines(page, "several")
   await createProject(page, "Final", "LaTeX")
   await expect(drawing(page)).toBeVisible()
-  await download(page, () =>
-    page.getByRole("button", { name: "Download PDF" }).click()
-  )
+  await download(page, () => fromMenu(page, "File", "Download PDF"))
 })
 
 test("says what is not installed, and that an engine did not start", async ({
@@ -215,7 +217,6 @@ test("says what is not installed, and that an engine did not start", async ({
   await useEngines(page, "not-installed")
   await createProject(page, "Missing", "LaTeX")
   await expect(page.getByText("latexmk is not installed")).toBeVisible()
-  await expect(status(page, "Something is missing")).toBeVisible()
   await expect(page.getByRole("button", { name: "Check again" })).toBeVisible()
 
   const other = await context.newPage()
@@ -230,20 +231,18 @@ test("says why there is no PDF, or that it has gaps", async ({ page }) => {
   await createProject(page, "Gaps", "LaTeX")
   await waitForEditor(page)
   await addLine(page, "\\item Another one", "% fake-error: broken")
-  await expect(status(page, "1 error")).toBeVisible()
-  await download(page, () =>
-    page.getByRole("button", { name: "Download PDF" }).click()
-  )
+  await expect(problemCount(page, "1 error")).toBeVisible()
+  await download(page, () => fromMenu(page, "File", "Download PDF"))
   await expect(
     page.getByText("The PDF was made from a document with errors")
   ).toBeVisible()
 
   await createProject(page, "None", "Typst")
   await waitForEditor(page)
-  await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+  await isBuilt(page, { timeout: 30_000 })
   await addLine(page, "- Another one", "#nonsense")
-  await expect(status(page, "1 error")).toBeVisible()
-  await page.getByRole("button", { name: "Download PDF" }).click()
+  await expect(problemCount(page, "1 error")).toBeVisible()
+  await fromMenu(page, "File", "Download PDF")
   await expect(
     page.getByText("There is no PDF, because the document has errors")
   ).toBeVisible()
@@ -270,7 +269,7 @@ test("goes from a page to the text, and from the text to the page", async ({
   await expect(lines(page)).toContainText("{Introduction} jumped")
   expect(zoom).toBeGreaterThan(0)
 
-  await page.getByRole("button", { name: "Editor", exact: true }).click()
+  await fromMenu(page, "View", "Editor")
   await expect(drawing(page)).not.toBeInViewport()
   await page.keyboard.press("Alt+Enter")
   await goTo(page, "jumped")
@@ -296,9 +295,9 @@ test("builds when asked, with the button and the keys", async ({ page }) => {
   // Nothing runs by itself after that, and the browser saves no page.
   await expect(page.getByText("thing is not installed")).toBeVisible()
   await page.keyboard.press("Control+S")
-  await expect(status(page, "Up to date")).toBeVisible()
+  await isBuilt(page)
   await page.getByRole("button", { name: "Build now" }).click()
-  await expect(status(page, "Up to date")).toBeVisible()
+  await isBuilt(page)
 })
 
 test.describe("offline", () => {

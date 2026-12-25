@@ -27,9 +27,11 @@ export const english = {
   // Frame
   files: "Files",
   editor: "Editor",
-  split: "Split",
+  split: "Editor and preview",
   preview: "Preview",
+  fileMenu: "File",
   view: "View",
+  help: "Help",
   showFiles: "Show files",
   hideFiles: "Hide files",
   close: "Close",
@@ -121,6 +123,7 @@ export const english = {
   // Problems
   problems: "Problems",
   showProblems: "Show problems",
+  showPreview: "Show preview",
   noProblems: "No problems",
   nothingMatches: "All problems are hidden",
   error: "Error",
@@ -137,7 +140,6 @@ export const english = {
   loading: "Loading engine",
   building: "Building",
   buildNow: "Build now",
-  upToDate: "Up to date",
   buildFailed: "Build failed",
   somethingMissing: "Something is missing",
 
@@ -163,6 +165,9 @@ export const english = {
   approximateDetail: (engine: string, target: string) =>
     `The project needs ${target}, and only ${engine} is available. Line and page breaks can differ from the final document.`,
   downloadPdf: "Download PDF",
+  makingPdf: "Making the PDF",
+  /** The same where there is little room, beside a spinner. */
+  pdf: "PDF",
   pdfErrors: "There is no PDF, because the document has errors",
   pdfWithErrors: "The PDF was made from a document with errors",
   pdfFailed: "The PDF could not be made",

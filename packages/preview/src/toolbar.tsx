@@ -10,25 +10,19 @@ import {
 } from "@unitex/ui/components/dropdown-menu"
 import { Input } from "@unitex/ui/components/input"
 import { Separator } from "@unitex/ui/components/separator"
-import { Spinner } from "@unitex/ui/components/spinner"
 import { Toggle } from "@unitex/ui/components/toggle"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@unitex/ui/components/tooltip"
-import {
-  DownloadIcon,
-  MinusIcon,
-  MoveHorizontalIcon,
-  PlusIcon,
-} from "lucide-react"
+import { MinusIcon, MoveHorizontalIcon, PlusIcon } from "lucide-react"
 import { useState } from "react"
 
 import { type Zoom, zoomSteps } from "./state/zoom.ts"
 import { usePreviewText } from "./text.ts"
 import type { PreviewController } from "./view/viewer.ts"
-import { usePreviewState, usePreviewValue } from "./viewer.tsx"
+import { usePreviewState } from "./viewer.tsx"
 
 const percent = (factor: number) => `${Math.round(factor * 100)}%`
 
@@ -138,43 +132,6 @@ export function PreviewControls({ preview }: { preview: PreviewController }) {
         </Tooltip>
       </div>
     </div>
-  )
-}
-
-/** For the `download` slot of `TopBar`. */
-export function DownloadButton({
-  preview,
-  onDownload,
-  isMakingPdf = false,
-  disabled = false,
-}: {
-  preview: PreviewController
-  onDownload: () => void
-  isMakingPdf?: boolean
-  /** It is also disabled while there are no pages. */
-  disabled?: boolean
-}) {
-  const text = usePreviewText()
-  const hasPages = usePreviewValue(preview, ({ pageCount }) => pageCount > 0)
-  return (
-    <Button
-      size="sm"
-      variant="outline"
-      aria-label={isMakingPdf ? text.makingPdf : text.downloadPdf}
-      title={isMakingPdf ? text.makingPdf : text.downloadPdf}
-      disabled={disabled || isMakingPdf || !hasPages}
-      // Keeps the focus while it cannot be pressed.
-      focusableWhenDisabled
-      onClick={onDownload}
-    >
-      {isMakingPdf ? (
-        <Spinner role="presentation" aria-label={undefined} aria-hidden />
-      ) : (
-        <DownloadIcon />
-      )}
-      {/* It stays the same while the PDF is made, or the bar would move. */}
-      <span className="max-lg:hidden">{text.downloadPdf}</span>
-    </Button>
   )
 }
 

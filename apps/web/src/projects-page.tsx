@@ -2,7 +2,6 @@ import {
   ConfirmDialog,
   ImportReport,
   Message,
-  MoreMenu,
   NewProjectDialog,
   ProjectsScreen,
   TextDialog,
@@ -55,7 +54,7 @@ import { askToKeep, storage } from "./storage.ts"
 export function ProjectsPage() {
   const text = useText()
   const navigate = useNavigate()
-  const { items, themeMenu, dialog } = useShellMenu(__APP_VERSION__)
+  const { app, dialog } = useShellMenu(__APP_VERSION__)
   const [report, setReport] = useState<ListReport | null>(null)
   const state = useServer()
   const here = useLocalProjects(storage, setReport)
@@ -165,15 +164,7 @@ export function ProjectsPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <TopBar
-        menu={
-          <>
-            {accountMenu}
-            {themeMenu}
-            <MoreMenu label={text.more} items={items} />
-          </>
-        }
-      />
+      <TopBar account={accountMenu} app={app} />
       <ProjectsScreen
         projects={projects}
         account={accountKind(state)}

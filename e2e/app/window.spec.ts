@@ -6,12 +6,12 @@ import {
   drawing,
   editor,
   file,
+  isBuilt,
   lines,
-  menuItem,
-  status,
   tab,
   waitForEditor,
 } from "./app.ts"
+import { fromMenu } from "../menus.ts"
 import { expect, test } from "./server.ts"
 
 /** The names of the files loaded from now on, without their hashes. */
@@ -49,7 +49,7 @@ test("loads editor, engines and viewer only when they are needed", async ({
 
 test("lists the licences of what it contains", async ({ page }) => {
   await page.goto("/")
-  await menuItem(page, page.getByRole("button", { name: "More" }), "About")
+  await fromMenu(page, "Help", "About unitex")
   const about = page.getByRole("dialog", { name: "About unitex" })
   await expect(about).toContainText(/Version \d+\.\d+\.\d+/)
   const notices = about.getByRole("region", { name: "Third-party software" })
@@ -83,9 +83,7 @@ test("remembers the theme in every window", async ({ page }) => {
   const background = () =>
     editor(page).evaluate((element) => getComputedStyle(element).color)
   const light = await background()
-  await page.getByRole("button", { name: /^Theme/ }).click()
-  await page.getByRole("menuitemradio", { name: "Dark" }).click()
-  await page.keyboard.press("Escape")
+  await fromMenu(page, "View", "Dark")
   await expect.poll(background).not.toBe(light)
   await page.getByRole("button", { name: "All projects" }).click()
   await expect(page.locator("html")).toHaveClass("dark")
@@ -171,7 +169,7 @@ test("works without a mouse", async ({ page }) => {
   await keyboard.press("Enter")
   await expect(tab(page, /^main/)).toHaveAttribute("aria-selected", "true")
   await keyboard.press("Control+S")
-  await expect(status(page, "Up to date")).toBeVisible()
+  await isBuilt(page)
 })
 
 for (const colorScheme of ["light", "dark"] as const) {
@@ -179,14 +177,13 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" })
     const check = async (where: string) =>
       expect(await findProblems(page), where).toEqual([])
-    const more = page.getByRole("button", { name: "More" }).first()
 
     await page.goto("/")
     await check("no projects")
     await page.getByRole("button", { name: "New project" }).click()
     await check("new project")
     await page.keyboard.press("Escape")
-    await menuItem(page, more, "About")
+    await fromMenu(page, "Help", "About unitex")
     await check("about")
     await page.keyboard.press("Escape")
 
@@ -194,7 +191,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await waitForEditor(page)
     await expect(drawing(page)).toBeVisible({ timeout: 30_000 })
     await check("project")
-    await menuItem(page, more, "Project settings")
+    await fromMenu(page, "File", "Project settings")
     await check("settings")
     await page.keyboard.press("Escape")
 

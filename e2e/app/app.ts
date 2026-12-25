@@ -48,8 +48,25 @@ export const sheet = (page: Page, number: number) =>
   page.getByRole("group", { name: `Page ${number}`, exact: true })
 export const drawing = (page: Page, number = 1) =>
   sheet(page, number).locator("canvas, img").first()
-export const status = (page: Page, name: string | RegExp) =>
-  page.getByRole("banner").getByRole("button", { name, exact: true })
+/** How many errors or warnings there are, such as "1 error". */
+export const problemCount = (page: Page, name?: string | RegExp) =>
+  page
+    .getByRole("region", { name: "Problems" })
+    .getByRole("group", { name: "Problems" })
+    .getByRole("button", { name, exact: true })
+
+/** Waits until a build is over that found nothing wrong. */
+export const isBuilt = (page: Page, { timeout }: { timeout?: number } = {}) =>
+  expect
+    .poll(
+      async () => ({
+        ready: await page.getByRole("button", { name: "Build now" }).count(),
+        first: await page.getByText("Preparing the first preview").count(),
+        problems: await problemCount(page).count(),
+      }),
+      { timeout, message: "a build without problems" }
+    )
+    .toEqual({ ready: 1, first: 0, problems: 0 })
 
 export async function waitForEditor(page: Page) {
   await expect(lines(page)).toBeVisible({ timeout: 20_000 })

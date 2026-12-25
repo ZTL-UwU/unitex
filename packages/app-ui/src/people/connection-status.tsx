@@ -63,10 +63,10 @@ export function ConnectionStatus({
             ) : (
               <Spinner role="presentation" aria-label={undefined} aria-hidden />
             )}
-            <span className="max-sm:sr-only">{text[connection]}</span>
+            <span className="max-md:sr-only">{text[connection]}</span>
           </PopoverTrigger>
           <PopoverContent align="start">
-            {/* On phones, the button has no text. */}
+            {/* In a narrow window, the button has no text. */}
             <PopoverTitle>{text[connection]}</PopoverTitle>
             <PopoverDescription>
               {changes === "kept"

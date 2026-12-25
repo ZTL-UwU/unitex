@@ -28,7 +28,7 @@ import type {
   CompileState,
 } from "../compile-session.ts"
 import { useStore } from "../store.ts"
-import { busyState, countOf } from "./build-state.ts"
+import { busyStage, countOf } from "./build-state.ts"
 import { offerOption } from "./engine-options.ts"
 
 interface Props {
@@ -42,8 +42,6 @@ interface Props {
   notArrived: readonly string[]
   isOnline: boolean
   onDownload: () => void
-  /** What the last PDF came to. */
-  pdfNotice: ReactNode
 }
 
 /** The pages, and in their place or above them what there is to say. */
@@ -58,13 +56,12 @@ export function PreviewSide(props: Props) {
 
   const instead = whatInstead(state, hasPages, props)
   const notice = (): ReactNode => {
-    if (instead) return props.pdfNotice
+    if (instead) return null
     const failure = engineFailure(state, props, "bar")
     if (failure) return failure
     if (failed) {
       return <PreviewNotice preview={preview} onDownload={onDownload} />
     }
-    if (props.pdfNotice) return props.pdfNotice
     const { live, choice } = state
     // It can be the reason for the errors.
     if (props.notArrived.length > 0) {
@@ -125,7 +122,7 @@ function whatInstead(
   if (hasPages) return null
   const failure = engineFailure(state, props, "fill")
   if (failure) return failure
-  const stage = busyState(state)
+  const stage = busyStage(state)
   if (live?.result?.ok === false && !stage) {
     return <NoPreviewYet errors={countOf(live.diagnostics.items, "error")} />
   }

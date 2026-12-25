@@ -44,7 +44,9 @@ test("carets of others follow the text, and go when their owner does", async ({
   // The sign for that takes no button off the smallest phone.
   await ann.page.setViewportSize({ width: 320, height: 700 })
   await expect(
-    ann.page.getByRole("banner").getByRole("button", { name: "More" })
+    ann.page
+      .getByRole("banner")
+      .getByRole("button", { name: "More", exact: true })
   ).toBeInViewport({ ratio: 1 })
   await ann.page.setViewportSize({ width: 1280, height: 720 })
   await ann.goOnline()
@@ -72,7 +74,7 @@ test("the top bar says who is there, and leads to them", async ({
   )
 
   await here(ann.page).click()
-  const items = ann.page.getByRole("menuitem")
+  const items = ann.page.getByRole("menu").getByRole("menuitem")
   await expect(items).toHaveCount(1)
   await expect(items).toContainText("references.bib · Read only")
   await items.click()

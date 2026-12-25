@@ -1,4 +1,5 @@
 import type { Diagnostic } from "@unitex/compiler-api"
+import { Button } from "@unitex/ui/components/button"
 import {
   ToggleGroup,
   ToggleGroupItem,
@@ -6,11 +7,14 @@ import {
 import { cn } from "@unitex/ui/lib/utils"
 import {
   ChevronDownIcon,
+  CircleDashedIcon,
   CircleXIcon,
   InfoIcon,
+  PackageXIcon,
   TriangleAlertIcon,
 } from "lucide-react"
 import { useMemo, useState } from "react"
+import { flushSync } from "react-dom"
 
 import { useFrame } from "../frame/frame-context.ts"
 import { PanelHeader } from "../frame/panel-header.tsx"
@@ -26,6 +30,37 @@ const looks = {
   info: { Icon: InfoIcon, color: "text-muted-foreground" },
 }
 
+/** Why there is no result to report. The preview says more about it. */
+export type BuildTrouble = "failed" | "missing" | "not-built"
+
+/** What only the preview says, while that is not in view. Leads there. */
+function Trouble({ trouble }: { trouble: BuildTrouble }) {
+  const text = useText()
+  const frame = useFrame()
+  if (frame?.view !== "editor") return null
+  const [Icon, label, color] = {
+    failed: [CircleXIcon, text.buildFailed, "text-destructive"] as const,
+    missing: [PackageXIcon, text.somethingMissing, "text-destructive"] as const,
+    "not-built": [
+      CircleDashedIcon,
+      text.notBuilt,
+      "text-muted-foreground",
+    ] as const,
+  }[trouble]
+  return (
+    <Button
+      variant="ghost"
+      size="xs"
+      title={text.showPreview}
+      className={cn("min-w-0 shrink px-2 [&_svg]:size-3.5!", color)}
+      onClick={frame.showPreview}
+    >
+      <Icon />
+      <span className="truncate">{label}</span>
+    </Button>
+  )
+}
+
 function placeOf({ file, range }: Diagnostic): string | null {
   if (!file) return null
   const name = file.in === "project" ? file.path : file.name
@@ -38,9 +73,11 @@ function placeOf({ file, range }: Diagnostic): string | null {
  */
 export function ProblemsPanel({
   problems,
+  trouble = null,
   onOpen,
 }: {
   problems: readonly Diagnostic[]
+  trouble?: BuildTrouble | null
   /** Called only for problems in a file of the project. */
   onOpen: (problem: Diagnostic) => void
 }) {
@@ -74,6 +111,7 @@ export function ProblemsPanel({
   return (
     <div className="flex h-full flex-col">
       <PanelHeader title={text.problems}>
+        {trouble && <Trouble trouble={trouble} />}
         {problems.length > 0 && (
           <ToggleGroup
             multiple
@@ -81,7 +119,11 @@ export function ProblemsPanel({
             spacing={0.5}
             aria-label={text.problems}
             value={shown}
-            onValueChange={(value) => setShown(value as Severity[])}
+            onValueChange={(value) => {
+              // While they are closed, nobody sees what it would hide.
+              if (open) setShown(value as Severity[])
+              else frame?.setProblemsOpen(true)
+            }}
           >
             {severities
               .filter((severity) => count[severity] > 0)
@@ -146,7 +188,13 @@ export function ProblemsPanel({
                       canOpen ? "hover:bg-muted" : "cursor-default"
                     )}
                     onFocus={() => setFocused(index)}
-                    onClick={() => canOpen && onOpen(problem)}
+                    onClick={() => {
+                      if (!canOpen) return
+                      // They can be below the preview, with the editor
+                      // hidden. It must be there to get the focus.
+                      flushSync(() => frame?.filePicked())
+                      onOpen(problem)
+                    }}
                   >
                     <Icon
                       className={cn("mt-0.5 size-4 shrink-0", color)}

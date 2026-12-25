@@ -1,5 +1,6 @@
 import type { Locator } from "@playwright/test"
 
+import { fromMenu } from "./menus.ts"
 import { expect, test } from "./sample.ts"
 
 const widthOf = async (locator: Locator) => (await locator.boundingBox())!.width
@@ -57,17 +58,22 @@ test.describe("panels", () => {
     expect(await widthOf(files)).toBeCloseTo(before, 0)
   })
 
-  test("the problems keep their header when closed", async ({ page }) => {
+  test("the header of the problems has their count, in every view", async ({
+    page,
+  }) => {
     const problems = page.getByRole("region", { name: "Problems" })
-    await expect(
-      problems.getByRole("button", { name: "2 warnings" })
-    ).toBeVisible()
+    const count = page.getByRole("button", { name: "2 warnings" })
+    for (const view of ["Preview", "Editor", "Editor and preview"]) {
+      await fromMenu(page, "View", view)
+      // Nowhere else, such as in the top bar.
+      await expect(count).toHaveCount(1)
+      await expect(problems.locator(count)).toBeInViewport({ ratio: 1 })
+    }
     const problem = problems.getByRole("listitem").getByRole("button").first()
     expect(await takesFocus(problem)).toBe(false)
     const closed = await heightOf(problems)
 
-    // The build status in the top bar opens them too.
-    await page.getByRole("button", { name: "2 warnings" }).first().click()
+    await count.click()
     await expect(problem).toBeInViewport()
     expect(await takesFocus(problem)).toBe(true)
     await problems.getByRole("button", { name: "Close" }).click()
@@ -78,16 +84,46 @@ test.describe("panels", () => {
     const editor = page.getByRole("main", { name: "Editor" })
     const preview = page.getByRole("region", { name: "Preview" })
     const share = await widthOf(editor)
-    const view = page.getByRole("group", { name: "View" })
 
-    await view.getByRole("button", { name: "Editor" }).click()
+    await fromMenu(page, "View", "Editor")
     await expect(preview).toBeHidden()
-    await view.getByRole("button", { name: "Preview" }).click()
+    await fromMenu(page, "View", "Preview")
     await expect(editor).toBeHidden()
     await expect(preview).toBeVisible()
-    await view.getByRole("button", { name: "Split" }).click()
+    await fromMenu(page, "View", "Editor and preview")
     await expect(editor).toBeVisible()
     expect(await widthOf(editor)).toBeCloseTo(share, 0)
+  })
+
+  test("the menu bar works with the keyboard, and gives the focus back", async ({
+    page,
+  }) => {
+    const { keyboard } = page
+    const text = page.locator(".monaco-editor").getByRole("textbox").first()
+    const item = (name: string) => page.getByRole("menuitem", { name })
+    await page.locator(".view-line").first().click()
+    await expect(text).toBeFocused()
+
+    await page.getByRole("button", { name: "Hide files" }).focus()
+    await keyboard.press("Tab")
+    await expect(item("File")).toBeFocused()
+    await keyboard.press("ArrowDown")
+    await expect(item("New file")).toBeFocused()
+    await keyboard.press("ArrowRight")
+    await expect(page.getByRole("menu", { name: "View" })).toBeVisible()
+    await keyboard.press("Escape")
+    await expect(item("View")).toBeFocused()
+
+    await keyboard.press("ArrowDown")
+    await expect(page.locator(":focus")).toHaveText("Editor")
+    await keyboard.press("Enter")
+    await expect(page.getByRole("region", { name: "Preview" })).toBeHidden()
+    // Typing goes on, and also after someone only looked with the mouse.
+    await expect(text).toBeFocused()
+    await item("File").click()
+    await expect(item("New file")).toBeVisible()
+    await keyboard.press("Escape")
+    await expect(text).toBeFocused()
   })
 
   test("F6 moves between the panels and returns to the same place", async ({
@@ -150,6 +186,35 @@ test("a narrow window shows one panel and slides the files in", async ({
   expect(overflow).toBe(0)
 })
 
+test("a phone has the same commands in one menu", async ({
+  page,
+  openSample,
+}) => {
+  await openSample("main")
+  const banner = page.getByRole("banner")
+  const commands = async (button: Locator) => {
+    await button.click()
+    await expect(page.getByRole("menu")).toBeVisible()
+    const names = await page
+      .getByRole("menu")
+      .locator("[role^=menuitem]")
+      .allTextContents()
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("menu")).toHaveCount(0)
+    return names
+  }
+  const inBar: string[] = []
+  for (const name of ["File", "View", "Help"]) {
+    inBar.push(...(await commands(banner.getByRole("menuitem", { name }))))
+  }
+  await page.setViewportSize({ width: 390, height: 800 })
+  const more = banner.getByRole("button", { name: "More", exact: true })
+  expect(await commands(more)).toEqual(
+    // There is no room for both.
+    inBar.filter((name) => name !== "Editor and preview")
+  )
+})
+
 test("the top bar has space for everything at every width", async ({
   page,
   openSample,
@@ -158,7 +223,7 @@ test("the top bar has space for everything at every width", async ({
   await openSample("crowded")
   for (const width of [320, 360, 640, 768, 1024]) {
     await page.setViewportSize({ width, height: 700 })
-    const buttons = page.getByRole("banner").getByRole("button")
+    const buttons = page.getByRole("banner").locator("button")
     await expect
       .poll(async () => {
         const boxes = await Promise.all(
@@ -177,4 +242,12 @@ test("the top bar keeps clear of the window's own buttons", async ({
   await openSample("desktop-title-bar")
   const first = page.getByRole("button", { name: "Hide files" })
   expect((await first.boundingBox())!.x).toBeGreaterThanOrEqual(78)
+
+  // The middle of the window, not of what its buttons leave.
+  const name = (await page
+    .getByRole("banner")
+    .getByRole("heading")
+    .boundingBox())!
+  const { width } = page.viewportSize()!
+  expect(Math.abs(name.x + name.width / 2 - width / 2)).toBeLessThan(1)
 })

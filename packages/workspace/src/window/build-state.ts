@@ -1,19 +1,21 @@
-import type { BuildState } from "@unitex/app-ui"
+import type { BuildStage, BuildTrouble } from "@unitex/app-ui"
 import type { Diagnostic } from "@unitex/compiler-api"
 import { useEffect, useState } from "react"
 
 import type { CompileState } from "../compile-session.ts"
 
-/** How long a build may take before the status says that one runs. */
+/** How long a build may take before the button says that one runs. */
 const MOMENT = 500
 
-type BusyState = "queued" | "loading" | "running"
-
-export function busyState({ choice, problem, live }: CompileState) {
+/** Making a PDF has a sign of its own. */
+export function busyStage({
+  choice,
+  problem,
+  live,
+}: CompileState): BuildStage | null {
   if (!live) return choice || problem ? null : "loading"
   if (live.status === "opening") return live.stage ?? "loading"
-  const isBusy = live.status === "compiling" || live.status === "exporting"
-  return isBusy ? (live.stage ?? "running") : null
+  return live.status === "compiling" ? (live.stage ?? "running") : null
 }
 
 export const countOf = (
@@ -21,32 +23,30 @@ export const countOf = (
   severity: Diagnostic["severity"]
 ) => items.filter((item) => item.severity === severity).length
 
-function restingState({ live, choice }: CompileState): BuildState {
+function troubleOf({
+  live,
+  choice,
+  problem,
+}: CompileState): BuildTrouble | null {
   if (choice?.problem && choice.unavailable.some((e) => e.missing.length > 0)) {
-    return { state: "missing" }
+    return "missing"
   }
-  if (!live) return { state: "idle" }
-  if (live.failure) {
-    const { reason } = live.failure.failure
-    return { state: reason === "missing" ? "missing" : "failed" }
+  if (live?.failure) {
+    return live.failure.failure.reason === "missing" ? "missing" : "failed"
   }
-  if (!live.result) return { state: "idle" }
-  const { items } = live.diagnostics
-  return {
-    state: "done",
-    errors: countOf(items, "error"),
-    warnings: countOf(items, "warning"),
-  }
+  return problem || (choice && !choice.chosen) ? "not-built" : null
 }
 
 /** Steady while someone types: a quick build changes nothing but its result. */
-export function useBuildState(compile: CompileState): BuildState {
-  const busy: BusyState | null = busyState(compile)
-  const isSlow = useIsLong(busy !== null)
-  const resting = restingState(compile)
-  return busy && (isSlow || resting.state === "idle")
-    ? { state: busy }
-    : resting
+export function useBuildState(compile: CompileState): {
+  stage: BuildStage | null
+  trouble: BuildTrouble | null
+} {
+  const stage = busyStage(compile)
+  const isSlow = useIsLong(stage !== null)
+  const trouble = troubleOf(compile)
+  const isFirst = !trouble && !compile.live?.result
+  return { stage: isSlow || isFirst ? stage : null, trouble }
 }
 
 function useIsLong(isOn: boolean): boolean {

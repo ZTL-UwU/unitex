@@ -4,9 +4,9 @@ import {
   choose,
   drawing,
   goTo,
+  isBuilt,
   lines,
   menuItem,
-  status,
   waitForEditor,
   zipOf,
 } from "./app.ts"
@@ -70,7 +70,7 @@ test("completes a function and its parameters", async ({ page }) => {
   await expect(line(page, "Write here.")).toHaveText(
     'Write here. #upper("loud")'
   )
-  await expect(status(page, "Up to date")).toBeVisible()
+  await isBuilt(page)
 
   // One step takes the completion back, and the build follows.
   await page.keyboard.press("End")
@@ -124,7 +124,7 @@ test("completes labels, citations and names from other files", async ({
   await expect(suggestions(page)).toContainText("The TeXbook")
   await page.keyboard.press("Enter")
   await expect(line(page, "Write here.")).toHaveText("Write here. See @knuth84")
-  await expect(status(page, "Up to date")).toBeVisible()
+  await isBuilt(page)
 
   await page.keyboard.press("Enter")
   await page.keyboard.type('#import "@preview/greet:1.2.3": gr')
@@ -156,7 +156,7 @@ test.describe("without Tinymist", () => {
     await expect(line(page, "Write here.")).toHaveText(
       "Write here. #upper[x] and @knuth84"
     )
-    await expect(status(page, "Up to date")).toBeVisible()
+    await isBuilt(page)
     // Paths need no server.
     await page.keyboard.type(' #include "')
     await expect(suggestions(page)).toHaveCount(2)

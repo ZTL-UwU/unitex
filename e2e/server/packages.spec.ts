@@ -6,8 +6,8 @@ import { resolve } from "node:path"
 import {
   createProject,
   drawing,
+  isBuilt,
   replaceAll,
-  status,
   waitForEditor,
 } from "../app/app.ts"
 import { packageOf } from "../typst/archives.ts"
@@ -82,7 +82,7 @@ for (const { language, source } of [
     await createProject(page, "Package", language)
     await waitForEditor(page)
     await replaceAll(page, source)
-    await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+    await isBuilt(page, { timeout: 30_000 })
     await expect(page.getByText("No problems")).toBeVisible()
     await expect(drawing(page)).toBeVisible()
     expect(answers.length).toBeGreaterThan(0)

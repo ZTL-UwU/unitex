@@ -450,7 +450,7 @@ This creates a new `<name>` folder. The parent folder must not contain a `packag
 
 ### Layout
 
-`EditorFrame` in `packages/app-ui` is the window of an open project. Files are on the left, the editor and the preview share the rest, and problems lie below the editor, so that the preview keeps its full height.
+`EditorFrame` in `packages/app-ui` is the window of an open project. Files are on the left, the editor and the preview share the rest, and problems lie below the editor, so that the preview keeps its full height. Only while the preview is alone, they lie below that.
 
 | Window | Files | Editor and preview |
 |---|---|---|
@@ -459,10 +459,11 @@ This creates a new `<name>` folder. The parent folder must not contain a `packag
 | Narrower | Slide in over the editor | One at a time |
 
 - **Slots:** every slot has a fixed size and does not scroll. Its content fills it and scrolls by itself. The editor and the viewer stay mounted when panels close and when the window changes size.
-- **Problems:** a closed panel keeps its header, with the number of errors and warnings.
+- **Problems:** a closed panel keeps its header, with the number of errors and warnings. It is in view in every layout, because nothing else shows them.
 - **Messages:** a message fills the preview only if there is no page to show. Otherwise it is a bar above the last good preview.
-- **Preview controls:** page and zoom float over the pages, outside of what scrolls. The viewer leaves space for them under the last page, and "Fit page" and jumps from the source keep clear of them. The PDF is downloaded from the top bar.
+- **Preview controls:** page and zoom float over the pages, outside of what scrolls. The viewer leaves space for them under the last page, and "Fit page" and jumps from the source keep clear of them. The PDF is downloaded from the File menu.
 - **Keyboard:** F6 and Shift+F6 move between the panels, because the editor uses Tab itself. Splitters move with the arrow keys and close a panel with Enter. Delete closes a file tab.
+- **Focus:** after a command from a menu, the focus goes back to the editor or to where it was, so that typing goes on. `useFocusReturn` in `menu-bar.tsx` does this.
 - **Title bar:** in Electron the top bar can be the title bar. It keeps clear of the window's buttons through the `titlebar-area-*` variables of Window Controls Overlay.
 - **Pages around it:** `/` is the list of projects, also for people who are not signed in. `/sign-in`, `/sign-up` and `/invite` are forms. A project on the server is at `/server/projects/<id>`, and one in the browser at `/projects/<id>`, so that a link says which of the two it means. Pages that need the server stay empty until it says who is signed in, so nobody sees a form that is not for them.
 - **Text:** all text is in `packages/app-ui/src/text.ts`, as one object that a translation can replace.
@@ -479,7 +480,7 @@ This creates a new `<name>` folder. The parent folder must not contain a `packag
 | `openFiles` | Tabs, the editor, and one undo history per text, which outlives the tab |
 | `ProjectWindow` (`@unitex/workspace/window`) | Joins those to the screens |
 
-A shell passes a storage, a list of engines and its menu entries to `ProjectWindow`. Each engine is a driver behind `lazyDriver`, so its code loads when a project first needs it. The start screen loads neither editor, engines nor viewer.
+A shell passes a storage, a list of engines and what its menus do to `ProjectWindow`. Each engine is a driver behind `lazyDriver`, so its code loads when a project first needs it. The start screen loads neither editor, engines nor viewer.
 
 ## Desktop shell
 

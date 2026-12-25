@@ -5,14 +5,15 @@ import {
   download,
   editor,
   goTo,
+  isBuilt,
   lines,
   menuItem,
-  status,
   unzip,
   useEngines,
   waitForEditor,
   zipOf,
 } from "./app.ts"
+import { fromMenu } from "../menus.ts"
 import { expect, test } from "./server.ts"
 
 // Everything here runs the real Texyon.
@@ -68,11 +69,7 @@ async function open(page: Page) {
 /** What the project has, which is Yjs's text and not Monaco's. */
 async function stored(page: Page, path = "main.tex"): Promise<string> {
   const { content } = await download(page, () =>
-    menuItem(
-      page,
-      page.getByRole("button", { name: "More" }),
-      "Download project"
-    )
+    fromMenu(page, "File", "Download project")
   )
   return Buffer.from(unzip(content)[path]!).toString()
 }
@@ -116,7 +113,7 @@ test("a heading, a list and a formula, up to the preview", async ({ page }) => {
   await page.keyboard.press("Control+Shift+Z")
   await page.keyboard.type("$")
   expect(await written(page)).toBe(`${start}  \\item one, $\\alpha$${end}`)
-  await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+  await isBuilt(page, { timeout: 30_000 })
   await expect(page.getByText("No problems")).toBeAttached()
 })
 
@@ -144,13 +141,13 @@ test("sources by author, labels and commands of other files", async ({
   expect(await written(page)).toBe(
     " \\cite{x80,x84} \\ref{sec:results} \\salinity{4}"
   )
-  await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+  await isBuilt(page, { timeout: 30_000 })
   await expect(page.getByText("No problems")).toBeAttached()
 })
 
 test("opens nothing in prose, and explains a source", async ({ page }) => {
   await open(page)
-  await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+  await isBuilt(page, { timeout: 30_000 })
   await page.keyboard.type(
     " We measured, as (a) said, 5\\% of \\\\ all % \\ref{se"
   )
@@ -160,7 +157,7 @@ test("opens nothing in prose, and explains a source", async ({ page }) => {
   await goTo(page, "Last words.")
   await page.keyboard.insertText(" \\cite{x80}")
   // What a build changes on the page closes the box.
-  await expect(status(page, "Up to date")).toBeVisible({ timeout: 30_000 })
+  await isBuilt(page, { timeout: 30_000 })
   await lines(page).getByText("x80").hover()
   const box = page.locator(".monaco-hover:visible")
   await expect(box).toContainText("Vertical diffusion")

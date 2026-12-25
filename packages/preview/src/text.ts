@@ -23,7 +23,6 @@ export const english = {
   fitWidth: "Fit width",
   fitPage: "Fit page",
   downloadPdf: "Download PDF",
-  makingPdf: "Preparing the PDF",
 
   // Notices
   incomplete: "Some text may be missing here",

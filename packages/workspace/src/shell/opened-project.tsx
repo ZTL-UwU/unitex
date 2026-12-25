@@ -38,8 +38,7 @@ export function OpenedProject({
       <ProjectWindow
         {...props}
         onAllProjects={goHome}
-        menuItems={menu.items}
-        themeMenu={menu.themeMenu}
+        app={menu.app}
         onSaveProblem={setSaveProblem}
       />
       {menu.dialog}

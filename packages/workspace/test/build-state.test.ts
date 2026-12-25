@@ -23,10 +23,10 @@ const stateOf = (status: SchedulerState["status"]): CompileState => ({
 const root = createRoot(document.createElement("div"))
 
 test("says that a build runs only if it takes a while", async () => {
-  const seen: string[] = []
+  const seen: (string | null)[] = []
   function Status({ compile }: { compile: CompileState }) {
-    const { state } = useBuildState(compile)
-    if (state !== seen.at(-1)) seen.push(state)
+    const { stage } = useBuildState(compile)
+    if (stage !== seen.at(-1)) seen.push(stage)
     return null
   }
   const show = (status: SchedulerState["status"]) =>
@@ -40,11 +40,11 @@ test("says that a build runs only if it takes a while", async () => {
     show("idle")
     await wait(20)
   }
-  expect(seen).toEqual(["done"])
+  expect(seen).toEqual([null])
   show("compiling")
   await wait(700)
   show("idle")
   await wait(50)
-  expect(seen).toEqual(["done", "running", "done"])
+  expect(seen).toEqual([null, "running", null])
   root.unmount()
 })
