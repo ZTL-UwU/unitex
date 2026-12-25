@@ -78,5 +78,5 @@ tooling                   lint rules and tests of the repository itself
 - **Check each library's current documentation.** Don't rely on memory for APIs or versions.
 - **Lockfile conflict:** rebase, take the base branch's `pnpm-lock.yaml`, run `pnpm install`, and commit the result. Never merge it by hand.
 - **No secrets in the repository,** including in tests and examples.
-- **Memory is limited.** Only one agent at a time runs browsers or Docker builds. Stop dev servers when you finish.
+- **Memory is limited.** Only one agent at a time runs `pnpm check`, browser tests or Docker, and one more a build or Electron. Your task names the lock files. Stop dev servers when you finish.
 - **Done** means `pnpm check` passes and the task's "done when" is shown by a test or recorded output.

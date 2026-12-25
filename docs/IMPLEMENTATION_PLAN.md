@@ -208,7 +208,7 @@ Result: an app that works without an account and uses the compilers on your comp
 | D3 | Project folder writer | Opus | high | D1 |
 | D4 | Command-line compiler runner | Opus | high | C6, C10, D1 |
 | D5 | latexmk, Tectonic and Typst presets | Neon | medium | D4 |
-| D6 | SyncTeX reader | Astra | medium | F2, Q1 |
+| D6 | SyncTeX reader | Opus | medium | F2, Q1 |
 | D7 | Desktop screens | Opus | high | D2, D3, D4 |
 | D8 | Several servers and sharing | Opus | high | B5, B6, D7 |
 | D9 | TexLab and Tinymist | Opus | high | L2, D4 |
@@ -285,10 +285,10 @@ Comments, version history and two-way folder sync get their own plan after phase
 ## How the work runs
 
 - **One task, one checkout, one pull request.** Agents work in separate worktrees and edit only the packages their task names.
-- **At most three agents at a time.** This machine has 30 GB of memory with about 10 GB free, so only one of them runs browsers or Docker builds. TeX Live images are large and the disk is 89% full (76 GB left).
+- **As many agents at a time as have independent tasks and fit in memory.** This machine has 30 GB, so only one of them runs `pnpm check`, browser tests or Docker, and one more a build or Electron. TeX Live images are large and the disk is 90% full (67 GB left).
 - **Interfaces change in one place.** An agent that needs a change to F2's interfaces stops and reports it. Opus makes the change separately.
 - **Every brief includes** the task text above, the relevant architecture sections, allowed folders, and an instruction to check current documentation for each library.
-- **Review:** a new Opus agent reviews all Astra and Neon work, and Opus work on C2, B1, B2, D3, D4, W1 and W2. The coordinating thread reviews the rest.
+- **Review:** a new Neon agent with high effort reviews all Astra and Neon work, and Opus work on C2, B1, B2, B5, D1, D3, D4, W1 and W2. The coordinating thread reviews the rest.
 - **Two failed attempts move a task to Opus.**
 - **Merging needs** passing CI, the review, and the task's "done when" shown by a test or recorded output.
 
