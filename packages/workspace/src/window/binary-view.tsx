@@ -168,9 +168,9 @@ function PdfView({ data }: { data: Bytes }) {
     [data]
   )
   return (
-    <div className="relative size-full bg-background">
+    <div className="flex size-full flex-col bg-background">
       {preview && <PreviewControls preview={preview} />}
-      <div ref={mount} className="size-full" />
+      <div ref={mount} className="min-h-0 flex-1" />
     </div>
   )
 }

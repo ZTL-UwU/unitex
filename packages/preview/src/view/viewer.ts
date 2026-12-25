@@ -8,7 +8,7 @@ import type {
 
 import { type Drawing, isSameScale, type Source } from "../sources/source.ts"
 import {
-  above,
+  gap,
   heightOf,
   knownSizes,
   Layout,
@@ -176,8 +176,6 @@ class Viewer implements PreviewController {
     const { scroller, content, empty } = this
     scroller.className =
       "preview-pages relative size-full overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-    // For what the keyboard scrolls to, such as links.
-    scroller.style.scrollPaddingTop = `${above}px`
     scroller.tabIndex = 0
     scroller.setAttribute("role", "group")
     scroller.setAttribute("aria-label", this.text.pages)
@@ -441,13 +439,11 @@ class Viewer implements PreviewController {
     this.watchPixelRatio()
     const isFirst = this.view.width === 0
     const place =
-      !isFirst && this.layout.count > 0
-        ? placeAt(this.layout, this.top + above)
-        : null
+      !isFirst && this.layout.count > 0 ? placeAt(this.layout, this.top) : null
     this.view = { width, height }
     this.relayout()
     if (place) {
-      this.top = heightOf(this.layout, place) - above
+      this.top = heightOf(this.layout, place)
       this.settle()
     }
     this.moved()
@@ -461,7 +457,7 @@ class Viewer implements PreviewController {
   /** The window has moved to another screen, or the browser has zoomed. */
   private readonly rescaled = () => {
     this.watchPixelRatio()
-    this.rezoom({ x: 0, y: above })
+    this.rezoom({ x: 0, y: 0 })
   }
   private watchPixelRatio(): void {
     this.screen?.removeEventListener("change", this.rescaled)
@@ -473,9 +469,8 @@ class Viewer implements PreviewController {
 
   setZoom(zoom: Zoom): void {
     this.setState({ zoom })
-    // A choice from the menu keeps what is right under the controls, and a step
-    // keeps the middle.
-    const y = typeof zoom === "number" ? this.view.height / 2 : above
+    // A choice from the menu keeps the top, and a step keeps the middle.
+    const y = typeof zoom === "number" ? this.view.height / 2 : 0
     this.rezoom({ x: this.view.width / 2, y })
   }
 
@@ -529,7 +524,7 @@ class Viewer implements PreviewController {
   goToPage(page: number): void {
     if (this.layout.count === 0) return
     const target = Math.min(Math.max(page, 0), this.layout.count - 1)
-    this.jump(this.layout.tops[target]! - above)
+    this.jump(this.layout.tops[target]! - gap)
   }
 
   private jump(top: number, left = this.left): void {
@@ -549,20 +544,20 @@ class Viewer implements PreviewController {
     this.pageViews.get(box.page)?.mark(box)
   }
 
-  /** Scrolls only if the place is not well in view, clear of the controls. */
+  /** Scrolls only if the place is not well in view. */
   private scrollTo({ page, x, y, width, height }: PageBox): void {
     const { layout, view } = this
     const { scale } = layout
     const top = layout.tops[page]! + y * scale
     const margin = Math.min(48, view.height / 6)
     const isInView =
-      top >= this.top + above &&
+      top >= this.top + margin &&
       top + height * scale <= this.top + view.height - margin
     const left = layout.left(page) + x * scale
     const isAcross =
       left >= this.left && left + width * scale <= this.left + view.width
     this.jump(
-      isInView ? this.top : top - Math.max(view.height / 3, above),
+      isInView ? this.top : top - view.height / 3,
       isAcross ? this.left : left - view.width / 3
     )
   }
@@ -943,7 +938,7 @@ class Viewer implements PreviewController {
     if (!place || this.isDisposed || place.page >= this.layout.count) return
     const { layout } = this
     const top = layout.tops[place.page]! + Math.max(place.y, 0) * layout.scale
-    this.jump(top - above)
+    this.jump(top - gap)
   }
 }
 

@@ -61,10 +61,8 @@ for (const kind of kinds) {
       const view = (await preview.pages.boundingBox())!
       const { y, height } = await preview.box(60)
       const heading = y + (height * 75) / 842
-      const controls = page.getByRole("group", { name: "Page and zoom" })
-      const pill = (await controls.boundingBox())!
-      expect(heading).toBeGreaterThan(pill.y + pill.height)
-      expect(heading).toBeLessThan(view.y + 80)
+      expect(heading).toBeGreaterThan(view.y)
+      expect(heading).toBeLessThan(view.y + 30)
 
       expect(await page.evaluate(() => samplePreview.clicks)).toEqual([])
       expect(context.pages()).toHaveLength(1)
@@ -88,7 +86,7 @@ for (const kind of ["bitmap", "typst"] as const) {
       const view = (await preview.pages.boundingBox())!
       const seen = y - view.y + height * 0.9
       // Not the page number at the top, which does change.
-      const clip = { x, y: view.y + 68, width, height: seen - 68 }
+      const clip = { x, y: view.y, width, height: seen }
       const before = await page.screenshot({ clip })
 
       for (const step of ["edit", "grow", "insert"] as const) {
@@ -574,14 +572,10 @@ test("the controls show and change page and zoom", async ({ openPreview }) => {
   await page.evaluate(() => samplePreview.preview.goToPage(99))
   const view = (await preview.pages.boundingBox())!
   const sheet = await preview.box(100)
-  // The page starts below the controls.
-  const pill = (await controls.boundingBox())!
-  const top = pill.y + pill.height
-  const free = view.y + view.height - top
   expect(
-    Math.max(sheet.height / free, sheet.width / view.width)
+    Math.max(sheet.height / view.height, sheet.width / view.width)
   ).toBeGreaterThan(0.9)
-  expect(sheet.y).toBeGreaterThan(top)
+  expect(sheet.y).toBeGreaterThan(view.y)
   expect(sheet.y + sheet.height).toBeLessThan(view.y + view.height)
   await expect(fitWidth).toHaveAttribute("aria-pressed", "false")
 
@@ -602,17 +596,16 @@ test("the controls show and change page and zoom", async ({ openPreview }) => {
   // The browser scrolls with the usual keys.
   await page.keyboard.press("Home")
   await expect(number).toHaveValue("1")
-  // Less than the view, because the controls cover some of it.
-  await page.keyboard.press("PageDown")
   await page.keyboard.press("PageDown")
   await expect(number).toHaveValue("2")
 })
 
-for (const [name, width] of [
-  ["a phone", 390],
-  ["the narrowest panel", 1000],
+for (const [name, width, count] of [
+  ["a phone", 390, 6],
+  // "Fit width" is only in the menu.
+  ["the narrowest panel", 1000, 5],
 ] as const) {
-  test(`pages start below the controls, which fit into ${name}`, async ({
+  test(`the bar over the pages fits into ${name}`, async ({
     page,
     openPreview,
   }) => {
@@ -634,15 +627,29 @@ for (const [name, width] of [
     const view = (await preview.pages.boundingBox())!
     if (width !== 390) expect(view.width).toBeLessThan(300)
     const controls = page.getByRole("group", { name: "Page and zoom" })
-    const pill = (await controls.boundingBox())!
-    expect(pill.x).toBeGreaterThan(view.x)
-    expect(pill.x + pill.width).toBeLessThan(view.x + view.width)
-    expect(pill.y - view.y).toBeLessThan(20)
+    const bar = (await controls.boundingBox())!
+    expect(bar.x).toBe(view.x)
+    expect(bar.width).toBe(view.width)
+    // One row, with nothing cut off.
+    const parts = await controls.locator("input, button:visible").all()
+    expect(parts).toHaveLength(count)
+    let end = bar.x
+    for (const part of parts) {
+      const box = (await part.boundingBox())!
+      expect(box.x).toBeGreaterThanOrEqual(end)
+      expect(box.y).toBeGreaterThanOrEqual(bar.y)
+      expect(box.y + box.height).toBeLessThan(bar.y + bar.height)
+      end = box.x + box.width
+    }
+    expect(end).toBeLessThan(bar.x + bar.width)
+    await controls.getByRole("button", { name: /^Zoom:/ }).click()
     await expect(
-      controls.getByRole("button", { name: "Download PDF" })
-    ).toBeInViewport({ ratio: 1 })
+      page.getByRole("menuitemradio", { name: "Fit width" })
+    ).toBeVisible()
+    await page.keyboard.press("Escape")
+
     const below = async (number: number) =>
-      (await preview.box(number)).y - pill.y - pill.height
+      (await preview.box(number)).y - bar.y - bar.height
     expect(await below(1)).toBeGreaterThan(0)
     // The same after going to a page and changing its size.
     await preview.scrollTo(60)
@@ -651,7 +658,7 @@ for (const [name, width] of [
     await preview.settled()
     expect(await below(60)).toBeGreaterThan(0)
 
-    // A place under the controls is not in view yet.
+    // A place right below the bar is not well in view.
     await page.evaluate(() => samplePreview.preview.setZoom("width"))
     await preview.scrollTo(60, 150)
     await page.evaluate(() =>
@@ -664,9 +671,48 @@ for (const [name, width] of [
       })
     )
     const mark = (await preview.pages.locator(".preview-mark").boundingBox())!
-    expect(mark.y).toBeGreaterThan(pill.y + pill.height)
+    expect(mark.y).toBeGreaterThan(bar.y + bar.height + 100)
   })
 }
+
+test("the bar lines up with the file tabs, and stays without pages", async ({
+  page,
+  openPreview,
+  openSample,
+}) => {
+  const controls = page.getByRole("group", { name: "Page and zoom" })
+  const tabs = page.getByRole("tablist", { name: "Open files" })
+  const looks = (element: Element) => {
+    const { borderBottom, backgroundColor } = getComputedStyle(element)
+    const { y, height } = element.getBoundingClientRect()
+    return { y, height, borderBottom, backgroundColor }
+  }
+  const preview = await openPreview("svg")
+  const bar = await controls.evaluate(looks)
+  expect(bar).toEqual(await tabs.evaluate(looks))
+  // The zoom is in the middle.
+  const [first, last] = await Promise.all(
+    ["Zoom out", "Fit width"].map((name) =>
+      controls.getByRole("button", { name }).boundingBox()
+    )
+  )
+  const { x, width } = (await controls.boundingBox())!
+  const middle = (first!.x + last!.x + last!.width) / 2
+  expect(Math.abs(middle - x - width / 2)).toBeLessThan(1)
+  // It takes its own space, so that it can cover no page.
+  const view = (await preview.pages.boundingBox())!
+  expect(view.y).toBe(bar.y + bar.height)
+  expect((await preview.box(1)).y).toBeGreaterThan(view.y)
+
+  for (const state of ["first-preview", "engine-failed", "empty-project"]) {
+    await openSample(state)
+    expect(await controls.evaluate(looks), state).toEqual(bar)
+    await expect(controls.getByRole("textbox")).toHaveCount(0)
+    for (const button of await controls.getByRole("button").all()) {
+      await expect(button).toBeDisabled()
+    }
+  }
+})
 
 test("two fingers zoom around their middle", async ({ openPreview }) => {
   const preview = await openPreview("bitmap")
@@ -707,8 +753,7 @@ test("keeps the place when the panel changes its width", async ({
   const place = async () => {
     const view = (await preview.pages.boundingBox())!
     const { y, width } = await preview.box(60)
-    // What is right below the controls.
-    return (view.y + 68 - y) / width
+    return (view.y - y) / width
   }
   const before = await place()
   for (const width of [1000, 1600, 1280]) {

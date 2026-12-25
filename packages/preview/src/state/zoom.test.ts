@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 
-import { above, gap } from "./layout.ts"
+import { gap } from "./layout.ts"
 import {
   fullSize,
   nextZoom,
@@ -26,7 +26,7 @@ test("a page fits with space around it", () => {
   const width = zoomFactor("width", page, view) * fullSize * page.width
   expect(width).toBeCloseTo(500 - 2 * gap)
   const height = zoomFactor("page", page, view) * fullSize * page.height
-  expect(height).toBeCloseTo(400 - above - gap)
+  expect(height).toBeCloseTo(400 - 2 * gap)
 })
 
 test("no view is too small and no zoom too large", () => {

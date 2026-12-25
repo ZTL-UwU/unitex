@@ -100,12 +100,11 @@ export function PreviewSide(props: Props) {
     <PreviewPanel
       notice={notice()}
       controls={
-        !instead && (
-          <PreviewControls
-            preview={preview}
-            onDownload={props.canDownload ? onDownload : null}
-          />
-        )
+        <PreviewControls
+          preview={preview}
+          hidden={instead !== null}
+          onDownload={props.canDownload ? onDownload : null}
+        />
       }
     >
       {instead ?? <PreviewPages preview={preview} />}

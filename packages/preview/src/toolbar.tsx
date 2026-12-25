@@ -9,7 +9,6 @@ import {
   DropdownMenuTrigger,
 } from "@unitex/ui/components/dropdown-menu"
 import { Input } from "@unitex/ui/components/input"
-import { Separator } from "@unitex/ui/components/separator"
 import { Toggle } from "@unitex/ui/components/toggle"
 import {
   Tooltip,
@@ -31,61 +30,75 @@ import { usePreviewState } from "./viewer.tsx"
 
 const percent = (factor: number) => `${Math.round(factor * 100)}%`
 
-const round = "rounded-full pointer-coarse:size-9"
-const line = "mx-1 my-auto h-4! @max-[22rem]:mx-0"
+/**
+ * On touch screens, a finger can press the whole height of the bar. Without the
+ * usual transition of the opacity, nothing fades in when the pages come.
+ */
+const control =
+  "relative transition-colors pointer-coarse:w-9 pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1"
 
 /**
- * For the `controls` slot of `PreviewPanel`: page, zoom and the PDF in a pill that
- * floats over the pages. The space it needs over the first page is `above` in
- * `state/layout.ts`.
+ * The bar over the pages: page, zoom and the PDF. For the `controls` slot of
+ * `PreviewPanel`. It is always there, so that nothing moves when pages come.
  */
 export function PreviewControls({
   preview,
+  hidden = false,
   onDownload,
 }: {
   preview: PreviewController
+  /** Something else is in the place of the pages. */
+  hidden?: boolean
   /** Null while there is nothing to download. Without it, there is no button. */
   onDownload?: (() => void) | null
 }) {
   const text = usePreviewText()
   const { page, pageCount, zoom, zoomFactor } = usePreviewState(preview)
-  if (pageCount === 0) return null
+  const hasPages = pageCount > 0 && !hidden
   return (
-    // It leaves the same space for a scroll bar as the pages, to be in their
-    // middle. See viewer.css.
-    <div className="preview-controls @container pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center overflow-hidden pt-3 pb-6">
+    <div className="@container shrink-0">
       <div
         role="group"
         aria-label={text.controls}
-        className="pointer-events-auto flex h-10 items-center gap-0.5 rounded-full bg-popover px-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/10 pointer-coarse:h-12"
+        // As high as the file tabs, with the same line.
+        className="flex h-[calc(2.25rem+1px)] items-center gap-0.5 border-b px-1"
       >
-        <PageNumber
-          page={page}
-          count={pageCount}
-          onChange={(page) => preview.goToPage(page)}
-        />
-        <Separator orientation="vertical" className={line} />
+        {/* The two sides share the rest, so that the zoom is in the middle. */}
+        <div className="flex flex-1">
+          {hasPages && (
+            <PageNumber
+              page={page}
+              count={pageCount}
+              onChange={(page) => preview.goToPage(page)}
+            />
+          )}
+        </div>
         <IconButton
           label={text.zoomOut}
-          className={round}
+          className={control}
+          disabled={!hasPages}
           onClick={() => preview.zoomOut()}
         >
           <MinusIcon />
         </IconButton>
         <DropdownMenu>
           <DropdownMenuTrigger
+            disabled={!hasPages}
             render={
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label={`${text.zoom}: ${percent(zoomFactor)}`}
-                className="w-12 rounded-full px-0 font-normal text-muted-foreground tabular-nums pointer-coarse:h-9"
+                aria-label={
+                  hasPages ? `${text.zoom}: ${percent(zoomFactor)}` : text.zoom
+                }
+                className={`w-12 px-0 font-normal text-muted-foreground tabular-nums ${control} pointer-coarse:w-12`}
               />
             }
           >
-            {percent(zoomFactor)}
+            {/* The zoom that fits is not known before the pages. */}
+            {hasPages ? percent(zoomFactor) : "–"}
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="center" sideOffset={10} className="w-36">
+          <DropdownMenuContent align="center" className="w-36">
             <DropdownMenuRadioGroup
               value={String(zoom)}
               onValueChange={(value: string) =>
@@ -113,7 +126,8 @@ export function PreviewControls({
         </DropdownMenu>
         <IconButton
           label={text.zoomIn}
-          className={round}
+          className={control}
+          disabled={!hasPages}
           onClick={() => preview.zoomIn()}
         >
           <PlusIcon />
@@ -125,7 +139,8 @@ export function PreviewControls({
                 size="sm"
                 aria-label={text.fitWidth}
                 // The menu has it too, for when there is no space.
-                className={`w-7 px-0 @max-[22rem]:hidden ${round}`}
+                className={`w-7 px-0 @max-[22rem]:hidden ${control}`}
+                disabled={!hasPages}
                 pressed={zoom === "width"}
                 // Pressing it again changes nothing: there is no other zoom to
                 // go back to.
@@ -137,12 +152,11 @@ export function PreviewControls({
           </TooltipTrigger>
           <TooltipContent side="bottom">{text.fitWidth}</TooltipContent>
         </Tooltip>
-        {onDownload !== undefined && (
-          <>
-            <Separator orientation="vertical" className={line} />
+        <div className="flex flex-1 justify-end">
+          {onDownload !== undefined && (
             <IconButton
               label={text.downloadPdf}
-              className={`aria-disabled:pointer-events-none aria-disabled:opacity-50 ${round}`}
+              className={`aria-disabled:pointer-events-none aria-disabled:opacity-50 ${control}`}
               disabled={!onDownload}
               // It is disabled while it works, and would lose the focus.
               focusableWhenDisabled
@@ -150,8 +164,8 @@ export function PreviewControls({
             >
               <DownloadIcon />
             </IconButton>
-          </>
-        )}
+          )}
+        </div>
       </div>
     </div>
   )
@@ -184,7 +198,7 @@ function PageNumber({
         value={draft ?? String(page + 1)}
         // Wide enough for the highest number.
         style={{ width: `${String(count).length}ch` }}
-        className="box-content h-7 rounded-full border-0 bg-transparent px-2 py-0 text-center text-foreground hover:bg-muted focus:bg-muted dark:bg-transparent pointer-coarse:h-9"
+        className="box-content h-7 border-0 bg-transparent px-2 py-0 text-center text-foreground hover:bg-muted focus:bg-muted dark:bg-transparent pointer-coarse:h-9"
         onFocus={(event) => event.target.select()}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={finish}

@@ -5,8 +5,6 @@ export interface Size {
 
 /** The space around and between the pages, in CSS pixels. */
 export const gap = 16
-/** The space over the first page, so that it starts clear of the controls. */
-export const above = 68
 
 /**
  * Where every page is, in CSS pixels. All sides lie on whole device pixels, so
@@ -32,7 +30,7 @@ export class Layout {
     this.scale = scale
     this.viewWidth = viewWidth
     this.round = (length) => Math.round(length * pixelRatio) / pixelRatio
-    let top = this.round(above)
+    let top = this.round(gap)
     let widest = 0
     for (const { width, height } of pages) {
       const size = {

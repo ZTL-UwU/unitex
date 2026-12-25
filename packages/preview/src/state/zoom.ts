@@ -1,4 +1,4 @@
-import { above, gap, type Size } from "./layout.ts"
+import { gap, type Size } from "./layout.ts"
 
 /** CSS pixels per big point at 100%. */
 export const fullSize = 96 / 72
@@ -24,8 +24,7 @@ export function zoomFactor(zoom: Zoom, page: Size, view: Size): number {
   if (typeof zoom === "number") return clampZoom(zoom)
   const width = Math.max(1, view.width - 2 * gap) / (page.width * fullSize)
   if (zoom === "width") return clampZoom(width)
-  const free = view.height - above - gap
-  const height = Math.max(1, free) / (page.height * fullSize)
+  const height = Math.max(1, view.height - 2 * gap) / (page.height * fullSize)
   return clampZoom(Math.min(width, height))
 }
 
