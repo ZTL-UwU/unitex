@@ -4,14 +4,13 @@ import {
   type BlobStore,
   type ServerVersion,
 } from "@unitex/project-model"
-import { accountSchema } from "@unitex/server-api"
 import { getConnInfo } from "@hono/node-server/conninfo"
 import { sql } from "drizzle-orm"
 import { Hono } from "hono"
 
 import packageJson from "../package.json" with { type: "json" }
 import { createAccountRoutes } from "./account-routes.ts"
-import { AUTH_PATH, OIDC_CALLBACK, type Auth } from "./accounts.ts"
+import { AUTH_PATH, OIDC_CALLBACK, sessionOf, type Auth } from "./accounts.ts"
 import { createApi, type Guard } from "./api.ts"
 import type { Config } from "./config.ts"
 import { logError, type Database } from "./database.ts"
@@ -20,6 +19,7 @@ import { clientAddress, errorResponse, RequestError } from "./http.ts"
 import { createPackageRoutes, type Packages } from "./package-routes.ts"
 import { createProjectRoutes } from "./project-routes.ts"
 import { requireAccess } from "./projects.ts"
+import type { Sync } from "./sync/sync.ts"
 import { createWebApp } from "./web-app.ts"
 
 /** How long a health check waits for Postgres before answering 503. */
@@ -30,6 +30,7 @@ export interface Parts {
   db: Database
   auth: Auth
   blobs: BlobStore
+  sync: Sync
   packages: Packages
   healthTimeoutMs?: number
 }
@@ -68,25 +69,18 @@ function createHealthCheck(db: Database, timeoutMs = HEALTH_TIMEOUT_MS) {
   }
 }
 
-/** Who is asking, and whether they may. The sync server needs the same. */
-export const createGuard = ({ config, db, auth }: Parts): Guard => ({
+/** Who is asking, and whether they may. */
+const createGuard = ({ config, db, auth }: Parts): Guard => ({
   origin: config.origin,
-  async accountOf(headers) {
-    // Only `getSession` makes a session last longer, because only it can send
-    // the browser a new cookie.
-    const found = await auth.api.getSession({
-      headers,
-      query: { disableRefresh: true },
-    })
-    return found && accountSchema.parse(found.user)
-  },
+  accountOf: async (headers) =>
+    (await sessionOf(auth, headers))?.account ?? null,
   requireAccess: (project, account, action) =>
     requireAccess(db, project, account.id, action),
 })
 
 /** Everything that answers HTTP requests. */
 export function createApp(parts: Parts): Hono {
-  const { config, db, auth, blobs, packages } = parts
+  const { config, db, auth, blobs, packages, sync } = parts
   const addresses = new WeakMap<Request, string>()
   const addressOf = (request: Request) => addresses.get(request) ?? ""
   const accounts = createAccountRoutes({ auth, db, config, addressOf })
@@ -151,7 +145,7 @@ export function createApp(parts: Parts): Hono {
     createApi(
       {
         ...accounts.handlers,
-        ...createProjectRoutes(db),
+        ...createProjectRoutes(db, sync),
         ...createFileRoutes(db, blobs),
       },
       createGuard(parts)

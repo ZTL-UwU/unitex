@@ -15,6 +15,13 @@
       "when": 1798156841409,
       "tag": "0001_invitation_without_project",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798159506312,
+      "tag": "0002_documents",
+      "breakpoints": true
     }
   ]
 }

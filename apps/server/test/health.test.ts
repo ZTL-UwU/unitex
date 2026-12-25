@@ -3,19 +3,26 @@ import { describe, expect, test, vi } from "vitest"
 
 import { createAuth } from "../src/accounts.ts"
 import { createApp } from "../src/app.ts"
+import type { Database } from "../src/database.ts"
+import { createSync } from "../src/sync/sync.ts"
 import { openTestDatabase, SETUP_CODE, testConfig } from "./server.ts"
+
+function appOn(db: Database, healthTimeoutMs?: number) {
+  const auth = createAuth(db, testConfig, SETUP_CODE)
+  const parts = { config: testConfig, db, auth, blobs: new MemoryBlobStore() }
+  return createApp({
+    ...parts,
+    packages: async () => null,
+    sync: createSync(parts),
+    healthTimeoutMs,
+  })
+}
 
 describe("GET /api/health", () => {
   test("answers 200 without signing in and reveals no version", async () => {
     const { db, close } = await openTestDatabase()
     try {
-      const app = createApp({
-        config: testConfig,
-        db,
-        auth: createAuth(db, testConfig, SETUP_CODE),
-        blobs: new MemoryBlobStore(),
-        packages: async () => null,
-      })
+      const app = appOn(db)
       const response = await app.request("/api/health")
       expect(response.status).toBe(200)
       expect(response.headers.get("cache-control")).toBe("no-store")
@@ -31,13 +38,7 @@ describe("GET /api/health", () => {
       vi.spyOn(db, "execute").mockRejectedValueOnce(
         new Error("password authentication failed for user unitex")
       )
-      const app = createApp({
-        config: testConfig,
-        db,
-        auth: createAuth(db, testConfig, SETUP_CODE),
-        blobs: new MemoryBlobStore(),
-        packages: async () => null,
-      })
+      const app = appOn(db)
       const response = await app.request("/api/health")
       expect(response.status).toBe(503)
       const text = await response.text()
@@ -56,14 +57,7 @@ describe("GET /api/health", () => {
         release = () => resolve(undefined as never)
       })
       const execute = vi.spyOn(db, "execute").mockReturnValueOnce(hung as never)
-      const app = createApp({
-        config: testConfig,
-        db,
-        auth: createAuth(db, testConfig, SETUP_CODE),
-        blobs: new MemoryBlobStore(),
-        packages: async () => null,
-        healthTimeoutMs: 50,
-      })
+      const app = appOn(db, 50)
 
       const [first, second] = await Promise.all([
         app.request("/api/health"),

@@ -226,6 +226,20 @@ export const routes = {
     params: inProject,
   },
 
+  /**
+   * Gives a new project its first content: a Yjs update with the whole document
+   * of a `createProject` from the project model, up to `MAX_DOCUMENT_BYTES`.
+   * Until then the synced document is empty, and edits to it are ignored. Only
+   * the first call works, and the content of the others is thrown away.
+   */
+  fillProject: {
+    method: "POST",
+    path: "/projects/:project/document",
+    access: { project: "edit" },
+    params: inProject,
+    body: BYTES,
+  },
+
   listMembers: {
     method: "GET",
     path: "/projects/:project/members",

@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 
 import {
+  document,
   invitation,
   project,
   projectFile,
@@ -17,6 +18,7 @@ import {
   type Person,
   type TestServer,
 } from "./server.ts"
+import { firstContent } from "./sync-client.ts"
 
 /** Everyone who could try something in a project, in the order of the table. */
 const actors = [
@@ -81,6 +83,7 @@ const stateOf = (id: ProjectId) =>
       .orderBy(projectMember.userId),
     server.db.select().from(invitation).where(eq(invitation.projectId, id)),
     server.db.select().from(projectFile).where(eq(projectFile.projectId, id)),
+    server.db.select().from(document).where(eq(document.projectId, id)),
   ])
 
 type Call = (client: Client, target: TestProject) => Promise<unknown>
@@ -117,6 +120,8 @@ const table: Record<Exclude<RouteName, "signOut">, [Call, ...string[]]> = {
                                                               ok,   ok,    no,       no,    gone,   gone,    out],
   deleteProject:    [(c, { params }) => c.deleteProject({ params }),
                                                               ok,   no,    no,       no,    gone,   gone,    out],
+  fillProject:      [(c, { params }) => c.fillProject({ params, body: firstContent() }),
+                                                              ok,   ok,    no,       no,    gone,   gone,    out],
   listMembers:      [(c, { params }) => c.listMembers({ params }),
                                                               ok,   ok,    ok,       ok,    gone,   gone,    out],
   changeRole:       [(c, { params }) => c.changeRole({ params: { ...params, user: people.viewer.id }, body: { role: "owner" } }),

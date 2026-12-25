@@ -1,4 +1,5 @@
 import { once } from "node:events"
+import type { Server } from "node:http"
 import type { AddressInfo } from "node:net"
 
 import { serve } from "@hono/node-server"
@@ -17,6 +18,7 @@ import { limitLog } from "./package-routes.ts"
 import { createPackageProxy } from "./packages/index.ts"
 import { resetPassword } from "./reset-password.ts"
 import { checkPackagesFolder, openBlobStore, startCleanUp } from "./storage.ts"
+import { createSync } from "./sync/sync.ts"
 
 /** Long enough for the largest file over a slow connection. */
 const REQUEST_MS = 30 * 60_000
@@ -48,13 +50,14 @@ async function startServer(
 ) {
   const setupCode = createSetupCode()
   const auth = createAuth(db, config, setupCode)
+  const sync = createSync({ config, db, auth, blobs })
   const packages = createPackageProxy({
     cacheFolder: config.packages.folder,
     maxCacheBytes: config.packages.maxBytes,
     sources: config.packages.sources,
     log: limitLog(console.warn),
   })
-  const app = createApp({ config, db, auth, blobs, packages })
+  const app = createApp({ config, db, auth, blobs, packages, sync })
   const isNew = !(await hasAccounts(db))
   if (config.oidc) void checkProvider(config.oidc)
 
@@ -75,12 +78,15 @@ async function startServer(
   }
   const stopCleanUp = startCleanUp(db, blobs)
 
+  sync.attach(server as Server)
+
   const stop = () => {
     // A second signal ends the process at once.
     process.off("SIGTERM", stop).off("SIGINT", stop)
     stopCleanUp()
     // Also closes connections that have no request.
-    server.close(() => void close())
+    const closed = new Promise((resolve) => server.close(resolve))
+    void Promise.all([closed, sync.close()]).then(close)
     setTimeout(() => {
       if ("closeAllConnections" in server) server.closeAllConnections()
     }, SHUTDOWN_MS).unref()

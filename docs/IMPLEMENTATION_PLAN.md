@@ -160,7 +160,7 @@ Result: several people edit one project on a server installed with two container
 **B1. Server, database and accounts.** Hono, Drizzle schema and migrations, Better Auth with email and OIDC, project roles, API version check.
 *Done when:* tests show that each role can do only what it should on every route.
 
-**B2. Sync server.** Hocuspocus with permission checks, Postgres storage, and waiting for a client's edits before taking a snapshot.
+**B2. Sync server.** The protocol of Hocuspocus with permission checks, Postgres storage, and waiting for a client's edits before taking a snapshot.
 *Done when:* killing the server mid-edit loses nothing it had acknowledged, and removing someone's access closes their connection.
 
 **B3. File storage.** Disk and S3-compatible adapters, with hash checks and cleanup of unused files. Files are named by their hash, so no path comes from a user. Size limits and permissions are in B1's routes.

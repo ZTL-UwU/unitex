@@ -11,7 +11,7 @@ import {
   deleteUnusedBlobs,
 } from "./blobs/index.ts"
 import { ConfigError, type Config } from "./config.ts"
-import { logError, type Database } from "./database.ts"
+import { logError, patiently, type Database } from "./database.ts"
 import { projectFile } from "./schema.ts"
 
 const HOUR_MS = 60 * 60_000
@@ -110,7 +110,7 @@ export async function cleanUp(
         )) as { rows: { locked: boolean }[] }
         // If not, someone is uploading it at this moment.
         if (rows[0]!.locked) await work(tx)
-      }),
+      }, patiently),
     async isUsed(hash, tx) {
       const rows = await tx
         .select({ hash: projectFile.hash })

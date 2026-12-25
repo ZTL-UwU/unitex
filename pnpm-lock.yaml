@@ -204,6 +204,9 @@ catalogs:
     '@fontsource-variable/jetbrains-mono':
       specifier: 5.3.1
       version: 5.3.1
+    '@hocuspocus/provider':
+      specifier: 4.11.0
+      version: 4.11.0
     '@hono/node-server':
       specifier: 2.1.13
       version: 2.1.13
@@ -246,6 +249,9 @@ catalogs:
     '@types/spdx-expression-parse':
       specifier: 4.0.0
       version: 4.0.0
+    '@types/ws':
+      specifier: 8.18.2
+      version: 8.18.2
     '@vitejs/plugin-react':
       specifier: 6.4.0
       version: 6.4.0
@@ -288,6 +294,9 @@ catalogs:
     hono:
       specifier: 5.0.5
       version: 5.0.5
+    lib0:
+      specifier: 0.2.121
+      version: 0.2.121
     lucide-react:
       specifier: 1.95.0
       version: 1.95.0
@@ -354,6 +363,9 @@ catalogs:
     vitest:
       specifier: 5.1.2
       version: 5.1.2
+    ws:
+      specifier: 8.23.4
+      version: 8.23.4
     y-protocols:
       specifier: 1.0.7
       version: 1.0.7
@@ -461,6 +473,9 @@ importers:
       '@hono/node-server':
         specifier: 'catalog:'
         version: 2.1.13(hono@5.0.5)
+      '@unitex/monaco-yjs':
+        specifier: workspace:*
+        version: link:../../packages/monaco-yjs
       '@unitex/project-model':
         specifier: workspace:*
         version: link:../../packages/project-model
@@ -479,9 +494,18 @@ importers:
       hono:
         specifier: 'catalog:'
         version: 5.0.5
+      lib0:
+        specifier: 'catalog:'
+        version: 0.2.121
       pg:
         specifier: 'catalog:'
         version: 8.23.1
+      ws:
+        specifier: 'catalog:'
+        version: 8.23.4
+      yjs:
+        specifier: 'catalog:'
+        version: 13.6.33(patch_hash=7c3dc77d1ec74a5bacfed3df7ce694c9c83c473ccb8e7eea7fe00d10ca0798f1)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -489,12 +513,18 @@ importers:
       '@electric-sql/pglite':
         specifier: 'catalog:'
         version: 0.6.4
+      '@hocuspocus/provider':
+        specifier: 'catalog:'
+        version: 4.11.0(y-protocols@1.0.7(yjs@13.6.33(patch_hash=7c3dc77d1ec74a5bacfed3df7ce694c9c83c473ccb8e7eea7fe00d10ca0798f1)))(yjs@13.6.33(patch_hash=7c3dc77d1ec74a5bacfed3df7ce694c9c83c473ccb8e7eea7fe00d10ca0798f1))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
       '@types/pg':
         specifier: 'catalog:'
         version: 8.23.1
+      '@types/ws':
+        specifier: 'catalog:'
+        version: 8.18.2
       '@unitex/compiler-texyon':
         specifier: workspace:*
         version: link:../../packages/compiler-texyon
@@ -507,6 +537,9 @@ importers:
       drizzle-kit:
         specifier: 'catalog:'
         version: 0.31.11
+      y-protocols:
+        specifier: 'catalog:'
+        version: 1.0.7(yjs@13.6.33(patch_hash=7c3dc77d1ec74a5bacfed3df7ce694c9c83c473ccb8e7eea7fe00d10ca0798f1))
 
   apps/web:
     dependencies:
@@ -1721,6 +1754,15 @@ packages:
   '@fontsource-variable/jetbrains-mono@5.3.1':
     resolution: {integrity: sha512-vMT6GZLekHGSS+WxmiIcIiA7rStudDPKVMNezDVonS/8cVB12vyF0bhGAHWWBJuTq4c8VYf36/N+eMLhlPsQBg==}
 
+  '@hocuspocus/common@4.11.0':
+    resolution: {integrity: sha512-4EsNF/YR3LUgkKMM1EmLxnfg6HfOB7FFornYAQ2Yk6VYUiUSs5/+ee17eW2qfvaTN6nEbITDqJTlE8OThdjRiQ==}
+
+  '@hocuspocus/provider@4.11.0':
+    resolution: {integrity: sha512-X0aYuC33vU3hZAfJ8xirrzBjTmZ1bEr4U1oks9NRfQlpyJ33F6PpIaeG2lhMq5DuLVqImT0MHTx6ll/OtcDbHg==}
+    peerDependencies:
+      y-protocols: ^1.0.6
+      yjs: ^13.6.8
+
   '@hono/node-server@2.1.13':
     resolution: {integrity: sha512-/GunSCimhJKMmv3jREzs5qk1DlWxjETtyxlqsQBSEsG7LUUeVpD2VEwrDsCqU4jdedRodnhJpOHW/64iugnQiw==}
     engines: {node: '>=20'}
@@ -1774,6 +1816,9 @@ packages:
 
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
+
+  '@lifeomic/attempt@3.1.0':
+    resolution: {integrity: sha512-QZqem4QuAnAyzfz+Gj5/+SLxqwCAw2qmt7732ZXodr6VDWGeYLG6w1i/vYLa55JQM9wRuBKLmXmiZ2P0LtE5rw==}
 
   '@modelcontextprotocol/core@2.6.0':
     resolution: {integrity: sha512-FQ6rdYfD52Nn+wQCUYi+QpHNvFfiBobEcWyUYsWCo4gbmwHoaDwaTTjRQccRW7d4MtfQgdG1JlNlkGh5OzR5bA==}
@@ -2255,6 +2300,9 @@ packages:
 
   '@types/validate-npm-package-name@4.0.2':
     resolution: {integrity: sha512-lrpDziQipxCEeK5kWxvljWYhUvOiB2A9izZd9B2AFarYAkqZshb4lPbRs7zKEic6eGtH8V/2qJW+dPp9OtF6bw==}
+
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
   '@typescript-eslint/eslint-plugin@8.77.0':
     resolution: {integrity: sha512-qmuBlHsAtV301V38eoukXa5A61kTrAk3RCl0CDdoHryCo3z0Sq0+o8KqtYoLFSX5BtSYprI8BabtDa9CYXjyLA==}
@@ -4812,6 +4860,18 @@ snapshots:
 
   '@fontsource-variable/jetbrains-mono@5.3.1': {}
 
+  '@hocuspocus/common@4.11.0':
+    dependencies:
+      lib0: 0.2.121
+
+  '@hocuspocus/provider@4.11.0(y-protocols@1.0.7(yjs@13.6.33(patch_hash=7c3dc77d1ec74a5bacfed3df7ce694c9c83c473ccb8e7eea7fe00d10ca0798f1)))(yjs@13.6.33(patch_hash=7c3dc77d1ec74a5bacfed3df7ce694c9c83c473ccb8e7eea7fe00d10ca0798f1))':
+    dependencies:
+      '@hocuspocus/common': 4.11.0
+      '@lifeomic/attempt': 3.1.0
+      lib0: 0.2.121
+      y-protocols: 1.0.7(yjs@13.6.33(patch_hash=7c3dc77d1ec74a5bacfed3df7ce694c9c83c473ccb8e7eea7fe00d10ca0798f1))
+      yjs: 13.6.33(patch_hash=7c3dc77d1ec74a5bacfed3df7ce694c9c83c473ccb8e7eea7fe00d10ca0798f1)
+
   '@hono/node-server@2.1.13(hono@5.0.5)':
     dependencies:
       hono: 5.0.5
@@ -4860,6 +4920,8 @@ snapshots:
       keyv: 5.6.0
 
   '@keyv/serialize@1.1.1': {}
+
+  '@lifeomic/attempt@3.1.0': {}
 
   '@modelcontextprotocol/core@2.6.0':
     dependencies:
@@ -5253,6 +5315,10 @@ snapshots:
   '@types/unist@3.0.3': {}
 
   '@types/validate-npm-package-name@4.0.2': {}
+
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 26.6.12
 
   '@typescript-eslint/eslint-plugin@8.77.0(@typescript-eslint/parser@8.77.0(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3))(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3)':
     dependencies:

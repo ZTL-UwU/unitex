@@ -13,22 +13,29 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",
+    "@hocuspocus/provider": "catalog:",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
+    "@types/ws": "catalog:",
     "@unitex/compiler-texyon": "workspace:*",
     "@unitex/compiler-typst": "workspace:*",
     "@unitex/workspace": "workspace:*",
-    "drizzle-kit": "catalog:"
+    "drizzle-kit": "catalog:",
+    "y-protocols": "catalog:"
   },
   "dependencies": {
     "@hono/node-server": "catalog:",
+    "@unitex/monaco-yjs": "workspace:*",
     "@unitex/project-model": "workspace:*",
     "@unitex/server-api": "workspace:*",
     "aws4fetch": "catalog:",
     "better-auth": "catalog:",
     "drizzle-orm": "catalog:",
     "hono": "catalog:",
+    "lib0": "catalog:",
     "pg": "catalog:",
+    "ws": "catalog:",
+    "yjs": "catalog:",
     "zod": "catalog:"
   }
 }

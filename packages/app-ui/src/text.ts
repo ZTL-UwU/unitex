@@ -327,6 +327,7 @@ export const english = {
     "email-taken": "There is already an account with this address. Sign in.",
     "last-owner":
       "A project always needs an owner. Make someone else an owner first.",
+    "already-filled": "Someone else has opened this new project first.",
     "too-large": "This is larger than the server accepts.",
     "too-many-requests": "That was too many tries. Wait a minute.",
     internal: "Something went wrong on the server. Try again later.",

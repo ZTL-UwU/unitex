@@ -7,6 +7,7 @@ import {
 } from "node:crypto"
 
 import {
+  accountSchema,
   API_PREFIX,
   personNameSchema,
   UNSAFE_IN_NAMES,
@@ -306,3 +307,16 @@ export function createAuth(
 }
 
 export type Auth = ReturnType<typeof createAuth>
+
+/** Whose session the request's cookie or token belongs to. */
+export async function sessionOf(auth: Auth, headers: Headers) {
+  // Only `getSession` makes a session last longer, because only it can send
+  // the browser a new cookie.
+  const found = await auth.api.getSession({
+    headers,
+    query: { disableRefresh: true },
+  })
+  return (
+    found && { id: found.session.id, account: accountSchema.parse(found.user) }
+  )
+}

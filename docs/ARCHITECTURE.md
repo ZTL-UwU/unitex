@@ -2,7 +2,7 @@
 
 A realtime collaborative editor for LaTeX and Typst, with a web app and a desktop app that share one codebase.
 
-Status: the web app edits, previews and exports projects that are stored in the browser. The server has accounts, projects, roles and files. People can sign in, make projects on it and share them, but not open them yet, because it does not sync. The desktop app is not built yet. Package versions and licences were checked on 23 December 2026.
+Status: the web app edits, previews and exports projects that are stored in the browser. The server has accounts, projects, roles and files, and lets people edit a project together. People can sign in, make projects on it and share them, but no screen opens them yet. The desktop app is not built yet. Package versions and licences were checked on 23 December 2026.
 
 ## Goals
 
@@ -24,12 +24,12 @@ Not in the first version: two-way sync with a project folder, Git integration, a
 | Components | shadcn/ui, preset `b27GcrRo` | Component source lives in our repo, so we can change it. See Interface. |
 | Desktop | Electron | The code that launches compilers is shared with the server, and there is one browser engine to test. Tauri 2 uses WebKitGTK on Linux, and Tauri 3's Chromium runtime is still in alpha. The cost is a larger install. |
 | Editor | `monaco-editor` 0.58.0 with Shiki 4, exact versions pinned | Works in Vite without workarounds and never loads from a CDN. Chosen over `modern-monaco` and CodeMirror 6. |
-| Collaboration | Yjs 13, Hocuspocus 4 | Mature. Loro's CodeMirror and Monaco bindings are both older than a year. |
+| Collaboration | Yjs 13, the client of Hocuspocus 4, and our own server on `ws` | Mature. Loro's CodeMirror and Monaco bindings are both older than a year. Hocuspocus's own server acknowledges edits before it stores them, see [Editing together](#editing-together). |
 | Monaco binding | Our own | `y-monaco` was last released in July 2024 and has open bugs that affect us. |
 | Typst in the browser | typst.ts 0.8.0-rc4 | Incremental compilation in WASM. Only the release candidate has Typst 0.15.1. Tested in [S5](spikes/S5-typst.md). |
 | LaTeX in the browser | Texyon 0.4.0 | Keeps the document open and redraws only changed pages. Tested in [S2](spikes/S2-texyon.md), which found a [release blocker](#open-risks). |
 | LaTeX on a server | latexmk with pinned TeX Live images | Exact pdfLaTeX, XeLaTeX and LuaLaTeX output. |
-| API | Hono 5, Zod, Better Auth | Better Auth and Hocuspocus 4 do not depend on Hono, so 5 works with both. |
+| API | Hono 5, Zod, Better Auth | Better Auth does not depend on Hono, so 5 works with it. |
 | Data | Postgres through Drizzle and `pg` | Metadata, Yjs state and the job queue. |
 | Files | Local disk, or S3-compatible storage | Disk keeps small installs simple. |
 
@@ -142,6 +142,38 @@ The desktop app can hold local projects next to projects from several servers. E
 A self-hosted server may be older than the desktop app. `GET /api/version` never changes and says which API versions the server speaks. The two use the newest version both know, as in `/api/v1/…`, and show a clear message if there is none.
 
 Every storage adapter implements the same three interfaces: a list of projects, Yjs updates and saved versions, and files by hash. One shared set of tests, `@unitex/project-model/contract`, checks them all.
+
+### Editing together
+
+`apps/server/src/sync` keeps the documents of projects that someone has open, and speaks the protocol of `@hocuspocus/provider`, which the clients use. The address, the close codes and what a client has to know are in `packages/server-api/src/sync.ts`.
+
+Hocuspocus's own server is not used. It acknowledges an edit once it is in memory, and stores it later. It also applies edits to the one document that all connections share, and Yjs cannot take back one that turns out to be damaged halfway.
+
+- **An acknowledged edit is in Postgres.** The server applies an edit in memory and stores it together with everything that arrived meanwhile. Only then does it acknowledge the edit and send it to the others. If storing fails, or takes 10 seconds, it forgets the document and closes its connections. The clients come back with what was not acknowledged. Until an edit is stored, nobody else gets it, and neither does a build.
+- **"Saved" is a count.** The provider counts its edits, and the server answers each one that it stored. This is only right if the provider doesn't queue what it cannot send, see `packages/server-api/src/sync.ts`. `sync-saved.test.ts` checks it on a bad network. Set `UNITEX_SYNC_ROUNDS` to have it try for longer.
+- **Tables:** `document` has one row for each project and kind, with a state and the number of the last update. `document_update` has the updates since that state, one row for each edit. They are merged into the state after 2,000 updates, when they are large or slow, or when nobody has the project open. A document that nobody has open leaves the memory.
+- **One server process for each database.** Two would not send each other edits. Every write names the last update that the process knows. If there is a newer one, it stores nothing, logs that something else wrote, and loads the document again, so nothing is lost.
+- **Opening is as fast as the edits were.** Yjs can need a thousand times longer for the same edits in another order, and merging changes the order. So the server first tries how long the merged state takes to load, and keeps the updates as they are if that is over 2 seconds. It loads them in the order they came, and sends them so to a client that has nothing of the document.
+- **The first content** of a new project comes from a client, because that knows the language and the files: `POST /api/v1/projects/<id>/document`. Only the first one counts. Until then the server ignores edits.
+- **Who may stay:** every 2 seconds, the server asks the database about the session and the role of everyone who is connected. This also finds what `reset-password` did in another process. If the database does not answer for 5 seconds, all connections end. A changed role applies without a new connection.
+- **People who only read** may still send edits, because the editor repairs carriage returns when it opens a file. The server ignores these edits and keeps the connection.
+- **Builds** call `snapshotWith`, which waits until the server has the edits in the client's snapshot. Someone who only reads can have repairs that the server never takes, so their client must not wait for those.
+
+Limits, because a collaborator can send anything:
+
+| What | Limit | Beyond it |
+|---|---|---|
+| Document with its history | 20 MiB, and 500,000 pieces and values | Only deleting works |
+| Applying one edit | 2 seconds | It is refused |
+| Applying all edits | 5 seconds | Only deleting works |
+| Messages of one account | 200 a second, after a reserve of 1,000. Large and slow ones count more. | The server reads more slowly |
+| Connections | 20 for each account, 100 for each project | Refused |
+| Unsent data for a slow reader | 30 MiB | Disconnected |
+| Presence | 16 KiB | Disconnected |
+
+Yjs makes a piece whenever someone starts to type at another place. Pieces decide how much memory a document needs, about 270 bytes each. 1 MB of text, typed with many corrections, has about 130,000 of them. A piece can also hold a list of values, such as numbers and objects, and each of these counts like a piece. Yjs has no limits of its own, and compares each piece with all others at the same place, so 140 KB made for it would keep the server busy for half a minute.
+
+An edit that is damaged, too expensive, writes the schema version or has kinds of content that the project model never uses is refused, and its connection closed. The server then loads the document again, which the others do not notice.
 
 ### Project folder on desktop
 
@@ -546,6 +578,8 @@ Once a day it deletes uploaded files that no project has and that are over a day
 
 The server uses up to 20 connections to Postgres. `DATABASE_URL` must not go through a pooler that shares connections between transactions, such as PgBouncer in transaction mode, because the lock for updating the tables belongs to a connection.
 
+A connection can break without a word, for example when a firewall forgets it. The system notices only after about 15 minutes. So `database.ts` closes the connection if a query or a transaction takes 10 seconds, and Postgres ends a transaction that hears nothing for as long, or it would keep its locks. A transaction that also waits for the storage of files gets 3 minutes with `patiently`. Updating the tables has no limit.
+
 `GET /api/health` checks that Postgres answers `select 1` within 2 seconds and returns `200` or `503` without version or error details. It needs no account and reuses an in-flight check so a hung query cannot pile up connections.
 
 In the container image, the server runs as the non-root `node` user with a read-only root file system, `UNITEX_HOST=0.0.0.0`, `UNITEX_WEB_FOLDER=/app/web` and `UNITEX_DATA_FOLDER=/data`. `compose.yaml` binds the server port to `127.0.0.1` by default (`UNITEX_BIND_ADDRESS`) and mounts Postgres 18 at `/var/lib/postgresql`.
@@ -575,10 +609,12 @@ Project files come from other people, and TeX is a programming language.
 - **Files are served so that they never run.** Every file is sent as a download of unknown type, with a policy that forbids everything.
 - **Knowing a hash is not enough to read a file.** Projects share the storage of files. The server records which project has which file, and only uploading the content adds a record.
 - **A project that someone has no access to** gives the same answer as one that does not exist.
-- **Other sites cannot act for someone.** The server refuses requests that change something unless they come from its own pages. Opening a WebSocket needs the same check, because browsers let any site do that.
+- **Other sites cannot act for someone.** The server refuses requests that change something unless they come from its own pages. This includes opening a WebSocket, because browsers let any site do that.
 - **The token of an invitation** is after the `#` of its link, so it is in no log and no referrer. The app takes it out of the address at once and keeps it only in memory. It sends it in the body of a request.
 - **After signing in** people go to a project or to the list. The address of the sign-in page can only name a project by its ID, not an address, so no link can lead them to another site.
 - **What the sign-in provider answers** comes back in the address, where anyone can write. The app only looks up the code in its own texts.
+- **Nobody can appear as someone else.** The server puts the account's name on each caret, and a connection can move only its own.
+- **A collaborator cannot break a project** by sending damaged edits, or by raising its schema version so that no app opens it. They can still delete its content, like every editor, or use up its limits, so that others have to continue in a copy. [Editing together](#editing-together) has the limits.
 - **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is stored. Further ones get status 429. Eight files of 50 MiB at once brought the server from 170 MiB to about 800 MiB with a disk, and to between 840 and 920 MiB with S3.
 - **Commands are never synced.** Custom toolchains live only on the user's machine.
 - **No shell.** Commands are argument lists. File paths cannot contain `` ` `` or `$`.

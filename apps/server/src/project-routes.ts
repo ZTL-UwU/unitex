@@ -1,5 +1,8 @@
+import { MAX_DOCUMENT_BYTES } from "@unitex/server-api"
+
 import type { Handlers } from "./api.ts"
 import type { Database } from "./database.ts"
+import { createUploadLimit } from "./files.ts"
 import { noProject } from "./http.ts"
 import { createProjectList } from "./project-list.ts"
 import {
@@ -20,9 +23,12 @@ import {
   revokeServerInvitation,
   viewInvitation,
 } from "./projects.ts"
+import type { Sync } from "./sync/sync.ts"
 
-export const createProjectRoutes = (db: Database) =>
-  ({
+export function createProjectRoutes(db: Database, sync: Sync) {
+  const startUpload = createUploadLimit()
+
+  return {
     listProjects: ({ account }) => listProjects(db, account.id),
     createProject: ({ account, body }) =>
       createProject(db, account.id, body.name),
@@ -35,6 +41,16 @@ export const createProjectRoutes = (db: Database) =>
       renameProject(db, project, body.name),
     deleteProject: ({ params: { project }, account }) =>
       deleteProject(db, project, account.id),
+    async fillProject({ params: { project }, account, readBytes }) {
+      const endUpload = startUpload(account.id)
+      try {
+        await sync.fill(project, account.id, () =>
+          readBytes(MAX_DOCUMENT_BYTES)
+        )
+      } finally {
+        endUpload()
+      }
+    },
 
     listMembers: ({ params: { project }, account, role }) =>
       listMembers(db, project, { id: account.id, role }),
@@ -58,4 +74,5 @@ export const createProjectRoutes = (db: Database) =>
     viewInvitation: ({ body }) => viewInvitation(db, body.token),
     acceptInvitation: ({ account, body }) =>
       acceptInvitation(db, account.id, body.token),
-  }) satisfies Partial<Handlers>
+  } satisfies Partial<Handlers>
+}

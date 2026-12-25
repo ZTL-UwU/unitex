@@ -3,8 +3,12 @@ import { resolve } from "node:path"
 import { DrizzleQueryError, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/node-postgres"
 import { migrate } from "drizzle-orm/node-postgres/migrator"
-import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core"
-import { Pool } from "pg"
+import type {
+  PgDatabase,
+  PgQueryResultHKT,
+  PgTransactionConfig,
+} from "drizzle-orm/pg-core"
+import { Pool, type PoolClient } from "pg"
 
 import * as schema from "./schema.ts"
 
@@ -27,9 +31,38 @@ export const lockForTransaction = (tx: Database, lock: keyof typeof LOCKS) =>
  */
 const MAX_CONNECTIONS = 20
 
-/** Connects and brings the tables up to date. */
-export async function openDatabase(url: string) {
-  const pool = new Pool({ connectionString: url, max: MAX_CONNECTIONS })
+/** How long to wait for a connection, a new one or one that others use. */
+const CONNECT_MS = 5000
+/** How long a query, or a whole transaction, may take. None of ours does. */
+const MAX_MS = 10_000
+
+/**
+ * For `db.transaction`, if it also waits for the storage of files, or for up to
+ * a minute for others who do.
+ */
+export const patiently: PgTransactionConfig & { maxMs: number } = {
+  maxMs: 3 * 60_000,
+  // The default. With PGlite, Drizzle needs a setting that it knows.
+  isolationLevel: "read committed",
+}
+
+/**
+ * Connects and brings the tables up to date.
+ *
+ * A connection can break without a word, as when a firewall forgets it. The
+ * system notices only after a quarter of an hour that nobody answers, so each
+ * use of a connection has a time limit. After that it leaves the pool. Postgres
+ * has the same limit, or a transaction that broke off would keep its locks.
+ */
+export async function openDatabase(url: string, maxMs = MAX_MS) {
+  const pool = new Pool({
+    connectionString: url,
+    max: MAX_CONNECTIONS,
+    connectionTimeoutMillis: CONNECT_MS,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
+    idle_in_transaction_session_timeout: maxMs,
+  })
   // Losing a connection must not end the process, also not during a
   // transaction, when the pool doesn't listen.
   pool.on("connect", (client) =>
@@ -57,17 +90,40 @@ export async function openDatabase(url: string) {
     await pool.end()
     throw error
   }
-  const db: Database = drizzle(pool, { schema })
-  // Drizzle keeps the connection for ever if it is lost before `begin`. After
-  // MAX_CONNECTIONS of these, nothing would work any more.
-  db.transaction = async (work, config) => {
+
+  async function withClient<T>(
+    maxMs: number,
+    work: (client: PoolClient) => Promise<T>
+  ): Promise<T> {
     const client = await pool.connect()
+    // Ends the query that waits for an answer too.
+    const timer = setTimeout(() => void client.end(), maxMs)
     try {
-      return await drizzle(client, { schema }).transaction(work, config)
+      return await work(client)
     } finally {
+      clearTimeout(timer)
       client.release()
     }
   }
+  // As Drizzle calls it for everything that is not in a transaction.
+  const query = (text: string, values: unknown[]) =>
+    withClient(maxMs, (client) => client.query(text, values))
+  Object.assign(pool, { query })
+  const db: Database = drizzle(pool, { schema })
+  // Drizzle keeps the connection for ever if it is lost before `begin`. After
+  // MAX_CONNECTIONS of these, nothing would work any more.
+  db.transaction = (work, config?: Partial<typeof patiently>) =>
+    withClient(config?.maxMs ?? maxMs, (client) =>
+      drizzle(client, { schema }).transaction(async (tx) => {
+        if (config?.maxMs) {
+          const limit = sql.raw(String(config.maxMs))
+          await tx.execute(
+            sql`set local idle_in_transaction_session_timeout = ${limit}`
+          )
+        }
+        return work(tx)
+      }, config)
+    )
   return { db, close: () => pool.end() }
 }
 

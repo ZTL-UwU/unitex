@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto"
+import { once } from "node:events"
+import type { Server } from "node:http"
+import type { AddressInfo } from "node:net"
 
 import { PGlite } from "@electric-sql/pglite"
+import { serve } from "@hono/node-server"
 import type { BlobStore, ProjectId } from "@unitex/project-model"
 import { MemoryBlobStore } from "@unitex/project-model/memory"
 import { createClient, type Client, type Role } from "@unitex/server-api"
@@ -18,6 +22,7 @@ import {
 } from "../src/database.ts"
 import type { Packages } from "../src/package-routes.ts"
 import { projectMember } from "../src/schema.ts"
+import { createSync } from "../src/sync/sync.ts"
 
 /** Set this to run the same tests in databases of their own on a real server. */
 const postgresUrl = process.env["UNITEX_TEST_DATABASE_URL"]
@@ -85,8 +90,8 @@ export class Browser {
   readonly cookies = new Map<string, string>()
   readonly address = `10.${[0, 0, 0].map(() => Math.floor(Math.random() * 256)).join(".")}`
   readonly client: Client
-  private readonly app: { request: ReturnType<typeof createApp>["request"] }
-  private readonly origin: string
+  private readonly app: Pick<ReturnType<typeof createApp>, "request">
+  readonly origin: string
 
   constructor(app: Browser["app"], origin = testConfig.origin) {
     this.app = app
@@ -125,13 +130,16 @@ export interface Person extends Browser {
 
 export async function startServer(
   options: Partial<Config> = {},
-  packages: Packages = async () => null
+  packages: Packages = async () => null,
+  database = openTestDatabase()
 ) {
-  const { db, close } = await openTestDatabase()
+  const { db, close } = await database
   const config = { ...testConfig, ...options }
   const auth = createAuth(db, config, SETUP_CODE)
   const blobs: BlobStore = new MemoryBlobStore()
-  const app = createApp({ config, db, auth, blobs, packages })
+  const sync = createSync({ config, db, auth, blobs })
+  const app = createApp({ config, db, auth, blobs, packages, sync })
+  let http: Server | undefined
   // The first account, so that everyone later is an ordinary one.
   let admin: Person | undefined
 
@@ -158,11 +166,30 @@ export async function startServer(
     app,
     auth,
     blobs,
-    close,
     config,
     db,
     packages,
     signUp,
+    sync,
+
+    /** Opens a port, which only WebSockets need. Returns its address. */
+    async listen(): Promise<string> {
+      http = serve({
+        fetch: app.fetch,
+        hostname: "127.0.0.1",
+        port: 0,
+      }) as Server
+      sync.attach(http)
+      await once(http, "listening")
+      return `ws://127.0.0.1:${(http.address() as AddressInfo).port}`
+    },
+
+    async close() {
+      await sync.close()
+      http?.close()
+      await close()
+    },
+
     browser: () => new Browser(app, config.origin),
 
     /** Someone with an account and no projects. */

@@ -2,12 +2,18 @@ import {
   hashContent,
   type BlobStore,
   type ContentHash,
+  type ProjectId,
 } from "@unitex/project-model"
 import { MAX_FILE_BYTES } from "@unitex/server-api"
 import { and, eq, inArray } from "drizzle-orm"
 
 import type { Handlers } from "./api.ts"
-import { isMissingReference, logError, type Database } from "./database.ts"
+import {
+  isMissingReference,
+  logError,
+  patiently,
+  type Database,
+} from "./database.ts"
 import { noProject, RequestError } from "./http.ts"
 import { requireAccess } from "./projects.ts"
 import { projectFile } from "./schema.ts"
@@ -23,7 +29,7 @@ const RETRY_AFTER = 5
 const STORE_ATTEMPTS = 3
 
 /** Counts uploads. Returns what ends one, or throws if there are too many. */
-function createUploadLimit() {
+export function createUploadLimit() {
   let total = 0
   const perAccount = new Map<string, number>()
   return (account: string) => {
@@ -45,6 +51,28 @@ function createUploadLimit() {
     }
   }
 }
+
+const hasFile = async (db: Database, project: ProjectId, hash: ContentHash) =>
+  (await db.$count(
+    projectFile,
+    and(eq(projectFile.projectId, project), eq(projectFile.hash, hash))
+  )) > 0
+
+/**
+ * The store as code that works for one project may see it. Collaborators can
+ * write any hash into a document, also that of another project's file.
+ */
+export const projectBlobs = (
+  db: Database,
+  blobs: BlobStore,
+  project: ProjectId
+): BlobStore =>
+  Object.create(blobs, {
+    get: {
+      value: async (hash: ContentHash) =>
+        (await hasFile(db, project, hash)) ? blobs.get(hash) : null,
+    },
+  }) as BlobStore
 
 /** A full disk, say, or an S3 that is down. The server goes on without. */
 function storageFailed(error: unknown): never {
@@ -75,7 +103,7 @@ async function storeFile(
       if (!(await blobs.has(hash).catch(storageFailed))) return false
       await addRow(tx)
       return true
-    })
+    }, patiently)
     if (isAdded) return
   }
   storageFailed(new Error("A file was deleted each time it was stored"))
@@ -133,13 +161,7 @@ export function createFileRoutes(db: Database, blobs: BlobStore) {
     async downloadFile({ params: { project, hash } }) {
       const missing = () =>
         new RequestError("not-found", "The project has no such file")
-      const [row] = await db
-        .select({ hash: projectFile.hash })
-        .from(projectFile)
-        .where(
-          and(eq(projectFile.projectId, project), eq(projectFile.hash, hash))
-        )
-      if (!row) throw missing()
+      if (!(await hasFile(db, project, hash))) throw missing()
       const bytes = await blobs.get(hash).catch(storageFailed)
       if (!bytes) {
         console.error(`File ${hash} is missing from storage`)

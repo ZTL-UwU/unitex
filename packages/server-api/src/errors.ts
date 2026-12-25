@@ -22,6 +22,8 @@ export const errorStatus = {
   "email-taken": 409,
   /** A project needs an owner, and this would leave it without one. */
   "last-owner": 409,
+  /** The project has content, so nobody can give it its first any more. */
+  "already-filled": 409,
   "too-large": 413,
   "too-many-requests": 429,
   internal: 500,

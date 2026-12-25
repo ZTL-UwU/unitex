@@ -4,6 +4,8 @@ import {
   bigint,
   boolean,
   check,
+  customType,
+  foreignKey,
   index,
   pgEnum,
   pgTable,
@@ -22,6 +24,8 @@ import {
 
 const time = (name: string) =>
   timestamp(name, { withTimezone: true, precision: 3 })
+
+const bytes = customType<{ data: Uint8Array }>({ dataType: () => "bytea" })
 
 // Better Auth reads and writes these four, by the names of their properties.
 
@@ -172,5 +176,44 @@ export const projectFile = pgTable(
     primaryKey({ columns: [table.projectId, table.hash] }),
     // For finding files that no project has any more.
     index().on(table.hash),
+  ]
+)
+
+/** What a project keeps in Yjs. Comments will be a second document. */
+export const documentKind = pgEnum("document_kind", ["source"])
+
+/**
+ * The Yjs documents of projects. One is `state` and then the updates after it.
+ * Only `sync/documents.ts` reads and writes these two tables.
+ */
+export const document = pgTable(
+  "document",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    kind: documentKind().notNull(),
+    /** The number of the last update. */
+    seq: bigint({ mode: "number" }).notNull(),
+    /** All updates up to some number, merged. Null until that first happens. */
+    state: bytes(),
+  },
+  (table) => [primaryKey({ columns: [table.projectId, table.kind] })]
+)
+
+export const documentUpdate = pgTable(
+  "document_update",
+  {
+    projectId: uuid("project_id").notNull(),
+    kind: documentKind().notNull(),
+    seq: bigint({ mode: "number" }).notNull(),
+    update: bytes().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.kind, table.seq] }),
+    foreignKey({
+      columns: [table.projectId, table.kind],
+      foreignColumns: [document.projectId, document.kind],
+    }).onDelete("cascade"),
   ]
 )
