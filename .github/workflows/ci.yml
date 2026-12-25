@@ -21,6 +21,15 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-retries 15
+          --tmpfs /var/lib/postgresql
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,13 +42,17 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
-      # Typed lint holds the types of every package at once, about 3 GB. Node
-      # only allows itself 2 GB on this runner, which has 8 GB.
+      # Typed lint needs up to 3.7 GB, see tooling/lint.ts. Node only allows
+      # itself 2 GB on this runner, which has 8 GB.
       - run: pnpm lint
         env:
           NODE_OPTIONS: --max-old-space-size=4096
       - run: pnpm typecheck
       - run: pnpm test
+      # Once more on a real server, which can run two transactions at a time.
+      - run: pnpm vitest run --project @unitex/server
+        env:
+          UNITEX_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/postgres
       - run: pnpm build
       - run: pnpm run licences
       - run: pnpm licences:off

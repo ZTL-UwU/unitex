@@ -14,7 +14,7 @@
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm run licences && pnpm licences:off && pnpm test:e2e",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "eslint . --max-warnings 0",
+    "lint": "node tooling/lint.ts",
     "typecheck": "tsc && turbo run typecheck",
     "test": "playwright install --only-shell chromium && vitest run",
     "test:e2e": "playwright install --only-shell chromium && playwright test",

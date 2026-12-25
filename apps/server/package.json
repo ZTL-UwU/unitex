@@ -6,10 +6,28 @@
   "description": "API, collaboration and static files in one process",
   "type": "module",
   "scripts": {
+    "dev": "node --watch --env-file-if-exists=.env src/main.ts",
     "build": "vite build --ssr src/main.ts",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "migration": "drizzle-kit generate"
   },
   "devDependencies": {
-    "@types/node": "catalog:"
+    "@electric-sql/pglite": "catalog:",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "@unitex/compiler-texyon": "workspace:*",
+    "@unitex/compiler-typst": "workspace:*",
+    "@unitex/workspace": "workspace:*",
+    "drizzle-kit": "catalog:"
+  },
+  "dependencies": {
+    "@hono/node-server": "catalog:",
+    "@unitex/project-model": "workspace:*",
+    "@unitex/server-api": "workspace:*",
+    "better-auth": "catalog:",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "pg": "catalog:",
+    "zod": "catalog:"
   }
 }

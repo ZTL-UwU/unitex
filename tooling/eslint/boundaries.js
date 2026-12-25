@@ -60,6 +60,9 @@ function checkImport(file, specifier, isDynamic) {
   if (owner?.startsWith("packages/") && target.startsWith("apps/")) {
     return "Packages may not import apps."
   }
+  if (owner?.startsWith("apps/") && target.startsWith("apps/")) {
+    return "Apps may not import each other. packages/server-api is for what they share with the server."
+  }
   if (target === "packages/workspace" && owner?.startsWith("packages/")) {
     return "Only apps may import packages/workspace."
   }

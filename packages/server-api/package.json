@@ -1,0 +1,19 @@
+{
+  "name": "@unitex/server-api",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Routes, roles and client of the server's API",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "vite build --ssr src/index.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@unitex/project-model": "workspace:*",
+    "zod": "catalog:"
+  }
+}

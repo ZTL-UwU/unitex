@@ -61,6 +61,21 @@ test.each(["AGPL-3.0-only", "LGPL-2.1-only", "Unrecognised", undefined])(
     )
   }
 )
+test("follows required peers, and not optional ones", () => {
+  dependency("GPL-3.0-only", "peer")
+  const wrapper = {
+    name: "wrapper",
+    version: "1",
+    license: "MIT",
+    peerDependencies: { peer: "1" },
+  }
+  const file = "node_modules/wrapper/package.json"
+  put(file, JSON.stringify(wrapper))
+  expect(() => packages(root).check()).toThrow(/peer@1.0.0/)
+  const peerDependenciesMeta = { peer: { optional: true } }
+  put(file, JSON.stringify({ ...wrapper, peerDependenciesMeta }))
+  packages(root).check()
+})
 test("MIT metadata cannot hide an AGPL file", () => {
   dependency("MIT")
   put(

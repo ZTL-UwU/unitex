@@ -1,0 +1,165 @@
+import { roleSchema } from "@unitex/server-api"
+import {
+  bigint,
+  boolean,
+  index,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core"
+
+/**
+ * The tables. After a change, `pnpm --filter @unitex/server migration` writes
+ * the migration, and a test fails if you forget. Never edit one that has been
+ * released.
+ */
+
+const time = (name: string) =>
+  timestamp(name, { withTimezone: true, precision: 3 })
+
+// Better Auth reads and writes these four, by the names of their properties.
+
+export const user = pgTable("user", {
+  id: uuid().primaryKey(),
+  name: text().notNull(),
+  /** In lower case. Nobody checks that it belongs to the person. */
+  email: text().notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text(),
+  isAdmin: boolean("is_admin").notNull().default(false),
+  createdAt: time("created_at").notNull().defaultNow(),
+  updatedAt: time("updated_at").notNull().defaultNow(),
+})
+
+export const session = pgTable(
+  "session",
+  {
+    id: uuid().primaryKey(),
+    token: text().notNull().unique(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    expiresAt: time("expires_at").notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    createdAt: time("created_at").notNull().defaultNow(),
+    updatedAt: time("updated_at").notNull().defaultNow(),
+  },
+  (table) => [index().on(table.userId)]
+)
+
+/** A way to sign in: a password, or an identity at the OIDC provider. */
+export const account = pgTable(
+  "account",
+  {
+    id: uuid().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    providerId: text("provider_id").notNull(),
+    accountId: text("account_id").notNull(),
+    /** Hashed with scrypt. */
+    password: text(),
+    // The provider's tokens. `accounts.ts` never stores them.
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: time("access_token_expires_at"),
+    refreshTokenExpiresAt: time("refresh_token_expires_at"),
+    scope: text(),
+    createdAt: time("created_at").notNull().defaultNow(),
+    updatedAt: time("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index().on(table.userId),
+    unique().on(table.providerId, table.accountId),
+  ]
+)
+
+/** Better Auth insists on this table. Nothing here uses it yet. */
+export const verification = pgTable(
+  "verification",
+  {
+    id: uuid().primaryKey(),
+    identifier: text().notNull(),
+    value: text().notNull(),
+    expiresAt: time("expires_at").notNull(),
+    createdAt: time("created_at").notNull().defaultNow(),
+    updatedAt: time("updated_at").notNull().defaultNow(),
+  },
+  (table) => [index().on(table.identifier)]
+)
+
+export const project = pgTable("project", {
+  id: uuid().primaryKey(),
+  name: text().notNull(),
+  createdAt: time("created_at").notNull(),
+  updatedAt: time("updated_at").notNull(),
+})
+
+export const role = pgEnum("role", roleSchema.enum)
+
+export const projectMember = pgTable(
+  "project_member",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    // No cascade: deleting an account must first deal with projects that would
+    // lose their last owner.
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id),
+    role: role().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.userId] }),
+    index().on(table.userId),
+  ]
+)
+
+/** An invitation that nobody used yet. Using or revoking one deletes it. */
+export const invitation = pgTable(
+  "invitation",
+  {
+    id: uuid().primaryKey(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    role: role().notNull(),
+    /** SHA-256. The token itself is nowhere but in the link. */
+    tokenHash: text("token_hash").notNull().unique(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: time("created_at").notNull(),
+    expiresAt: time("expires_at").notNull(),
+  },
+  (table) => [index().on(table.projectId)]
+)
+
+/**
+ * Which project has which file. All projects share one `BlobStore`, so this is
+ * what allows someone to read a file: knowing its hash is not enough. Only an
+ * upload of the content adds a row.
+ */
+export const projectFile = pgTable(
+  "project_file",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    hash: text().notNull(),
+    size: bigint({ mode: "number" }).notNull(),
+    addedAt: time("added_at").notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.hash] }),
+    // For finding files that no project has any more.
+    index().on(table.hash),
+  ]
+)

@@ -27,7 +27,7 @@ const users = (name: string, pick: (m: Manifest) => object | undefined) =>
   files.filter((file) => name in (pick(load(file)) ?? {})).map(dirname)
 
 test("finds the workspace packages", () => {
-  expect(files.length).toBeGreaterThanOrEqual(14)
+  expect(files.length).toBeGreaterThanOrEqual(15)
 })
 
 describe.each(["package.json", ...files])("%s", (file) => {
@@ -70,7 +70,14 @@ test("only the approved packages depend on Monaco and Texyon", () => {
     without("monaco-editor", "packages/editor", "packages/monaco-yjs")
   ).toEqual([])
   expect(without("@texyon/wasm", "packages/compiler-texyon")).toEqual([])
-  expect(without("@unitex/compiler-texyon", "apps/web")).toEqual([])
+  expect(without("@unitex/compiler-texyon", "apps/web", "apps/server")).toEqual(
+    []
+  )
+  // For the policy of its scripts, which is ours. The build contains that, so
+  // installing the server does not bring the engine along.
+  expect(runtime(load("apps/server/package.json"))).not.toHaveProperty(
+    "@unitex/compiler-texyon"
+  )
 
   const binding = runtime(load("packages/monaco-yjs/package.json"))
   expect(binding).not.toHaveProperty("monaco-editor")

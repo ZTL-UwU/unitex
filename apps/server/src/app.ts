@@ -1,0 +1,130 @@
+import {
+  API_RANGE,
+  VERSION_ROUTE,
+  type BlobStore,
+  type ServerVersion,
+} from "@unitex/project-model"
+import { accountSchema } from "@unitex/server-api"
+import { getConnInfo } from "@hono/node-server/conninfo"
+import { Hono } from "hono"
+
+import packageJson from "../package.json" with { type: "json" }
+import { createAccountRoutes } from "./account-routes.ts"
+import { AUTH_PATH, OIDC_CALLBACK, type Auth } from "./accounts.ts"
+import { createApi, type Guard } from "./api.ts"
+import type { Config } from "./config.ts"
+import { logError, type Database } from "./database.ts"
+import { createFileRoutes } from "./files.ts"
+import { clientAddress, errorResponse, RequestError } from "./http.ts"
+import { createProjectRoutes } from "./project-routes.ts"
+import { requireAccess } from "./projects.ts"
+import { createWebApp } from "./web-app.ts"
+
+export interface Parts {
+  config: Config
+  db: Database
+  auth: Auth
+  blobs: BlobStore
+}
+
+/** Who is asking, and whether they may. The sync server needs the same. */
+export const createGuard = ({ config, db, auth }: Parts): Guard => ({
+  origin: config.origin,
+  async accountOf(headers) {
+    // Only `getSession` makes a session last longer, because only it can send
+    // the browser a new cookie.
+    const found = await auth.api.getSession({
+      headers,
+      query: { disableRefresh: true },
+    })
+    return found && accountSchema.parse(found.user)
+  },
+  requireAccess: (project, account, action) =>
+    requireAccess(db, project, account.id, action),
+})
+
+/** Everything that answers HTTP requests. */
+export function createApp(parts: Parts): Hono {
+  const { config, db, auth, blobs } = parts
+  const addresses = new WeakMap<Request, string>()
+  const accounts = createAccountRoutes({
+    auth,
+    db,
+    config,
+    addressOf: (request) => addresses.get(request) ?? "",
+  })
+
+  const app = new Hono()
+
+  let hasWarned = config.trustedProxies > 0
+  app.use(async (context, next) => {
+    const forwardedFor = context.req.header("x-forwarded-for") ?? null
+    if (forwardedFor !== null && !hasWarned) {
+      hasWarned = true
+      console.warn(
+        "A request came with X-Forwarded-For, but UNITEX_TRUSTED_PROXIES is 0. If this server is behind a proxy, set it, or all people share one rate limit."
+      )
+    }
+    addresses.set(
+      context.req.raw,
+      clientAddress(
+        // Tests call the app without a connection.
+        (context.env as { incoming?: unknown } | undefined)?.incoming
+          ? getConnInfo(context).remote.address
+          : undefined,
+        forwardedFor,
+        config.trustedProxies
+      )
+    )
+    await next()
+    const { headers } = context.res
+    headers.set("x-content-type-options", "nosniff")
+    headers.set("referrer-policy", "same-origin")
+    headers.set("cross-origin-resource-policy", "same-origin")
+  })
+  app.use("/api/*", async (context, next) => {
+    await next()
+    const { headers } = context.res
+    headers.set("cache-control", "no-store")
+    // If a browser shows an answer as a page after all, it can do nothing.
+    headers.set(
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'; sandbox"
+    )
+  })
+
+  const version: ServerVersion = {
+    product: "unitex",
+    release: packageJson.version,
+    api: API_RANGE,
+  }
+  app.get(VERSION_ROUTE, (context) => context.json(version))
+  if (config.oidc) {
+    app.get(AUTH_PATH + OIDC_CALLBACK, ({ req }) =>
+      accounts.oidcCallback(req.raw)
+    )
+  }
+  app.route(
+    "/",
+    createApi(
+      {
+        ...accounts.handlers,
+        ...createProjectRoutes(db),
+        ...createFileRoutes(db, blobs),
+      },
+      createGuard(parts)
+    )
+  )
+  app.all("/api/*", () => errorResponse("not-found", "There is no such route"))
+
+  app.route("/", createWebApp(config.webFolder, config.origin))
+
+  app.onError((error) => {
+    if (error instanceof RequestError) {
+      return errorResponse(error.code, error.message, error.retryAfter)
+    }
+    logError("A request failed", error)
+    return errorResponse("internal", "Something went wrong on the server")
+  })
+  return app
+}

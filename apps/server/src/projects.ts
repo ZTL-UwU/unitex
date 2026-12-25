@@ -1,0 +1,375 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto"
+
+import type { ProjectId } from "@unitex/project-model"
+import {
+  can,
+  type Action,
+  type Invitation,
+  type Member,
+  type Project,
+  type Role,
+} from "@unitex/server-api"
+import { and, eq, gt, lte } from "drizzle-orm"
+
+import type { Database } from "./database.ts"
+import { noProject, RequestError } from "./http.ts"
+import { createProjectList, toProjectRecord } from "./project-list.ts"
+import { invitation, project, projectMember, user } from "./schema.ts"
+
+const isMembership = (projectId: ProjectId, userId: string) =>
+  and(eq(projectMember.projectId, projectId), eq(projectMember.userId, userId))
+
+/** What someone is in a project, or null if they are not a member. */
+export async function roleIn(
+  db: Database,
+  projectId: ProjectId,
+  userId: string
+): Promise<Role | null> {
+  const [row] = await db
+    .select({ role: projectMember.role })
+    .from(projectMember)
+    .where(isMembership(projectId, userId))
+  return row?.role ?? null
+}
+
+/**
+ * Passes only if the account may do this in the project, and returns its role.
+ * The answer is the same for a project that does not exist and for one that
+ * the account has no access to.
+ */
+export async function requireAccess(
+  db: Database,
+  projectId: ProjectId,
+  userId: string,
+  action: Action
+): Promise<Role> {
+  const role = await roleIn(db, projectId, userId)
+  if (!role) throw noProject()
+  if (!can(role, action)) {
+    throw new RequestError("forbidden", `Your role is ${role}`)
+  }
+  return role
+}
+
+/**
+ * Makes others who change the project's members or invitations wait, until the
+ * transaction ends. Editing goes on.
+ */
+const lockMembers = (tx: Database, projectId: ProjectId) =>
+  tx
+    .select({ id: project.id })
+    .from(project)
+    .where(eq(project.id, projectId))
+    .for("no key update")
+
+/**
+ * Changes who can do what in a project. It asks for the permission again after
+ * locking, because someone may have just removed whoever is asking.
+ */
+function changeAccess<T>(
+  db: Database,
+  projectId: ProjectId,
+  actorId: string,
+  action: Action,
+  change: (tx: Database) => Promise<T>
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await lockMembers(tx, projectId)
+    await requireAccess(tx, projectId, actorId, action)
+    return change(tx)
+  })
+}
+
+/** Takes the transaction back if it leaves the project without an owner. */
+async function requireOwner(tx: Database, projectId: ProjectId) {
+  const owners = await tx.$count(
+    projectMember,
+    and(eq(projectMember.projectId, projectId), eq(projectMember.role, "owner"))
+  )
+  if (!owners) throw new RequestError("last-owner", "A project needs an owner")
+}
+
+/** Someone who may no longer invite must not have a link left to come back. */
+const takeBackInvitations = (
+  tx: Database,
+  projectId: ProjectId,
+  userId: string
+) =>
+  tx
+    .delete(invitation)
+    .where(
+      and(eq(invitation.projectId, projectId), eq(invitation.createdBy, userId))
+    )
+
+// Projects
+
+export async function listProjects(
+  db: Database,
+  userId: string
+): Promise<Project[]> {
+  const rows = await db
+    .select({ project, role: projectMember.role })
+    .from(projectMember)
+    .innerJoin(project, eq(project.id, projectMember.projectId))
+    .where(eq(projectMember.userId, userId))
+  return rows.map((row) => ({
+    ...toProjectRecord(row.project),
+    role: row.role,
+  }))
+}
+
+export async function createProject(
+  db: Database,
+  userId: string,
+  name: string
+): Promise<Project> {
+  const now = Date.now()
+  const record = {
+    // Made here and not by the client. Refusing an ID that is taken would tell
+    // someone that a project exists.
+    id: randomUUID() as string as ProjectId,
+    name,
+    createdAt: now,
+    updatedAt: now,
+  }
+  await db.transaction(async (tx) => {
+    await createProjectList(tx).put(record)
+    await tx
+      .insert(projectMember)
+      .values({ projectId: record.id, userId, role: "owner" })
+  })
+  return { ...record, role: "owner" }
+}
+
+export async function renameProject(
+  db: Database,
+  projectId: ProjectId,
+  name: string
+) {
+  await db
+    .update(project)
+    .set({ name, updatedAt: new Date() })
+    .where(eq(project.id, projectId))
+}
+
+export const deleteProject = (
+  db: Database,
+  projectId: ProjectId,
+  actorId: string
+) =>
+  changeAccess(db, projectId, actorId, "manage", (tx) =>
+    createProjectList(tx).delete(projectId)
+  )
+
+// Members
+
+export async function listMembers(
+  db: Database,
+  projectId: ProjectId,
+  asker: { id: string; role: Role }
+): Promise<Member[]> {
+  const rows = await db
+    .select({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: projectMember.role,
+    })
+    .from(projectMember)
+    .innerJoin(user, eq(user.id, projectMember.userId))
+    .where(eq(projectMember.projectId, projectId))
+    .orderBy(user.name, user.id)
+  const seesAll = can(asker.role, "manage")
+  return rows.map((row) => ({
+    ...row,
+    email: seesAll || row.id === asker.id ? row.email : null,
+  }))
+}
+
+const noMember = () =>
+  new RequestError("not-found", "There is no such member in the project")
+
+export const changeRole = (
+  db: Database,
+  projectId: ProjectId,
+  actorId: string,
+  userId: string,
+  role: Role
+) =>
+  changeAccess(db, projectId, actorId, "manage", async (tx) => {
+    const changed = await tx
+      .update(projectMember)
+      .set({ role })
+      .where(isMembership(projectId, userId))
+      .returning()
+    if (!changed.length) throw noMember()
+    if (!can(role, "manage")) await takeBackInvitations(tx, projectId, userId)
+    await requireOwner(tx, projectId)
+  })
+
+const takeOut = async (tx: Database, projectId: ProjectId, userId: string) => {
+  const removed = await tx
+    .delete(projectMember)
+    .where(isMembership(projectId, userId))
+    .returning()
+  if (!removed.length) throw noMember()
+  await takeBackInvitations(tx, projectId, userId)
+  await requireOwner(tx, projectId)
+}
+
+export const removeMember = (
+  db: Database,
+  projectId: ProjectId,
+  actorId: string,
+  userId: string
+) =>
+  changeAccess(db, projectId, actorId, "manage", (tx) =>
+    takeOut(tx, projectId, userId)
+  )
+
+export const leaveProject = (
+  db: Database,
+  projectId: ProjectId,
+  userId: string
+) =>
+  changeAccess(db, projectId, userId, "read", (tx) =>
+    takeOut(tx, projectId, userId)
+  )
+
+// Invitations
+
+const hashToken = (token: string) =>
+  createHash("sha256").update(token).digest("hex")
+
+const isUsable = (token: string) =>
+  and(
+    eq(invitation.tokenHash, hashToken(token)),
+    gt(invitation.expiresAt, new Date())
+  )
+
+const toInvitation = (row: typeof invitation.$inferSelect) =>
+  ({
+    id: row.id,
+    role: row.role,
+    createdAt: row.createdAt.getTime(),
+    expiresAt: row.expiresAt.getTime(),
+  }) as Invitation
+
+export async function listInvitations(
+  db: Database,
+  projectId: ProjectId
+): Promise<Invitation[]> {
+  const rows = await db
+    .select()
+    .from(invitation)
+    .where(
+      and(
+        eq(invitation.projectId, projectId),
+        gt(invitation.expiresAt, new Date())
+      )
+    )
+    .orderBy(invitation.createdAt)
+  return rows.map(toInvitation)
+}
+
+export const createInvitation = (
+  db: Database,
+  projectId: ProjectId,
+  actorId: string,
+  { role, days }: { role: Invitation["role"]; days: number }
+) =>
+  changeAccess(db, projectId, actorId, "manage", async (tx) => {
+    await tx
+      .delete(invitation)
+      .where(
+        and(
+          eq(invitation.projectId, projectId),
+          lte(invitation.expiresAt, new Date())
+        )
+      )
+    const token = randomBytes(32).toString("base64url")
+    const createdAt = new Date()
+    const [row] = await tx
+      .insert(invitation)
+      .values({
+        id: randomUUID(),
+        projectId,
+        role,
+        tokenHash: hashToken(token),
+        createdBy: actorId,
+        createdAt,
+        expiresAt: new Date(createdAt.getTime() + days * 24 * 60 * 60 * 1000),
+      })
+      .returning()
+    return { invitation: toInvitation(row!), token }
+  })
+
+export const revokeInvitation = (
+  db: Database,
+  projectId: ProjectId,
+  actorId: string,
+  id: string
+) =>
+  changeAccess(db, projectId, actorId, "manage", async (tx) => {
+    await tx
+      .delete(invitation)
+      .where(and(eq(invitation.projectId, projectId), eq(invitation.id, id)))
+  })
+
+const invalidInvitation = () =>
+  new RequestError(
+    "invitation-invalid",
+    "The invitation was used or revoked, or has expired"
+  )
+
+export async function viewInvitation(db: Database, token: string) {
+  const [row] = await db
+    .select({ invitation, projectName: project.name, invitedBy: user.name })
+    .from(invitation)
+    .innerJoin(project, eq(project.id, invitation.projectId))
+    .innerJoin(user, eq(user.id, invitation.createdBy))
+    .where(isUsable(token))
+  if (!row) throw invalidInvitation()
+  const { projectName, invitedBy } = row
+  return { projectName, invitedBy, ...toInvitation(row.invitation) }
+}
+
+/**
+ * Finds an invitation and keeps others from using or revoking it until the
+ * transaction ends. Of two who come at once, the second finds it gone.
+ */
+export async function holdInvitation(tx: Database, token: string) {
+  const [found] = await tx
+    .select({ projectId: invitation.projectId })
+    .from(invitation)
+    .where(isUsable(token))
+  if (!found) throw invalidInvitation()
+  await lockMembers(tx, found.projectId as ProjectId)
+  const [held] = await tx.select().from(invitation).where(isUsable(token))
+  if (!held) throw invalidInvitation()
+  return held
+}
+
+/** Uses up an invitation from `holdInvitation`, in the same transaction. */
+export async function join(
+  tx: Database,
+  { id, projectId, role }: typeof invitation.$inferSelect,
+  userId: string
+) {
+  await tx.delete(invitation).where(eq(invitation.id, id))
+  await tx.insert(projectMember).values({ projectId, userId, role })
+}
+
+export const acceptInvitation = (
+  db: Database,
+  userId: string,
+  token: string
+): Promise<Project> =>
+  db.transaction(async (tx) => {
+    const held = await holdInvitation(tx, token)
+    const projectId = held.projectId as ProjectId
+    const current = await roleIn(tx, projectId, userId)
+    if (!current) await join(tx, held, userId)
+    const record = (await createProjectList(tx).get(projectId))!
+    return { ...record, role: current ?? held.role }
+  })

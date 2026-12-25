@@ -2,7 +2,7 @@
 
 A realtime collaborative editor for LaTeX and Typst, with a web app and a desktop app that share one codebase.
 
-Status: the web app edits, previews and exports projects that are stored in the browser. Accounts, the server and the desktop app are not built yet. Package versions and licences were checked on 23 December 2026.
+Status: the web app edits, previews and exports projects that are stored in the browser. The server has accounts, projects, roles and files, but no screen uses it yet, and it does not sync. The desktop app is not built yet. Package versions and licences were checked on 23 December 2026.
 
 ## Goals
 
@@ -29,8 +29,8 @@ Not in the first version: two-way sync with a project folder, Git integration, a
 | Typst in the browser | typst.ts 0.8.0-rc4 | Incremental compilation in WASM. Only the release candidate has Typst 0.15.1. Tested in [S5](spikes/S5-typst.md). |
 | LaTeX in the browser | Texyon 0.4.0 | Keeps the document open and redraws only changed pages. Tested in [S2](spikes/S2-texyon.md), which found a [release blocker](#open-risks). |
 | LaTeX on a server | latexmk with pinned TeX Live images | Exact pdfLaTeX, XeLaTeX and LuaLaTeX output. |
-| API | Hono 5, Zod, Better Auth | Hono 4 only if Better Auth or Hocuspocus does not support 5. |
-| Data | Postgres through Drizzle | Metadata, Yjs state and the job queue. |
+| API | Hono 5, Zod, Better Auth | Better Auth and Hocuspocus 4 do not depend on Hono, so 5 works with both. |
+| Data | Postgres through Drizzle and `pg` | Metadata, Yjs state and the job queue. |
 | Files | Local disk, or S3-compatible storage | Disk keeps small installs simple. |
 
 ## Repository layout
@@ -46,6 +46,7 @@ packages/
   app-ui             screens shared by both shells, built from ui
   editor             Monaco setup and language features
   language-latex     completes and explains LaTeX and BibTeX
+  server-api         routes, roles and client of the server's API
   monaco-yjs         Yjs binding for Monaco
   project-model      project format, file tree, storage interface
   compiler-api       interfaces, engine selection, scheduling
@@ -488,10 +489,48 @@ They check names, versions and ranges, pass on no redirects, and stop at 32 MiB.
 
 A local desktop project has no server in between, so it downloads missing packages directly from Texyon's site or Typst's package registry. The app asks first and offers Texyon's full download for offline use.
 
+### Settings
+
+The server reads these environment variables. It does not start if one is wrong, and says which.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `UNITEX_URL` | required | The address in the browser, such as `https://unitex.example`. HTTPS except on localhost. |
+| `UNITEX_SECRET` | required | At least 32 random characters, which sign the cookies |
+| `DATABASE_URL` | required | `postgres://…` |
+| `UNITEX_HOST`, `UNITEX_PORT` | `127.0.0.1`, `3000` | Where it listens. A container needs `0.0.0.0`. |
+| `UNITEX_WEB_FOLDER` | `apps/web/dist` | The build of the web app |
+| `UNITEX_SIGN_UP` | `invitation` | Who can create an account: people with an invitation, also everyone from the sign-in provider (`oidc`), or everyone (`open`). With `invitation`, any member can still bring in people, by inviting them to a project of their own. |
+| `UNITEX_TRUSTED_PROXIES` | `0` | How many reverse proxies in front add to `X-Forwarded-For`. Too few, and all people share one rate limit. With `0`, the log warns once if a request has that header. Too many, and anyone can evade it. |
+| `UNITEX_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | none | A sign-in provider. It has to allow `<UNITEX_URL>/api/v1/auth/callback/oidc`. If it is down, the server still runs and passwords still work. |
+
+It updates its tables when it starts.
+
+### Accounts and roles
+
+- **The first account** becomes the administrator, and needs a setup code. The server prints the code when it starts without any account, and makes a new one at each start. The administrator has no access to projects of others.
+- **Invitations** are to a project, let one person in, and expire after 7 days unless the owner chooses otherwise. They also allow creating an account. Everyone can own a project, so every member can bring people to the server. When someone stops being an owner, their open invitations end.
+- **No mail server is needed,** and so nobody checks that an address belongs to an account. Therefore signing in through the provider never opens an account that was made with a password, even with the same address.
+- **Forgotten passwords:** `node dist/main.js reset-password <email>` prints a new one and ends all sessions of the account.
+
+| | Owner | Editor | Commenter | Viewer |
+|---|---|---|---|---|
+| Open the project and its files, see the members, leave | yes | yes | yes | yes |
+| Comment | yes | yes | yes | |
+| Change the source, add files, rename the project | yes | yes | | |
+| Invite, remove and change members, delete the project | yes | | | |
+
+`packages/server-api/src/roles.ts` is this table in code, and everything that asks for permission uses it. A project always keeps an owner. The last one cannot leave. Only owners see the mail addresses of others.
+
 ## Security
 
 Project files come from other people, and TeX is a programming language.
 
+- **Files are served so that they never run.** Every file is sent as a download of unknown type, with a policy that forbids everything.
+- **Knowing a hash is not enough to read a file.** Projects share the storage of files. The server records which project has which file, and only uploading the content adds a record.
+- **A project that someone has no access to** gives the same answer as one that does not exist.
+- **Other sites cannot act for someone.** The server refuses requests that change something unless they come from its own pages. Opening a WebSocket needs the same check, because browsers let any site do that.
+- **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is complete. Further ones get status 429.
 - **Commands are never synced.** Custom toolchains live only on the user's machine.
 - **No shell.** Commands are argument lists. File paths cannot contain `` ` `` or `$`.
 - **latexmk runs with `-norc`,** because a project's `.latexmkrc` is executable Perl.

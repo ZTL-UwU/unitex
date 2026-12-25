@@ -11,9 +11,11 @@ savePrefix: ""
 catalog:
   "@axe-core/playwright": 4.14.1
   "@base-ui/react": 1.10.0
+  "@electric-sql/pglite": 0.6.4
   "@eslint/js": 10.0.1
   "@fontsource-variable/inter": 5.3.2
   "@fontsource-variable/jetbrains-mono": 5.3.1
+  "@hono/node-server": 2.1.13
   "@myriaddreamin/typst-ts-renderer": 0.8.0-rc4
   "@myriaddreamin/typst-ts-web-compiler": 0.8.0-rc4
   "@playwright/test": 1.66.1
@@ -23,21 +25,27 @@ catalog:
   "@texyon/wasm": 0.4.0
   "@types/culori": 4.0.1
   "@types/node": 26.6.12
+  "@types/pg": 8.23.1
   "@types/react": 19.3.4
   "@types/react-dom": 19.3.0
   "@types/spdx-expression-parse": 4.0.0
   "@vitejs/plugin-react": 6.4.0
   "@vitest/browser-playwright": 5.1.2
+  better-auth: 1.7.31
   class-variance-authority: 0.7.1
   cn: 0.5.2
   culori: 4.0.2
+  drizzle-kit: 0.31.11
+  drizzle-orm: 0.45.4
   eslint: 10.17.0
   eslint-plugin-react-hooks: 7.1.1
   fflate: 0.8.4
   globals: 17.15.1
+  hono: 5.0.5
   lucide-react: 1.95.0
   monaco-editor: 0.58.0
   pdfjs-dist: 6.5.438
+  pg: 8.23.1
   playwright: 1.66.1
   prettier: 3.10.3
   prettier-plugin-tailwindcss: 0.8.1
@@ -61,3 +69,7 @@ catalog:
   zod: 4.6.7
 patchedDependencies:
   yjs@13.6.33: patches/yjs@13.6.33.patch
+
+# These work without their install scripts.
+allowBuilds:
+  esbuild: false

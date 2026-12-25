@@ -59,6 +59,7 @@ describe("rejected", () => {
     ["packages/editor/src/x.ts", `import "@unitex/web"`],
     ["packages/app-ui/src/x.ts", `import "@unitex/workspace"`],
     ["apps/web/src/x.ts", `import "../../../packages/compiler-texyon/src"`],
+    ["apps/web/src/x.ts", `import type { App } from "@unitex/server"`],
   ])("%s: %s", async (file, code) => {
     expect(await brokenRules(file, code)).toEqual(boundary)
   })
@@ -78,6 +79,7 @@ describe("allowed", () => {
     ["packages/compiler-texyon/src/x.ts", `import "@texyon/wasm"`],
     ["apps/web/src/load-texyon.ts", `void import("@unitex/compiler-texyon")`],
     ["apps/server/src/x.ts", `import "@unitex/compiler-texyon/policy"`],
+    ["apps/web/src/x.ts", `import "@unitex/server-api"`],
     ["packages/app-ui/src/x.ts", `import "@unitex/ui/components/button"`],
     ["packages/ui/src/components/x.tsx", `import "@unitex/ui/lib/utils"`],
     ["packages/ui/src/components/x.tsx", `import "../lib/utils.ts"`],

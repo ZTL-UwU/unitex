@@ -62,6 +62,7 @@ interface Package {
   dependencies?: Record<string, string>
   optionalDependencies?: Record<string, string>
   peerDependencies?: Record<string, string>
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>
 }
 
 function dependency(dir: string, name: string): string | undefined {
@@ -143,10 +144,15 @@ export function packages(root: string) {
         }
       }
     }
+    // An optional peer only ships if something of ours depends on it, and then
+    // it is checked from there. Better Auth names Vitest, which we only test with.
+    const peers = Object.keys(pkg.peerDependencies ?? {}).filter(
+      (name) => !pkg.peerDependenciesMeta?.[name]?.optional
+    )
     for (const name of Object.keys({
       ...pkg.dependencies,
       ...pkg.optionalDependencies,
-      ...pkg.peerDependencies,
+      ...Object.fromEntries(peers.map((peer) => [peer, ""])),
     })) {
       const child = dependency(dir, name)
       if (child) visit(child, chain)
