@@ -1,5 +1,6 @@
 import {
   type BuildStage,
+  BuildStopped,
   type BuildTrouble,
   ComputerSettingsDialog,
   type Connection,
@@ -108,6 +109,11 @@ export const states = {
     stage: "loading",
     problems: [],
     previewMessage: <FirstPreview stage="loading" />,
+  },
+  "build-stopped": {
+    title: "First build stopped",
+    problems: [],
+    previewMessage: <BuildStopped onBuild={ignore} />,
   },
   "document-errors": {
     title: "Document errors, last good preview kept",

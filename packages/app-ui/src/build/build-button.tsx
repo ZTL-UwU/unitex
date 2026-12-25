@@ -1,5 +1,5 @@
 import { Spinner } from "@unitex/ui/components/spinner"
-import { PlayIcon } from "lucide-react"
+import { PlayIcon, SquareIcon } from "lucide-react"
 
 import { IconButton } from "../icon-button.tsx"
 import { useText } from "../text.ts"
@@ -8,7 +8,7 @@ import { useText } from "../text.ts"
 export type BuildStage = "queued" | "loading" | "running"
 
 /**
- * Builds now, and shows that a build goes on.
+ * Builds now, or shows that a build goes on and stops it.
  *
  * It does not announce that to screen readers, because an engine can build on
  * every key press. To keep it steady for everyone, pass a stage only once a
@@ -18,28 +18,31 @@ export function BuildButton({
   stage,
   shortcut,
   onBuild,
+  onStop,
 }: {
   /** Null while nothing is built. */
   stage: BuildStage | null
-  /** The keys that do the same, as `aria-keyshortcuts` and for people. */
+  /** The keys that build, as `aria-keyshortcuts` and for people. */
   shortcut: { keys: string; label: string }
   onBuild: () => void
+  onStop: () => void
 }) {
   const text = useText()
-  const label = stage
-    ? { queued: text.queued, loading: text.loading, running: text.building }[
-        stage
-      ]
-    : text.buildNow
   return (
     <IconButton
-      label={label}
+      label={stage ? text.stopBuild[stage] : text.buildNow}
       hint={stage ? undefined : shortcut.label}
-      aria-keyshortcuts={shortcut.keys}
-      onClick={onBuild}
+      aria-keyshortcuts={stage ? undefined : shortcut.keys}
+      onClick={stage ? onStop : onBuild}
     >
       {stage ? (
-        <Spinner role="presentation" aria-label={undefined} aria-hidden />
+        <span
+          aria-hidden
+          className="grid place-items-center *:col-start-1 *:row-start-1"
+        >
+          <Spinner role="presentation" aria-label={undefined} />
+          <SquareIcon className="size-1.5! fill-current" />
+        </span>
       ) : (
         <PlayIcon />
       )}

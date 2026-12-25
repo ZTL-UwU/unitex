@@ -32,9 +32,16 @@ import { limitTime, startTimer, stopTimer, type Timer } from "./time.ts"
  * preview and the final build each have a scheduler of their own.
  *
  * **Compiles.** One runs and at most one waits. A newer edit joins the waiting
- * one, so the last compile always has the last edit. A running compile is not
- * stopped before its first preview, or steady typing would never show one. After
- * that, only pages out of view are left. Then newer text goes first.
+ * one, so the last compile always has the last edit. Newer text stops a running
+ * compile in two cases:
+ *
+ * - It has shown a preview, so only pages out of view are left.
+ * - It takes much longer than the last one did, as with an endless loop in the
+ *   document. Each time, the next one gets twice as long, so that steady typing
+ *   cannot keep a slow document from ever showing.
+ *
+ * **Stopping.** A session that does not stop soon is closed, and the next work
+ * gets a new one. No engine in a worker can stop a document that never ends.
  *
  * **Revisions.** `revision` counts the edits given to this scheduler and goes on
  * when a session is replaced. The numbers a session gets are different: they
@@ -143,6 +150,8 @@ export interface SchedulerOptions extends SchedulerSetup {
   mode: "auto" | "manual"
   /** The pause in typing. */
   pauseMs?: number
+  /** How long a compile that shows nothing at least keeps newer text waiting. */
+  patienceMs?: number
   /**
    * Finished builds, for `export`. Not used for an engine on a server: that has
    * its own cache, its own time zone, and may build newer edits of others.
@@ -210,6 +219,10 @@ interface Run {
   busy: boolean
   /** Whether the user stopped the present piece of work. */
   cancelled: boolean
+  /** The session was asked to stop, and is closed at this time. */
+  stopping: { timer: Timer; until: number } | null
+  /** Runs until the present compile has taken too long. */
+  patience: Timer | null
   /** The running compile. */
   building: Building | null
   /** The session's latest finished compile. */
@@ -218,12 +231,17 @@ interface Run {
 
 interface Building {
   revision: number
+  startedAt: number
+  /** The day it started, which the document can print. */
+  date: string
   /** Asked for a full preview. */
   full: boolean
   /** Has sent a preview. */
   started: boolean
   /** Only pages out of view are left. */
   inTail: boolean
+  /** Has taken longer than newer text has to wait. */
+  isLong: boolean
   /** An export needs all of it. */
   forExport: boolean
   /** We stopped it, because newer text waits. */
@@ -237,9 +255,13 @@ interface ExportJob {
 }
 
 const closeLimitMs = 5000
+/** After this, a session that should stop is closed. */
+const stopLimitMs = 3000
+/** Longer if it is only slow, because a new session costs more than that. */
+const tailStopLimitMs = 10_000
 
 export function createScheduler(options: SchedulerOptions): Scheduler {
-  const { mode, pauseMs = 1000, cache } = options
+  const { mode, pauseMs = 1000, patienceMs = 20_000, cache } = options
   let { engine, alternatives, project, build } = options
   let files = toMap(project)
   let view: View = {}
@@ -250,6 +272,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   let wanted = false
   let pause: Timer | null = null
   let exports: ExportJob[] = []
+  /** `patienceMs`, or more if this document needs it. */
+  let patience = patienceMs
   /** The text of the last retry, until newer text is built. */
   let retriedAt: number | null = null
 
@@ -299,25 +323,49 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     makeWay()
   }
 
-  /** Stops the running compile if other work waits and the pages in view are done. */
+  /**
+   * Stops the running compile if other work waits, and the pages in view are done
+   * or take too long.
+   */
   function makeWay() {
     const run = current
     const building = activeBuild()
-    if (!run || !building?.inTail) return
+    if (!run || !building) return
     if (building.forExport || building.superseded) return
     // An export of the same text needs the rest of it.
     const isOld = building.revision < revision()
     if (!wanted && !(exports.length > 0 && isOld)) return
+    if (!building.inTail) {
+      // A slow download is no sign of a problem in the document.
+      if (!building.isLong || !isOld || state.stage === "loading") return
+      patience *= 2
+    }
     building.superseded = true
-    stopWork(run)
+    stopWork(run, building.inTail ? tailStopLimitMs : stopLimitMs)
   }
 
-  function stopWork(run: Run) {
+  function stopWork(run: Run, limitMs = stopLimitMs) {
     try {
       run.session!.cancel()
     } catch (error) {
-      fail(run, error)
+      return fail(run, error)
     }
+    // Asking again does not give it more time.
+    const until = Date.now() + limitMs
+    if (run.stopping && run.stopping.until <= until) return
+    hasStopped(run)
+    const timer = startTimer(() => {
+      if (run !== current) return
+      drop()
+      if (!wanted && exports.length === 0) rest()
+      wake()
+    }, limitMs)
+    run.stopping = { timer, until }
+  }
+
+  function hasStopped(run: Run) {
+    if (run.stopping) stopTimer(run.stopping.timer)
+    run.stopping = null
   }
 
   function wake() {
@@ -329,6 +377,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       sent: 0,
       busy: false,
       cancelled: false,
+      stopping: null,
+      patience: null,
       building: null,
       built: null,
     }
@@ -343,6 +393,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   async function doWork(run: Run): Promise<void> {
     try {
       if (!run.session) await open(run)
+      // A listener can have stopped it when nothing ran in it yet.
+      hasStopped(run)
       while (run === current && (exports.length > 0 || wanted)) {
         run.cancelled = false
         if (exports.length > 0) await makePdf(run)
@@ -350,6 +402,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           sendEdits(run)
           await compile(run)
         }
+        hasStopped(run)
       }
     } catch (error) {
       fail(run, error)
@@ -400,12 +453,14 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     set({ status: "compiling", stage: null, log: "" })
     if (isStopped(run)) return false
 
-    const date = calendarDate()
     const building: Building = {
       revision: at,
+      startedAt: Date.now(),
+      date: calendarDate(),
       full: needsFull,
       started: false,
       inTail: false,
+      isLong: false,
       forExport,
       superseded: false,
     }
@@ -415,7 +470,23 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       ...view,
       ...(needsFull && { fullPreview: true }),
     })
-    const events = stream[Symbol.asyncIterator]()
+    run.patience = startTimer(() => {
+      building.isLong = true
+      makeWay()
+    }, patience)
+    try {
+      return await followBuild(run, building, stream[Symbol.asyncIterator]())
+    } finally {
+      stopTimer(run.patience)
+    }
+  }
+
+  async function followBuild(
+    run: Run,
+    building: Building,
+    events: AsyncIterator<CompileEvent>
+  ): Promise<boolean> {
+    const at = building.revision
     for (;;) {
       const step = await events.next()
       if (run !== current) {
@@ -433,6 +504,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       switch (event.type) {
         case "progress":
           set({ stage: event.stage })
+          makeWay()
           break
         case "log":
           set({ log: state.log + event.text })
@@ -458,17 +530,16 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           )
         case "cancelled":
           // Otherwise the last edit would be lost without a word.
-          if (!run.cancelled && !building.superseded) {
-            throw broken("A compile stopped by itself")
-          }
-          run.building = null
+          if (!wasStopped(run)) throw broken("A compile stopped by itself")
           void expectEnd(run, events)
+          run.building = null
           return false
         case "done": {
-          run.building = null
-          run.built = { revision: at, date }
-          if (retriedAt !== null && at > retriedAt) retriedAt = null
           void expectEnd(run, events)
+          run.building = null
+          run.built = { revision: at, date: building.date }
+          patience = Math.max(patienceMs, 2 * (Date.now() - building.startedAt))
+          if (retriedAt !== null && at > retriedAt) retriedAt = null
           const result = { revision: at, ok: event.ok, late: at < revision() }
           set({ result, failure: null })
           return !isStopped(run)
@@ -479,14 +550,14 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   /** Checks that nothing follows the last event. Nothing waits for this. */
   async function expectEnd(run: Run, events: AsyncIterator<CompileEvent>) {
-    const { cancelled } = run
+    const isUnwanted = wasStopped(run)
     try {
       const step = await events.next()
       if (step.done) return
       discard(step.value)
       throw broken("A compile sent an event after its last one")
     } catch (error) {
-      fail(run, error, cancelled)
+      fail(run, error, isUnwanted)
     }
   }
 
@@ -571,13 +642,17 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     if (viewer === target) set({ previewRevision: revision })
   }
 
+  /** Whether we, or the user, stopped what it does. */
+  const wasStopped = (run: Run) =>
+    run.cancelled || Boolean(run.building?.superseded)
+
   /** The session is of no more use. Safe to call for one that is gone. */
-  function fail(run: Run, error: unknown, isUnwanted = run.cancelled) {
+  function fail(run: Run, error: unknown, isUnwanted = wasStopped(run)) {
     if (run !== current) return
     const failure = toFailure(error)
     drop()
     if (isUnwanted) {
-      // The user does not wait for this any more. Newer work is another matter.
+      // Nobody waits for this any more. Newer work is another matter.
       rest()
       return wake()
     }
@@ -598,7 +673,10 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     current = null
     needsFull = true
     if (state.methods.length > 0) state = { ...state, methods: [] }
-    if (run?.session) closeSession(run.session)
+    if (!run) return
+    hasStopped(run)
+    stopTimer(run.patience)
+    if (run.session) closeSession(run.session)
   }
 
   function closeSession(session: Session) {
@@ -667,7 +745,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         show({ ...lastPdf, late: lastPdf.revision < revision() })
         // The session, perhaps of another engine, still knows no viewer.
         needsFull = true
-      } else if (mode === "auto" && !state.failure && !isOnItsWay) want()
+      } else if (mode === "auto" && state.status !== "failed" && !isOnItsWay) {
+        want()
+      }
       return () => {
         if (viewer !== entry) return
         viewer = null
@@ -738,6 +818,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       clearWork(stopped("The engine was restarted"))
       drop()
       retriedAt = null
+      patience = patienceMs
       engine = changes.engine ?? engine
       alternatives = changes.alternatives ?? withOther(state.engine)
       build = changes.build ?? build

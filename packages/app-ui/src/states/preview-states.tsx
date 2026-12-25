@@ -3,6 +3,7 @@ import { Button } from "@unitex/ui/components/button"
 import { Spinner } from "@unitex/ui/components/spinner"
 import {
   CircleSlashIcon,
+  CircleStopIcon,
   CircleXIcon,
   EqualApproximatelyIcon,
   FileTextIcon,
@@ -104,6 +105,23 @@ export function NoPreviewYet({ errors }: { errors: number }) {
             {text.showProblems}
           </Button>
         )
+      }
+    />
+  )
+}
+
+/** The person stopped the build before there was a page. */
+export function BuildStopped({ onBuild }: { onBuild: () => void }) {
+  const text = useText()
+  return (
+    <Message
+      icon={<CircleStopIcon />}
+      title={text.buildStopped}
+      detail={text.buildStoppedDetail}
+      actions={
+        <Button size="sm" variant="outline" onClick={onBuild}>
+          {text.buildNow}
+        </Button>
       }
     />
   )

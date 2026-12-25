@@ -130,6 +130,7 @@ async function play(seed: number) {
     build,
     mode,
     pauseMs: 50,
+    patienceMs: 10 + random.below(100),
   })
   let isClosed = false
   const check = () => {

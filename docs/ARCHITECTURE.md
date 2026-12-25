@@ -378,7 +378,7 @@ A server build request carries a Yjs snapshot of the client's document: its stat
 
 Each session has at most one compile running and one waiting, and newer edits replace the waiting one. Engines that start from scratch, such as latexmk, run after a pause in typing or on demand.
 
-The scheduler, `@unitex/compiler-api/scheduler`, sees to this and is what the screens talk to. The live preview and the final build each have one. A running compile is not stopped before it has shown the pages in view, or steady typing would never show a preview. After that, newer text goes first, and the other pages wait for a pause.
+The scheduler, `@unitex/compiler-api/scheduler`, sees to this and is what the screens talk to. The live preview and the final build each have one. A running compile is not stopped before it has shown the pages in view, or steady typing would never show a preview. After that, newer text goes first, and the other pages wait for a pause. Newer text also stops a build that shows nothing for 20 seconds, or for twice as long as the last one took, because the document may have an endless loop. The next build gets twice as long, so a slow document still shows while someone types. The person can stop a build with its button. An engine that does not stop is closed and started again.
 
 An export is of the text at the moment its work starts. Edits made meanwhile wait until it is ready, so it is never late, and other people's typing cannot hold it up.
 

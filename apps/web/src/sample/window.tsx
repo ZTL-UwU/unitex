@@ -110,6 +110,7 @@ export function SampleWindow({
                 stage={stage}
                 shortcut={{ keys: "Control+S", label: "Ctrl+S" }}
                 onBuild={ignore}
+                onStop={ignore}
               />
             }
             engine={

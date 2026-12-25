@@ -441,6 +441,7 @@ function OpenProject({
                 stage={build.stage}
                 shortcut={buildShortcut}
                 onBuild={() => compile.build()}
+                onStop={compile.stop}
               />
             }
             engine={

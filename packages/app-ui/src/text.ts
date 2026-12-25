@@ -140,8 +140,13 @@ export const english = {
   notBuilt: "Not built",
   queued: "Waiting for the server",
   loading: "Loading engine",
-  building: "Building",
   buildNow: "Build now",
+  /** By what the build is at. */
+  stopBuild: {
+    queued: "Stop waiting for the server",
+    loading: "Stop loading the engine",
+    running: "Stop building",
+  },
   buildFailed: "Build failed",
   somethingMissing: "Something is missing",
 
@@ -675,6 +680,8 @@ export const english = {
       ? "An error keeps the first preview from showing"
       : `${errors} errors keep the first preview from showing`,
   firstPreview: "Preparing the first preview",
+  buildStopped: "You stopped the build",
+  buildStoppedDetail: "It starts again when the text changes.",
   oldPreview: (errors: number) =>
     errors === 1
       ? "This preview is from before the error"

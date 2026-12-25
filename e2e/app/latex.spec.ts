@@ -75,6 +75,28 @@ test("shows an error of LaTeX where it is, and recovers", async ({ page }) => {
   await expect(page.getByText("No problems")).toBeVisible()
 })
 
+test("an endless loop ends when someone stops it", async ({ page }) => {
+  const stop = page.getByRole("button", { name: "Stop building" })
+  const endless = article("", "\\def\\x{\\x}\\x")
+  await createProject(page, "Endless", "LaTeX")
+  await waitForEditor(page)
+  await isBuilt(page, { timeout: 30_000 })
+  await replaceAll(page, endless)
+  await stop.click()
+  await expect(page.getByRole("button", { name: "Build now" })).toBeVisible()
+  // The last good page stays.
+  await expect(drawing(page)).toBeVisible()
+
+  // Now there is none yet.
+  await page.reload()
+  await waitForEditor(page)
+  await stop.click()
+  await expect(page.getByText("You stopped the build")).toBeVisible()
+  await replaceAll(page, article("", "Fixed"))
+  await expect(drawing(page)).toBeVisible({ timeout: 15_000 })
+  await isBuilt(page)
+})
+
 test("goes from Texyon's pages to the text, and back", async ({ page }) => {
   await createProject(page, "Jump", "LaTeX")
   await waitForEditor(page)

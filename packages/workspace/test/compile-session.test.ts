@@ -149,3 +149,25 @@ test("tells the engine what is in view and where the caret rests", async () => {
     expect(callsOf(driver, "prepare")).toMatchObject([{ location }])
   )
 })
+
+test("builds nothing if it is stopped before there is an engine", async () => {
+  const driver = exact()
+  let answer = () => {}
+  const probed = new Promise<void>((resolve) => (answer = resolve))
+  const { probe } = driver
+  driver.probe = async () => (await probed, probe.call(driver))
+  const project = open({ local: driver })
+  await vi.waitFor(() => expect(session.getState().choice).toBeNull())
+  session.stop()
+  answer()
+  await vi.waitFor(() =>
+    expect(session.getState().live).toMatchObject({
+      status: "idle",
+      result: null,
+    })
+  )
+  expect(callsOf(driver, "compile")).toHaveLength(0)
+  const { main } = project.view
+  if (main?.kind === "text") main.text.insert(5, " you")
+  await isBuilt()
+})

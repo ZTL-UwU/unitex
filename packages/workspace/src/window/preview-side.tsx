@@ -1,4 +1,5 @@
 import {
+  BuildStopped,
   CannotBuild,
   EngineFailed,
   FirstPreview,
@@ -130,6 +131,10 @@ function whatInstead(
   const stage = busyStage(state)
   if (live?.result?.ok === false && !stage) {
     return <NoPreviewYet errors={countOf(live.diagnostics.items, "error")} />
+  }
+  // A build that ends by itself has a result or a failure.
+  if (live?.status === "idle" && !live.result) {
+    return <BuildStopped onBuild={() => props.compile.build()} />
   }
   return <FirstPreview stage={stage ?? "running"} />
 }

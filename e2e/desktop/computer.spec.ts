@@ -406,6 +406,12 @@ test("builds with the real latexmk", async ({ start }) => {
   await page.keyboard.press("End")
   await page.keyboard.type(", jumped")
   await expect(lines(page)).toContainText("Hello again, jumped")
+
+  await replaceAll(page, document("\\def\\x{\\x}\\x"))
+  await page.getByRole("button", { name: "Stop building" }).click()
+  await expect(page.getByRole("button", { name: "Build now" })).toBeVisible()
+  await replaceAll(page, document("Hello once more"))
+  await expect(sheet(page, 1)).toContainText("once more", { timeout: 30_000 })
 })
 
 test("builds with the real Typst", async ({ start }) => {

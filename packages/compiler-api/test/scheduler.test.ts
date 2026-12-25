@@ -26,6 +26,10 @@ declare function structuredClone(
   value: unknown,
   options: { transfer: ArrayBuffer[] }
 ): unknown
+declare function setTimeout(action: () => void, ms: number): unknown
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 beforeEach(() => void vi.useFakeTimers({ now: new Date(2026, 11, 24, 12) }))
 afterEach(() => void vi.useRealTimers())
@@ -323,6 +327,193 @@ describe("pages out of view", () => {
     await settle()
     expect(calls()).toEqual(["cancel 1", "cancel 1"])
     expect(run.state.status).toBe("idle")
+  })
+})
+
+describe("a compile that takes too long", () => {
+  /** A text with `endless` never ends. `stops` tells whether the engine can. */
+  function begin(text: string, { stops = true, ms = 0 } = {}) {
+    const fake = createFakeDriver({
+      preview: "pdf",
+      async *script(build) {
+        const text = JSON.stringify([...build.files.values()])
+        yield { type: "progress", stage: "running" }
+        if (text.includes("endless")) await new Promise(() => {})
+        if (ms) await sleep(ms)
+        yield* build.events()
+      },
+    })
+    const driver = alter(fake, (session) => {
+      if (stops) return
+      const { close } = session
+      const cancel = session.cancel.bind(session)
+      session.cancel = () => {}
+      // As with a worker, only closing it ends the work.
+      session.close = () => (cancel(), close.call(session))
+    })
+    return start({ text, incremental: false, driver })
+  }
+
+  test("is stopped by newer text, but not at once", async () => {
+    const run = begin("endless")
+    await vi.advanceTimersByTimeAsync(5000)
+    run.scheduler.edit([write("fixed")])
+    await vi.advanceTimersByTimeAsync(14_990)
+    expect(run.calls).toEqual(["open 1", "compile 1:0"])
+    await vi.advanceTimersByTimeAsync(20)
+    expect(run.calls.slice(2)).toEqual(["cancel 1", "update 1", "compile 1:1"])
+    expect(run.state).toMatchObject({
+      status: "idle",
+      failure: null,
+      result: { revision: 1, ok: true, late: false },
+    })
+  })
+
+  test("goes on without newer text, however long it takes", async () => {
+    const run = begin("endless")
+    // A new viewer asks for a compile of the same text.
+    run.scheduler.attachViewer(() => {})
+    await vi.advanceTimersByTimeAsync(170_000)
+    run.scheduler.attachViewer(() => {})
+    await settle()
+    expect(run.calls).toEqual(["open 1", "compile 1:0"])
+    run.scheduler.edit([write("fixed")])
+    await vi.advanceTimersByTimeAsync(1010)
+    expect(run.state.result).toMatchObject({ revision: 1, late: false })
+  })
+
+  test("gets a new session if the engine does not stop", async () => {
+    const run = begin("endless", { stops: false })
+    await settle()
+    run.scheduler.edit([write("fixed")])
+    await vi.advanceTimersByTimeAsync(22_990)
+    expect(run.calls).toEqual(["open 1", "compile 1:0"])
+    await vi.advanceTimersByTimeAsync(20)
+    expect(run.calls).toEqual([
+      "open 1",
+      "compile 1:0",
+      "cancel 1",
+      "close 1",
+      "open 2",
+      "compile 2:0",
+    ])
+    expect(run.state).toMatchObject({
+      status: "idle",
+      failure: null,
+      result: { revision: 1, late: false },
+    })
+    expect(run.previews).toHaveLength(1)
+  })
+
+  test("ends when the user stops it, until the next edit", async () => {
+    const run = begin("endless", { stops: false })
+    await settle()
+    run.scheduler.cancel()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(run.state).toMatchObject({ status: "idle", failure: null })
+    expect(run.calls.at(-1)).toBe("close 1")
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(run.calls.at(-1)).toBe("close 1")
+    run.scheduler.edit([write("fixed")])
+    await vi.advanceTimersByTimeAsync(1010)
+    expect(run.state.result).toMatchObject({ revision: 1, late: false })
+  })
+
+  test("is closed in time, however often the user stops it", async () => {
+    const run = begin("endless", { stops: false })
+    await settle()
+    run.scheduler.cancel()
+    await vi.advanceTimersByTimeAsync(2000)
+    run.scheduler.cancel()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(run.calls.at(-1)).toBe("close 1")
+    expect(run.state.status).toBe("idle")
+  })
+
+  test("leaves no timer behind, even if closing does not end it", async () => {
+    const driver = alter(createFakeDriver(), (session) => {
+      session.compile = () => ({
+        [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => {}) }),
+      })
+      session.close = async () => {}
+    })
+    const run = start({ driver })
+    await settle()
+    const closing = run.scheduler.close()
+    await vi.advanceTimersByTimeAsync(5000)
+    await closing
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  test("is no failure if the engine crashes when newer text stops it", async () => {
+    const driver = alterEvents(
+      createFakeDriver({
+        async *script(build) {
+          const text = JSON.stringify([...build.files.values()])
+          if (text.includes("endless")) await new Promise(() => {})
+          yield* build.events()
+        },
+      }),
+      async function* (events) {
+        for await (const event of events) {
+          yield event.type === "cancelled"
+            ? { ...event, type: "failed", reason: "crash", detail: "killed" }
+            : event
+        }
+      }
+    )
+    const run = start({ text: "endless", incremental: false, driver })
+    await settle()
+    for (const text of ["endless 1", "endless 2", "fixed"]) {
+      run.scheduler.edit([write(text)])
+      await vi.advanceTimersByTimeAsync(90_000)
+      expect(run.state.failure).toBeNull()
+    }
+    expect(run.state.result).toMatchObject({ revision: 3, late: false })
+  })
+
+  test("still ends if someone types all the time", async () => {
+    const run = begin("slow", { ms: 50_000 })
+    let edits = 0
+    const type = async (seconds: number) => {
+      for (let i = 0; i < seconds / 2; i++) {
+        run.scheduler.edit([write(`slow ${edits++}`)])
+        await vi.advanceTimersByTimeAsync(2000)
+      }
+    }
+    const stops = () => run.calls.filter((call) => call === "cancel 1").length
+    // The first gets 20 s, the next one 40 s, and then it is enough.
+    await type(120)
+    expect(run.previews).toHaveLength(1)
+    expect(stops()).toBe(2)
+    await type(300)
+    expect(run.previews.length).toBeGreaterThan(5)
+    expect(stops()).toBe(2)
+  })
+
+  test("is not stopped while it downloads", async () => {
+    const loaded = gate()
+    const run = start({
+      incremental: false,
+      fake: {
+        async *script(build) {
+          if (build.number === 1) {
+            yield { type: "progress", stage: "loading" }
+            await loaded.opened
+            yield { type: "progress", stage: "running" }
+            await new Promise(() => {})
+          }
+          yield* build.events()
+        },
+      },
+    })
+    await settle()
+    run.scheduler.edit([write("newer")])
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(run.calls).toEqual(["open 1", "compile 1:0"])
+    loaded.open()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(run.calls.at(-1)).toBe("compile 1:1")
   })
 })
 
@@ -660,6 +851,31 @@ describe.each(["live preview", "final build"])("errors in a %s", (slot) => {
 })
 
 describe("the retry", () => {
+  test("a viewer that comes while it recovers gets every page", async () => {
+    const more = gate()
+    const run = start({
+      incremental: false,
+      fake: {
+        async *script(build) {
+          if (build.number <= 2) throw crash()
+          for await (const event of build.events()) {
+            yield event
+            if (event.type === "preview") await more.opened
+          }
+        },
+      },
+    })
+    await settle()
+    expect(run.state.status).toBe("failed")
+    run.scheduler.edit([write("a")])
+    await vi.advanceTimersByTimeAsync(1010)
+    expect(run.state).toMatchObject({ status: "compiling", previewRevision: 1 })
+    run.scheduler.attachViewer(run.viewer)
+    more.open()
+    await settle()
+    expect(run.state).toMatchObject({ status: "idle", previewRevision: 1 })
+  })
+
   test("is not given again while the document keeps crashing", async () => {
     const run = start({ text: "fake-crash: x" })
     await settle()
@@ -1105,6 +1321,28 @@ describe("cancel", () => {
     opening.open()
     await settle()
     expect(run.calls).toEqual(["open 1", "close 1"])
+  })
+
+  test("by a listener just after the session opened, it leaves later work alone", async () => {
+    const run = start({
+      fake: {
+        async *script(build) {
+          await sleep(5000)
+          yield* build.events()
+        },
+      },
+    })
+    const stopOnce = run.scheduler.subscribe(() => {
+      if (run.state.methods.length === 0) return
+      stopOnce()
+      run.scheduler.cancel()
+    })
+    await settle()
+    expect(run.state.status).toBe("idle")
+    run.scheduler.edit([write("a")])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(run.calls).toEqual(["open 1", "cancel 1", "update 1", "compile 1:1"])
+    expect(run.state.result).toMatchObject({ revision: 1, late: false })
   })
 
   test("rejects an export, and the session stays", async () => {

@@ -89,6 +89,8 @@ export interface CompileSession extends Store<CompileState> {
   lookForFiles(): void
   /** Builds now, also after a failure. */
   build(): void
+  /** Stops the running build. The next edit starts one again. */
+  stop(): void
   /**
    * Rejects with a `CompilerError`, or with any other error if there is no
    * engine for it.
@@ -106,7 +108,7 @@ export interface CompileSession extends Store<CompileState> {
 /**
  * The first build downloads the engine, and packages one by one, which takes a
  * minute on a slow connection. An endless loop in the document takes all of it,
- * unless pages were shown before: then the next edit stops it.
+ * unless someone stops it or edits the text: see `patienceMs` of the scheduler.
  */
 const LIVE_MS = 180_000
 const FINAL_MS = 300_000
@@ -138,6 +140,8 @@ export function createCompileSession({
   let isStale = true
   let reading: Promise<void> | null = null
   let mustChoose = true
+  /** The user stopped the build before there was an engine for it. */
+  let isStopped = false
   const probes = new Map<AvailableEngine, Promise<Engine>>()
   /** A PDF of a text that was built before comes at once. */
   const cache = createMemoryCache(3)
@@ -273,6 +277,8 @@ export function createCompileSession({
     })
     set({ choice, finalChoice, live: scheduler.getState() })
     attachViewer()
+    if (isStopped) live.cancel()
+    isStopped = false
   }
 
   function chooseAgain() {
@@ -321,8 +327,13 @@ export function createCompileSession({
     },
 
     build() {
+      isStopped = false
       if (live) live.compile()
       else chooseAgain()
+    },
+    stop() {
+      if (live) live.cancel()
+      else isStopped = true
     },
 
     async exportPdf() {
