@@ -27,7 +27,8 @@ export function useAccount({
   const invitations = useServerInvitations(server.client)
 
   const { signOut, dialog: signOutDialog } = useSignOut({
-    onSignedOut: () => navigate({ to: "/" }),
+    // Whoever signs out has been asked about edits that would be lost.
+    onSignedOut: () => navigate({ to: "/", ignoreBlocker: true }),
     onProblem,
   })
 

@@ -41,7 +41,15 @@ function SignedOut({ id }: { id?: ProjectId }) {
             onAllProjects={() => void navigate({ to: "/" })}
           />
         ) : (
-          <Navigate to="/sign-in" search={{ project: id }} replace />
+          // The window of the project may just have begun to ask before anyone
+          // leaves it, because its copy went with the account. It is gone now,
+          // and its question with it.
+          <Navigate
+            to="/sign-in"
+            search={{ project: id }}
+            replace
+            ignoreBlocker
+          />
         )
       }
     </ServerPage>

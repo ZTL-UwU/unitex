@@ -114,6 +114,22 @@ test("signing out deletes the copies, and warns before it loses any", async ({
   await ann.open(id)
   await ann.type("Nobody else has this. ")
   const other = await context.newPage()
+  // The other window can notice first that the copies are gone.
+  await other.addInitScript(() => {
+    const property = Object.getOwnPropertyDescriptor(
+      BroadcastChannel.prototype,
+      "onmessage"
+    )!
+    Object.defineProperty(BroadcastChannel.prototype, "onmessage", {
+      ...property,
+      set(this: BroadcastChannel, listener: (event: MessageEvent) => void) {
+        const delay = this.name === "unitex-account" ? 500 : 0
+        property.set!.call(this, (event: MessageEvent) =>
+          delay ? setTimeout(() => listener(event), delay) : listener(event)
+        )
+      },
+    })
+  })
   await other.goto(`/server/projects/${id}`)
   await expect(lines(other)).toContainText("Nobody else has this.")
 
