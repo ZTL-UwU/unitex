@@ -634,7 +634,7 @@ Checked on 24 December 2026 with all outside requests blocked, in a production b
 | Typst vector | typst.ts, in a worker of its own | A panic ends the worker. A new one starts with a full preview. |
 | PDF | PDF.js, without its annotation, form and scripting parts | Fonts, character maps and decoders come from our own server. |
 
-- **Using it:** `createPreview` makes a controller, and `PreviewPages`, `PreviewControls`, `PreviewNotice` and `DownloadButton` show it. The controller takes every preview in order and owns its data from then on. It calls `onNeedFull` when only a full preview can help. After three failures within 30 seconds it stops and offers to try again.
+- **Using it:** `createPreview` makes a controller, and `PreviewPages`, `PreviewControls` and `PreviewNotice` show it. The controller takes every preview in order and owns its data from then on. It calls `onNeedFull` when only a full preview can help. After three failures within 30 seconds it stops and offers to try again.
 - **Steady scroll:** the page that fills most of the view stays where it is when pages above it change. Page numbers don't identify a page, because an added page changes them all. So the viewer compares contents to find where the page went: text for Typst and PDF, markup for SVG, and a small copy of the image for bitmaps.
 - **No flicker:** old pixels stay until the new ones are ready, also when a page has moved.
 - **Memory:** only pages within one screen of the view have a drawing. One drawing has at most 16 million pixels and all of them 64 million (256 MB). Beyond that, Typst and PDF pages get a second drawing of the part in view. Bitmap pages get softer, because `drawPages` only draws whole pages.

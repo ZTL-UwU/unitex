@@ -592,6 +592,7 @@ function OpenProject({
               notArrived={notArrived}
               isOnline={isOnline}
               onDownload={pdf.download}
+              canDownload={canDownloadPdf}
             />
           </>
         }

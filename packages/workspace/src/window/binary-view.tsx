@@ -169,7 +169,7 @@ function PdfView({ data }: { data: Bytes }) {
     [data]
   )
   return (
-    <div className="relative size-full bg-muted dark:bg-background">
+    <div className="relative size-full bg-background">
       {preview && <PreviewControls preview={preview} />}
       <div ref={mount} className="size-full" />
     </div>

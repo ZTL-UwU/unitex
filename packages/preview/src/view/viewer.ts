@@ -8,7 +8,7 @@ import type {
 
 import type { Drawing, Source } from "../sources/source.ts"
 import {
-  below,
+  above,
   heightOf,
   knownSizes,
   Layout,
@@ -176,6 +176,8 @@ class Viewer implements PreviewController {
     const { scroller, content, empty } = this
     scroller.className =
       "preview-pages relative size-full overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+    // For what the keyboard scrolls to, such as links.
+    scroller.style.scrollPaddingTop = `${above}px`
     scroller.tabIndex = 0
     scroller.setAttribute("role", "group")
     scroller.setAttribute("aria-label", this.text.pages)
@@ -439,11 +441,13 @@ class Viewer implements PreviewController {
     this.watchPixelRatio()
     const isFirst = this.view.width === 0
     const place =
-      !isFirst && this.layout.count > 0 ? placeAt(this.layout, this.top) : null
+      !isFirst && this.layout.count > 0
+        ? placeAt(this.layout, this.top + above)
+        : null
     this.view = { width, height }
     this.relayout()
     if (place) {
-      this.top = heightOf(this.layout, place)
+      this.top = heightOf(this.layout, place) - above
       this.settle()
     }
     this.moved()
@@ -457,7 +461,7 @@ class Viewer implements PreviewController {
   /** The window has moved to another screen, or the browser has zoomed. */
   private readonly rescaled = () => {
     this.watchPixelRatio()
-    this.rezoom({ x: 0, y: 0 })
+    this.rezoom({ x: 0, y: above })
   }
   private watchPixelRatio(): void {
     this.screen?.removeEventListener("change", this.rescaled)
@@ -469,8 +473,9 @@ class Viewer implements PreviewController {
 
   setZoom(zoom: Zoom): void {
     this.setState({ zoom })
-    // A choice from the menu keeps the top, and a step keeps the middle.
-    const y = typeof zoom === "number" ? this.view.height / 2 : 0
+    // A choice from the menu keeps what is right under the controls, and a step
+    // keeps the middle.
+    const y = typeof zoom === "number" ? this.view.height / 2 : above
     this.rezoom({ x: this.view.width / 2, y })
   }
 
@@ -524,7 +529,7 @@ class Viewer implements PreviewController {
   goToPage(page: number): void {
     if (this.layout.count === 0) return
     const target = Math.min(Math.max(page, 0), this.layout.count - 1)
-    this.jump(this.layout.tops[target]! - this.layout.tops[0]!)
+    this.jump(this.layout.tops[target]! - above)
   }
 
   private jump(top: number, left = this.left): void {
@@ -544,21 +549,20 @@ class Viewer implements PreviewController {
     this.pageViews.get(box.page)?.mark(box)
   }
 
-  /** Scrolls only as far as needed to have the place well in view. */
+  /** Scrolls only if the place is not well in view, clear of the controls. */
   private scrollTo({ page, x, y, width, height }: PageBox): void {
     const { layout, view } = this
     const { scale } = layout
     const top = layout.tops[page]! + y * scale
     const margin = Math.min(48, view.height / 6)
-    const marginBelow = Math.max(margin, Math.min(below, view.height / 4))
     const isInView =
-      top >= this.top + margin &&
-      top + height * scale <= this.top + view.height - marginBelow
+      top >= this.top + above &&
+      top + height * scale <= this.top + view.height - margin
     const left = layout.left(page) + x * scale
     const isAcross =
       left >= this.left && left + width * scale <= this.left + view.width
     this.jump(
-      isInView ? this.top : top - view.height / 3,
+      isInView ? this.top : top - Math.max(view.height / 3, above),
       isAcross ? this.left : left - view.width / 3
     )
   }
@@ -936,8 +940,8 @@ class Viewer implements PreviewController {
     const place = await this.source?.find(to).catch(() => null)
     if (!place || this.isDisposed || place.page >= this.layout.count) return
     const { layout } = this
-    const top = layout.tops[place.page]! + place.y * layout.scale - 24
-    this.jump(Math.max(top, layout.tops[place.page]! - layout.tops[0]!))
+    const top = layout.tops[place.page]! + Math.max(place.y, 0) * layout.scale
+    this.jump(top - above)
   }
 }
 

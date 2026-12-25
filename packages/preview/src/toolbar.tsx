@@ -16,7 +16,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@unitex/ui/components/tooltip"
-import { MinusIcon, MoveHorizontalIcon, PlusIcon } from "lucide-react"
+import {
+  DownloadIcon,
+  MinusIcon,
+  MoveHorizontalIcon,
+  PlusIcon,
+} from "lucide-react"
 import { useState } from "react"
 
 import { type Zoom, zoomSteps } from "./state/zoom.ts"
@@ -27,20 +32,28 @@ import { usePreviewState } from "./viewer.tsx"
 const percent = (factor: number) => `${Math.round(factor * 100)}%`
 
 const round = "rounded-full pointer-coarse:size-9"
+const line = "mx-1 my-auto h-4! @max-[22rem]:mx-0"
 
 /**
- * For the `controls` slot of `PreviewPanel`: page and zoom in a pill that floats
- * over the pages. The space it needs under the last page is `below` in
+ * For the `controls` slot of `PreviewPanel`: page, zoom and the PDF in a pill that
+ * floats over the pages. The space it needs over the first page is `above` in
  * `state/layout.ts`.
  */
-export function PreviewControls({ preview }: { preview: PreviewController }) {
+export function PreviewControls({
+  preview,
+  onDownload,
+}: {
+  preview: PreviewController
+  /** Null while there is nothing to download. Without it, there is no button. */
+  onDownload?: (() => void) | null
+}) {
   const text = usePreviewText()
   const { page, pageCount, zoom, zoomFactor } = usePreviewState(preview)
   if (pageCount === 0) return null
   return (
     // It leaves the same space for a scroll bar as the pages, to be in their
     // middle. See viewer.css.
-    <div className="preview-controls pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center overflow-hidden pt-6 pb-3">
+    <div className="preview-controls @container pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center overflow-hidden pt-3 pb-6">
       <div
         role="group"
         aria-label={text.controls}
@@ -51,10 +64,9 @@ export function PreviewControls({ preview }: { preview: PreviewController }) {
           count={pageCount}
           onChange={(page) => preview.goToPage(page)}
         />
-        <Separator orientation="vertical" className="mx-1 my-auto h-4!" />
+        <Separator orientation="vertical" className={line} />
         <IconButton
           label={text.zoomOut}
-          side="top"
           className={round}
           onClick={() => preview.zoomOut()}
         >
@@ -73,12 +85,7 @@ export function PreviewControls({ preview }: { preview: PreviewController }) {
           >
             {percent(zoomFactor)}
           </DropdownMenuTrigger>
-          <DropdownMenuContent
-            side="top"
-            align="center"
-            sideOffset={10}
-            className="w-36"
-          >
+          <DropdownMenuContent align="center" sideOffset={10} className="w-36">
             <DropdownMenuRadioGroup
               value={String(zoom)}
               onValueChange={(value: string) =>
@@ -106,7 +113,6 @@ export function PreviewControls({ preview }: { preview: PreviewController }) {
         </DropdownMenu>
         <IconButton
           label={text.zoomIn}
-          side="top"
           className={round}
           onClick={() => preview.zoomIn()}
         >
@@ -118,7 +124,8 @@ export function PreviewControls({ preview }: { preview: PreviewController }) {
               <Toggle
                 size="sm"
                 aria-label={text.fitWidth}
-                className={`w-7 px-0 ${round}`}
+                // The menu has it too, for when there is no space.
+                className={`w-7 px-0 @max-[22rem]:hidden ${round}`}
                 pressed={zoom === "width"}
                 // Pressing it again changes nothing: there is no other zoom to
                 // go back to.
@@ -128,8 +135,23 @@ export function PreviewControls({ preview }: { preview: PreviewController }) {
           >
             <MoveHorizontalIcon />
           </TooltipTrigger>
-          <TooltipContent side="top">{text.fitWidth}</TooltipContent>
+          <TooltipContent side="bottom">{text.fitWidth}</TooltipContent>
         </Tooltip>
+        {onDownload !== undefined && (
+          <>
+            <Separator orientation="vertical" className={line} />
+            <IconButton
+              label={text.downloadPdf}
+              className={`aria-disabled:pointer-events-none aria-disabled:opacity-50 ${round}`}
+              disabled={!onDownload}
+              // It is disabled while it works, and would lose the focus.
+              focusableWhenDisabled
+              onClick={() => onDownload?.()}
+            >
+              <DownloadIcon />
+            </IconButton>
+          </>
+        )}
       </div>
     </div>
   )

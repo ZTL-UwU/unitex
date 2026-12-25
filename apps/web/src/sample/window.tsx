@@ -180,7 +180,9 @@ export function SampleWindow({
               )
             }
             controls={
-              !state.previewMessage && <PreviewControls preview={preview} />
+              !state.previewMessage && (
+                <PreviewControls preview={preview} onDownload={ignore} />
+              )
             }
           >
             {state.previewMessage ?? <PreviewPages preview={preview} />}

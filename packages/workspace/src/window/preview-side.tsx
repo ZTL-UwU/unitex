@@ -47,7 +47,10 @@ interface Props {
   /** Files that the server does not have yet, so nobody else does. */
   notArrived: readonly string[]
   isOnline: boolean
+  /** Makes the PDF. */
   onDownload: () => void
+  /** False while the PDF cannot be made, or is being made. */
+  canDownload: boolean
 }
 
 /** The pages, and in their place or above them what there is to say. */
@@ -96,7 +99,14 @@ export function PreviewSide(props: Props) {
   return (
     <PreviewPanel
       notice={notice()}
-      controls={!instead && <PreviewControls preview={preview} />}
+      controls={
+        !instead && (
+          <PreviewControls
+            preview={preview}
+            onDownload={props.canDownload ? onDownload : null}
+          />
+        )
+      }
     >
       {instead ?? <PreviewPages preview={preview} />}
     </PreviewPanel>

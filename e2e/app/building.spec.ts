@@ -210,6 +210,21 @@ test("takes the exact engine for the PDF without asking", async ({ page }) => {
   await download(page, () => fromMenu(page, "File", "Download PDF"))
 })
 
+test("downloads the PDF from the preview, as the menu does", async ({
+  page,
+}) => {
+  await createProject(page, "Button", "LaTeX")
+  await expect(drawing(page)).toBeVisible()
+  const button = page
+    .getByRole("group", { name: "Page and zoom" })
+    .getByRole("button", { name: "Download PDF" })
+  const { name } = await download(page, () => button.click())
+  expect(name).toBe("Button.pdf")
+  // The focus stays, for the next one.
+  await expect(button).toBeEnabled()
+  await expect(button).toBeFocused()
+})
+
 test("says what is not installed, and that an engine did not start", async ({
   page,
   context,

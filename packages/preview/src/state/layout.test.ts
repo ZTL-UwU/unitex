@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest"
 
 import {
-  below,
+  above,
+  gap,
   heightOf,
   knownSizes,
   Layout,
@@ -52,18 +53,19 @@ describe("Layout", () => {
       400,
       1
     )
-    // 16 to 116, 132 to 182, 198 to 298.
-    expect([0, 116, 117, 181, 182, 5000].map((y) => layout.pageAt(y))).toEqual([
+    // The controls float over the space before the first.
+    expect(layout.tops[0]).toBe(above)
+    // 68 to 168, 184 to 234, 250 to 350.
+    expect([0, 168, 169, 233, 234, 5000].map((y) => layout.pageAt(y))).toEqual([
       0, 1, 1, 1, 2, 2,
     ])
-    expect(layout.pagesBetween(0, 132)).toEqual({ first: 0, last: 0 })
-    expect(layout.pagesBetween(0, 133)).toEqual({ first: 0, last: 1 })
-    expect(layout.pagesBetween(117, 131)).toBeNull()
-    expect(layout.pagesBetween(300, 400)).toBeNull()
-    expect(layout.mainPage(100, 250)).toBe(2)
-    expect(layout.mainPage(20, 200)).toBe(0)
-    // The controls float over the last of it.
-    expect(layout.height).toBe(298 + below)
+    expect(layout.pagesBetween(0, 184)).toEqual({ first: 0, last: 0 })
+    expect(layout.pagesBetween(0, 185)).toEqual({ first: 0, last: 1 })
+    expect(layout.pagesBetween(169, 183)).toBeNull()
+    expect(layout.pagesBetween(352, 452)).toBeNull()
+    expect(layout.mainPage(152, 302)).toBe(2)
+    expect(layout.mainPage(72, 252)).toBe(0)
+    expect(layout.height).toBe(350 + gap)
   })
 
   test("centres pages, and is wider than the view if they are", () => {
