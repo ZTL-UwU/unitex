@@ -1,7 +1,7 @@
 import type { Bytes } from "@unitex/project-model"
 
 // Crossing contextBridge once per update is expensive. Use length-prefixed
-// bytes for the update log and for the states in a one-off D1 import.
+// bytes for the update log.
 export function pack(parts: Bytes[]): Bytes {
   const bytes = new Uint8Array(
     parts.reduce((sum, part) => sum + 4 + part.length, 0)

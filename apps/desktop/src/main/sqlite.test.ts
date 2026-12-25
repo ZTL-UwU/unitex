@@ -173,56 +173,25 @@ test("rejects paths, SQL, oversized buffers and incomplete uploads", async () =>
   expect(await storage({ op: "blobs" })).toEqual({ value: [] })
 })
 
-test("keeps multipart transfers apart and imports only into an empty project", async () => {
-  const file = fresh()
+test("keeps large transfers apart", async () => {
+  const storage = desktopStorage(bridge(fresh()))
   const id = crypto.randomUUID() as ProjectId
-  const record = { id, name: "first", createdAt: 1, updatedAt: 2 }
-  const bytes = new Uint8Array(chunkSize + 3)
-  bytes[chunkSize] = 42
-  const storage = desktopStorage(bridge(file), async (target) => {
-    expect(await target.importProject(record, [bytes], [], [])).toBe(true)
-    expect(
-      await target.importProject({ ...record, name: "other" }, [], [], [])
-    ).toBe(false)
-    return true
-  })
+  const record = { id, name: "paper", createdAt: 1, updatedAt: 2 }
+  const large = (last: number) => {
+    const bytes = new Uint8Array(chunkSize + 3)
+    bytes[chunkSize] = last
+    return bytes
+  }
+  await storage.projects.put(record)
+  await storage.documents.append(id, large(42))
   const [document, hash, project] = await Promise.all([
     storage.documents.load(id),
-    storage.blobs.put(bytes),
+    storage.blobs.put(large(43)),
     storage.projects.get(id),
   ])
   expect(project).toEqual(record)
-  expect(document.updates[0]![chunkSize]).toBe(42)
-  expect((await storage.blobs.get(hash))![chunkSize]).toBe(42)
-  expect(
-    await desktopStorage(bridge(file), async () => {
-      throw new Error("already migrated")
-    }).projects.list()
-  ).toEqual([record])
-})
-
-test("a failed import rolls back the project and every update, then retries", async () => {
-  const file = fresh()
-  const connection = bridge(file)
-  const id = crypto.randomUUID() as ProjectId
-  const record = { id, name: "paper", createdAt: 1, updatedAt: 2 }
-  const updates = [Uint8Array.of(1), Uint8Array.of(2)]
-  using db = new DatabaseSync(file)
-  db.exec(`CREATE TRIGGER reject_second BEFORE INSERT ON updates
-    WHEN NEW.data=x'02' BEGIN SELECT RAISE(ABORT,'interrupted'); END`)
-  const open = () =>
-    desktopStorage(connection, async (target) => {
-      return target.importProject(record, updates, [], [])
-    })
-  const failed = open()
-  await expect(failed.projects.list()).rejects.toThrow("failed")
-  await expect(failed.documents.load(id)).rejects.toThrow("failed")
-  expect(await desktopStorage(connection).projects.list()).toEqual([])
-  expect((await desktopStorage(connection).documents.load(id)).updates).toEqual(
-    []
-  )
-  db.exec("DROP TRIGGER reject_second")
-  expect((await open().documents.load(id)).updates).toEqual(updates)
+  expect(document.updates).toEqual([large(42)])
+  expect(await storage.blobs.get(hash)).toEqual(large(43))
 })
 
 test("maps a full disk to the workspace's existing quota failure", async () => {
@@ -231,25 +200,4 @@ test("maps a full disk to the workspace's existing quota failure", async () => {
   await expect(storage.projects.list()).rejects.toMatchObject({
     name: "QuotaExceededError",
   })
-})
-
-test("a pending takeover never restores a project deleted after a conflict", async () => {
-  const file = fresh()
-  const id = crypto.randomUUID() as ProjectId
-  const record = { id, name: "paper", createdAt: 1, updatedAt: 1 }
-  const updates = [Uint8Array.of(1)]
-  const first = desktopStorage(bridge(file), async (target) => {
-    await target.importProject(record, updates, [], [])
-    return false
-  })
-  await first.projects.delete(id)
-  await first.documents.delete(id)
-  let retried = false
-  const second = desktopStorage(bridge(file), async (target) => {
-    retried = true
-    expect(await target.importProject(record, updates, [], [])).toBe(false)
-    return false
-  })
-  expect(await second.projects.list()).toEqual([])
-  expect(retried).toBe(true)
 })

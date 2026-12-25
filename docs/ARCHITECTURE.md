@@ -557,10 +557,6 @@ SQLite's write-ahead log lets an edit commit by appending to the log and lets SQ
 
 The page cannot wait for answers once its window closes. So it hands over a whole edit at once, however large, and an edit does not wait for a file that is being stored. Files, versions and compacted states go one part after another, which keeps little of them in memory. Before the app ends, the worker stores what it was given and closes the database.
 
-Before the first list, open or edit, the desktop app checks each D1 project and its saved versions for references to binary files. It copies the files by hash, then inserts the record, updates and versions in one transaction per project. It never overwrites an existing ID. It reads everything back and compares it before removing verified projects in one IndexedDB transaction. A kill before cleanup leaves both copies for comparison on restart.
-
-A damaged, conflicting or oversized project stays in IndexedDB. The app logs its ID and the reason, opens the other projects and retries on the next start. It retains shared files while any project is pending. SQLite remembers deletions during this time so a retry cannot bring back a deleted project. Only a complete takeover sets the flag to skip IndexedDB on later starts. A failure of the database itself stops all access. Server accounts keep their own IndexedDB databases, including unsent edits.
-
 If the database cannot be read, the projects page says why, whether anything is lost and what to do, and shows no list. `newer` asks for an update of the app. `damaged` can show the file in its folder, or rename it and start without projects after a dialog of the system. The file is never deleted. In an open project, a full disk or an edit that is too large shows the bar that offers a download.
 
 ### Servers of the desktop app

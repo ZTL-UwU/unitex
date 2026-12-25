@@ -5,12 +5,10 @@ import {
   type Bytes,
   type ProjectId,
   type ProjectStorage,
-  type ProjectRecord,
-  type SavedVersion,
 } from "@unitex/project-model"
 import { z } from "zod"
 
-import { pack, unpack } from "./frames.ts"
+import { unpack } from "./frames.ts"
 import {
   blobInfo,
   chunkSize,
@@ -29,21 +27,10 @@ function storageError(why: string) {
 type Value = Extract<StorageReply, { value: unknown }>["value"]
 type Data = Extract<StorageRequest, { op: "append" }>["data"]
 
-export interface Destination extends ProjectStorage {
-  importProject(
-    record: ProjectRecord,
-    updates: Bytes[],
-    versions: SavedVersion[],
-    states: Bytes[]
-  ): Promise<boolean>
-}
-
-/** All methods, including opening a project directly, wait for takeover.
- * A rejected takeover keeps the old data and fails every operation until reload. */
-export function desktopStorage(
-  bridge: { storage(request: StorageRequest): Promise<StorageReply> },
-  migrate?: (target: Destination) => Promise<boolean>
-): ProjectStorage {
+/** Projects in the database that the main process keeps. */
+export function desktopStorage(bridge: {
+  storage(request: StorageRequest): Promise<StorageReply>
+}): ProjectStorage {
   async function ask(request: StorageRequest) {
     const reply = await bridge.storage(request)
     if ("error" in reply) {
@@ -127,7 +114,7 @@ export function desktopStorage(
     })
   const change = (request: StorageRequest) =>
     run(async () => void (await ask(request)))
-  const storage: Destination = {
+  return {
     projects: {
       list: () =>
         run(async () =>
@@ -195,29 +182,5 @@ export function desktopStorage(
         )
       },
     },
-    async importProject(record, updates, versions, states) {
-      const header = new TextEncoder().encode(JSON.stringify(versions))
-      return z.boolean().parse(
-        await run(async () => {
-          const parts = [header, ...states, ...updates]
-          if (parts.reduce((n, b) => n + b.length + 4, 0) > transferLimit)
-            throw storageError("limit")
-          return ask({ op: "import", record, data: await send(pack(parts)) })
-        })
-      )
-    },
   }
-  if (!migrate) return storage
-  const ready = (async () => {
-    if (z.boolean().parse(await ask({ op: "migrated" }))) return
-    if (await migrate(storage)) await ask({ op: "finishMigration" })
-  })()
-  // An error belongs to the first caller, even if it comes after startup.
-  ready.catch(() => {})
-  return desktopStorage({
-    storage: async (request) => {
-      await ready
-      return bridge.storage(request)
-    },
-  })
 }

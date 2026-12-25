@@ -216,7 +216,7 @@ Result: an app that works without an account and uses the compilers on your comp
 **D1. Electron shell.** Sandboxed pages, typed and validated messages, no internet needed to start. Built: see "Desktop shell" in the architecture.
 *Done when:* the web app runs inside it offline, and page code has no direct access to Node.
 
-**D2. Local project storage.** Built. The SQLite adapter takes over D1’s local projects from IndexedDB. See [Local projects](ARCHITECTURE.md#local-projects).
+**D2. Local project storage.** Built, in SQLite. See [Local projects](ARCHITECTURE.md#local-projects).
 *Done when:* it passes the shared storage tests and survives being killed mid-write.
 
 **D3. Project folder writer.** One-way writing with conflict detection.

@@ -12,7 +12,7 @@ import {
 } from "@unitex/project-model"
 import { z } from "zod"
 
-import { pack, unpack } from "../frames.ts"
+import { pack } from "../frames.ts"
 import {
   chunkSize,
   transferLimit,
@@ -68,9 +68,6 @@ function create(file: string) {
         CREATE INDEX byProject ON updates(project,cursor);
         CREATE TABLE versions(project TEXT, id TEXT, created INTEGER NOT NULL, record TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY(project,id)) STRICT;
         CREATE TABLE blobs(hash TEXT PRIMARY KEY, data BLOB NOT NULL, storedAt INTEGER NOT NULL) STRICT;
-        CREATE TABLE migration(done INTEGER NOT NULL) STRICT;
-        CREATE TABLE deleted(id TEXT PRIMARY KEY) STRICT;
-        INSERT INTO migration VALUES (0);
         PRAGMA user_version=1;
         COMMIT;
       `)
@@ -158,11 +155,6 @@ export function sqlite(file: string) {
   function save(project: ProjectId, version: SavedVersion, data: Bytes) {
     void sql.run`INSERT OR REPLACE INTO versions VALUES(${project},${version.id},${version.createdAt},${JSON.stringify(version)},${data})`
   }
-  function migrated() {
-    const row = sql.get`SELECT done FROM migration`
-    if (!row) throw new StorageFailure("damaged")
-    return row.done === 1
-  }
 
   function execute(
     r: StorageRequest
@@ -210,12 +202,7 @@ export function sqlite(file: string) {
         void sql.run`INSERT OR REPLACE INTO projects VALUES(${r.record.id},${JSON.stringify(r.record)})`
         break
       case "deleteProject":
-        // Even a conflicting D1 original must not resurrect a deleted project.
-        transaction(db, () => {
-          if (!migrated())
-            void sql.run`INSERT OR IGNORE INTO deleted VALUES(${r.project})`
-          void sql.run`DELETE FROM projects WHERE id=${r.project}`
-        })
+        void sql.run`DELETE FROM projects WHERE id=${r.project}`
         break
       case "append":
         append(r.project, input(r.data))
@@ -279,37 +266,6 @@ export function sqlite(file: string) {
         break
       case "blobs":
         return sql.all`SELECT hash,length(data) AS size,storedAt FROM blobs` as unknown as StoredBlob[]
-      case "migrated":
-        return migrated()
-      case "finishMigration":
-        transaction(db, () =>
-          db.exec("UPDATE migration SET done=1; DELETE FROM deleted")
-        )
-        break
-      case "import": {
-        const project = r.record.id
-        const [header, ...parts] = unpack(input(r.data))
-        if (!header) throw new StorageFailure("damaged")
-        const versions = z
-          .array(savedVersionSchema)
-          .parse(JSON.parse(new TextDecoder().decode(header)))
-        if (versions.length > parts.length) throw new StorageFailure("damaged")
-        return transaction(db, () => {
-          if (
-            migrated() ||
-            sql.get`SELECT 1 FROM deleted WHERE id=${project}` ||
-            sql.get`SELECT 1 FROM projects WHERE id=${project}` ||
-            sql.get`SELECT 1 FROM updates WHERE project=${project}` ||
-            sql.get`SELECT 1 FROM versions WHERE project=${project}`
-          )
-            return false
-          void sql.run`INSERT INTO projects VALUES(${project},${JSON.stringify(r.record)})`
-          versions.forEach((version, i) => save(project, version, parts[i]!))
-          for (const update of parts.slice(versions.length))
-            append(project, update)
-          return true
-        })
-      }
     }
     return null
   }

@@ -67,13 +67,6 @@ const storageInput = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("blobs") }),
   z.strictObject({ op: z.literal("upload"), token, offset: cursor, chunk }),
   z.strictObject({ op: z.literal("download"), token, offset: cursor }),
-  z.strictObject({
-    op: z.literal("import"),
-    record: projectRecordSchema.strict(),
-    data,
-  }),
-  z.strictObject({ op: z.literal("migrated") }),
-  z.strictObject({ op: z.literal("finishMigration") }),
 ])
 
 export const blobInfo = z.object({ hash, size: cursor, storedAt: z.int() })
