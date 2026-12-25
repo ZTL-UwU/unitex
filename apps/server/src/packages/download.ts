@@ -1,0 +1,160 @@
+/** The most that one download may bring, and one range may ask for. */
+export const MAX_BYTES = 32 * 2 ** 20
+
+const MAX_RUNNING = 8
+const MAX_WAITING = 32
+
+export class UpstreamError extends Error {
+  readonly status: 404 | 416 | 502 | 503
+
+  constructor(status: 404 | 416 | 502 | 503, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+export interface Timeouts {
+  /** Until the answer starts. */
+  startMs: number
+  /** Between two parts of the answer. */
+  stallMs: number
+  /** For everything, or a byte now and then would keep a download running. */
+  totalMs: number
+}
+
+export interface ByteRange {
+  start: number
+  end: number
+}
+
+export interface Download {
+  data: Buffer<ArrayBuffer>
+  /** What changes when the file does: the ETag, or else Last-Modified. */
+  validator: string
+  /** The size of the whole file, of which `data` may be a range. */
+  totalSize: number
+}
+
+/**
+ * Downloads belong to no request: a browser that leaves only stops waiting, and
+ * others still get the file.
+ */
+export function createDownloader(timeouts: Timeouts) {
+  let running = 0
+  const waiting: Array<() => void> = []
+
+  async function takePlace() {
+    if (running < MAX_RUNNING) {
+      running += 1
+      return
+    }
+    if (waiting.length >= MAX_WAITING) {
+      throw new UpstreamError(503, "Too many downloads are waiting")
+    }
+    await new Promise<void>((resolve) => waiting.push(resolve))
+  }
+
+  function leavePlace() {
+    const next = waiting.shift()
+    // The next one takes over the place, so the number stays.
+    if (next) next()
+    else running -= 1
+  }
+
+  async function fetchAll(url: string, range?: ByteRange): Promise<Download> {
+    const controller = new AbortController()
+    const abortAfter = (ms: number, reason: string) =>
+      setTimeout(() => controller.abort(new Error(reason)), ms)
+    const totalTimer = abortAfter(timeouts.totalMs, "Took too long")
+    let quietTimer = abortAfter(timeouts.startMs, "No answer")
+    try {
+      const response = await fetch(url, {
+        // Compressed on the way, the length would not be that of the file.
+        headers: {
+          "accept-encoding": "identity",
+          ...(range && { range: `bytes=${range.start}-${range.end}` }),
+        },
+        // It could lead anywhere, such as into the server's own network.
+        redirect: "error",
+        signal: controller.signal,
+      })
+      clearTimeout(quietTimer)
+      quietTimer = abortAfter(timeouts.stallMs, "Stalled")
+
+      const expected = checkHeaders(response, range)
+      const chunks: Uint8Array[] = []
+      let length = 0
+      for await (const chunk of response.body ?? []) {
+        quietTimer.refresh()
+        length += chunk.byteLength
+        if (length > (expected.length ?? MAX_BYTES)) {
+          throw new UpstreamError(502, "Longer than expected")
+        }
+        chunks.push(chunk)
+      }
+      if (expected.length !== null && length !== expected.length) {
+        throw new UpstreamError(502, "Shorter than promised")
+      }
+      return {
+        data: Buffer.concat(chunks, length),
+        validator:
+          response.headers.get("etag") ??
+          response.headers.get("last-modified") ??
+          "",
+        totalSize: expected.totalSize ?? length,
+      }
+    } catch (error) {
+      // Closes the connection, also when nobody has read the body.
+      controller.abort(error)
+      throw error
+    } finally {
+      clearTimeout(quietTimer)
+      clearTimeout(totalTimer)
+    }
+  }
+
+  return async function download(url: string, range?: ByteRange) {
+    await takePlace()
+    try {
+      return await fetchAll(url, range)
+    } finally {
+      leavePlace()
+    }
+  }
+}
+
+/** Throws unless it is the answer to what was asked. */
+function checkHeaders({ status, headers }: Response, range?: ByteRange) {
+  if (status === 404) throw new UpstreamError(404, "Not found")
+  if (range && status === 416) {
+    throw new UpstreamError(416, "Outside the file")
+  }
+  if (status !== (range ? 206 : 200)) {
+    throw new UpstreamError(502, `Status ${status}`)
+  }
+
+  const contentLength = headers.get("content-length")
+  const promised = contentLength === null ? null : Number(contentLength)
+  if (promised !== null && !(promised <= MAX_BYTES)) {
+    throw new UpstreamError(502, "Too long")
+  }
+  if (!range) return { length: promised, totalSize: null }
+
+  const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(
+    headers.get("content-range") ?? ""
+  )
+  const [start, end, totalSize] = (match ?? []).slice(1).map(Number)
+  if (
+    start !== range.start ||
+    totalSize === undefined ||
+    // Only the end of the file may make it shorter.
+    end !== Math.min(range.end, totalSize - 1)
+  ) {
+    throw new UpstreamError(502, "Not the range that was asked for")
+  }
+  const length = end - start + 1
+  if (promised !== null && promised !== length) {
+    throw new UpstreamError(502, "Content-Length and Content-Range differ")
+  }
+  return { length, totalSize }
+}
