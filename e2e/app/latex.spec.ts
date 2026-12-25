@@ -48,6 +48,44 @@ test("builds new projects exactly, and loads only what LaTeX needs", async ({
   expect(loaded.some((url) => /typst.*\.wasm$/.test(url))).toBe(false)
 })
 
+/** Pixels of a page's drawing for each pixel of the screen, across. */
+const sharpness = (page: Page) =>
+  drawing(page).evaluate((element) => {
+    const { width } = element.getBoundingClientRect()
+    return (element as HTMLCanvasElement).width / (width * devicePixelRatio)
+  })
+
+for (const deviceScaleFactor of [1, 2]) {
+  test.describe(`on a screen of scale ${deviceScaleFactor}`, () => {
+    // Wide enough that a page needs more than one pixel for each point.
+    test.use({ deviceScaleFactor, viewport: { width: 1768, height: 1166 } })
+    test("the first build is sharp without a zoom", async ({ page }) => {
+      // As on a slow connection: the first pages are there before the list of
+      // packages, and LaTeX typesets them again after it.
+      let isHeld = false
+      await page.route("**/texlive-packages/**", async (route) => {
+        if (!isHeld) {
+          isHeld = true
+          await drawing(page).waitFor()
+          await page.waitForTimeout(1000)
+        }
+        await route.continue()
+      })
+      const isSharp = async () => {
+        await expect(drawing(page)).toBeVisible({ timeout: 30_000 })
+        await isBuilt(page, { timeout: 30_000 })
+        // A drawing has whole pixels, so it can lack a part of one.
+        await expect.poll(() => sharpness(page)).toBeGreaterThan(0.998)
+      }
+      await createProject(page, "Sharp", "LaTeX")
+      await isSharp()
+      expect(isHeld).toBe(true)
+      await page.reload()
+      await isSharp()
+    })
+  })
+}
+
 test("shows an error of LaTeX where it is, and recovers", async ({ page }) => {
   await createProject(page, "Error", "LaTeX")
   await waitForEditor(page)

@@ -54,7 +54,7 @@ export interface DrawRequest {
   /** The whole page's size in pixels at this scale. */
   pixelWidth: number
   pixelHeight: number
-  /** What is on the screen now, to find out that nothing has changed. */
+  /** What is on the screen now. It can be as good as a new drawing. */
   shown?: Drawing
   signal: AbortSignal
 }
@@ -67,6 +67,8 @@ export interface Drawing {
   size: Size
   /** Pixels per point. Not for an image that scales. */
   scale?: number
+  /** Drawn before anyone asked, at another scale. Asking again can do better. */
+  isInterim?: boolean
   /** Another name for the same look, that outlives `key`. */
   look?: string
   /** What lies over it. Missing for a part of a page. */
@@ -76,6 +78,9 @@ export interface Overlay {
   links: readonly PageLink[]
   text?: HTMLElement
 }
+
+/** Nobody sees less than this, such as the rounding of a page's size. */
+export const isSameScale = (a: number, b: number) => Math.abs(a / b - 1) < 0.002
 
 /** The source has lost its place: it goes on after the next full preview. */
 export class NeedFull extends Error {

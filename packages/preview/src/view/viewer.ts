@@ -6,7 +6,7 @@ import type {
   Preview,
 } from "@unitex/compiler-api"
 
-import type { Drawing, Source } from "../sources/source.ts"
+import { type Drawing, isSameScale, type Source } from "../sources/source.ts"
 import {
   above,
   heightOf,
@@ -651,7 +651,7 @@ class Viewer implements PreviewController {
       shown?.key === key &&
       (shown.scale === undefined ||
         this.settling !== undefined ||
-        Math.abs(shown.scale / scale - 1) < 0.002)
+        isSameScale(shown.scale, scale))
     const isNew = (name: string) => this.tried.get(view) !== name
 
     // The detail goes first, or the page would get blurred for a moment.
@@ -714,6 +714,8 @@ class Viewer implements PreviewController {
       else {
         this.retries.delete(view)
         this.place(view, drawing, key, area)
+        // So the drawing that was wanted comes next.
+        if (drawing !== "same" && drawing.isInterim) this.tried.delete(view)
       }
     } catch (error) {
       if (isGone()) return

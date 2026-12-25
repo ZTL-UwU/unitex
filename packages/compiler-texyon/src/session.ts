@@ -664,6 +664,9 @@ export class TexyonSession {
     const known = this.#result?.preview.pages ?? []
     const wanted = pages.filter((page) => page < known.length)
     if (wanted.length === 0) return []
+    // The first build starts before the viewer knows how large a page is. What
+    // it still shows should be as sharp as this.
+    if (this.#run) this.#run.scale = scale
     const drawn = await this.#engine!.raster(wanted, scale)
     return drawn.map(({ index, version, scale, bitmap }) => ({
       page: index,

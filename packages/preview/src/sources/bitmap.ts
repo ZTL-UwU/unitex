@@ -7,6 +7,7 @@ import {
   canvasOf,
   type Drawing,
   type DrawRequest,
+  isSameScale,
   type Reader,
 } from "./source.ts"
 
@@ -59,6 +60,14 @@ export class BitmapSource extends PagesSource {
     const frame = this.frame(page)
     let image = this.ready.get(page) ?? null
     this.ready.delete(page)
+    // The first build does not know the scale yet. Its image is better than
+    // nothing, but not than a sharper one of the page as it was before.
+    let isInterim = image !== null && !isSameScale(image.scale, request.scale)
+    if (image && isInterim && (request.shown?.scale ?? 0) > image.scale) {
+      image.bitmap.close()
+      image = null
+      isInterim = false
+    }
     image ??= await this.ask(page, request.scale)
     if (!image) return null
 
@@ -71,6 +80,7 @@ export class BitmapSource extends PagesSource {
       ...frame,
       element: canvasOf(image.bitmap as ImageBitmap),
       scale: image.scale,
+      isInterim,
     }
   }
 

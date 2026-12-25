@@ -1,6 +1,6 @@
 import { inflateSync } from "node:zlib"
 
-import { CompilerError } from "@unitex/compiler-api"
+import { CompilerError, type PageImage } from "@unitex/compiler-api"
 import { afterEach, describe, expect, test } from "vitest"
 
 import { packages } from "./node-engine.ts"
@@ -50,6 +50,26 @@ describe("previews", () => {
     expect(first!.image).toMatchObject({ page: 0, scale: 2 })
     expect(first!.version).not.toBe(before[0])
     expect(versions(session).slice(1)).toEqual(before.slice(1))
+  })
+
+  test("take the scale that the viewer asks for during the build", async () => {
+    // The reference needs another pass, so page 1 goes out twice.
+    const session = await open({
+      "main.tex": wrap("See \\ref{last}.\n\\section{Last}\\label{last}"),
+    })
+    session.callMs = 2000
+    const asked: Promise<PageImage[]>[] = []
+    const { previews } = await session.compile({}, ({ type }) => {
+      if (type === "preview" && asked.length === 0) {
+        asked.push(session.session.drawPages([0], 2.5))
+      }
+    })
+    const [image] = await asked[0]!
+    image!.bitmap.close()
+    const scales = previews.map(({ pages }) => pages[0]?.image?.scale)
+    expect(scales[0]).toBe(1)
+    expect(scales.length).toBeGreaterThan(1)
+    expect(scales.at(-1)).toBe(2.5)
   })
 
   test("have the text even if the viewport moves to unseen pages", async () => {
