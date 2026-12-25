@@ -24,6 +24,7 @@
     "@hono/node-server": "catalog:",
     "@unitex/project-model": "workspace:*",
     "@unitex/server-api": "workspace:*",
+    "aws4fetch": "catalog:",
     "better-auth": "catalog:",
     "drizzle-orm": "catalog:",
     "hono": "catalog:",

@@ -31,6 +31,7 @@ catalog:
   "@types/spdx-expression-parse": 4.0.0
   "@vitejs/plugin-react": 6.4.0
   "@vitest/browser-playwright": 5.1.2
+  aws4fetch: 1.0.20
   better-auth: 1.7.31
   class-variance-authority: 0.7.1
   cn: 0.5.2

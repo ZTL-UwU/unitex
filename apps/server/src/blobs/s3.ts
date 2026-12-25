@@ -1,0 +1,568 @@
+import { AwsClient } from "aws4fetch"
+
+import {
+  contentHashSchema,
+  hashContent,
+  type BlobStore,
+  type Bytes,
+  type ContentHash,
+  type StoredBlob,
+} from "@unitex/project-model"
+
+export interface S3BlobStoreOptions {
+  endpoint: string
+  region: string
+  bucket: string
+  prefix?: string
+  accessKeyId: string
+  secretAccessKey: string
+  forcePathStyle?: boolean
+}
+
+const EMPTY_SHA256 =
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+const MAX_RETRIES = 4
+const INITIAL_RETRY_MS = 50
+const IDLE_TIMEOUT_MS = 30_000
+const BYTES_PER_EXTRA_SECOND = 100_000
+
+/**
+ * Stores files in an S3-compatible bucket under `<prefix><hash>`.
+ *
+ * The access key needs `s3:ListBucket` permission in addition to object
+ * permissions: without `s3:ListBucket`, Amazon S3 answers 403 instead of 404
+ * for a file that is not there.
+ */
+export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
+  const { baseUrl, bucket, prefix, forcePathStyle } = validateOptions(options)
+
+  const client = new AwsClient({
+    accessKeyId: options.accessKeyId,
+    secretAccessKey: options.secretAccessKey,
+    region: options.region,
+    service: "s3",
+    retries: 0,
+  })
+
+  const objectKey = (hash: ContentHash) => `${prefix}${hash}`
+
+  async function send(
+    operation: string,
+    method: "GET" | "PUT" | "HEAD" | "DELETE",
+    url: URL,
+    init?: { body?: Uint8Array; contentSha256?: string; contentType?: string }
+  ): Promise<{ response: Response; timer: IdleTimer }> {
+    const headers: Record<string, string> = {
+      "X-Amz-Content-Sha256": init?.contentSha256 ?? EMPTY_SHA256,
+    }
+    if (init?.contentType) {
+      headers["Content-Type"] = init.contentType
+    }
+
+    const requestTimeoutMs = init?.body
+      ? IDLE_TIMEOUT_MS +
+        Math.ceil(init.body.byteLength / BYTES_PER_EXTRA_SECOND) * 1000
+      : IDLE_TIMEOUT_MS
+
+    for (let attempt = 0; ; attempt++) {
+      let signed: Request
+      try {
+        signed = await client.sign(url.toString(), {
+          method,
+          headers,
+          body: init?.body,
+        })
+      } catch {
+        throw new Error(`S3 ${operation} failed: request signing failed`)
+      }
+
+      const timer = createIdleTimer(requestTimeoutMs)
+      let response: Response
+      try {
+        response = await fetch(signed, {
+          redirect: "manual",
+          signal: timer.signal,
+        })
+      } catch (error) {
+        timer.clear()
+        throw wrapTransferError(operation, error, timer.timedOut())
+      }
+
+      if (response.status >= 300 && response.status < 400) {
+        timer.clear()
+        await response.body?.cancel().catch(() => {})
+        throw new Error(
+          `S3 ${operation} failed (${response.status}: unexpected redirect)`
+        )
+      }
+
+      if (
+        (response.status === 429 ||
+          (response.status >= 500 && response.status < 600)) &&
+        attempt < MAX_RETRIES
+      ) {
+        timer.clear()
+        await response.body?.cancel().catch(() => {})
+        const delayMs =
+          Math.floor(Math.random() * INITIAL_RETRY_MS * 2 ** attempt) +
+          INITIAL_RETRY_MS
+        await sleep(delayMs)
+        continue
+      }
+
+      timer.reset(IDLE_TIMEOUT_MS)
+      return { response, timer }
+    }
+  }
+
+  async function assertBucketExists(operation: string): Promise<void> {
+    const url = buildUrl(baseUrl, bucket, forcePathStyle)
+    const { response, timer } = await send(operation, "HEAD", url)
+    timer.clear()
+    await response.body?.cancel().catch(() => {})
+    if (!response.ok) {
+      throw new Error(
+        `S3 ${operation} failed: bucket check returned status ${response.status}`
+      )
+    }
+  }
+
+  return {
+    async put(content: Uint8Array): Promise<ContentHash> {
+      const bytes = new Uint8Array(content)
+      const hash = await hashContent(bytes)
+      const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash))
+
+      const { response, timer } = await send("put", "PUT", url, {
+        body: bytes,
+        contentSha256: hash,
+        contentType: "application/octet-stream",
+      })
+      if (!response.ok) {
+        throw await s3ResponseError("put", response, timer)
+      }
+      timer.clear()
+      await response.body?.cancel().catch(() => {})
+      if (!response.headers.get("etag")) {
+        throw new Error("S3 put failed: response missing ETag header")
+      }
+      return hash
+    },
+
+    async get(rawHash: ContentHash): Promise<Bytes | null> {
+      const hash = contentHashSchema.parse(rawHash)
+      const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash))
+
+      const { response, timer } = await send("get", "GET", url)
+      if (response.status === 404) {
+        const text = await readTextWithIdleTimeout("get", response, timer)
+        const code = extractXmlTag(text, "Code")
+        if (code === "NoSuchKey") return null
+        if (code === "NoSuchBucket") {
+          throw new Error("S3 get failed (404: NoSuchBucket)")
+        }
+        // Some S3-compatible servers omit the XML body on 404. Verify the
+        // bucket exists so a wrong bucket is never reported as a missing file.
+        await assertBucketExists("get")
+        return null
+      }
+      if (!response.ok) {
+        throw await s3ResponseError("get", response, timer)
+      }
+
+      const bytes = await readBytesWithIdleTimeout("get", response, timer)
+      if ((await hashContent(bytes)) !== hash) {
+        throw new Error(`Stored file ${hash} is damaged`)
+      }
+      return bytes
+    },
+
+    async has(rawHash: ContentHash): Promise<boolean> {
+      const hash = contentHashSchema.parse(rawHash)
+      const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash))
+
+      const { response, timer } = await send("has", "HEAD", url)
+      timer.clear()
+      await response.body?.cancel().catch(() => {})
+      if (response.ok) {
+        const etag = response.headers.get("etag")
+        const contentLength = response.headers.get("content-length")
+        if (!etag) {
+          throw new Error("S3 has failed: response missing ETag header")
+        }
+        if (!contentLength || !/^\d+$/.test(contentLength.trim())) {
+          throw new Error(
+            "S3 has failed: response missing valid Content-Length header"
+          )
+        }
+        return true
+      }
+      if (response.status === 404) {
+        // HEAD has no body, so check the bucket to tell NoSuchKey from NoSuchBucket.
+        await assertBucketExists("has")
+        return false
+      }
+      throw new Error(`S3 has failed (status ${response.status})`)
+    },
+
+    async delete(rawHash: ContentHash): Promise<void> {
+      const hash = contentHashSchema.parse(rawHash)
+      const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash))
+
+      const { response, timer } = await send("delete", "DELETE", url)
+      if (response.ok) {
+        timer.clear()
+        await response.body?.cancel().catch(() => {})
+        return
+      }
+      if (response.status === 404) {
+        const text = await readTextWithIdleTimeout("delete", response, timer)
+        const code = extractXmlTag(text, "Code")
+        if (code === "NoSuchKey") return
+        throw new Error(`S3 delete failed (404${code ? `: ${code}` : ""})`)
+      }
+      throw await s3ResponseError("delete", response, timer)
+    },
+
+    async *list(): AsyncGenerator<StoredBlob> {
+      let continuationToken: string | undefined
+      const seenTokens = new Set<string>()
+
+      for (;;) {
+        const query: Record<string, string> = { "list-type": "2" }
+        if (prefix) query.prefix = prefix
+        if (continuationToken) query["continuation-token"] = continuationToken
+
+        const url = buildUrl(baseUrl, bucket, forcePathStyle, undefined, query)
+        const { response, timer } = await send("list", "GET", url)
+        if (!response.ok) {
+          throw await s3ResponseError("list", response, timer)
+        }
+
+        const xml = await readTextWithIdleTimeout("list", response, timer)
+        const page = parseListPage(xml, prefix)
+        for (const item of page.items) {
+          yield item
+        }
+
+        if (!page.isTruncated) break
+        if (!page.nextContinuationToken) {
+          throw new Error(
+            "S3 list response was truncated without a continuation token"
+          )
+        }
+        if (seenTokens.has(page.nextContinuationToken)) {
+          throw new Error("S3 list response repeated a continuation token")
+        }
+        seenTokens.add(page.nextContinuationToken)
+        continuationToken = page.nextContinuationToken
+      }
+    },
+  }
+}
+
+function validateOptions(options: S3BlobStoreOptions): {
+  baseUrl: URL
+  bucket: string
+  prefix: string
+  forcePathStyle: boolean
+} {
+  if (!options.accessKeyId || /\s/.test(options.accessKeyId)) {
+    throw new Error("Invalid S3 accessKeyId")
+  }
+  if (!options.secretAccessKey || /\s/.test(options.secretAccessKey)) {
+    throw new Error("Invalid S3 secretAccessKey")
+  }
+  if (!options.region || /\s/.test(options.region)) {
+    throw new Error("Invalid S3 region")
+  }
+  if (!options.bucket || /[\s/]/.test(options.bucket)) {
+    throw new Error("Invalid S3 bucket")
+  }
+
+  let baseUrl: URL
+  try {
+    baseUrl = new URL(options.endpoint)
+  } catch {
+    throw new Error("Invalid S3 endpoint URL")
+  }
+  if (baseUrl.protocol !== "http:" && baseUrl.protocol !== "https:") {
+    throw new Error("S3 endpoint must use http: or https:")
+  }
+  if (baseUrl.username !== "" || baseUrl.password !== "") {
+    throw new Error("S3 endpoint must not contain credentials")
+  }
+
+  const prefix = normalizePrefix(options.prefix)
+  const forcePathStyle = options.forcePathStyle ?? true
+
+  if (!forcePathStyle) {
+    const testUrl = new URL(baseUrl.toString())
+    const expectedHost = `${options.bucket.toLowerCase()}.${baseUrl.hostname}`
+    testUrl.hostname = `${options.bucket}.${baseUrl.hostname}`
+    if (testUrl.hostname !== expectedHost) {
+      throw new Error(
+        "Cannot build a virtual-host S3 address for this endpoint and bucket"
+      )
+    }
+  }
+
+  return { baseUrl, bucket: options.bucket, prefix, forcePathStyle }
+}
+
+function normalizePrefix(prefix: string | undefined): string {
+  if (!prefix) return ""
+  const trimmed = prefix.replace(/^\/+/, "").replace(/\/+$/, "")
+  if (!trimmed) return ""
+  const segments = trimmed.split("/")
+  if (segments.some((segment) => segment === "." || segment === "..")) {
+    throw new Error("S3 prefix must not contain . or .. segments")
+  }
+  return `${trimmed}/`
+}
+
+function buildUrl(
+  base: URL,
+  bucket: string,
+  forcePathStyle: boolean,
+  key?: string,
+  query?: Record<string, string>
+): URL {
+  const url = new URL(base.toString())
+  const basePath = url.pathname.replace(/\/+$/, "")
+  const encodedKey = key
+    ? key
+        .split("/")
+        .map((segment) => encodeURIComponent(segment))
+        .join("/")
+    : ""
+
+  if (forcePathStyle) {
+    const encodedBucket = encodeURIComponent(bucket)
+    url.pathname = encodedKey
+      ? `${basePath}/${encodedBucket}/${encodedKey}`
+      : `${basePath}/${encodedBucket}`
+  } else {
+    url.hostname = `${bucket}.${url.hostname}`
+    url.pathname = encodedKey ? `${basePath}/${encodedKey}` : `${basePath}/`
+  }
+
+  if (query) {
+    const pairs = Object.entries(query).map(
+      ([name, value]) =>
+        `${encodeURIComponent(name)}=${encodeURIComponent(value)}`
+    )
+    url.search = pairs.length > 0 ? `?${pairs.join("&")}` : ""
+  } else {
+    url.search = ""
+  }
+  return url
+}
+
+interface IdleTimer {
+  readonly signal: AbortSignal
+  reset(ms: number): void
+  clear(): void
+  timedOut(): boolean
+}
+
+function createIdleTimer(initialMs: number): IdleTimer {
+  const controller = new AbortController()
+  let expired = false
+  let handle: ReturnType<typeof setTimeout> | undefined
+
+  const arm = (ms: number) => {
+    if (handle !== undefined) clearTimeout(handle)
+    handle = setTimeout(() => {
+      expired = true
+      controller.abort(new Error("request timed out"))
+    }, ms)
+  }
+
+  arm(initialMs)
+
+  return {
+    signal: controller.signal,
+    reset: arm,
+    clear() {
+      if (handle !== undefined) {
+        clearTimeout(handle)
+        handle = undefined
+      }
+    },
+    timedOut: () => expired,
+  }
+}
+
+function wrapTransferError(
+  operation: string,
+  error: unknown,
+  timedOut: boolean
+): Error {
+  const isTimeout =
+    timedOut || (error instanceof Error && error.name === "TimeoutError")
+  return new Error(
+    `S3 ${operation} failed: ${isTimeout ? "request timed out" : "network error"}`,
+    { cause: error }
+  )
+}
+
+async function readBytesWithIdleTimeout(
+  operation: string,
+  response: Response,
+  timer: IdleTimer
+): Promise<Bytes> {
+  if (!response.body) {
+    timer.clear()
+    return new Uint8Array(0)
+  }
+
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      timer.reset(IDLE_TIMEOUT_MS)
+      chunks.push(value)
+      total += value.byteLength
+    }
+  } catch (error) {
+    throw wrapTransferError(operation, error, timer.timedOut())
+  } finally {
+    timer.clear()
+    reader.releaseLock()
+  }
+
+  const out: Bytes = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return out
+}
+
+async function readTextWithIdleTimeout(
+  operation: string,
+  response: Response,
+  timer: IdleTimer
+): Promise<string> {
+  const bytes = await readBytesWithIdleTimeout(operation, response, timer)
+  return new TextDecoder().decode(bytes)
+}
+
+async function s3ResponseError(
+  operation: string,
+  response: Response,
+  timer: IdleTimer
+): Promise<Error> {
+  let code: string | undefined
+  try {
+    const text = await readTextWithIdleTimeout(operation, response, timer)
+    code = extractXmlTag(text, "Code")
+  } catch {
+    timer.clear()
+  }
+  return new Error(
+    `S3 ${operation} failed (${response.status}${code ? `: ${code}` : ""})`
+  )
+}
+
+interface ListPage {
+  items: StoredBlob[]
+  isTruncated: boolean
+  nextContinuationToken?: string
+}
+
+function parseListPage(xml: string, prefix: string): ListPage {
+  if (
+    !/<ListBucketResult(?:\s|>)/.test(xml) ||
+    !xml.includes("</ListBucketResult>")
+  ) {
+    throw new Error("S3 list response is not a valid ListBucketResult")
+  }
+
+  const truncatedText = extractXmlTag(xml, "IsTruncated")
+  if (truncatedText !== "true" && truncatedText !== "false") {
+    throw new Error("S3 list response missing valid IsTruncated element")
+  }
+
+  const items: StoredBlob[] = []
+  const contentsPattern = /<Contents>([\s\S]*?)<\/Contents>/g
+  let match: RegExpExecArray | null
+  while ((match = contentsPattern.exec(xml)) !== null) {
+    const block = match[1]!
+    const key = extractXmlTag(block, "Key")
+    if (key == null || !key.startsWith(prefix)) continue
+
+    const parsedHash = contentHashSchema.safeParse(key.slice(prefix.length))
+    if (!parsedHash.success) continue
+
+    const sizeText = extractXmlTag(block, "Size")
+    const lastModified = extractXmlTag(block, "LastModified")
+    if (sizeText == null || !/^\d+$/.test(sizeText.trim())) {
+      throw new Error(`S3 list entry for ${parsedHash.data} has invalid Size`)
+    }
+    const size = Number(sizeText)
+    if (!Number.isSafeInteger(size)) {
+      throw new Error(`S3 list entry for ${parsedHash.data} has invalid Size`)
+    }
+
+    const storedAt =
+      lastModified != null ? Date.parse(lastModified) : Number.NaN
+    if (!Number.isFinite(storedAt)) {
+      throw new Error(
+        `S3 list entry for ${parsedHash.data} has invalid LastModified`
+      )
+    }
+
+    items.push({ hash: parsedHash.data, size, storedAt })
+  }
+
+  const nextContinuationToken = extractXmlTag(xml, "NextContinuationToken")
+  return {
+    items,
+    isTruncated: truncatedText === "true",
+    nextContinuationToken: nextContinuationToken || undefined,
+  }
+}
+
+function extractXmlTag(xml: string, tag: string): string | undefined {
+  const match = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(xml)
+  return match ? decodeXmlEntities(match[1]!) : undefined
+}
+
+function decodeXmlEntities(text: string): string {
+  return text.replace(
+    /&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/g,
+    (entity, name: string) => {
+      switch (name) {
+        case "amp":
+          return "&"
+        case "lt":
+          return "<"
+        case "gt":
+          return ">"
+        case "quot":
+          return '"'
+        case "apos":
+          return "'"
+        default:
+          if (name.startsWith("#x")) {
+            return String.fromCodePoint(Number.parseInt(name.slice(2), 16))
+          }
+          if (name.startsWith("#")) {
+            return String.fromCodePoint(Number.parseInt(name.slice(1), 10))
+          }
+          return entity
+      }
+    }
+  )
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
