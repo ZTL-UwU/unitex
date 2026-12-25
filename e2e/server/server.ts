@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
-import { access } from "node:fs/promises"
-import { resolve } from "node:path"
+import { access, mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
 
 import type { Page } from "@playwright/test"
 import { PGlite } from "@electric-sql/pglite"
@@ -20,7 +21,7 @@ export interface UnitexServer {
 
 /**
  * The server as it is installed, from the last `pnpm build`, with an empty
- * database that is gone afterwards. PGlite is Postgres in this process.
+ * database and data folder that are gone afterwards. PGlite is Postgres in this process.
  */
 export async function startUnitexServer(
   port: number,
@@ -38,6 +39,7 @@ export async function startUnitexServer(
     maxConnections: 10,
   })
   await database.start()
+  const dataFolder = await mkdtemp(join(tmpdir(), "unitex-data-"))
   const url = `http://127.0.0.1:${port}`
   const server = spawn(process.execPath, [main], {
     env: {
@@ -45,6 +47,7 @@ export async function startUnitexServer(
       UNITEX_PORT: String(port),
       UNITEX_SECRET: "0123456789abcdef0123456789abcdef",
       DATABASE_URL: `postgres://postgres:postgres@${database.getServerConn()}/postgres`,
+      UNITEX_DATA_FOLDER: dataFolder,
       ...settings,
     },
     stdio: ["ignore", "pipe", "inherit"],
@@ -60,6 +63,7 @@ export async function startUnitexServer(
       }
       await database.stop()
       await db.close()
+      await rm(dataFolder, { recursive: true })
     },
   }
 }

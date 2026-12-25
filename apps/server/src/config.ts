@@ -1,5 +1,7 @@
-import { resolve } from "node:path"
+import { join, resolve } from "node:path"
 import { z } from "zod"
+
+import type { S3BlobStoreOptions } from "./blobs/index.ts"
 
 /** So the reason for a refusal, and never the value, which may be a secret. */
 export class ConfigError extends Error {
@@ -16,6 +18,19 @@ const httpUrl = z
   .url({ protocol: /^https?$/, error: "is not an http or https address" })
   .transform((value) => new URL(value))
   .refine(isSecure, "has to start with https://, except on localhost")
+
+/** An address that others are appended to. */
+const folderUrl = httpUrl.transform((url) => url.href.replace(/\/$/, ""))
+
+/** Often in the same private network, so it may have no HTTPS. */
+const s3Endpoint = z
+  .url({ protocol: /^https?$/, error: "is not an http or https address" })
+  .refine((value) => {
+    const { username, password, search } = new URL(value)
+    return !username && !password && !search
+  }, "must not contain a user name, a password or a query")
+
+const noSpaces = z.string().regex(/^\S+$/, "contains a space")
 
 const number = (min: number, max: number) =>
   z.coerce
@@ -49,6 +64,28 @@ const environment = z.object({
   UNITEX_WEB_FOLDER: z
     .string()
     .default(resolve(import.meta.dirname, "../../web/dist")),
+  UNITEX_DATA_FOLDER: z
+    .string()
+    .default(resolve(import.meta.dirname, "../data")),
+  UNITEX_S3_ENDPOINT: s3Endpoint.optional(),
+  UNITEX_S3_BUCKET: z
+    .string()
+    .regex(/^[\w.-]+$/, "is not the name of a bucket")
+    .optional(),
+  UNITEX_S3_ACCESS_KEY_ID: noSpaces.optional(),
+  UNITEX_S3_SECRET_ACCESS_KEY: noSpaces.optional(),
+  UNITEX_S3_REGION: noSpaces.default("us-east-1"),
+  UNITEX_S3_PREFIX: z
+    .string()
+    .regex(/^[\w-][\w/-]*$/, "may only contain letters, digits, _, - and /")
+    .optional(),
+  UNITEX_S3_ADDRESSING: z
+    .enum(["path", "host"], { error: "has to be path or host" })
+    .default("path"),
+  UNITEX_PACKAGES_FOLDER: z.string().optional(),
+  UNITEX_PACKAGES_MAX_GB: number(1, 10_000).default(4),
+  UNITEX_TYPST_REGISTRY: folderUrl.optional(),
+  UNITEX_TEXYON_PACKAGES: folderUrl.optional(),
   UNITEX_SIGN_UP: z
     .enum(["invitation", "oidc", "open"], {
       error: "has to be invitation, oidc or open",
@@ -61,6 +98,13 @@ const environment = z.object({
   UNITEX_OIDC_NAME: z.string().max(50, "is too long").default("OpenID Connect"),
 })
 
+const S3_SETTINGS = [
+  "UNITEX_S3_ENDPOINT",
+  "UNITEX_S3_BUCKET",
+  "UNITEX_S3_ACCESS_KEY_ID",
+  "UNITEX_S3_SECRET_ACCESS_KEY",
+] as const
+
 export interface Config {
   /** The address in the browser, without a slash at the end. */
   origin: string
@@ -70,6 +114,17 @@ export interface Config {
   port: number
   /** The build of the web app. */
   webFolder: string
+  /** What has to survive an update, besides the database. */
+  dataFolder: string
+  /** Where uploaded files go, or null for the data folder. */
+  s3: S3BlobStoreOptions | null
+  /** The packages that browsers need. They can be fetched again. */
+  packages: {
+    folder: string
+    maxBytes: number
+    /** Mirrors, if they don't come from the usual addresses. */
+    sources: { typstPackages?: string; texlivePackages?: string }
+  }
   /** Who may create an account. The first account always can. */
   signUp: "invitation" | "oidc" | "open"
   /** How many reverse proxies in front add to `X-Forwarded-For`. */
@@ -111,9 +166,18 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     }
   }
 
+  const s3Given = Object.keys(set).some((name) => name.startsWith("UNITEX_S3_"))
+  const s3Missing = S3_SETTINGS.filter((name) => !(name in set))
+  if (s3Given && s3Missing.length) {
+    problems.push(
+      `${S3_SETTINGS.join(", ")} only work together. Missing: ${s3Missing.join(", ")}`
+    )
+  }
+
   if (!data || problems.length) {
     throw new ConfigError(["Cannot start:", ...problems].join("\n  "))
   }
+  const dataFolder = resolve(data.UNITEX_DATA_FOLDER)
   return {
     origin: data.UNITEX_URL.origin,
     secret: data.UNITEX_SECRET,
@@ -121,6 +185,32 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     host: data.UNITEX_HOST,
     port: data.UNITEX_PORT,
     webFolder: resolve(data.UNITEX_WEB_FOLDER),
+    dataFolder,
+    s3: s3Given
+      ? {
+          endpoint: data.UNITEX_S3_ENDPOINT!,
+          bucket: data.UNITEX_S3_BUCKET!,
+          accessKeyId: data.UNITEX_S3_ACCESS_KEY_ID!,
+          secretAccessKey: data.UNITEX_S3_SECRET_ACCESS_KEY!,
+          region: data.UNITEX_S3_REGION,
+          prefix: data.UNITEX_S3_PREFIX,
+          forcePathStyle: data.UNITEX_S3_ADDRESSING === "path",
+        }
+      : null,
+    packages: {
+      folder: resolve(
+        data.UNITEX_PACKAGES_FOLDER ?? join(dataFolder, "packages")
+      ),
+      maxBytes: data.UNITEX_PACKAGES_MAX_GB * 1e9,
+      sources: {
+        ...(data.UNITEX_TYPST_REGISTRY && {
+          typstPackages: data.UNITEX_TYPST_REGISTRY,
+        }),
+        ...(data.UNITEX_TEXYON_PACKAGES && {
+          texlivePackages: data.UNITEX_TEXYON_PACKAGES,
+        }),
+      },
+    },
     signUp: data.UNITEX_SIGN_UP,
     trustedProxies: data.UNITEX_TRUSTED_PROXIES,
     oidc: data.UNITEX_OIDC_ISSUER

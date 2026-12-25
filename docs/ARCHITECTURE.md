@@ -496,7 +496,7 @@ The default install is a Docker Compose file with two containers: our server and
 - **Packages and fonts:** the app contains the text and maths fonts that Typst needs, 17 files of 9.6 MB. They are those of the Typst 0.15.1 command line, except New Computer Modern Regular, which is an older version because the newer one is under the GPL. Fonts for Chinese, Japanese and Korean are extra. A project can bring its own fonts: the browser finds every `.ttf`, `.otf`, `.ttc` and `.otc` file in it, and the Typst command line does the same with `--font-path` set to the project's folder. The server fetches and caches Texyon's files and Typst's packages and fonts, so browsers never contact another site. A full mirror of Texyon's files is about 1.9 GB.
 - **No required cloud services.**
 
-Until that server exists, Vite's development and preview servers fetch these files for the page, from fixed addresses:
+Our server fetches these files from fixed addresses. While developing the web app, Vite's servers do the same:
 
 | Path | Serves |
 |---|---|
@@ -504,7 +504,17 @@ Until that server exists, Vite's development and preview servers fetch these fil
 | `/typst-fonts/NotoSansCJKsc-Regular.otf` | One font for Chinese, Japanese and Korean |
 | `/texlive-packages/texlive2026.ttb` | Texyon's file with all of TeX Live. The page has to ask for a part of it, with one `Range` of both ends, and gets it with status 206. |
 
-They check names, versions and ranges, pass on no redirects, and stop at 32 MiB. What they fetched stays in `~/.cache/unitex`. None of this is part of the built app.
+Both check names, versions and ranges, pass on no redirects, and stop at 32 MiB. Vite's keep the files in `~/.cache/unitex`.
+
+Nobody needs to sign in for these files, because projects in the browser work without an account. The server limits each client instead, which is an IPv4 address or a /64 of IPv6:
+
+| Limit | For each client | For all |
+|---|---|---|
+| Downloads that requests wait for | 3 requests | 8 downloads, and 32 waiting |
+| Answers being sent, with those above | 16 | 128 |
+| Further requests that wait their turn | 100, then status 429 | |
+
+A LaTeX project with seven larger packages asked for 67 files and 8.4 MB, one after the other, whether they were cached or not. So several people behind one address fit in: four building at once took 2 to 3 seconds each, and one alone 2 seconds. A browser that leaves doesn't free the place of its download, and a missing file keeps its place for a second, against guessing names. A connection that takes less than 64 KiB in a minute is closed, and so is any answer after 15 minutes. When all 128 places are taken, clients take turns. How much someone downloads in a day is not limited, nor how many addresses they use, such as many /64 of one provider. Whoever runs a server can limit both in the reverse proxy.
 
 A local desktop project has no server in between, so it downloads missing packages directly from Texyon's site or Typst's package registry. The app asks first and offers Texyon's full download for offline use.
 
@@ -519,11 +529,22 @@ The server reads these environment variables. It does not start if one is wrong,
 | `DATABASE_URL` | required | `postgres://…` |
 | `UNITEX_HOST`, `UNITEX_PORT` | `127.0.0.1`, `3000` | Where it listens. A container needs `0.0.0.0`. |
 | `UNITEX_WEB_FOLDER` | `apps/web/dist` | The build of the web app |
+| `UNITEX_DATA_FOLDER` | `apps/server/data` | Uploaded files in `files/` and packages in `packages/`. The server has to be able to write here. |
+| `UNITEX_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY` | none | Keeps uploaded files in S3 instead. All four or none. The key needs the rights to read, write and delete objects and to list the bucket. |
+| `UNITEX_S3_REGION`, `UNITEX_S3_PREFIX` | `us-east-1`, none | The prefix is a folder in the bucket. |
+| `UNITEX_S3_ADDRESSING` | `path` | `host` puts the bucket's name into the host name. |
+| `UNITEX_PACKAGES_FOLDER` | `packages/` in the data folder | Can be deleted at any time, and needs no backup. |
+| `UNITEX_PACKAGES_MAX_GB` | `4` | What was used longest ago is deleted first. All of TeX Live is 1.9 GB. |
+| `UNITEX_TYPST_REGISTRY`, `UNITEX_TEXYON_PACKAGES` | `https://packages.typst.org/preview`, `https://bundles.texyon.org` | Mirrors of the packages. HTTPS except on localhost. |
 | `UNITEX_SIGN_UP` | `invitation` | Who can create an account: people with an invitation, also everyone from the sign-in provider (`oidc`), or everyone (`open`). With `invitation`, any member can still bring in people, by inviting them to a project of their own, and the administrator can invite people without a project. |
 | `UNITEX_TRUSTED_PROXIES` | `0` | How many reverse proxies in front add to `X-Forwarded-For`. Too few, and all people share one rate limit. With `0`, the log warns once if a request has that header. Too many, and anyone can evade it. |
 | `UNITEX_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | none | A sign-in provider. It has to allow `<UNITEX_URL>/api/v1/auth/callback/oidc`. If it is down, the server still runs and passwords still work. |
 
-It updates its tables when it starts.
+It updates its tables when it starts. It also stores, lists and deletes a small file, writes to the folder for packages, and stops if one of these fails.
+
+Once a day it deletes uploaded files that no project has and that are over a day old, also those of deleted projects. An upload stores its file first. Then, in one short transaction with a lock on the hash, it checks that the file is still there and records it. If the clean-up was faster, it stores the file again. The clean-up checks and deletes under the same lock.
+
+The server uses up to 20 connections to Postgres. `DATABASE_URL` must not go through a pooler that shares connections between transactions, such as PgBouncer in transaction mode, because the lock for updating the tables belongs to a connection.
 
 ### Accounts and roles
 
@@ -554,7 +575,7 @@ Project files come from other people, and TeX is a programming language.
 - **The token of an invitation** is after the `#` of its link, so it is in no log and no referrer. The app takes it out of the address at once and keeps it only in memory. It sends it in the body of a request.
 - **After signing in** people go to a project or to the list. The address of the sign-in page can only name a project by its ID, not an address, so no link can lead them to another site.
 - **What the sign-in provider answers** comes back in the address, where anyone can write. The app only looks up the code in its own texts.
-- **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is complete. Further ones get status 429.
+- **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is stored. Further ones get status 429. Eight files of 50 MiB at once brought the server from 170 MiB to about 800 MiB with a disk, and to between 840 and 920 MiB with S3.
 - **Commands are never synced.** Custom toolchains live only on the user's machine.
 - **No shell.** Commands are argument lists. File paths cannot contain `` ` `` or `$`.
 - **latexmk runs with `-norc`,** because a project's `.latexmkrc` is executable Perl.

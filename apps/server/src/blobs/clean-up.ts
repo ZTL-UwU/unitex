@@ -1,7 +1,8 @@
 import type { BlobStore, ContentHash } from "@unitex/project-model"
 
-export interface DeleteUnusedBlobsOptions {
-  isUsed(hash: ContentHash): Promise<boolean>
+/** `Lock` is what `exclusively` hands on to `isUsed`, such as a transaction. */
+export interface DeleteUnusedBlobsOptions<Lock> {
+  isUsed(hash: ContentHash, lock: Lock): Promise<boolean>
   /**
    * Files stored at or after this timestamp (ms since 1970, UTC) are kept.
    * Leave a margin of at least a day, because S3 timestamps have whole-second
@@ -9,12 +10,15 @@ export interface DeleteUnusedBlobsOptions {
    */
   olderThan: number
   /**
-   * Runs `work` while nobody else can store or delete `hash` (for example via
-   * a per-hash database lock also taken by uploads). Both `isUsed` and
-   * `delete` run inside this lock so a file re-stored and referenced while
-   * `isUsed` is in flight cannot be deleted.
+   * Runs `work` while nobody else can start to use or delete `hash` (for
+   * example via a per-hash database lock also taken by uploads). Both `isUsed` and
+   * `delete` run inside this lock so a file referenced while `isUsed`
+   * is in flight cannot be deleted.
    */
-  exclusively(hash: ContentHash, work: () => Promise<void>): Promise<void>
+  exclusively(
+    hash: ContentHash,
+    work: (lock: Lock) => Promise<void>
+  ): Promise<void>
 }
 
 export interface CleanUpResult {
@@ -26,9 +30,9 @@ export interface CleanUpResult {
  * Deletes files older than `olderThan` that are no longer used. Stops
  * immediately without deleting further files if `isUsed` rejects.
  */
-export async function deleteUnusedBlobs(
+export async function deleteUnusedBlobs<Lock>(
   store: BlobStore,
-  { isUsed, olderThan, exclusively }: DeleteUnusedBlobsOptions
+  { isUsed, olderThan, exclusively }: DeleteUnusedBlobsOptions<Lock>
 ): Promise<CleanUpResult> {
   if (!Number.isFinite(olderThan)) {
     throw new RangeError("olderThan must be a finite timestamp")
@@ -42,8 +46,8 @@ export async function deleteUnusedBlobs(
       kept++
       continue
     }
-    await exclusively(file.hash, async () => {
-      if (await isUsed(file.hash)) {
+    await exclusively(file.hash, async (lock) => {
+      if (await isUsed(file.hash, lock)) {
         kept++
       } else {
         await store.delete(file.hash)

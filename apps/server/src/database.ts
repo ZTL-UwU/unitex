@@ -21,11 +21,27 @@ const LOCKS = { migrate: 1_853_190_001, createUser: 1_853_190_002 }
 export const lockForTransaction = (tx: Database, lock: keyof typeof LOCKS) =>
   tx.execute(sql`select pg_advisory_xact_lock(${LOCKS[lock]})`)
 
+/**
+ * Up to 8 uploads and the clean-up hold a connection while they wait for the
+ * storage of files, which can be slow. The others are for everyone else.
+ */
+const MAX_CONNECTIONS = 20
+
 /** Connects and brings the tables up to date. */
 export async function openDatabase(url: string) {
-  const pool = new Pool({ connectionString: url })
-  // Otherwise losing an idle connection would end the process.
-  pool.on("error", (error) => logError("Lost a database connection", error))
+  const pool = new Pool({ connectionString: url, max: MAX_CONNECTIONS })
+  // Losing a connection must not end the process, also not during a
+  // transaction, when the pool doesn't listen.
+  pool.on("connect", (client) =>
+    client.on("error", (error: Error & { code?: string }) =>
+      // Not the whole error, which contains the connection with its secrets.
+      console.error(
+        `Lost a database connection: ${error.message} (${error.code})`
+      )
+    )
+  )
+  // The same errors again, of connections that nobody uses.
+  pool.on("error", () => {})
   try {
     // One connection does both, because the lock belongs to it.
     const client = await pool.connect()
@@ -42,6 +58,16 @@ export async function openDatabase(url: string) {
     throw error
   }
   const db: Database = drizzle(pool, { schema })
+  // Drizzle keeps the connection for ever if it is lost before `begin`. After
+  // MAX_CONNECTIONS of these, nothing would work any more.
+  db.transaction = async (work, config) => {
+    const client = await pool.connect()
+    try {
+      return await drizzle(client, { schema }).transaction(work, config)
+    } finally {
+      client.release()
+    }
+  }
   return { db, close: () => pool.end() }
 }
 

@@ -3,7 +3,9 @@ import { join } from "node:path"
 
 import { projectListContract } from "@unitex/project-model/contract"
 import { generateDrizzleJson, generateMigration } from "drizzle-kit/api"
-import { afterAll, beforeAll, describe, expect, test } from "vitest"
+import { sql } from "drizzle-orm"
+import { Client } from "pg"
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest"
 
 import { migrationsFolder } from "../src/database.ts"
 import { createProjectList } from "../src/project-list.ts"
@@ -35,3 +37,21 @@ describe("projects in Postgres", () => {
   }
   for (const { name, run } of projectListContract(harness)) test(name, run)
 })
+
+// PGlite has no connections.
+test.runIf(process.env["UNITEX_TEST_DATABASE_URL"])(
+  "connections that fail at the start of a transaction are given back",
+  async () => {
+    const { db, close } = await openTestDatabase()
+    const query = vi
+      .spyOn(Client.prototype, "query")
+      .mockRejectedValue(new Error("lost") as never)
+    // More than there can be.
+    for (let i = 0; i < 30; i++) {
+      await expect(db.transaction(async () => {})).rejects.toThrow()
+    }
+    query.mockRestore()
+    await db.execute(sql`select 1`)
+    await close()
+  }
+)

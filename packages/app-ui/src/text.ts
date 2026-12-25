@@ -330,6 +330,8 @@ export const english = {
     "too-large": "This is larger than the server accepts.",
     "too-many-requests": "That was too many tries. Wait a minute.",
     internal: "Something went wrong on the server. Try again later.",
+    "storage-unavailable":
+      "The server cannot store or read files at the moment. Try later, or tell whoever runs it.",
     "provider-unavailable":
       "The other sign-in service cannot be reached now. Try later, or use a password.",
     /** No answer at all. */

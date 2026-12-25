@@ -1,3 +1,7 @@
+import http from "node:http"
+import https from "node:https"
+import { Readable } from "node:stream"
+
 import { AwsClient } from "aws4fetch"
 
 import {
@@ -67,10 +71,10 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
     for (let attempt = 0; ; attempt++) {
       let signed: Request
       try {
+        // The body is left out, because its hash is in the headers already.
         signed = await client.sign(url.toString(), {
           method,
           headers,
-          body: init?.body,
         })
       } catch {
         throw new Error(`S3 ${operation} failed: request signing failed`)
@@ -79,10 +83,9 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
       const timer = createIdleTimer(requestTimeoutMs)
       let response: Response
       try {
-        response = await fetch(signed, {
-          redirect: "manual",
-          signal: timer.signal,
-        })
+        response = init?.body
+          ? await sendBytes(signed, init.body, timer.signal)
+          : await fetch(signed, { redirect: "manual", signal: timer.signal })
       } catch (error) {
         timer.clear()
         throw wrapTransferError(operation, error, timer.timedOut())
@@ -129,7 +132,9 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
 
   return {
     async put(content: Uint8Array): Promise<ContentHash> {
-      const bytes = new Uint8Array(content)
+      // Not copied, because it can be large and come eight times at once. So
+      // the caller must not change it until this is done.
+      const bytes = content as Bytes
       const hash = await hashContent(bytes)
       const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash))
 
@@ -259,6 +264,38 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
       }
     },
   }
+}
+
+/**
+ * What `fetch` does, but without its three copies of the body. Eight uploads of
+ * 50 MiB at once would need 1.2 GB for these.
+ */
+async function sendBytes(
+  { url, method, headers }: Request,
+  body: Uint8Array,
+  signal: AbortSignal
+): Promise<Response> {
+  const request = (url.startsWith("https:") ? https : http).request(url, {
+    method,
+    headers: {
+      ...Object.fromEntries(headers),
+      "content-length": body.byteLength,
+    },
+    signal,
+  })
+  const response = await new Promise<http.IncomingMessage>(
+    (resolve, reject) => {
+      // Stays, because the connection may also fail after the answer.
+      request.on("error", reject).on("response", resolve).end(body)
+    }
+  )
+  const status = response.statusCode!
+  const hasBody = status !== 204 && status !== 304
+  if (!hasBody) response.resume()
+  return new Response(
+    hasBody ? (Readable.toWeb(response) as ReadableStream<Uint8Array>) : null,
+    { status, headers: response.headers as Record<string, string> }
+  )
 }
 
 function validateOptions(options: S3BlobStoreOptions): {

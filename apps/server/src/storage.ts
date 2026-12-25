@@ -1,0 +1,142 @@
+import { randomBytes } from "node:crypto"
+import { mkdir, rm, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+
+import type { BlobStore } from "@unitex/project-model"
+import { eq, sql } from "drizzle-orm"
+
+import {
+  createDiskBlobStore,
+  createS3BlobStore,
+  deleteUnusedBlobs,
+} from "./blobs/index.ts"
+import { ConfigError, type Config } from "./config.ts"
+import { logError, type Database } from "./database.ts"
+import { projectFile } from "./schema.ts"
+
+const HOUR_MS = 60 * 60_000
+/** Clocks of S3 and of this server differ, and an upload takes a while. */
+const UNUSED_FOR_MS = 24 * HOUR_MS
+const CLEAN_UP_EVERY_MS = 24 * HOUR_MS
+/** Not at the start, when everyone connects again. */
+const FIRST_CLEAN_UP_MS = 10 * 60_000
+
+/** Where uploaded files go. Rejects if it can't keep them. */
+export async function openBlobStore({
+  dataFolder,
+  s3,
+}: Pick<Config, "dataFolder" | "s3">): Promise<BlobStore> {
+  const folder = join(dataFolder, "files")
+  try {
+    const store = s3 ? createS3BlobStore(s3) : createDiskBlobStore(folder)
+    await tryOut(store)
+    return store
+  } catch (error) {
+    const place = s3
+      ? `the bucket of UNITEX_S3_ENDPOINT and UNITEX_S3_BUCKET`
+      : `${folder}, which is in UNITEX_DATA_FOLDER`
+    throw new ConfigError(
+      `Cannot start:\n  Files can't be kept in ${place}: ${reasonOf(error)}`
+    )
+  }
+}
+
+/**
+ * Rejects if packages can't be kept. The proxy itself goes on without its
+ * cache, so nobody would notice how slow each build is.
+ */
+export async function checkPackagesFolder(folder: string) {
+  const file = join(folder, `${randomBytes(8).toString("hex")}.tmp`)
+  try {
+    await mkdir(folder, { recursive: true })
+    await writeFile(file, "")
+    await rm(file)
+  } catch (error) {
+    throw new ConfigError(
+      `Cannot start:\n  Packages can't be kept in ${folder}, which is UNITEX_PACKAGES_FOLDER or in UNITEX_DATA_FOLDER: ${reasonOf(error)}`
+    )
+  }
+}
+
+/** Everything that the server needs, so also the rights to list and delete. */
+async function tryOut(store: BlobStore) {
+  // Random, because deleting it must not delete a file of someone.
+  const hash = await store.put(randomBytes(32))
+  if (!(await store.get(hash))) throw new Error("What was written is not there")
+  for await (const file of store.list()) if (file) break
+  await store.delete(hash)
+}
+
+function reasonOf(error: unknown): string {
+  if (!(error instanceof Error)) return String(error)
+  const message = error.message || (error as { code?: string }).code
+  // `fetch` only says further inside why there was no connection.
+  return error.cause ? `${message}: ${reasonOf(error.cause)}` : String(message)
+}
+
+/** Postgres locks numbers. Two hashes with the same one only wait for nothing. */
+const lockNumber = (hash: string) =>
+  sql`${BigInt.asIntN(64, BigInt(`0x${hash.slice(0, 16)}`)).toString()}::bigint`
+
+/**
+ * Until the transaction ends, the clean-up leaves the file alone. Waits if it
+ * is deleting just this one. Uploads of the same file don't wait for each other.
+ */
+export async function lockForUpload(tx: Database, hash: string) {
+  // Longer than S3 may take to delete one file.
+  await tx.execute(sql`set local lock_timeout = '60s'`)
+  await tx.execute(
+    sql`select pg_advisory_xact_lock_shared(${lockNumber(hash)})`
+  )
+}
+
+/**
+ * Deletes files that no project has, also those of deleted projects.
+ *
+ * One gap is left: if the lock is lost while S3 is deleting a file, and someone
+ * uploads that same file in this moment, it is gone although it has a row.
+ */
+export async function cleanUp(
+  db: Database,
+  blobs: BlobStore,
+  olderThan = Date.now() - UNUSED_FOR_MS
+) {
+  return deleteUnusedBlobs<Database>(blobs, {
+    olderThan,
+    exclusively: (hash, work) =>
+      db.transaction(async (tx) => {
+        const { rows } = (await tx.execute(
+          sql`select pg_try_advisory_xact_lock(${lockNumber(hash)}) as locked`
+        )) as { rows: { locked: boolean }[] }
+        // If not, someone is uploading it at this moment.
+        if (rows[0]!.locked) await work(tx)
+      }),
+    async isUsed(hash, tx) {
+      const rows = await tx
+        .select({ hash: projectFile.hash })
+        .from(projectFile)
+        .where(eq(projectFile.hash, hash))
+        .limit(1)
+      return rows.length > 0
+    },
+  })
+}
+
+/** Cleans up once a day. Returns what stops it. */
+export function startCleanUp(db: Database, blobs: BlobStore): () => void {
+  const run = async () => {
+    try {
+      const { deleted } = await cleanUp(db, blobs)
+      if (deleted) console.log(`Deleted ${deleted} files that no project uses`)
+    } catch (error) {
+      logError("Could not clean up unused files", error)
+    }
+    schedule(CLEAN_UP_EVERY_MS)
+  }
+  let timer: NodeJS.Timeout
+  const schedule = (ms: number) => {
+    timer = setTimeout(() => void run(), ms).unref()
+  }
+  schedule(FIRST_CLEAN_UP_MS)
+  return () => clearTimeout(timer)
+}

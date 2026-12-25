@@ -25,6 +25,8 @@ export const errorStatus = {
   "too-large": 413,
   "too-many-requests": 429,
   internal: 500,
+  /** The disk is full, for example. What does not need files still works. */
+  "storage-unavailable": 503,
   /** The sign-in provider cannot be reached now. Passwords still work. */
   "provider-unavailable": 503,
 } as const

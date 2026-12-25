@@ -16,6 +16,7 @@ import {
   openDatabase,
   type Database,
 } from "../src/database.ts"
+import type { Packages } from "../src/package-routes.ts"
 import { projectMember } from "../src/schema.ts"
 
 /** Set this to run the same tests in databases of their own on a real server. */
@@ -67,6 +68,9 @@ export const testConfig: Config = {
   host: "127.0.0.1",
   port: 0,
   webFolder: import.meta.dirname,
+  dataFolder: "",
+  s3: null,
+  packages: { folder: "", maxBytes: 0, sources: {} },
   signUp: "invitation",
   // So that each person can have an address, and with it rate limits.
   trustedProxies: 1,
@@ -119,12 +123,15 @@ export interface Person extends Browser {
   email: string
 }
 
-export async function startServer(options: Partial<Config> = {}) {
+export async function startServer(
+  options: Partial<Config> = {},
+  packages: Packages = async () => null
+) {
   const { db, close } = await openTestDatabase()
   const config = { ...testConfig, ...options }
   const auth = createAuth(db, config, SETUP_CODE)
   const blobs: BlobStore = new MemoryBlobStore()
-  const app = createApp({ config, db, auth, blobs })
+  const app = createApp({ config, db, auth, blobs, packages })
   // The first account, so that everyone later is an ordinary one.
   let admin: Person | undefined
 
@@ -154,6 +161,7 @@ export async function startServer(options: Partial<Config> = {}) {
     close,
     config,
     db,
+    packages,
     signUp,
     browser: () => new Browser(app, config.origin),
 

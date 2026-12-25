@@ -337,6 +337,19 @@ test("serves ranges of TeX Live's file and fetches only missing blocks", async (
   expect(blocksAskedFor(upstream.requests)).toEqual([1])
 })
 
+test("a range with many gaps doesn't start many downloads", async () => {
+  const file = pattern(9 * BLOCK_SIZE, 1)
+  const upstream = await startUpstream(serveRanges(file))
+  const { texlive } = await makeProxy(upstream)
+  for (const block of [1, 3, 5, 7]) {
+    await bytesOf(await texlive(block * BLOCK_SIZE, block * BLOCK_SIZE + 9))
+  }
+  upstream.requests.length = 0
+  const all = await bytesOf(await texlive(0, file.length - 1))
+  expect(all.equals(file)).toBe(true)
+  expect(upstream.requests.length).toBeLessThanOrEqual(2)
+})
+
 test("simultaneous requests download each block once", async () => {
   const file = pattern(4 * BLOCK_SIZE, 1)
   const upstream = await startUpstream((request, response) => {

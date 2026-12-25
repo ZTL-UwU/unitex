@@ -13,6 +13,8 @@ import { createDownloader, MAX_BYTES, UpstreamError } from "./download.ts"
 import type { Timeouts } from "./download.ts"
 
 const MAX_RUN_BLOCKS = MAX_BYTES / BLOCK_SIZE
+/** Each takes a file and a megabyte while it is written. */
+const BLOCKS_WRITTEN_AT_ONCE = 4
 const MAX_NAME_LENGTH = 128
 const NOT_FOUND_MS = 5 * 60_000
 const MAX_NOT_FOUND = 1_000
@@ -53,6 +55,7 @@ const defaultSources = {
 interface Run {
   /** What the file was at that moment, which may be news. */
   version: TexliveVersion
+  /** Those that are not on the disk, usually none. */
   blocks: Map<number, Buffer>
 }
 
@@ -132,18 +135,25 @@ export function createPackageProxy(options: PackageProxyOptions) {
     )
     if (cached) {
       if (sha256) fontIsVerified = true
-      // Nobody would close the file for a browser that has left already.
-      request.signal.throwIfAborted()
-      const body = request.method === "HEAD" ? null : streamFile(cached.path)
-      return new Response(body, { headers: fileHeaders(cached.size) })
+      return sendFile(cached, request)
     }
     const work =
       runningFiles.get(key) ??
       share(runningFiles, [key], fetchFile(key, url, sha256))
     const data = await unlessAborted(work, request.signal)
+    // From the disk if possible, where a slow browser costs no memory.
+    const stored = await cache.findWhole(key)
+    if (stored) return sendFile(stored, request)
     return new Response(request.method === "HEAD" ? null : data, {
       headers: fileHeaders(data.byteLength),
     })
+  }
+
+  function sendFile(file: { path: string; size: number }, request: Request) {
+    // Nobody would close the file for a browser that has left already.
+    request.signal.throwIfAborted()
+    const body = request.method === "HEAD" ? null : streamFile(file.path)
+    return new Response(body, { headers: fileHeaders(file.size) })
   }
 
   async function fetchFile(key: string, url: string, sha256?: string) {
@@ -252,7 +262,7 @@ export function createPackageProxy(options: PackageProxyOptions) {
     )
     // Others may have started downloads while this looked at the disk.
     const missing = indexes.filter((index, i) => !found[i] && !joinRun(index))
-    for (const [start, stop] of groupNeighbours(missing)) {
+    for (const [start, stop] of groupMissing(missing)) {
       runs.add(startRun(version, start, stop))
     }
 
@@ -283,19 +293,23 @@ export function createPackageProxy(options: PackageProxyOptions) {
     blocks: Map<number, Buffer>
   ) {
     let index = blockAt(first)
-    return new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        const block = blocks.get(index) ?? (await readBlock(version, index))
-        blocks.delete(index)
-        const offset = index * BLOCK_SIZE
-        controller.enqueue(
-          block.subarray(Math.max(0, first - offset), end - offset + 1)
-        )
-        index += 1
-        if (index > blockAt(end)) controller.close()
+    return new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          const block = blocks.get(index) ?? (await readBlock(version, index))
+          blocks.delete(index)
+          const offset = index * BLOCK_SIZE
+          controller.enqueue(
+            block.subarray(Math.max(0, first - offset), end - offset + 1)
+          )
+          index += 1
+          if (index > blockAt(end)) controller.close()
+        },
+        cancel: () => blocks.clear(),
       },
-      cancel: () => blocks.clear(),
-    })
+      // Reads a block only when it is wanted.
+      { highWaterMark: 0 }
+    )
   }
 
   /** From the cache, or again from upstream if it was evicted meanwhile. */
@@ -304,7 +318,8 @@ export function createPackageProxy(options: PackageProxyOptions) {
     if (cached) return cached
     const run = await (runningRuns.get(blockKey(version, index)) ??
       startRun(version, index, index))
-    const block = run.blocks.get(index)
+    const block =
+      run.blocks.get(index) ?? (await cache.readBlock(version, index))
     if (!block || run.version.hash !== version.hash) {
       throw new Error("TeX Live's file changed during an answer")
     }
@@ -333,21 +348,25 @@ export function createPackageProxy(options: PackageProxyOptions) {
       texliveVersion = version
       void cache.writeVersion(version)
     }
+    // Only what could not be stored stays in memory, for the requests that
+    // wait for it. The others read the disk, however slow their browsers are.
     const blocks = new Map<number, Buffer>()
-    for (let offset = 0; offset < data.byteLength; offset += BLOCK_SIZE) {
-      const index = from + offset / BLOCK_SIZE
-      // A copy, or one block that waits for a slow browser would keep them all.
-      const block = Buffer.from(data.subarray(offset, offset + BLOCK_SIZE))
+    const keep = async (index: number) => {
+      const offset = (index - from) * BLOCK_SIZE
+      const block = data.subarray(offset, offset + BLOCK_SIZE)
       // If the file has grown, what was asked for as its end is only a part.
-      if (block.byteLength === blockLength(version, index)) {
-        blocks.set(index, block)
-      }
+      if (block.byteLength !== blockLength(version, index)) return
+      if (await cache.storeBlock(version, index, block)) return
+      // A copy, or one that waits for a slow browser would keep all of `data`.
+      blocks.set(index, Buffer.from(block))
     }
-    await Promise.all(
-      Array.from(blocks, ([index, block]) =>
-        cache.storeBlock(version, index, block)
+    const last = from + Math.ceil(data.byteLength / BLOCK_SIZE) - 1
+    for (let index = from; index <= last; index += BLOCKS_WRITTEN_AT_ONCE) {
+      const count = Math.min(BLOCKS_WRITTEN_AT_ONCE, last - index + 1)
+      await Promise.all(
+        Array.from({ length: count }, (_, i) => keep(index + i))
       )
-    )
+    }
     return { version, blocks }
   }
 
@@ -406,6 +425,16 @@ const isOutside = (error: unknown) =>
   error instanceof UpstreamError && error.status === 416
 
 /** First and last of each row of neighbours that fits into one download. */
+function groupMissing(indexes: number[]) {
+  const groups = groupNeighbours(indexes)
+  if (groups.length <= 2) return groups
+  // Many gaps are odd, and would let one request start many downloads.
+  const [first, last] = [indexes[0]!, indexes.at(-1)!]
+  return groupNeighbours(
+    Array.from({ length: last - first + 1 }, (_, i) => first + i)
+  )
+}
+
 function groupNeighbours(indexes: number[]) {
   const groups: Array<[number, number]> = []
   for (const index of indexes) {
@@ -427,7 +456,10 @@ function share<T>(
 ) {
   for (const key of keys) running.set(key, work)
   const forget = () => {
-    for (const key of keys) running.delete(key)
+    for (const key of keys) {
+      // Another one may have come in its place.
+      if (running.get(key) === work) running.delete(key)
+    }
   }
   // It also handles a rejection, or Node ends the process if nobody waits.
   work.then(forget, forget)

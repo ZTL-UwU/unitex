@@ -82,21 +82,27 @@ export function createDownloader(timeouts: Timeouts) {
       quietTimer = abortAfter(timeouts.stallMs, "Stalled")
 
       const expected = checkHeaders(response, range)
+      // Written into one buffer, because parts and their sum would take twice
+      // the memory. Without a length, there are parts first.
+      const whole =
+        expected.length === null ? null : Buffer.alloc(expected.length)
       const chunks: Uint8Array[] = []
       let length = 0
       for await (const chunk of response.body ?? []) {
         quietTimer.refresh()
+        const offset = length
         length += chunk.byteLength
         if (length > (expected.length ?? MAX_BYTES)) {
           throw new UpstreamError(502, "Longer than expected")
         }
-        chunks.push(chunk)
+        if (whole) whole.set(chunk, offset)
+        else chunks.push(chunk)
       }
       if (expected.length !== null && length !== expected.length) {
         throw new UpstreamError(502, "Shorter than promised")
       }
       return {
-        data: Buffer.concat(chunks, length),
+        data: whole ?? Buffer.concat(chunks, length),
         validator:
           response.headers.get("etag") ??
           response.headers.get("last-modified") ??

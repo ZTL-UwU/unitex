@@ -1,18 +1,26 @@
-import { hashContent, type BlobStore } from "@unitex/project-model"
+import {
+  hashContent,
+  type BlobStore,
+  type ContentHash,
+} from "@unitex/project-model"
 import { MAX_FILE_BYTES } from "@unitex/server-api"
 import { and, eq, inArray } from "drizzle-orm"
 
 import type { Handlers } from "./api.ts"
-import { isMissingReference, type Database } from "./database.ts"
+import { isMissingReference, logError, type Database } from "./database.ts"
 import { noProject, RequestError } from "./http.ts"
 import { requireAccess } from "./projects.ts"
 import { projectFile } from "./schema.ts"
+import { lockForUpload } from "./storage.ts"
 
 /** An upload is in memory until it is complete. */
 const UPLOADS_AT_ONCE = 8
 const UPLOADS_AT_ONCE_PER_ACCOUNT = 2
 /** Seconds after which there may be room again. */
 const RETRY_AFTER = 5
+
+/** The clean-up can only take a file away once, unless something is wrong. */
+const STORE_ATTEMPTS = 3
 
 /** Counts uploads. Returns what ends one, or throws if there are too many. */
 function createUploadLimit() {
@@ -36,6 +44,41 @@ function createUploadLimit() {
       else perAccount.delete(account)
     }
   }
+}
+
+/** A full disk, say, or an S3 that is down. The server goes on without. */
+function storageFailed(error: unknown): never {
+  logError("The storage of files failed", error)
+  throw new RequestError(
+    "storage-unavailable",
+    "The server cannot store or read files at the moment"
+  )
+}
+
+/**
+ * Stores a file and then runs `addRow`, which records that it is in use.
+ *
+ * The clean-up can delete the file until that is recorded, and storing takes
+ * too long for a transaction. So only the second step has one: with a lock
+ * that keeps the clean-up away, it checks that the file is still there.
+ */
+async function storeFile(
+  db: Database,
+  blobs: BlobStore,
+  { bytes, hash }: { bytes: Uint8Array; hash: ContentHash },
+  addRow: (tx: Database) => Promise<unknown>
+) {
+  for (let attempt = 1; attempt <= STORE_ATTEMPTS; attempt++) {
+    await blobs.put(bytes).catch(storageFailed)
+    const isAdded = await db.transaction(async (tx) => {
+      await lockForUpload(tx, hash).catch(storageFailed)
+      if (!(await blobs.has(hash).catch(storageFailed))) return false
+      await addRow(tx)
+      return true
+    })
+    if (isAdded) return
+  }
+  storageFailed(new Error("A file was deleted each time it was stored"))
 }
 
 /**
@@ -74,11 +117,12 @@ export function createFileRoutes(db: Database, blobs: BlobStore) {
         await requireAccess(db, project, account.id, "edit")
         // Stored again even if some project has it. That tells the clean-up of
         // unused files that it is in use, and does not tell the sender anything.
-        await blobs.put(bytes)
-        await db
-          .insert(projectFile)
-          .values({ projectId: project, hash, size: bytes.length })
-          .onConflictDoNothing()
+        await storeFile(db, blobs, { bytes, hash }, (tx) =>
+          tx
+            .insert(projectFile)
+            .values({ projectId: project, hash, size: bytes.length })
+            .onConflictDoNothing()
+        )
       } catch (error) {
         throw isMissingReference(error) ? noProject() : error
       } finally {
@@ -96,7 +140,7 @@ export function createFileRoutes(db: Database, blobs: BlobStore) {
           and(eq(projectFile.projectId, project), eq(projectFile.hash, hash))
         )
       if (!row) throw missing()
-      const bytes = await blobs.get(hash)
+      const bytes = await blobs.get(hash).catch(storageFailed)
       if (!bytes) {
         console.error(`File ${hash} is missing from storage`)
         throw missing()

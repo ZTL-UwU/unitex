@@ -16,6 +16,8 @@ test-results/
 # Logs and local files
 *.log
 *.local
+# What a server keeps, unless told another place.
+apps/server/data/
 .DS_Store
 .idea/
 .vscode/*

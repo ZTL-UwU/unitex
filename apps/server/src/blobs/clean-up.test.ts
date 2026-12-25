@@ -5,8 +5,11 @@ import { MemoryBlobStore } from "@unitex/project-model/memory"
 
 import { deleteUnusedBlobs } from "./clean-up.ts"
 
-const passthrough = async (_hash: ContentHash, work: () => Promise<void>) => {
-  await work()
+const passthrough = async (
+  _hash: ContentHash,
+  work: (lock: string) => Promise<void>
+) => {
+  await work("lock")
 }
 
 describe("deleteUnusedBlobs", () => {
@@ -32,10 +35,11 @@ describe("deleteUnusedBlobs", () => {
       olderThan: cutoff,
       async exclusively(hash, work) {
         events.push(`lock:${hash}`)
-        await work()
+        await work("lock")
         events.push(`unlock:${hash}`)
       },
-      async isUsed(hash) {
+      async isUsed(hash, lock) {
+        expect(lock).toBe("lock")
         events.push(`isUsed:${hash}`)
         return hash === oldUsed
       },

@@ -30,7 +30,9 @@ export function createDiskBlobStore(folder: string): BlobStore {
 
   return {
     async put(content: Uint8Array): Promise<ContentHash> {
-      const bytes = new Uint8Array(content)
+      // Not copied, because it can be large and come eight times at once. So
+      // the caller must not change it until this is done.
+      const bytes = content as Bytes
       const hash = await hashContent(bytes)
       const shard = shardPath(hash)
       const target = filePath(hash)

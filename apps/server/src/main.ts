@@ -1,6 +1,8 @@
+import { once } from "node:events"
+import type { AddressInfo } from "node:net"
+
 import { serve } from "@hono/node-server"
 import type { BlobStore } from "@unitex/project-model"
-import { MemoryBlobStore } from "@unitex/project-model/memory"
 
 import {
   checkProvider,
@@ -9,15 +11,12 @@ import {
   hasAccounts,
 } from "./accounts.ts"
 import { createApp } from "./app.ts"
-import { ConfigError, readConfig } from "./config.ts"
-import { openDatabase } from "./database.ts"
+import { ConfigError, readConfig, type Config } from "./config.ts"
+import { openDatabase, type Database } from "./database.ts"
+import { limitLog } from "./package-routes.ts"
+import { createPackageProxy } from "./packages/index.ts"
 import { resetPassword } from "./reset-password.ts"
-
-/** Where task B3 chooses between a disk and S3. */
-function openBlobStore(): BlobStore {
-  console.warn("Uploaded files are only in memory, and lost when this stops.")
-  return new MemoryBlobStore()
-}
+import { checkPackagesFolder, openBlobStore, startCleanUp } from "./storage.ts"
 
 /** Long enough for the largest file over a slow connection. */
 const REQUEST_MS = 30 * 60_000
@@ -29,33 +28,57 @@ const SHUTDOWN_MS = 10_000
 
 async function start() {
   const config = readConfig(process.env)
+  const blobs = await openBlobStore(config)
+  await checkPackagesFolder(config.packages.folder)
   const { db, close } = await openDatabase(config.databaseUrl)
+  try {
+    await startServer(config, blobs, db, close)
+  } catch (error) {
+    // Its connections would keep the process running.
+    await close()
+    throw error
+  }
+}
+
+async function startServer(
+  config: Config,
+  blobs: BlobStore,
+  db: Database,
+  close: () => Promise<void>
+) {
   const setupCode = createSetupCode()
   const auth = createAuth(db, config, setupCode)
-  const app = createApp({ config, db, auth, blobs: openBlobStore() })
+  const packages = createPackageProxy({
+    cacheFolder: config.packages.folder,
+    maxCacheBytes: config.packages.maxBytes,
+    sources: config.packages.sources,
+    log: limitLog(console.warn),
+  })
+  const app = createApp({ config, db, auth, blobs, packages })
   const isNew = !(await hasAccounts(db))
   if (config.oidc) void checkProvider(config.oidc)
 
-  const server = serve(
-    {
-      fetch: app.fetch,
-      hostname: config.host,
-      port: config.port,
-      serverOptions: { requestTimeout: REQUEST_MS, headersTimeout: HEADERS_MS },
-    },
-    ({ port }) => {
-      console.log(`Serving ${config.origin} on port ${port}`)
-      if (isNew) {
-        console.log(
-          `There is no account yet. The first one becomes the administrator and needs this setup code: ${setupCode}`
-        )
-      }
-    }
-  )
+  const server = serve({
+    fetch: app.fetch,
+    hostname: config.host,
+    port: config.port,
+    serverOptions: { requestTimeout: REQUEST_MS, headersTimeout: HEADERS_MS },
+  })
+  // Rejects if the port is in use, for example.
+  await once(server, "listening")
+  const { port } = server.address() as AddressInfo
+  console.log(`Serving ${config.origin} on port ${port}`)
+  if (isNew) {
+    console.log(
+      `There is no account yet. The first one becomes the administrator and needs this setup code: ${setupCode}`
+    )
+  }
+  const stopCleanUp = startCleanUp(db, blobs)
 
   const stop = () => {
     // A second signal ends the process at once.
     process.off("SIGTERM", stop).off("SIGINT", stop)
+    stopCleanUp()
     // Also closes connections that have no request.
     server.close(() => void close())
     setTimeout(() => {

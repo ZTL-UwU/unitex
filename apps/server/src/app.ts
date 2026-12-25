@@ -16,6 +16,7 @@ import type { Config } from "./config.ts"
 import { logError, type Database } from "./database.ts"
 import { createFileRoutes } from "./files.ts"
 import { clientAddress, errorResponse, RequestError } from "./http.ts"
+import { createPackageRoutes, type Packages } from "./package-routes.ts"
 import { createProjectRoutes } from "./project-routes.ts"
 import { requireAccess } from "./projects.ts"
 import { createWebApp } from "./web-app.ts"
@@ -25,6 +26,7 @@ export interface Parts {
   db: Database
   auth: Auth
   blobs: BlobStore
+  packages: Packages
 }
 
 /** Who is asking, and whether they may. The sync server needs the same. */
@@ -45,14 +47,10 @@ export const createGuard = ({ config, db, auth }: Parts): Guard => ({
 
 /** Everything that answers HTTP requests. */
 export function createApp(parts: Parts): Hono {
-  const { config, db, auth, blobs } = parts
+  const { config, db, auth, blobs, packages } = parts
   const addresses = new WeakMap<Request, string>()
-  const accounts = createAccountRoutes({
-    auth,
-    db,
-    config,
-    addressOf: (request) => addresses.get(request) ?? "",
-  })
+  const addressOf = (request: Request) => addresses.get(request) ?? ""
+  const accounts = createAccountRoutes({ auth, db, config, addressOf })
 
   const app = new Hono()
 
@@ -117,6 +115,7 @@ export function createApp(parts: Parts): Hono {
   )
   app.all("/api/*", () => errorResponse("not-found", "There is no such route"))
 
+  app.route("/", createPackageRoutes(packages, addressOf))
   app.route("/", createWebApp(config.webFolder, config.origin))
 
   app.onError((error) => {

@@ -43,6 +43,11 @@ test.each([
   ["UNITEX_SIGN_UP", "everyone"],
   ["UNITEX_SIGN_UP", "oidc"],
   ["UNITEX_OIDC_CLIENT_SECRET", "oidc-s3cret"],
+  ["UNITEX_S3_SECRET_ACCESS_KEY", "s3 key with spaces"],
+  ["UNITEX_S3_ENDPOINT", "https://user:pg-pass@s3.test"],
+  // Without the others.
+  ["UNITEX_S3_BUCKET", "papers"],
+  ["UNITEX_PACKAGES_MAX_GB", "0"],
 ])("refuses %s=%s without repeating it", (name, value) => {
   const message = refusal({ ...good, [name]: value })
   expect(message).toContain(name)
