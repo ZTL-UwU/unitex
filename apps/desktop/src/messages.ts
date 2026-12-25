@@ -115,7 +115,7 @@ export type Compilers = z.output<typeof compilersSchema>
 export const folderProblemSchema = z.enum([
   ...["missing", "not-a-folder", "not-allowed", "read-only", "full"],
   ...["in-use", "name-too-long", "swapped", "disk", "unsuitable", "taken"],
-  ...["busy", "other-folder", "records", "closed"],
+  ...["busy", "other-folder", "records", "records-damaged", "closed"],
 ] as const)
 export type FolderProblem = z.output<typeof folderProblemSchema>
 
@@ -128,10 +128,12 @@ const choicesSchema = z.object({
   /** Why the last choice did not work. */
   problem: folderProblemSchema.optional(),
   /**
-   * The person was not asked, because the project's server could not say what
-   * the project is called.
+   * The person was not asked, because the project's server could not say what it
+   * is called.
    */
   isNameUnknown: z.literal(true).optional(),
+  /** Neither here: nobody is known to be signed in to the project's server. */
+  isAccountUnknown: z.literal(true).optional(),
 })
 export type Choices = z.output<typeof choicesSchema>
 
@@ -261,7 +263,9 @@ export const requests = {
   /**
    * What applies to a project on this computer. The main process asks the
    * person in a dialog of the system, for the folder and before it allows
-   * programs. Without `ask`, it only tells.
+   * programs. Without `ask`, it only tells. What someone chose for a project
+   * of a server holds only while the same account is signed in there.
+   * `repairRecords` is for the problem `records-damaged`.
    */
   choices: {
     input: z.strictObject({
@@ -269,7 +273,7 @@ export const requests = {
       ask: z
         .enum([
           ...["chooseFolder", "leaveFolder", "showFolder"],
-          ...["allowShellEscape", "forbidShellEscape"],
+          ...["allowShellEscape", "forbidShellEscape", "repairRecords"],
         ] as const)
         .optional(),
     }),

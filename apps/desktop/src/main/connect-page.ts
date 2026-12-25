@@ -1,5 +1,6 @@
 import type { WebContents } from "electron"
 
+import type { ChoiceKeeper } from "./choices.ts"
 import type { CompilerHost } from "./compilers.ts"
 import { tell } from "./messages.ts"
 import { createServerSockets, type ServerSockets } from "./server-sockets.ts"
@@ -52,6 +53,15 @@ export const connectCompilers = (host: CompilerHost) =>
         if (!page.isDestroyed()) tell(page, "compilerSaid", response)
       }),
     (connection) => void connection.end()
+  )
+
+/** So a page finds no folder open that one before it opened for someone else. */
+export const connectChoices = (
+  choices: Pick<ChoiceKeeper, "ask" | "folder" | "close">
+) =>
+  perPage(
+    () => choices,
+    () => void choices.close().catch(console.error)
   )
 
 export const connectSockets = ({

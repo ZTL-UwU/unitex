@@ -2,7 +2,7 @@ import type { Fetch } from "@unitex/server-api"
 import { projectIdSchema, type Bytes } from "@unitex/project-model"
 import { NoAnswer, type SocketClass } from "@unitex/workspace/server"
 
-import type { Desktop, Input } from "../messages.ts"
+import type { Desktop } from "../messages.ts"
 import type { AddedServer, NoAnswerReason } from "../servers.ts"
 
 type Requests = Pick<Desktop, "askServer">
@@ -17,6 +17,12 @@ export const noAnswer = (reason: NoAnswerReason) =>
     reason === "unreachable" ? undefined : reason
   )
 
+/** A message takes all of the buffer behind an array, so this one has its own. */
+const alone = (bytes: Uint8Array): Bytes =>
+  bytes.byteLength === bytes.buffer.byteLength
+    ? (bytes as Bytes)
+    : new Uint8Array(bytes)
+
 /**
  * `fetch` to one server, through the main process. That takes the address from
  * its own list, so only the path of `url` counts.
@@ -29,7 +35,7 @@ export const fetchThrough =
       server: server.id,
       method,
       path: url.slice(server.origin.length),
-      body: body as Input<"askServer">["body"],
+      body: typeof body === "string" ? body : body && alone(body),
     })
     if ("problem" in answer) throw noAnswer(answer.problem)
     const { status, body: bytes } = answer
@@ -94,12 +100,8 @@ export function socketsThrough(desktop: Sockets) {
     send(data: Parameters<WebSocket["send"]>[0]): void {
       if (this.readyState !== WebSocket.OPEN) return
       if (!(data instanceof Uint8Array)) throw new TypeError("Only bytes")
-      // A copy, because the message takes all of the buffer behind it.
       desktop
-        .sendToSocket({
-          socket: this.#number,
-          data: new Uint8Array(data),
-        })
+        .sendToSocket({ socket: this.#number, data: alone(data) })
         // The server never confirms it, so it is sent again.
         .catch(() => this.close())
     }

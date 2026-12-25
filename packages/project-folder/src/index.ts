@@ -9,7 +9,9 @@
  */
 export {
   forgetProjectFolder,
+  forgetProjectFolders,
   openProjectFolder,
+  setAsideRecords,
   type FolderProblem,
   type ForgetResult,
   type OpenOptions,

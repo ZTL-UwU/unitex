@@ -46,6 +46,10 @@ export const text = {
   setAsideDetail:
     "The damaged file is not deleted. It gets another name in the same folder, and the app starts with an empty list.",
   setAsideConfirm: "Start without them",
+  repairRecords: "Start a new list of the files in your folders?",
+  repairRecordsDetail:
+    "The app keeps a list of the files that it wrote to the folders of your projects. That list is damaged. It is not deleted: it gets another name, and the app starts a new one.\n\nThe app then no longer knows which files in these folders are its own, so it treats all of them as yours. It deletes none, and replaces none that differs from the project before you decide which version stays.",
+  repairRecordsConfirm: "Start a new list",
   texyon: "Download Texyon?",
   texyonDetail: (host: string) =>
     `Texyon builds LaTeX inside the app, so you need no LaTeX on this computer. Line and page breaks can differ from TeX Live's.\n\nIt is a program by other people, with another licence than unitex, and not part of it. It is downloaded from ${host}.`,

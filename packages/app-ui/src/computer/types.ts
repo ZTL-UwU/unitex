@@ -31,6 +31,7 @@ export type FolderProblem =
   | "taken"
   | "busy"
   | "records"
+  | "records-damaged"
   | "closed"
 
 /** A file in the folder that is not as the app left it. */

@@ -34,6 +34,9 @@ export const englishOfComputer = {
     "Allowed. The document can do everything on this computer that you can: read, change, delete and send your files.",
   shellEscapeNameUnknown:
     "The project’s server cannot be reached, so the app cannot check which project this is. Try again when you are connected.",
+  /** For the folder too: both belong to an account. */
+  accountUnknown:
+    "The app does not know who is signed in to the project’s server. Connect to it and sign in, then choose again.",
   allow: "Allow",
   takeBack: "Take back",
   takenBackUntilQuit:
@@ -140,8 +143,9 @@ export const englishOfComputer = {
         "Choose a folder of its own for it, not your home folder or a whole disk.",
     },
     taken: {
-      title: "Another project is written to this folder",
-      detail: "Choose another one.",
+      title: "A project is already written to this folder",
+      detail:
+        "It is another project, or this one with another account. Choose another folder.",
     },
     busy: {
       title: "Another copy of the app writes to the project’s folder",
@@ -151,6 +155,10 @@ export const englishOfComputer = {
       title: "The app does not know any more what it wrote to the folder",
       detail: "Restart the app.",
     },
+    "records-damaged": {
+      title: "The app’s list of what it wrote to your folders is damaged",
+      detail: "Nothing is written to folders until the app has a new one.",
+    },
     closed: {
       title: "The project’s folder is closed",
       detail: "Open it again.",
@@ -159,6 +167,8 @@ export const englishOfComputer = {
   /** After each of these, while it is true. */
   safeInApp: "Your project is safe in the app.",
   writeAgainHere: "Write there again",
+  /** The system then asks, and says what it means. */
+  repairRecords: "Start a new list",
   filesNotWritten: (count: number) =>
     count === 1
       ? "1 file could not be written to the folder"
@@ -178,6 +188,7 @@ export const englishOfComputer = {
     taken: "Not in this folder",
     busy: "Another copy of the app holds it",
     records: "The app could not remember it",
+    "records-damaged": "The app could not remember it",
     closed: "The folder is closed",
   } satisfies Record<FolderProblem, string>,
   changedOutside: (count: number) =>

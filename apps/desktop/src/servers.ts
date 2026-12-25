@@ -14,6 +14,13 @@ import { projectKeySchema, serverIdSchema } from "./project-key.ts"
 export const maxBody = MAX_FILE_BYTES
 export const maxSocketMessage = MAX_DOCUMENT_BYTES + 1024 * 1024
 
+/**
+ * A message carries all of the buffer behind an array, also if the array shows
+ * only a few bytes of it. So the limit is for that.
+ */
+const bytesUpTo = (max: number) =>
+  bytesSchema.refine(({ buffer }) => buffer.byteLength <= max)
+
 const server = serverIdSchema
 const serverSchema = z.object({
   id: serverIdSchema,
@@ -58,12 +65,7 @@ export const serverRequests = {
       server,
       method: z.string().max(10),
       path: z.string().max(1000),
-      body: z
-        .union([
-          z.string().max(maxBody),
-          bytesSchema.refine(({ byteLength }) => byteLength <= maxBody),
-        ])
-        .optional(),
+      body: z.union([z.string().max(maxBody), bytesUpTo(maxBody)]).optional(),
     }),
     output: z.union([
       z.object({ status: z.int(), body: bytesSchema }),
@@ -102,12 +104,7 @@ export const serverRequests = {
     output: z.undefined(),
   },
   sendToSocket: {
-    input: z.strictObject({
-      socket,
-      data: bytesSchema.refine(
-        ({ byteLength }) => byteLength <= maxSocketMessage
-      ),
-    }),
+    input: z.strictObject({ socket, data: bytesUpTo(maxSocketMessage) }),
     output: z.undefined(),
   },
   closeSocket: { input: socket, output: z.undefined() },

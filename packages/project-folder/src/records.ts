@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite"
 
 import type { ContentHash, ProjectPath } from "@unitex/project-model"
 
-import { isRecordsError } from "./problems.ts"
+import { recordsCode } from "./problems.ts"
 
 /** What we know about a file that we wrote, or found equal to the project's. */
 export interface Entry {
@@ -229,15 +229,18 @@ export class Records {
     return true
   }
 
-  close(): void {
+  unlockFolder(): void {
     this.lock?.close()
     this.lock = null
+  }
+
+  close(): void {
+    this.unlockFolder()
     this.db.close()
   }
 }
 
-/** SQLITE_BUSY, whose reason is in the higher bits. */
-const isBusy = (error: unknown) =>
-  isRecordsError(error) && ((error as { errcode: number }).errcode & 0xff) === 5
+/** SQLITE_BUSY. */
+const isBusy = (error: unknown) => recordsCode(error) === 5
 
 const newToken = () => randomBytes(8).toString("hex")

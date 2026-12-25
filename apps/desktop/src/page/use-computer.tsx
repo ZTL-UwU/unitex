@@ -70,9 +70,12 @@ export function useComputer(
         tell(`${title}. ${detail}`)
       }
       if (next.isNameUnknown) tell(text.shellEscapeNameUnknown)
-      if (what === "chooseFolder" || what === "leaveFolder") {
-        void sync?.retry()
-      }
+      if (next.isAccountUnknown) tell(text.accountUnknown)
+      const isAboutFolder =
+        what === "chooseFolder" ||
+        what === "leaveFolder" ||
+        what === "repairRecords"
+      if (isAboutFolder) void sync?.retry()
     } catch (error) {
       console.error(error)
       // It can hold all the same, only not after a restart.
@@ -134,6 +137,7 @@ export function useComputer(
             isStored={saveProblem === null}
             onRetry={() => void sync?.retry()}
             onStartOver={() => void sync?.retry(true)}
+            onRepair={() => void ask("repairRecords")}
             onChoose={choose}
             onLeave={leave}
           />

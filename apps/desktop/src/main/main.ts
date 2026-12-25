@@ -11,12 +11,17 @@ import {
   partsOf,
   projectKeySchema,
   type ProjectKey,
-  type Projects,
+  type ServerId,
 } from "../project-key.ts"
 import { createBrowserSignIn } from "./browser-sign-in.ts"
 import { createChoices } from "./choices.ts"
 import { createCompilerHost } from "./compilers.ts"
-import { connectCompilers, connectSockets, onceGone } from "./connect-page.ts"
+import {
+  connectChoices,
+  connectCompilers,
+  connectSockets,
+  onceGone,
+} from "./connect-page.ts"
 import { denyNavigation, denyNetwork, denyPermissions } from "./guard.ts"
 import { createLinkOpener } from "./link-opener.ts"
 import { createMenu } from "./menu.ts"
@@ -142,7 +147,15 @@ if (app.requestSingleInstanceLock()) {
         }),
       storeCookies,
       clearSession,
+      // One that was opened for the account before may run programs.
+      onAccount: (server, hasEnded) => {
+        void compilers.stop({ server })
+        if (!hasEnded) void choices.close(server).catch(console.error)
+      },
+      onSignedOut: (server, account) => choices.forgetAccount(server, account),
     })
+    const isKnownServer = (server: ServerId) =>
+      servers.list().some(({ id }) => id === server)
     if (servers.isRead) {
       void deleteSessions(
         join(data, "Partitions"),
@@ -154,6 +167,7 @@ if (app.requestSingleInstanceLock()) {
       originOf: servers.originOf,
       clientOf: servers.clientOf,
       openLink: links.openLink,
+      changedAccount: servers.changedAccount,
       storeCookies,
       showWindow,
     })
@@ -176,7 +190,7 @@ if (app.requestSingleInstanceLock()) {
           const server = key && partsOf(key).server
           // Which projects a server has, only the page finds out.
           return server
-            ? !servers.isRead || servers.list().some(({ id }) => id === server)
+            ? !servers.isRead || isKnownServer(server)
             : own.has(name)
         }
       })
@@ -185,6 +199,7 @@ if (app.requestSingleInstanceLock()) {
       data,
       file: join(data, "choices.json"),
       records: join(data, "folders"),
+      accountOf: servers.accountOf,
       pickFolder: (before) => pickFolder(window, before),
       askToMix: (folder) =>
         askToConfirm(window, {
@@ -223,9 +238,19 @@ if (app.requestSingleInstanceLock()) {
           isDangerous: true,
         })
       },
+      askToRepair: () =>
+        askToConfirm(window, {
+          message: text.repairRecords,
+          detail: text.repairRecordsDetail,
+          confirm: text.repairRecordsConfirm,
+          isDangerous: true,
+        }),
       show: showFolder,
       onShellEscape: (project) => compilers.stop(project),
     })
+    if (servers.isRead) {
+      void choices.forgetUnknown(isKnownServer).catch(console.error)
+    }
     const texyon = createTexyonConsent({
       source: texyonSource,
       file: join(data, "texyon.json"),
@@ -254,13 +279,11 @@ if (app.requestSingleInstanceLock()) {
       })
     })
     const connections = connectCompilers(compilers)
+    const chosen = connectChoices(choices)
     const sockets = connectSockets({
       originOf: servers.originOf,
       open: openServerSocket,
     })
-    const forget = async (projects: Projects) => {
-      await Promise.all([choices.forget(projects), compilers.forget(projects)])
-    }
     /** Throws if it is of a server that the person did not add. */
     const checked = <T extends { project: ProjectKey }>(input: T): T => {
       const { server } = partsOf(input.project)
@@ -272,7 +295,11 @@ if (app.requestSingleInstanceLock()) {
         const reply = await projects.ask(request)
         if (request.op === "deleteProject" && !("error" in reply)) {
           // The project is gone either way.
-          void forget(keyOf(request.project)).catch(console.error)
+          const gone = keyOf(request.project)
+          void Promise.all([
+            choices.forgetProject(gone),
+            compilers.forget(gone),
+          ]).catch(console.error)
         }
         return reply
       },
@@ -286,14 +313,19 @@ if (app.requestSingleInstanceLock()) {
         // What comes back is `compilerSaid`.
         void connections.of(page).call(project, call)
       },
-      choices: (input) => choices.ask(checked(input).project, input.ask),
-      folder: (request) => choices.folder(checked(request)),
+      choices: (input, page) =>
+        chosen.of(page).ask(checked(input).project, input.ask),
+      folder: (request, page) => chosen.of(page).folder(checked(request)),
       getServers: () => servers.list(),
       addServer: (address) => servers.add(address),
       removeServer: async (server) => {
         browserSignIn.cancel(server)
         for (const its of sockets.all()) its.end(server)
-        await Promise.all([servers.remove(server), forget({ server })])
+        await Promise.all([
+          servers.remove(server),
+          choices.forgetServer(server),
+          compilers.forget({ server }),
+        ])
       },
       askServer: (request) => servers.call(request),
       signInWithBrowser: async (input, page) => {
@@ -310,9 +342,12 @@ if (app.requestSingleInstanceLock()) {
       closeSocket: (socket, page) => void sockets.of(page).close(socket),
       // Never one of this computer, which only `deleteProject` ends.
       forgetServerProjects: async (which) => {
-        if (typeof which !== "string" || partsOf(which).server) {
-          await forget(which)
+        if (typeof which === "string") {
+          if (!partsOf(which).server) return
+          await choices.forgetProject(which)
         }
+        // What the account chose went when it signed out: see `onSignedOut`.
+        await compilers.forget(which)
       },
       getSites: ({ forget }) => {
         if (forget !== undefined) links.forget(forget)

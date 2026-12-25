@@ -129,6 +129,34 @@ test("leaves nothing on the server if it does not work", async () => {
   expect(await storage.projects.get(id)).not.toBeNull()
 })
 
+test("after a file is refused no other begins, and the project goes once", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  const { storage, id } = await localProject()
+  const opened = openStoredProject((await storage.documents.load(id)).updates)
+  const { project } = opened.ok ? opened : expect.fail("Damaged")
+  const files = []
+  for (const name of ["b", "c", "d"]) {
+    const hash = await storage.blobs.put(new TextEncoder().encode(name))
+    files.push({ path: `${name}.png`, blob: { hash, size: 1 } })
+  }
+  project.addFiles(files)
+  await storage.documents.append(id, Y.encodeStateAsUpdate(project.doc))
+
+  const { home, calls } = serverWith()
+  // Two go at once. The second is refused while the first is on its way.
+  let finish!: () => void
+  const slow = new Promise<void>((done) => (finish = done))
+  home.client.uploadFile = async () => {
+    calls.push("upload")
+    if (calls.filter((call) => call === "upload").length === 1) return slow
+    throw new ApiError(413, "too-large", "No")
+  }
+  await expect(copyToServer(home, storage, id)).rejects.toThrow("No")
+  finish()
+  await new Promise((done) => setTimeout(done, 50))
+  expect(calls).toEqual(["create", "upload", "upload", "delete"])
+})
+
 /** With text, a file and a picture that were deleted again. */
 async function projectWithSecrets() {
   const { storage, id } = await localProject()

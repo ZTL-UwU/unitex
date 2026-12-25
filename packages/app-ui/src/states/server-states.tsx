@@ -14,7 +14,7 @@ import {
   FolderXIcon,
   ImageOffIcon,
 } from "lucide-react"
-import { useState, type ReactNode } from "react"
+import { useState, type ReactNode, type RefObject } from "react"
 
 import { ConfirmDialog, PathList } from "../dialogs/confirm-dialog.tsx"
 import type { Refusal } from "../dialogs/text-dialog.tsx"
@@ -361,6 +361,7 @@ export function UnsentDialog({
   detail,
   confirm,
   problem,
+  focusAfter,
   onDownload,
   onConfirm,
   onClose,
@@ -372,6 +373,8 @@ export function UnsentDialog({
   /** In place of the words about signing out. */
   detail?: string
   confirm?: string
+  /** See `ConfirmDialog`. */
+  focusAfter?: RefObject<HTMLElement | null>
   onDownload: () => void
   onConfirm: () => void
   onClose: () => void
@@ -384,6 +387,7 @@ export function UnsentDialog({
       title={text.unsentTitle}
       detail={detail ?? text.unsentDetail}
       confirm={confirm ?? text.signOutAnyway}
+      focusAfter={focusAfter}
       onConfirm={onConfirm}
       onClose={onClose}
     >

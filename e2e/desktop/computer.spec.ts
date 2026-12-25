@@ -230,6 +230,54 @@ test("a project's folder follows it, and changes from outside wait", async ({
   expect(await written()).toBe("Last")
 })
 
+test("starts a new list of a folder's files if the old one is damaged", async ({
+  data,
+  start,
+}, info) => {
+  const folder = info.outputPath("paper")
+  await mkdir(folder)
+  const main = join(folder, "main.typ")
+  const written = () => readFile(main, "utf8").catch(() => "")
+  const first = await start()
+  await answerDialogs(first.app, { folder, button: "Use this folder" })
+  await fillNewProject(first.page, "Paper", "Typst")
+  await waitForEditor(first.page)
+  const dialog = await openSettings(first.page)
+  await dialog.getByRole("button", { name: "Choose folder" }).click()
+  await first.page.keyboard.press("Escape")
+  await replaceAll(first.page, "First")
+  await expect.poll(written).toBe("First")
+  await first.app.close()
+
+  await writeFile(join(data, "folders", "folders.db"), "damaged ".repeat(1000))
+  await writeFile(main, "From outside")
+  const { app, page } = await start()
+  await answerDialogs(app, { button: "Start a new list" })
+  await page.getByRole("link", { name: "Paper" }).click()
+  await waitForEditor(page)
+  const bar = page.getByText("wrote to your folders is damaged")
+  await expect(bar).toBeVisible()
+  await isAccessible(page)
+  await page.screenshot({ path: info.outputPath("damaged.png") })
+  await page.getByRole("button", { name: "Start a new list" }).click()
+  await expect(bar).toBeHidden()
+  expect(await askedIn(app)).toEqual([
+    "Start a new list of the files in your folders?",
+  ])
+  // Whose file it is, is not known any more. So the person decides.
+  await page.getByRole("button", { name: "Decide" }).click()
+  const outside = page.getByRole("dialog", { name: "Which version" })
+  await expect(outside).toContainText("Was in the folder before")
+  expect(await written()).toBe("From outside")
+  await outside.getByRole("button", { name: "Replace in folder" }).click()
+  await expect.poll(written).toBe("First")
+  const names = await readdir(data)
+  const [kept] = names.filter((name) => name.startsWith("folders-damaged-"))
+  expect(await readFile(join(data, kept!, "folders.db"), "utf8")).toContain(
+    "damaged"
+  )
+})
+
 test("a document runs programs only while the person allows it", async ({
   data,
   start,

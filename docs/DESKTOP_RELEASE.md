@@ -42,7 +42,7 @@ The workflow passes no secrets. For a trusted release build only, put the follow
 
 ## Later work
 
-D8 should keep the internal origin unchanged. An external sign-in callback needs a separately registered scheme or a loopback listener, validation of the pending login and its state, and routing of cold starts, second launches and macOS open-url events into the right window. There are no protocol or file associations yet.
+There are no protocol or file associations yet. Signing in with a server's provider needs none: the browser hands the answer to a port of `127.0.0.1`, as [the architecture](ARCHITECTURE.md#servers-of-the-desktop-app) describes. Links or files that open the app would need a scheme of their own, because the internal origin `app://unitex` must never change, and cold starts, second launches and macOS open-url events would have to reach the right window.
 
 Automatic updates need a trusted host for signed artifacts and version metadata. The client must verify the download, handle failures and allow rollback. Installation must wait for edits to be saved and storage to shut down.
 

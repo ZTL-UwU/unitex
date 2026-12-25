@@ -1,4 +1,4 @@
-import { constants, type Dirent } from "node:fs"
+import { constants, existsSync, renameSync, type Dirent } from "node:fs"
 import { access, lstat, mkdir, readdir, realpath } from "node:fs/promises"
 import { homedir } from "node:os"
 import path from "node:path"
@@ -11,7 +11,9 @@ import {
   codeOf,
   diskProblem,
   isRecordsError,
+  recordsProblem,
   type DiskProblem,
+  type RecordsProblem,
 } from "./problems.ts"
 import { eachFile, nameOf, ProjectFolder } from "./project-folder.ts"
 import { Records } from "./records.ts"
@@ -56,6 +58,8 @@ export type FolderProblem =
   | "other-folder"
   /** The app's own data cannot be read or written. */
   | "records"
+  /** It is damaged, and `setAsideRecords` helps. */
+  | "records-damaged"
 
 export type OpenResult =
   | {
@@ -94,8 +98,9 @@ export async function openProjectFolder(
       await access(folder, constants.W_OK | constants.X_OK)
     }
 
-    records = openRecords(options.records)
-    if (!records) return { ok: false, problem: "records" }
+    const known = openRecords(options.records)
+    if (typeof known === "string") return { ok: false, problem: known }
+    records = known
     if (options.records !== null) {
       const own = await realpath(options.records)
       if (contains(folder, own) || contains(own, folder)) {
@@ -132,7 +137,7 @@ export async function openProjectFolder(
       if (!keep) records!.clearFolder(id)
       records!.moveFolder(id, folder, String(stats.ino))
     })
-    const known = keep && files.size > 0
+    const isKnown = keep && files.size > 0
 
     const result = new ProjectFolder(
       folder,
@@ -144,9 +149,11 @@ export async function openProjectFolder(
     await result.cleanUp()
     const occupied = await hasOthers(folder, records.files(id).keys())
     opened = true
-    return { ok: true, folder: result, known, occupied }
+    return { ok: true, folder: result, known: isKnown, occupied }
   } catch (error) {
-    if (isRecordsError(error)) return { ok: false, problem: "records" }
+    if (isRecordsError(error)) {
+      return { ok: false, problem: recordsProblem(error) }
+    }
     return { ok: false, problem: diskProblem(error) }
   } finally {
     if (!opened) records?.close()
@@ -167,12 +174,13 @@ async function locate({
   return { folder: path.join(await realpath(dir), base), missing: true }
 }
 
-function openRecords(folder: string | null): Records | undefined {
+function openRecords(folder: string | null): Records | RecordsProblem {
   try {
     return new Records(folder)
   } catch (error) {
-    if (!isRecordsError(error)) diskProblem(error)
-    return undefined
+    if (isRecordsError(error)) return recordsProblem(error)
+    diskProblem(error)
+    return "records"
   }
 }
 
@@ -272,30 +280,63 @@ async function hasOthers(
 }
 
 export type ForgetResult =
-  { ok: true } | { ok: false; problem: "busy" | "records" }
+  { ok: true } | { ok: false; problem: "busy" | RecordsProblem }
 
 /**
  * Forgets a project's folder, so that another project can use it. The files
  * stay. Also for a person who opened a folder and then changed their mind.
  */
-export function forgetProjectFolder(options: {
+export const forgetProjectFolder = ({
+  project,
+  records,
+}: {
   project: string
   records: string
+}): ForgetResult =>
+  forgetProjectFolders({ records, isGone: (other) => other === project })
+
+/** The same for each project that `isGone`. Those that are open stay. */
+export function forgetProjectFolders({
+  records: folder,
+  isGone,
+}: {
+  records: string
+  isGone: (project: string) => boolean
 }): ForgetResult {
-  const records = openRecords(options.records)
-  if (!records) return { ok: false, problem: "records" }
+  // Makes none just to find nothing in them.
+  if (!existsSync(folder)) return { ok: true }
+  const records = openRecords(folder)
+  if (typeof records === "string") return { ok: false, problem: records }
+  let isBusy = false
   try {
-    const row = records
-      .folders()
-      .find(({ project }) => project === options.project)
-    if (!row) return { ok: true }
-    if (!records.lockFolder(row.id)) return { ok: false, problem: "busy" }
-    records.transaction(() => records.removeFolder(row.id))
-    return { ok: true }
+    for (const { id, project } of records.folders()) {
+      if (!isGone(project)) continue
+      if (records.lockFolder(id)) {
+        records.transaction(() => records.removeFolder(id))
+        records.unlockFolder()
+      } else isBusy = true
+    }
+    return isBusy ? { ok: false, problem: "busy" } : { ok: true }
   } catch (error) {
     if (!isRecordsError(error)) throw error
-    return { ok: false, problem: "records" }
+    return { ok: false, problem: recordsProblem(error) }
   } finally {
     records.close()
   }
+}
+
+/**
+ * After `records-damaged`: gives the records another name next to the old one
+ * and deletes nothing. The next folder that opens starts new ones, in which
+ * every file that differs from the project's is someone else's. Close all
+ * folders first.
+ */
+export function setAsideRecords(records: string): void {
+  const date = new Date().toISOString().replace(/[:.]/g, "-")
+  // All of it at once: what SQLite has not merged yet, and the locks, whose
+  // names a new database would use again.
+  const name = `${records}-damaged-${date}`
+  let free = name
+  for (let n = 2; existsSync(free); n++) free = `${name}-${n}`
+  renameSync(records, free)
 }

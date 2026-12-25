@@ -22,15 +22,24 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { requests, type FolderReply } from "../messages.ts"
-import { keyOf, projectKeySchema, serverIdSchema } from "../project-key.ts"
+import {
+  keyOf,
+  partsOf,
+  projectKeySchema,
+  serverIdSchema,
+  type ServerId,
+} from "../project-key.ts"
 import { createChoices, type ChoicesOptions } from "./choices.ts"
 
 const project = projectKeySchema.parse(crypto.randomUUID())
 const pickFolder = vi.fn<ChoicesOptions["pickFolder"]>()
 const askToMix = vi.fn<ChoicesOptions["askToMix"]>()
+const askToRepair = vi.fn<ChoicesOptions["askToRepair"]>()
 const askForShellEscape = vi.fn<ChoicesOptions["askForShellEscape"]>()
 const show = vi.fn<ChoicesOptions["show"]>()
 const onShellEscape = vi.fn<ChoicesOptions["onShellEscape"]>()
+/** Who is signed in, by server. */
+const accounts = new Map<ServerId, string>()
 let home: string
 let paper: string
 
@@ -39,7 +48,9 @@ const create = () =>
     data: join(home, "data"),
     file: join(home, "data", "choices.json"),
     records: join(home, "data", "folders"),
-    ...{ pickFolder, askToMix, askForShellEscape, show, onShellEscape },
+    accountOf: (server) => accounts.get(server) ?? null,
+    ...{ pickFolder, askToMix, askToRepair, askForShellEscape },
+    ...{ show, onShellEscape },
   })
 
 beforeEach(() => {
@@ -48,7 +59,8 @@ beforeEach(() => {
   paper = join(home, "paper")
   mkdirSync(paper)
   pickFolder.mockReset().mockImplementation(async () => paper)
-  for (const ask of [askToMix, askForShellEscape]) {
+  accounts.clear()
+  for (const ask of [askToMix, askToRepair, askForShellEscape]) {
     ask.mockReset().mockResolvedValue(true)
   }
   show.mockReset().mockResolvedValue()
@@ -259,7 +271,7 @@ test("a yes for a project that was deleted meanwhile allows nothing", async () =
   let answer = (_: boolean) => {}
   askForShellEscape.mockReturnValue(new Promise((done) => (answer = done)))
   const asked = choices.ask(project, "allowShellEscape")
-  await choices.forget(project)
+  await choices.forgetProject(project)
   answer(true)
   await asked
   expect(choices.mayRunPrograms(project)).toBe(false)
@@ -269,6 +281,7 @@ test("a yes for a project that was deleted meanwhile allows nothing", async () =
 test("the same project of another server, or of this computer, has none of it", async () => {
   const id = projectIdSchema.parse(crypto.randomUUID())
   const [a, b] = [0, 1].map(() => serverIdSchema.parse(crypto.randomUUID()))
+  for (const server of [a!, b!]) accounts.set(server, "ann")
   const [here, onA, onB] = [keyOf(id), keyOf(id, a), keyOf(id, b)]
   const choices = create()
   await choices.ask(onA, "chooseFolder")
@@ -287,9 +300,9 @@ test("the same project of another server, or of this computer, has none of it", 
     })
   }
   // Leaving one server does not touch what belongs to another.
-  await choices.forget({ server: b! })
+  await choices.forgetServer(b!)
   expect(choices.mayRunPrograms(onA)).toBe(true)
-  await choices.forget({ server: a! })
+  await choices.forgetServer(a!)
   expect(await choices.ask(onA, undefined)).toEqual(nothing)
   // It can come back, and the person can choose again.
   expect(await choices.ask(onA, "chooseFolder")).toEqual({
@@ -319,7 +332,7 @@ test("two projects do not share a folder", async () => {
     problem: "taken",
   })
   // Unless the first one is deleted.
-  await choices.forget(project)
+  await choices.forgetProject(project)
   expect(await choices.ask(other, "chooseFolder")).toMatchObject({
     folder: paper,
   })
@@ -374,4 +387,289 @@ test("a damaged choice allows nothing, and the others stay", async () => {
     [project]: { shellEscape: true },
     [other]: theirs,
   })
+})
+
+/** A project of a server, which two people of this computer can open. */
+function shared() {
+  const server = serverIdSchema.parse(crypto.randomUUID())
+  const key = keyOf(projectIdSchema.parse(crypto.randomUUID()), server)
+  return {
+    server,
+    key,
+    signIn: (account: string | null) =>
+      account ? accounts.set(server, account) : accounts.delete(server),
+  }
+}
+const nothing = { folder: null, shellEscape: false }
+const write = (key: string, content: string) =>
+  requests.folder.input.parse({
+    op: "write",
+    project: key,
+    files: [{ path, content: text(content) }],
+    unavailable: [],
+  })
+const storedNames = () =>
+  Object.keys(
+    JSON.parse(readFileSync(join(home, "data", "choices.json"), "utf8"))
+  )
+
+test("another account has neither the folder nor the permission, and the first one gets both back", async () => {
+  const { key, signIn } = shared()
+  const choices = create()
+  signIn("ann")
+  await choices.ask(key, "chooseFolder")
+  await choices.ask(key, "allowShellEscape")
+  await choices.folder(write(key, "Ann's"))
+
+  // Her session ended. The window that closes now writes what it still has.
+  signIn(null)
+  expect(await choices.ask(key, undefined)).toEqual(nothing)
+  expect(choices.mayRunPrograms(key)).toBe(false)
+  await choices.folder(write(key, "Ann's last words"))
+  expect(read()).toBe("Ann's last words")
+  // Nobody can be asked who is not known.
+  for (const ask of ["chooseFolder", "allowShellEscape"] as const) {
+    expect(await choices.ask(key, ask)).toEqual({
+      ...nothing,
+      isAccountUnknown: true,
+    })
+  }
+  expect(pickFolder).toHaveBeenCalledTimes(1)
+  expect(askForShellEscape).toHaveBeenCalledTimes(1)
+  // Her copy goes because all of it was sent.
+  await choices.forgetProject(key)
+
+  signIn("ben")
+  expect(await choices.ask(key, undefined)).toEqual(nothing)
+  expect(choices.mayRunPrograms(key)).toBe(false)
+  for (const request of [
+    write(key, "Ben's"),
+    { op: "open", project: key, startOver: true } as const,
+  ]) {
+    expect(await choices.folder(request)).toEqual({
+      ok: false,
+      problem: "closed",
+    })
+  }
+  expect(await choices.ask(key, "chooseFolder")).toEqual({
+    ...nothing,
+    problem: "taken",
+  })
+  // What he chooses is his alone, and goes when he signs out.
+  await choices.ask(key, "allowShellEscape")
+  expect(choices.mayRunPrograms(key)).toBe(true)
+  await choices.forgetAccount(partsOf(key).server!, "ben")
+  expect(choices.mayRunPrograms(key)).toBe(false)
+  expect(read()).toBe("Ann's last words")
+
+  signIn("ann")
+  await choices.close()
+  const again = create()
+  expect(await again.ask(key, undefined)).toEqual({
+    folder: paper,
+    shellEscape: true,
+  })
+  expect(again.mayRunPrograms(key)).toBe(true)
+  const open = { op: "open", project: key, startOver: false } as const
+  expect(await again.folder(open)).toEqual({ ok: true })
+  await again.close()
+})
+
+test("without a session, a page only finishes writing, until someone signs in", async () => {
+  const { server, key, signIn } = shared()
+  const choices = create()
+  signIn("ann")
+  await choices.ask(key, "chooseFolder")
+  await choices.folder(write(key, "Ann's"))
+  writeFileSync(join(paper, "theirs.tex"), "secret")
+  const theirs = projectPath("theirs.tex")
+  const closed = { ok: false, problem: "closed" }
+
+  signIn(null)
+  const others = [
+    { op: "read", project: key, path: theirs },
+    { op: "settle", project: key, path: theirs, found: null },
+    { op: "check", project: key },
+  ] as const
+  for (const request of others) {
+    expect(await choices.folder(request)).toEqual(closed)
+  }
+  const last = requests.folder.input.parse({
+    op: "apply",
+    project: key,
+    changes: [{ type: "write", path, content: text("Ann's last") }],
+    unavailable: [],
+  })
+  expect(await choices.folder(last)).toMatchObject({ ok: true })
+
+  // A page can end every session, but the folder does not come back.
+  await choices.close(server)
+  for (const account of ["ben", null]) {
+    signIn(account)
+    for (const request of [...others, last, write(key, "Ben's")]) {
+      expect(await choices.folder(request)).toEqual(closed)
+    }
+  }
+  expect(read()).toBe("Ann's last")
+})
+
+test("closes the folders of one server, and leaves the others open", async () => {
+  const [one, two] = [shared(), shared()]
+  const choices = create()
+  for (const { key, signIn } of [one, two]) {
+    signIn("ann")
+    const folder = join(home, key)
+    mkdirSync(folder)
+    pickFolder.mockResolvedValue(folder)
+    await choices.ask(key, "chooseFolder")
+  }
+  await choices.close(one.server)
+  const isOpen = async ({ key }: typeof one) =>
+    (await choices.folder(write(key, "a"))).ok
+  expect(await isOpen(one)).toBe(false)
+  expect(await isOpen(two)).toBe(true)
+  await choices.close()
+})
+
+test("a yes does not count for someone who signed in meanwhile", async () => {
+  const { key, signIn } = shared()
+  signIn("ann")
+  const choices = create()
+  let answer = (_: boolean) => {}
+  askForShellEscape.mockReturnValue(new Promise((done) => (answer = done)))
+  const asked = choices.ask(key, "allowShellEscape")
+  signIn("ben")
+  answer(true)
+  await asked
+  for (const who of ["ben", "ann"]) {
+    signIn(who)
+    expect(choices.mayRunPrograms(key), who).toBe(false)
+  }
+})
+
+test("what was allowed before there were accounts holds for nobody", async () => {
+  const { key, signIn } = shared()
+  const file = join(home, "data", "choices.json")
+  mkdirSync(join(home, "data"))
+  const old = { folder: paper, shellEscape: true }
+  writeFileSync(file, JSON.stringify({ [key]: old, [project]: old }))
+  const choices = create()
+  for (const who of [null, "ann"]) {
+    signIn(who)
+    expect(await choices.ask(key, undefined)).toEqual(nothing)
+    expect(choices.mayRunPrograms(key)).toBe(false)
+  }
+  await choices.forgetUnknown(() => true)
+  expect(storedNames()).toEqual([project])
+  expect(choices.mayRunPrograms(project)).toBe(true)
+})
+
+test("forgets what is left of a server that was being removed, and no file", async () => {
+  const [gone, kept] = [shared(), shared()]
+  const papers = [gone, kept].map(({ server }) => join(home, server))
+  const first = create()
+  for (const [i, { key, signIn }] of [gone, kept].entries()) {
+    signIn("ann")
+    mkdirSync(papers[i]!)
+    pickFolder.mockResolvedValueOnce(papers[i]!)
+    await first.ask(key, "chooseFolder")
+    await first.folder(write(key, "Hers"))
+  }
+  await first.ask(project, "chooseFolder")
+  await first.close()
+  // The app ended after the choice was forgotten, but not the folder's records.
+  const file = join(home, "data", "choices.json")
+  const all = JSON.parse(readFileSync(file, "utf8"))
+  const left = shared()
+  writeFileSync(
+    file,
+    JSON.stringify(
+      Object.fromEntries([
+        ...Object.entries(all).filter(([name]) => !name.startsWith(gone.key)),
+        [`${left.key}@ann`, { shellEscape: true }],
+      ])
+    )
+  )
+
+  const choices = create()
+  await choices.forgetUnknown((server) => server === kept.server)
+  expect(storedNames().sort()).toEqual([`${kept.key}@ann`, project].sort())
+  for (const folder of papers) {
+    expect(readFileSync(join(folder, path), "utf8")).toBe("Hers")
+  }
+  // Nothing holds the folder any more, and the other one is still taken.
+  pickFolder.mockResolvedValueOnce(papers[1]!)
+  const other = projectKeySchema.parse(crypto.randomUUID())
+  expect(await choices.ask(other, "chooseFolder")).toMatchObject({
+    problem: "taken",
+  })
+  pickFolder.mockResolvedValueOnce(papers[0]!)
+  expect(await choices.ask(other, "chooseFolder")).toMatchObject({
+    folder: papers[0],
+  })
+  await choices.close()
+})
+
+const damage = () => {
+  const records = join(home, "data", "folders")
+  for (const name of readdirSync(records)) {
+    writeFileSync(join(records, name), "damaged ".repeat(1000))
+  }
+}
+const setAside = () =>
+  readdirSync(join(home, "data")).filter((name) =>
+    name.startsWith("folders-damaged-")
+  )
+
+test("starts new records if they are damaged, and only after a yes", async () => {
+  const first = create()
+  await first.ask(project, "chooseFolder")
+  await use(first).write("1")
+  await first.close()
+  damage()
+  writeFileSync(join(paper, path), "changed outside")
+
+  const choices = create()
+  const page = use(choices)
+  // Nobody has seen yet that they are damaged.
+  await choices.ask(project, "repairRecords")
+  expect(askToRepair).not.toHaveBeenCalled()
+  expect(await page.open()).toEqual({ ok: false, problem: "records-damaged" })
+  askToRepair.mockResolvedValueOnce(false)
+  await choices.ask(project, "repairRecords")
+  expect(await page.open()).toEqual({ ok: false, problem: "records-damaged" })
+  expect(setAside()).toEqual([])
+
+  expect((await choices.ask(project, "repairRecords")).folder).toBe(paper)
+  const [name, ...others] = setAside()
+  expect(others).toEqual([])
+  const kept = readFileSync(join(home, "data", name!, "folders.db"), "utf8")
+  expect(kept).toContain("damaged")
+  // The file is someone else's now, and stays until the person decides.
+  expect(await page.open()).toEqual({ ok: true })
+  expect(await page.write("2")).toMatchObject({
+    conflicts: [{ path, kind: "foreign" }],
+  })
+  expect(read()).toBe("changed outside")
+  await choices.ask(project, "repairRecords")
+  expect(askToRepair).toHaveBeenCalledTimes(2)
+  await choices.close()
+})
+
+test("offers new records to someone who chooses a folder", async () => {
+  const first = create()
+  await first.ask(project, "chooseFolder")
+  await first.ask(project, "leaveFolder")
+  await first.close()
+  damage()
+  const choices = create()
+  askToRepair.mockResolvedValueOnce(false)
+  expect(await choices.ask(project, "chooseFolder")).toEqual({
+    ...nothing,
+    problem: "records-damaged",
+  })
+  expect((await choices.ask(project, "chooseFolder")).folder).toBe(paper)
+  expect(setAside()).toHaveLength(1)
+  expect(await use(choices).write("1")).toMatchObject({ ok: true })
+  await choices.close()
 })

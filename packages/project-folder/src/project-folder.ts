@@ -31,6 +31,7 @@ import {
   codeOf,
   diskProblem,
   isRecordsError,
+  recordsProblem,
   type DiskProblem,
 } from "./problems.ts"
 import type { Entry, FolderRow, Records } from "./records.ts"
@@ -366,7 +367,9 @@ export class ProjectFolder {
           await root.close()
         }
       } catch (error) {
-        if (isRecordsError(error)) return { ok: false, problem: "records" }
+        if (isRecordsError(error)) {
+          return { ok: false, problem: recordsProblem(error) }
+        }
         return { ok: false, problem: diskProblem(error) }
       }
     })

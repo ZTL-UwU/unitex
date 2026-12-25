@@ -5,6 +5,7 @@ import {
   checkServer,
   createClient,
   matchRoute,
+  routes,
   type Client,
   type Fetch,
   type RouteName,
@@ -33,6 +34,21 @@ export interface ServersOptions {
   storeCookies: (server: ServerId) => Promise<void>
   /** Deletes the cookies of a server. */
   clearSession: (server: ServerId) => Promise<void>
+  /**
+   * Someone else is signed in to a server, or nobody. `hasEnded`: a session
+   * ended by itself, so its page may still finish what it does.
+   */
+  onAccount: (server: ServerId, hasEnded: boolean) => void
+  /** Someone signed out, so what they chose there goes. */
+  onSignedOut: (server: ServerId, account: string) => Promise<unknown>
+}
+
+interface KnownServer extends AddedServer {
+  /**
+   * Who was signed in when the server last said so. What people chose for a
+   * project belongs to their account, also without a connection.
+   */
+  account?: string | undefined
 }
 
 /** Lets our client talk to one server. */
@@ -56,24 +72,68 @@ const fetchFrom =
 /** These change who is signed in, so their cookies must not get lost. */
 const signsIn = new Set<RouteName>(["signIn", "signUp", "changePassword"])
 
+function accountIn(answer: Bytes): string | null | undefined {
+  try {
+    const json: unknown = JSON.parse(new TextDecoder().decode(answer))
+    const { account } = routes.getSession.answer.parse(json)
+    return account && account.id
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * The servers that the person added. The page can only name one of them: it
  * never says to which address something goes.
  */
 export function createServers(options: ServersOptions) {
   const { ask } = options
-  const stored = jsonFile<AddedServer[]>(
+  const stored = jsonFile<KnownServer[]>(
     options.file,
     z.array(
-      z.object({ id: serverIdSchema, origin: z.string() })
-    ) as unknown as z.ZodType<AddedServer[]>,
+      z.object({
+        id: serverIdSchema,
+        origin: z.string(),
+        account: z.string().optional().catch(undefined),
+      })
+    ) as unknown as z.ZodType<KnownServer[]>,
     []
   )
+  /** How often someone signed in or out, by server. */
+  const turns = new Map<ServerId, number>()
   /** The person agreed to it already, but it did not answer. */
   let agreed: string | null = null
   let isAdding = false
 
   const list = () => stored.get()
+  /** Null if nobody is signed in there, or if it is not known who. */
+  const accountOf = (server: ServerId) =>
+    list().find(({ id }) => id === server)?.account ?? null
+
+  /** Returns whether it is another one. */
+  function setAccount(server: ServerId, account: string | null) {
+    if (accountOf(server) === account) return false
+    const next = list().map(({ id, origin, account: before }) => ({
+      id,
+      origin,
+      account: id === server ? (account ?? undefined) : before,
+    }))
+    try {
+      stored.set(next)
+    } catch (error) {
+      // It holds until the app ends.
+      console.error("Could not remember who is signed in:", error)
+    }
+    return true
+  }
+
+  /** The cookies are those of someone else now, and the server will say whose. */
+  function changedAccount(server: ServerId) {
+    turns.set(server, (turns.get(server) ?? 0) + 1)
+    setAccount(server, null)
+    // Also if nobody was known before: whoever comes now is someone else.
+    options.onAccount(server, false)
+  }
   /** Throws if the person did not add it. */
   function originOf(server: ServerId): string {
     const found = list().find(({ id }) => id === server)
@@ -159,23 +219,58 @@ export function createServers(options: ServersOptions) {
     if (!isVersion && (!found || found.name === "signInWithOidc")) {
       throw new Error("No such request")
     }
+    const turn = turns.get(server)
+    // Another answer can say meanwhile that the session is over.
+    const before = accountOf(server)
     try {
       const { status, body: answer } = await ask(server, {
         method,
         url: origin + (found?.path ?? path),
         ...(found?.route.body && { body: body ?? "" }),
+        ...(found?.name === "downloadFile" && { isFile: true }),
       })
-      if (found && signsIn.has(found.name)) await options.storeCookies(server)
-      if (found?.name === "signOut" && status < 300) {
-        await options.clearSession(server)
+      const name = found?.name
+      if (status < 300) {
+        // An answer from before someone signed in is about who was there before.
+        if (name === "getSession" && turn === turns.get(server)) {
+          const account = accountIn(answer)
+          if (account !== undefined && setAccount(server, account)) {
+            options.onAccount(server, account === null)
+          }
+        }
+        if (name === "signIn" || name === "signUp") changedAccount(server)
+        if (name === "signOut") {
+          const account = before ?? accountOf(server)
+          changedAccount(server)
+          if (account) {
+            await options.onSignedOut(server, account).catch(console.error)
+          }
+          await options.clearSession(server)
+        }
       }
+      if (name && signsIn.has(name)) await options.storeCookies(server)
       return { status, body: answer }
     } catch (error) {
+      // The cookies come before the end of an answer that broke off.
+      if (found?.name === "signIn" || found?.name === "signUp") {
+        changedAccount(server)
+      }
       if (error instanceof NoAnswer) return { problem: error.reason }
       throw error
     }
   }
 
-  return { list, isRead: stored.isRead, originOf, clientOf, add, remove, call }
+  return {
+    list,
+    isRead: stored.isRead,
+    originOf,
+    clientOf,
+    accountOf,
+    /** Call it when someone may have signed in with the browser. */
+    changedAccount,
+    add,
+    remove,
+    call,
+  }
 }
 export type Servers = ReturnType<typeof createServers>

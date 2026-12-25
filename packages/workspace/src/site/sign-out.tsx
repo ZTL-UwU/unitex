@@ -1,6 +1,6 @@
 import { UnsentDialog, useDialog, useText, whyRefused } from "@unitex/app-ui"
 import type { Account } from "@unitex/server-api"
-import { useState } from "react"
+import { useState, type RefObject } from "react"
 
 import { fileNameOf, saveFile } from "../device-files.ts"
 import type { CopiedProject } from "../server/copies.ts"
@@ -25,11 +25,14 @@ export const listUnsent = ({ copies }: Site, account: Account) =>
 export function useUnsentDialog({
   detail,
   confirm,
+  focusAfter,
   onProblem,
 }: {
   /** In place of the words about signing out. */
   detail?: string
   confirm?: string
+  /** Takes the focus after confirming, if what had it before goes away. */
+  focusAfter?: RefObject<HTMLElement | null>
   onProblem: (why: string) => void
 }) {
   const text = useText()
@@ -63,6 +66,7 @@ export function useUnsentDialog({
         projects={unsent.about?.projects.map(({ name }) => name) ?? []}
         detail={detail}
         confirm={confirm}
+        focusAfter={focusAfter}
         problem={
           missing.length > 0
             ? `${text.incompleteCopyDetail} ${missing.join(", ")}`

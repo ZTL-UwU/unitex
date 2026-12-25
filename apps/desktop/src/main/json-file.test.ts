@@ -38,6 +38,10 @@ test("starts empty if the file cannot be read, and replaces it", () => {
   }
   open(file).set(["a"])
   expect(open(file).get()).toEqual(["a"])
+  // It does not name what was in the damaged one.
+  expect(open(file).isRead).toBe(false)
+  rmSync(`${file}.damaged`)
+  expect(open(file).isRead).toBe(true)
 })
 
 test("says that it could not store, and holds until the app ends", () => {

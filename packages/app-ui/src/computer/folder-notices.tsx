@@ -31,6 +31,7 @@ export function FolderTrouble({
   isStored,
   onRetry,
   onStartOver,
+  onRepair,
   onChoose,
   onLeave,
 }: {
@@ -41,13 +42,20 @@ export function FolderTrouble({
   onRetry: () => void
   /** Writes there although it is not the same folder. */
   onStartOver: () => void
+  /** Asks, and then starts a new list of what the app wrote. */
+  onRepair: () => void
   onChoose: () => void
   onLeave: () => void
 }) {
   const general = useText()
   const text = useComputerText()
   const { title, detail } = text.folderProblem[problem]
-  const isOther = problem === "other-folder"
+  const [label, onClick] =
+    problem === "other-folder"
+      ? [text.writeAgainHere, onStartOver]
+      : problem === "records-damaged"
+        ? [text.repairRecords, onRepair]
+        : [general.tryAgain, onRetry]
   return (
     <Message
       layout="bar"
@@ -56,8 +64,8 @@ export function FolderTrouble({
       detail={isStored ? `${detail} ${text.safeInApp}` : detail}
       actions={
         <>
-          <Button size="xs" onClick={isOther ? onStartOver : onRetry}>
-            {isOther ? text.writeAgainHere : general.tryAgain}
+          <Button size="xs" onClick={onClick}>
+            {label}
           </Button>
           <Button size="xs" variant="outline" onClick={onChoose}>
             {text.changeFolder}

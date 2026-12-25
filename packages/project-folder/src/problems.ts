@@ -46,3 +46,18 @@ export function diskProblem(error: unknown): DiskProblem {
 
 export const isRecordsError = (error: unknown) =>
   codeOf(error) === "ERR_SQLITE_ERROR"
+
+/** SQLite's own code, without the reason in the higher bits. */
+export const recordsCode = (error: unknown) =>
+  isRecordsError(error) ? (error as { errcode: number }).errcode & 0xff : 0
+
+export type RecordsProblem = "records" | "records-damaged"
+
+/** A disk that is full can be emptied. What is damaged stays damaged. */
+export function recordsProblem(error: unknown): RecordsProblem {
+  const [SQLITE_CORRUPT, SQLITE_NOTADB] = [11, 26]
+  const code = recordsCode(error)
+  return code === SQLITE_CORRUPT || code === SQLITE_NOTADB
+    ? "records-damaged"
+    : "records"
+}

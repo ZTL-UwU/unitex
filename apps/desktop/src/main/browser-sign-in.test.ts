@@ -5,7 +5,7 @@ import { beforeEach, expect, test, vi } from "vitest"
 
 import { serverIdSchema } from "../project-key.ts"
 import { createBrowserSignIn } from "./browser-sign-in.ts"
-import type { Ask } from "./server-answer.ts"
+import { NoAnswer, type Ask } from "./server-answer.ts"
 
 const server = serverIdSchema.parse(crypto.randomUUID())
 const origin = "https://a.example"
@@ -15,10 +15,11 @@ const begin = vi.fn<Client["signInWithOidc"]>()
 const ask = vi.fn<Ask>()
 const openLink = vi.fn<(address: string) => Promise<boolean>>()
 const storeCookies = vi.fn(() => Promise.resolve())
+const changedAccount = vi.fn()
 const showWindow = vi.fn()
 const create = () =>
   createBrowserSignIn({
-    ...{ ask, openLink, storeCookies, showWindow },
+    ...{ ask, openLink, changedAccount, storeCookies, showWindow },
     originOf: () => origin,
     clientOf: () => ({ signInWithOidc: begin }) as unknown as Client,
   })
@@ -47,6 +48,7 @@ beforeEach(() => {
     location: `${origin}/`,
   })
   openLink.mockReset()
+  changedAccount.mockClear()
   storeCookies.mockClear()
   showWindow.mockClear()
 })
@@ -79,6 +81,7 @@ test("takes the provider's answer from the browser to the server", async () => {
       redirect: "answer",
     })
   )
+  expect(changedAccount).toHaveBeenCalledExactlyOnceWith(server)
   expect(storeCookies).toHaveBeenCalledWith(server)
   expect(showWindow).toHaveBeenCalled()
 })
@@ -101,6 +104,22 @@ test("says what the provider or the server refused", async () => {
   expect(await signIn({ server })).toEqual({
     refused: { status: 403, code: "invitation-needed", message: "Ask" },
   })
+})
+
+test("someone else can be signed in although the server's answer broke off", async () => {
+  openLink.mockImplementation(async (address) => {
+    await visit(`${appIn(address).home}?code=1&state=secret`)
+    return true
+  })
+  ask.mockRejectedValue(new NoAnswer("unreachable", "Broken off"))
+  const { signIn } = create()
+  expect(await signIn({ server })).toEqual({ problem: "unreachable" })
+  expect(changedAccount).toHaveBeenCalledExactlyOnceWith(server)
+
+  // Nothing was sent, so nothing changed.
+  openLink.mockResolvedValue(false)
+  await signIn({ server })
+  expect(changedAccount).toHaveBeenCalledTimes(1)
 })
 
 test("ends when the person does not want it, and closes the port", async () => {

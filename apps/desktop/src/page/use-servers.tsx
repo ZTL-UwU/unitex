@@ -50,6 +50,7 @@ export function useServers(
   const unsent = useUnsentDialog({
     detail: text.removeUnsentDetail,
     confirm: text.removeAnyway,
+    focusAfter: addButton,
     onProblem,
   })
 

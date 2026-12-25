@@ -156,7 +156,7 @@ test("goes on writing while the server is away, and sends it later", async ({
   await mkdir(join(data, "compilers"))
   await writeFile(
     join(data, "compilers", "stand-in.json"),
-    JSON.stringify(standIn(process.execPath))
+    JSON.stringify(standIn(process.execPath, "latexmk"))
   )
   const folder = info.outputPath("paper")
   await mkdir(folder)

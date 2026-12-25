@@ -3,6 +3,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   statSync,
@@ -13,9 +14,14 @@ import { homedir } from "node:os"
 import path from "node:path"
 
 import { projectPath } from "@unitex/project-model"
-import { describe, expect, test } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 
-import { forgetProjectFolder, openProjectFolder } from "../src/index.ts"
+import {
+  forgetProjectFolder,
+  forgetProjectFolders,
+  openProjectFolder,
+  setAsideRecords,
+} from "../src/index.ts"
 import {
   binary,
   clean,
@@ -472,7 +478,100 @@ describe("the folder", () => {
     unlinkSync(disk.records)
     mkdirSync(disk.records)
     writeFileSync(path.join(disk.records, "folders.db"), "x".repeat(5000))
-    expect(await openProjectFolder(options(disk))).toEqual(problem)
+    const damaged = { ok: false, problem: "records-damaged" }
+    expect(await openProjectFolder(options(disk))).toEqual(damaged)
+    const { records } = disk
+    expect(forgetProjectFolder({ project: "one", records })).toEqual(damaged)
+  })
+
+  test("with new records, no file from before is ours", async () => {
+    const disk = makeDisk()
+    const { records } = disk
+    const folder = await openFolder(disk)
+    const files = { "a.tex": "a", "b.tex": "b", "c.tex": "c" }
+    await folder.write(project(files))
+    await folder.close()
+    writeFileSync(at(disk, "b.tex"), "theirs")
+    writeFileSync(path.join(records, "folders.db"), "x".repeat(5000))
+
+    setAsideRecords(records)
+    const [name] = readdirSync(path.dirname(records)).filter((name) =>
+      name.startsWith("records-damaged-")
+    )
+    const kept = path.join(path.dirname(records), name!, "folders.db")
+    expect(readFileSync(kept, "utf8")).toBe("x".repeat(5000))
+
+    const again = await openFolder(disk)
+    const { conflicts } = await report(
+      again.write(project({ ...files, "b.tex": "b2" }))
+    )
+    expect(conflicts).toMatchObject([{ path: "b.tex", kind: "foreign" }])
+    // What is the same goes on, but is not ours to delete.
+    const next = await report(again.write(project({ "a.tex": "a2" })))
+    expect(next.conflicts).toMatchObject([
+      { path: "c.tex", kind: "foreign", deleting: true },
+    ])
+    expect(readFileSync(at(disk, "a.tex"), "utf8")).toBe("a2")
+    expect(readFileSync(at(disk, "b.tex"), "utf8")).toBe("theirs")
+    expect(readFileSync(at(disk, "c.tex"), "utf8")).toBe("c")
+  })
+
+  test("sets damaged records aside next to others of the same moment", async () => {
+    const { records } = makeDisk()
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      for (const content of ["1", "2", "3"]) {
+        mkdirSync(records)
+        writeFileSync(path.join(records, "folders.db"), content)
+        setAsideRecords(records)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+    const parent = path.dirname(records)
+    const kept = readdirSync(parent)
+      .filter((name) => name.startsWith("records-damaged-"))
+      .map((name) =>
+        readFileSync(path.join(parent, name, "folders.db"), "utf8")
+      )
+    expect(kept.sort()).toEqual(["1", "2", "3"])
+  })
+
+  test("forgets some projects, but not one that is open", async () => {
+    const disk = makeDisk()
+    const { records } = disk
+    const isGone = (project: string) => project !== "kept"
+    expect(forgetProjectFolders({ records, isGone })).toEqual({ ok: true })
+    expect(existsSync(records)).toBe(false)
+    const paths = ["one", "two", "kept"].map((name) =>
+      path.join(disk.outside, name)
+    )
+    const [one, two, kept] = paths
+    const open = (project: string, folder: string) =>
+      openProjectFolder({ records, project, folder, create: true })
+    const [first, second, third] = [
+      await open("one", one!),
+      await open("two", two!),
+      await open("kept", kept!),
+    ]
+    if (!first.ok || !second.ok || !third.ok) throw new Error("Not opened")
+    await first.folder.write(project({ "a.tex": "a" }))
+    await first.folder.close()
+    await third.folder.close()
+    const busy = { ok: false, problem: "busy" }
+    expect(forgetProjectFolders({ records, isGone })).toEqual(busy)
+    await second.folder.close()
+    expect(readFileSync(path.join(one!, "a.tex"), "utf8")).toBe("a")
+    const free = await open("new", one!)
+    if (!free.ok) throw new Error(free.problem)
+    await free.folder.close()
+    for (const [name, folder] of [
+      ["two", two!],
+      ["kept", kept!],
+    ] as const) {
+      const taken = { ok: false, problem: "taken", project: name }
+      expect(await open("new", folder)).toEqual(taken)
+    }
   })
 
   test("answers after it was closed", async () => {

@@ -1,5 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest"
 
+import { requests } from "../messages.ts"
+import { maxBody, maxSocketMessage } from "../servers.ts"
 import { answerRequests, type Answers } from "./messages.ts"
 
 type Handler = (event: unknown, value?: unknown) => Promise<unknown>
@@ -70,6 +72,25 @@ test("a page cannot send a path or a program with what it asks for", async () =>
     )
   }
   expect(choices).not.toHaveBeenCalled()
+})
+
+test("counts all of the memory that comes with a few bytes", async () => {
+  const sendToSocket = vi.fn()
+  answerRequests({ sendToSocket } as unknown as Answers)
+  const send = (data: Uint8Array) =>
+    ask("sendToSocket", ours, { socket: 1, data })
+  await send(new Uint8Array(maxSocketMessage))
+  const large = new Uint8Array(maxSocketMessage + 1)
+  await expect(send(large.subarray(0, 1))).rejects.toThrow("Refused")
+  expect(sendToSocket).toHaveBeenCalledTimes(1)
+
+  const input = requests.askServer.input
+  const request = { server: crypto.randomUUID(), method: "PUT", path: "/" }
+  const isTaken = (body: unknown) =>
+    input.safeParse({ ...request, body }).success
+  const file = new Uint8Array(maxBody + 1)
+  expect(isTaken(new Uint8Array(maxBody))).toBe(true)
+  expect(isTaken(file.subarray(0, 1))).toBe(false)
 })
 
 test("does not tell the page why something failed", async () => {

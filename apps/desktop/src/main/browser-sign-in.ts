@@ -33,6 +33,7 @@ export function createBrowserSignIn({
   originOf,
   clientOf,
   openLink,
+  changedAccount,
   storeCookies,
   showWindow,
 }: {
@@ -41,6 +42,8 @@ export function createBrowserSignIn({
   clientOf: (server: ServerId, signal?: AbortSignal) => Client
   /** Asks the person before a site opens for the first time. */
   openLink: (address: string) => Promise<boolean>
+  /** Someone may have signed in. */
+  changedAccount: (server: ServerId) => void
   storeCookies: (server: ServerId) => Promise<void>
   /** Brings the app back in front of the browser. */
   showWindow: () => void
@@ -75,7 +78,8 @@ export function createBrowserSignIn({
         url: originOf(server) + OIDC_CALLBACK_PATH + search,
         redirect: "answer",
         signal,
-      })
+        // The cookies come before the end of an answer that broke off.
+      }).finally(() => changedAccount(server))
       await storeCookies(server)
       if (!location) return { error: `status-${status}` }
       const end = URL.parse(location, originOf(server))

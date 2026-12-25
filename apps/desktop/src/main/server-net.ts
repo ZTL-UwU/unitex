@@ -15,6 +15,18 @@ import { NoAnswer, type Ask, type OpenSocket } from "./server-answer.ts"
 
 /** A download can be slow, but one that stands still has ended. */
 const SILENCE_MS = 60_000
+/**
+ * For all of a request, besides the time for its bytes. A server that sends a byte now and then is never
+ * silent, and would otherwise keep it open for ever.
+ */
+const TOTAL_MS = 120_000
+/** What a slow line carries: 50 MiB in 44 minutes, and 16 MiB in 14. */
+const BYTES_PER_MS = 20
+/**
+ * For what is not a file. The longest are lists: 10,000 saved versions with
+ * long names have about 10 MB.
+ */
+const MAX_SHORT = 16 * 1024 * 1024
 
 const partitionOf = (server: ServerId) => `persist:server-${server}`
 
@@ -50,11 +62,19 @@ export const askServer: Ask = (server, { method, url, body, ...rest }) =>
       },
     })
 
+    const sending = body === undefined ? 0 : Buffer.byteLength(body)
+    const maxAnswer = rest.isFile ? maxBody : MAX_SHORT
+    const deadline = setTimeout(
+      // How long the answer is, only its end says.
+      () => fail("unreachable", "Too slow"),
+      TOTAL_MS + (sending + maxAnswer) / BYTES_PER_MS
+    )
     let isDone = false
     const end = (work: () => void) => {
       if (isDone) return
       isDone = true
       clearTimeout(timer)
+      clearTimeout(deadline)
       rest.signal?.removeEventListener("abort", onAbort)
       work()
     }
@@ -65,6 +85,7 @@ export const askServer: Ask = (server, { method, url, body, ...rest }) =>
       })
     let timer: ReturnType<typeof setTimeout>
     const isAlive = () => {
+      if (isDone) return
       clearTimeout(timer)
       timer = setTimeout(() => fail("unreachable", "Silence"), SILENCE_MS)
     }
@@ -93,7 +114,7 @@ export const askServer: Ask = (server, { method, url, body, ...rest }) =>
       response.on("data", (chunk) => {
         isAlive()
         size += chunk.length
-        if (size > maxBody) return fail("unreachable", "Too large")
+        if (size > maxAnswer) return fail("unreachable", "Too large")
         chunks.push(chunk)
       })
       response.on("aborted", () => fail("unreachable", "Broken off"))
@@ -110,10 +131,9 @@ export const askServer: Ask = (server, { method, url, body, ...rest }) =>
     })
     if (rest.signal?.aborted) return onAbort()
     // A large upload says nothing until all of it has arrived.
-    const size = body?.length ?? 0
     timer = setTimeout(
       () => fail("unreachable", "Silence"),
-      SILENCE_MS + size / 20
+      SILENCE_MS + sending / BYTES_PER_MS
     )
     if (body === undefined) request.end()
     else request.end(typeof body === "string" ? body : Buffer.from(body))

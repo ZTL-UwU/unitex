@@ -38,6 +38,19 @@ test("asks the main process for a path of one server, and nothing else", async (
   })
 })
 
+test("sends a part of a large file without the rest of it", async () => {
+  const askServer = vi.fn<Desktop["askServer"]>(async () => ({
+    status: 200,
+    body: new Uint8Array(),
+  }))
+  const put = { ...get, method: "PUT" }
+  const body = new Uint8Array(1000).fill(7).subarray(10, 13)
+  await fetchThrough({ askServer }, a)(`${a.origin}/x`, { ...put, body })
+  const sent = askServer.mock.calls[0]![0].body as Uint8Array
+  expect(sent).toEqual(new Uint8Array([7, 7, 7]))
+  expect(sent.buffer.byteLength).toBe(3)
+})
+
 test("each connection gets only what is for it, until it ends", () => {
   let say!: (said: EventValue<"socketSaid">) => void
   const desktop = {
