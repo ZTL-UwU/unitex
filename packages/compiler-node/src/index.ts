@@ -10,3 +10,4 @@
 export * from "./driver.ts"
 export * from "./latex-log.ts"
 export * from "./manifests.ts"
+export * from "./presets/index.ts"

@@ -205,7 +205,7 @@ Result: an app that works without an account and uses the compilers on your comp
 | D2 | Local project storage | Astra | medium | D1 |
 | D3 | Project folder writer | Opus | high | D1 |
 | D4 | Command-line compiler runner | Opus | high | C6, C10, D1 |
-| D5 | latexmk, Tectonic and Typst presets | Neon | medium | D4 |
+| D5 | latexmk and Typst presets | Neon | medium | D4 |
 | D6 | SyncTeX reader | Opus | medium | F2, Q1 |
 | D7 | Desktop screens | Opus | high | D2, D3, D4 |
 | D8 | Several servers and sharing | Opus | high | B5, B6, D7 |
@@ -224,7 +224,7 @@ Result: an app that works without an account and uses the compilers on your comp
 **D4. Command-line compiler runner.** Reads toolchain manifests, runs argument lists without a shell, and stops the whole process tree on cancel or timeout.
 *Done when:* no project file can change which command runs.
 
-**D5. Presets.** Manifests and version detection for the three tools, checked against their current documentation.
+**D5. Presets.** Built: manifests and version detection for latexmk (TeX Live and MiKTeX) and the Typst CLI. Tectonic was left out. See [Custom toolchains](ARCHITECTURE.md#custom-toolchains).
 *Done when:* each preset builds the matching sample projects.
 
 **D6. SyncTeX reader.** Jumps in both directions without needing the `synctex` command.

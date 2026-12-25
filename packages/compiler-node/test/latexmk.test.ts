@@ -18,6 +18,7 @@ sub Run_subst {
   ${line}
 }
 sub kpsewhich { }
+sub add_cus_dep { }
 for my $i ( 0 .. $#ARGV ) {
   next if $ARGV[$i] ne "-r";
   open( my $file, "<", $ARGV[ $i + 1 ] ) or die;

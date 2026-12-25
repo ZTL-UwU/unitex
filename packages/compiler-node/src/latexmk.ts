@@ -13,7 +13,12 @@ use warnings;
 # These are for latexmk and not for the tools it starts.
 my $lua     = delete $ENV{UNITEX_LUA};
 my $allowed = delete $ENV{UNITEX_SHELL_ESCAPE};
+my $miktex  = delete $ENV{UNITEX_MIKTEX};
 delete @ENV{qw(PERL5LIB PERL5OPT)};
+
+# Every program of MiKTeX takes it. Otherwise a missing package or style can
+# open a dialog, or be downloaded. Biber is not one of them.
+my $no_installer = '--miktex-disable-installer';
 
 # Stands before and after each file name in a command, in place of a quotation
 # mark. No file name can contain it, because nobody can guess it.
@@ -46,6 +51,7 @@ sub run {
     }
     my $program = program( $words[0] );
     check_version( $words[0], $program );
+    splice @words, 1, 0, $no_installer if $miktex && $words[0] ne 'biber';
     splice @words, 1, 0, "--lua=$lua" if $words[0] eq 'lualatex' && !$allowed;
     return CORE::system { $program } @words;
 }
@@ -142,11 +148,27 @@ sub open_file (*;$@) {
 sub kpsewhich {
     my @arguments = grep { !/^-/ || /^-format=\w+$/ } @_;
     return () if !grep { !/^-/ } @arguments;
+    unshift @arguments, $no_installer if $miktex;
     CORE::open( my $output, '-|', program('kpsewhich'), @arguments ) or return ();
     my @found = <$output>;
     close $output;
     s/\r?\n$// for @found;
     return @found;
+}
+
+# Sorts a list of the package "glossaries" with MakeIndex, without a shell.
+sub glossary {
+    my ( $path, $from, $to, $log ) = @_;
+    check_name( $path, 1 );
+    return 0 if !-e "$path.ist";
+    my ( $folder, $base ) = $path =~ m{^(.*[/\\])?(.*)$}s;
+    my ( $style, $input, $output, $transcript ) =
+      map { "$mark$base.$_$mark" } 'ist', $from, $to, $log;
+    # MakeIndex writes only into the folder that it runs in.
+    main::pushd($folder) if defined $folder;
+    my $code = run("makeindex -q -s $style -t $transcript -o $output $input");
+    main::popd() if defined $folder;
+    return $code;
 }
 
 # latexmk sets this variable after it has read our configuration file.
@@ -181,6 +203,15 @@ sub attach {
 const configuration = String.raw`# For "latexmk -norc -r <this file>". See UnitexLatexmk.pm beside it.
 defined &UnitexLatexmk::attach or die "unitex: UnitexLatexmk.pm was not loaded\n";
 UnitexLatexmk::attach();
+# The lists of the package "glossaries": terms, acronyms, symbols and numbers.
+sub unitex_glo { return UnitexLatexmk::glossary( $_[0], qw(glo gls glg) ) }
+sub unitex_acn { return UnitexLatexmk::glossary( $_[0], qw(acn acr alg) ) }
+sub unitex_slo { return UnitexLatexmk::glossary( $_[0], qw(slo sls slg) ) }
+sub unitex_nlo { return UnitexLatexmk::glossary( $_[0], qw(nlo nls nlg) ) }
+add_cus_dep( 'glo', 'gls', 0, 'unitex_glo' );
+add_cus_dep( 'acn', 'acr', 0, 'unitex_acn' );
+add_cus_dep( 'slo', 'sls', 0, 'unitex_slo' );
+add_cus_dep( 'nlo', 'nls', 0, 'unitex_nlo' );
 1;
 `
 
@@ -252,7 +283,11 @@ end
 `
 
 /** Writes the files into `folder` and returns what a command needs of them. */
-export async function writeLatexmkFiles(folder: string, shellEscape: boolean) {
+export async function writeLatexmkFiles(
+  folder: string,
+  shellEscape: boolean,
+  options: { isMiktex?: boolean } = {}
+) {
   await mkdir(folder, { recursive: true })
   const latexmkrc = join(folder, "latexmkrc")
   await writeFile(join(folder, "UnitexLatexmk.pm"), perlModule)
@@ -266,6 +301,7 @@ export async function writeLatexmkFiles(folder: string, shellEscape: boolean) {
       PERL5OPT: "-MUnitexLatexmk",
       UNITEX_LUA: lua,
       ...(shellEscape && { UNITEX_SHELL_ESCAPE: "1" }),
+      ...(options.isMiktex && { UNITEX_MIKTEX: "1" }),
     },
   }
 }

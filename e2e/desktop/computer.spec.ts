@@ -68,11 +68,15 @@ async function startWaiting(page: Page, data: string): Promise<number> {
   return pid
 }
 
+/** In place of latexmk, whether or not this computer has it. */
+const useStandIn = (data: string) =>
+  addCompiler(data, standIn(process.execPath, "latexmk"))
+
 test("builds with a compiler of this computer, and stops with the page", async ({
   data,
   start,
 }) => {
-  await addCompiler(data, standIn(process.execPath))
+  await useStandIn(data)
   const { page } = await start()
   await fillNewProject(page, "Paper", "LaTeX")
   await waitForEditor(page)
@@ -101,7 +105,7 @@ test("a build ends when the page crashes, before anyone answers", async ({
   data,
   start,
 }) => {
-  await addCompiler(data, standIn(process.execPath))
+  await useStandIn(data)
   const { app, page } = await start()
   await fillNewProject(page, "Paper", "LaTeX")
   await waitForEditor(page)
@@ -141,7 +145,7 @@ test("says what to install when there is no LaTeX compiler", async ({
   // The preview works as soon as someone installs it and asks for it here.
   await symlink(process.execPath, program)
   await dialog.getByRole("button", { name: "Check again" }).click()
-  await expect(dialog).not.toContainText("Not installed")
+  await expect(dialog).not.toContainText("Not installed: no-such-program-here")
   await expect(dialog).not.toContainText("Install ")
   await page.keyboard.press("Escape")
   await expect(dialog).toBeHidden()
@@ -230,7 +234,7 @@ test("a document runs programs only while the person allows it", async ({
   data,
   start,
 }) => {
-  await addCompiler(data, standIn(process.execPath))
+  await useStandIn(data)
   const { app, page } = await start()
   await fillNewProject(page, "Paper", "LaTeX")
   await waitForEditor(page)
@@ -376,28 +380,15 @@ test("downloads TexLab only when asked, and stops when asked", async ({
 const isInstalled = (program: string) =>
   process.env
     .PATH!.split(delimiter)
-    .some((folder) => existsSync(join(folder, program)))
+    .some((folder) =>
+      existsSync(
+        join(folder, process.platform === "win32" ? `${program}.exe` : program)
+      )
+    )
 
-test("builds with the real latexmk", async ({ data, start }) => {
+test("builds with the real latexmk", async ({ start }) => {
   test.skip(!isInstalled("latexmk"), "No latexmk here")
   test.setTimeout(120_000)
-  await addCompiler(data, {
-    id: "latexmk",
-    name: "latexmk",
-    language: "latex",
-    probe: ["pdflatex", "--version"],
-    version: "TeX Live (\\d{4})",
-    build: [
-      ...["latexmk", "-norc", "-r", "{latexmkrc}", "{engineArgs}"],
-      ...["{shellEscape}", "-synctex=1", "-file-line-error"],
-      ...["-interaction=nonstopmode", "-outdir={out}", "{main}"],
-    ],
-    engineArgs: { pdflatex: ["-pdf"], xelatex: ["-pdfxe"] },
-    shellEscape: { off: ["-no-shell-escape"], on: ["-shell-escape"] },
-    output: "{out}/{jobname}.pdf",
-    synctex: "{out}/{jobname}.synctex.gz",
-    diagnostics: "latex-log",
-  })
   const { page } = await start()
   await fillNewProject(page, "Paper", "LaTeX")
   await waitForEditor(page)
@@ -417,21 +408,8 @@ test("builds with the real latexmk", async ({ data, start }) => {
   await expect(lines(page)).toContainText("Hello again, jumped")
 })
 
-test("builds with the real Typst", async ({ data, start }) => {
+test("builds with the real Typst", async ({ start }) => {
   test.skip(!isInstalled("typst"), "No Typst here")
-  await addCompiler(data, {
-    id: "typst",
-    name: "Typst CLI",
-    language: "typst",
-    probe: ["typst", "--version"],
-    version: "typst (\\S+)",
-    build: [
-      ...["typst", "compile", "--diagnostic-format", "short", "--root", "."],
-      ...["{main}", "{out}/{jobname}.pdf"],
-    ],
-    output: "{out}/{jobname}.pdf",
-    diagnostics: "typst-short",
-  })
   const { page } = await start()
   await fillNewProject(page, "Paper", "Typst")
   await waitForEditor(page)

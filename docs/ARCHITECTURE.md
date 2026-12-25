@@ -327,7 +327,7 @@ A **driver** knows an engine. A **host** knows where it runs. The same interface
 | Host | Transport | Drivers |
 |---|---|---|
 | Browser | Web Worker | Texyon, typst.ts |
-| Desktop | Electron IPC | latexmk, Tectonic, Typst CLI, custom |
+| Desktop | Electron IPC | latexmk, Typst CLI, custom           |
 | Server | WebSocket | latexmk, Typst CLI |
 
 Workers and Electron send the session's calls as messages. A WebSocket frame holds the length of the JSON (4 bytes, big-endian), the JSON, then all binary data in order. Bitmaps stay in the browser.
@@ -429,7 +429,12 @@ Manifests are read only from the app's own configuration folder. Their schema ha
 
 `{latexmkrc}` stands for a configuration file of the app, not of the project. A manifest that runs latexmk must have `-norc` and `-r {latexmkrc}`, or it is refused. `readManifests` reads the folder and lists each file it cannot use, with the reason.
 
-We ship presets for latexmk, Tectonic and the Typst CLI.
+We ship two presets, in `packages/compiler-node/src/presets/`:
+
+- **latexmk,** with TeX Live or MiKTeX. The version is TeX Live's year, or the number of MiKTeX, which makes every match approximate, as does a TeX Live before its release. MiKTeX's programs get `--miktex-disable-installer`, so that a build opens no dialog and downloads nothing. BibTeX, Biber from 2.22 on, MakeIndex and the package `glossaries` work. Its lists are sorted by MakeIndex directly. Lists that need xindy, or that a document defines itself, stay empty.
+- **Typst CLI.** `--root .` keeps it from reading outside the project's folder. It uses the fonts of the project and of the system, and the packages of the person who runs it. Typst in the browser stays the default for the live preview.
+
+There is no preset for Tectonic.
 
 ### Running local compilers
 

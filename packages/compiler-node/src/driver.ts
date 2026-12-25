@@ -178,6 +178,8 @@ interface Tools {
   folders: string[]
   /** Null without TeX Live. */
   texSettings: Record<string, string> | null
+  /** True when `probe` identifies MiKTeX. */
+  isMiktex: boolean
 }
 
 /** `tools` is null if something is missing. */
@@ -251,7 +253,8 @@ async function probe(
       probeProgram,
       printed,
     ])
-    return { info, tools: { program, folders, texSettings } }
+    const isMiktex = manifest.language === "latex" && /MiKTeX/.test(printed)
+    return { info, tools: { program, folders, texSettings, isMiktex } }
   } finally {
     await rm(cwd, { recursive: true, force: true, maxRetries: 5 })
   }
@@ -567,7 +570,9 @@ class LocalSession implements ToolchainSession {
     if (isLatex) env.MISSFONT_LOG = join(output.path, "missfont.log")
     let latexmkrc = ""
     if (manifest.build.includes("{latexmkrc}")) {
-      const ours = await writeLatexmkFiles(output.tools, shellEscape)
+      const ours = await writeLatexmkFiles(output.tools, shellEscape, {
+        isMiktex: this.#setup.isMiktex,
+      })
       env = { ...env, ...ours.env }
       latexmkrc = ours.latexmkrc
     }

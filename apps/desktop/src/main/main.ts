@@ -1,5 +1,5 @@
 import { join } from "node:path"
-import type { ToolchainManifest } from "@unitex/compiler-api/toolchain"
+import { presets } from "@unitex/compiler-node"
 import { projectRecordSchema } from "@unitex/project-model"
 import { app, Menu, nativeTheme, protocol, session, shell } from "electron"
 
@@ -25,9 +25,6 @@ import {
   showFile,
   showFolder,
 } from "./window.ts"
-
-/** Until the package has them (D5). */
-const presets: ToolchainManifest[] = []
 
 /** From package.json, through `vite.main.config.ts`. */
 declare const __APP_VERSION__: string

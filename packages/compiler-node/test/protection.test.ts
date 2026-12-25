@@ -96,7 +96,7 @@ describe.skipIf(!isInstalled("latexmk"))("latexmk", () => {
       (outside) =>
         latex({
           "main.tex": document(
-            `\\newwrite\\f\\immediate\\openout\\f=${outside}/a.tex \\immediate\\write\\f{x}`
+            `\\newwrite\\f\\immediate\\openout\\f="${outside}/a.tex" \\immediate\\write\\f{x}`
           ),
         }),
     ],
@@ -134,6 +134,26 @@ describe.skipIf(!isInstalled("latexmk"))("latexmk", () => {
     const build = { shellEscape: true }
     await buildOnce(project, latexmk, { folder, outputFolder, build })
     expect(traces()).toEqual([join("project", "TRACE")])
+  })
+
+  test("refuses a main file whose name starts with -", async () => {
+    const { traces, folder, outputFolder } = area()
+    const project = latex(
+      {
+        "chapters/-shell-escape.tex": document(
+          "\\immediate\\write18{touch TRACE}"
+        ),
+      },
+      { main: "chapters/-shell-escape.tex" }
+    )
+    const { last, items, log } = await buildOnce(project, latexmk, {
+      folder,
+      outputFolder,
+    })
+    expect(last).toMatchObject({ type: "done", ok: false })
+    expect(log).toBe("")
+    expect(items[0]).toMatchObject({ severity: "error" })
+    expect(traces()).toEqual([])
   })
 
   test("an old LuaTeX does not start", async () => {
@@ -213,6 +233,7 @@ describe.skipIf(!isInstalled("latexmk"))("programs in the project", () => {
 
 describe.skipIf(!isInstalled("typst"))("typst", () => {
   test.each([
+    '#read("/etc/passwd")',
     '#read("../outside/secret")',
     '#read("/../outside/secret")',
     '#include "../outside/secret"',

@@ -35,6 +35,7 @@ import {
   type ProjectFolder,
   type ToolchainDriverOptions,
 } from "../src/driver.ts"
+import { latexmkPreset, typstPreset } from "../src/presets/index.ts"
 
 /**
  * Not in the system's folder for temporary files. TeX lists every folder above
@@ -145,41 +146,8 @@ export async function sample(
 export const manifest = (value: object): ToolchainManifest =>
   toolchainManifestSchema.parse(value)
 
-/** D5 makes the real presets. */
-export const latexmk = manifest({
-  id: "latexmk",
-  language: "latex",
-  probe: ["pdflatex", "--version"],
-  version: "TeX Live (\\d{4})",
-  build: [
-    ...["latexmk", "-norc", "-r", "{latexmkrc}"],
-    ...["{engineArgs}", "{shellEscape}", "-synctex=1", "-file-line-error"],
-    ...["-interaction=nonstopmode", "-outdir={out}", "{main}"],
-  ],
-  engineArgs: {
-    pdflatex: ["-pdf"],
-    xelatex: ["-pdfxe"],
-    lualatex: ["-pdflua"],
-  },
-  shellEscape: { off: ["-no-shell-escape"], on: ["-shell-escape"] },
-  output: "{out}/{jobname}.pdf",
-  synctex: "{out}/{jobname}.synctex.gz",
-  diagnostics: "latex-log",
-})
-
-export const typstCli = manifest({
-  id: "typst",
-  language: "typst",
-  probe: ["typst", "--version"],
-  version: "typst (\\S+)",
-  build: [
-    ...["typst", "compile", "--diagnostic-format", "short", "--root", "."],
-    ...["--font-path", ".", "--ignore-system-fonts"],
-    ...["{main}", "{out}/{jobname}.pdf"],
-  ],
-  output: "{out}/{jobname}.pdf",
-  diagnostics: "typst-short",
-})
+export const latexmk = latexmkPreset
+export const typstCli = typstPreset
 
 /** A Node script in place of a compiler, for computers without one. */
 export const standIn = (
@@ -207,7 +175,11 @@ export const standIn = (
 export const isInstalled = (program: string) =>
   process.env
     .PATH!.split(delimiter)
-    .some((folder) => existsSync(join(folder, program)))
+    .some((folder) =>
+      existsSync(
+        join(folder, process.platform === "win32" ? `${program}.exe` : program)
+      )
+    )
 
 export const buildOptions: BuildOptions = {
   shellEscape: false,

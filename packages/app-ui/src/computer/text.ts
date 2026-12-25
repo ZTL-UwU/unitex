@@ -37,11 +37,13 @@ export const englishOfComputer = {
     "This holds only until you close the app, because it could not be stored. Allow it and take it back again once there is space on your disk.",
   compilers: "Compilers",
   compilerIsAsked: "Checking",
-  /** Only TeX Live has a year. */
-  compilerVersion: (version: string, isLatex: boolean) =>
-    isLatex && /^\d{4}$/.test(version)
+  /** Only TeX Live has a year. MiKTeX comes with its name. */
+  compilerVersion: (version: string, isLatex: boolean) => {
+    if (!/^\d/.test(version)) return version
+    return isLatex && /^\d{4}$/.test(version)
       ? `TeX Live ${version}`
-      : `Version ${version}`,
+      : `Version ${version}`
+  },
   compilerUnknownVersion: "Works, but does not say which version it is",
   compilerMissing: (names: readonly string[]) =>
     names.length === 0
