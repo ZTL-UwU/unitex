@@ -1,4 +1,5 @@
 import { CannotOpen } from "@unitex/app-ui"
+import { readSignInSearch } from "@unitex/workspace/site"
 import {
   createRootRoute,
   createRoute,
@@ -8,9 +9,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 
-import { InvitationPage } from "./invitation-page.tsx"
 import { ProjectsPage } from "./projects-page.tsx"
-import { readSignInSearch, SignInPage, SignUpPage } from "./sign-in-page.tsx"
+import { InvitationPage, SignInPage, SignUpPage } from "./server-pages.tsx"
 
 const goHome = () => void router.navigate({ to: "/" })
 const reload = () => location.reload()

@@ -96,8 +96,16 @@ test.each([
 test("deletes the copy when access ends and nothing is unsent", async () => {
   const { copies, id } = await newCopy()
   const { session, link } = await open(homeWith(copies), id)
+  const remove = copies.remove
+  // The folder must not take it for stored while it goes.
+  const saved = vi.fn<(isStored: boolean) => void>()
+  copies.remove = async (...input) => {
+    saved(await session.save())
+    await remove(...input)
+  }
   link.onEnd("project-deleted")
   await vi.waitFor(() => expect(session.sync.getState().isDeleted).toBe(true))
+  expect(saved).toHaveBeenCalledExactlyOnceWith(false)
   expect(await stateOf(copies, id)).toBeUndefined()
 })
 

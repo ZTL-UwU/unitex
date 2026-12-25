@@ -2,6 +2,7 @@ import type {
   FolderProblem,
   WhyNotTaken,
   OutsideChange,
+  ServerNotAdded,
   SkippedReason,
   TexlabState,
   TexyonState,
@@ -31,6 +32,8 @@ export const englishOfComputer = {
   shellEscapeOff: "Not allowed. Some LaTeX packages need them, such as minted.",
   shellEscapeOn:
     "Allowed. The document can do everything on this computer that you can: read, change, delete and send your files.",
+  shellEscapeNameUnknown:
+    "The project’s server cannot be reached, so the app cannot check which project this is. Try again when you are connected.",
   allow: "Allow",
   takeBack: "Take back",
   takenBackUntilQuit:
@@ -217,11 +220,93 @@ export const englishOfComputer = {
     changed: "It has changed again. Look at it before you decide.",
     "not-stored":
       "The app could not store it, so the file in the folder stays as it is.",
+    "read-only": "You can read this project, but not change it.",
     failed: "This did not work. Try again.",
   } satisfies Record<WhyNotTaken, string>,
   keepAllOutside: "All as in the folder",
   keepAllProject: "All as in the project",
   ofFile: (what: string, path: string) => `${what}: ${path}`,
+
+  // Uploading a project
+  uploadTitle: (name: string) => `Upload ${name}?`,
+  uploadDetail:
+    "The server gets a copy of the project as it is now, without what was deleted from it. Whoever runs the server can read it. The project on this computer stays, and the two do not follow each other.",
+  server: "Server",
+  alsoVersions: (count: number) =>
+    count === 1
+      ? "Also upload its saved version"
+      : `Also upload its ${count} saved versions`,
+  alsoVersionsDetail:
+    "They can contain text that you have deleted since. Everyone who can open the project on the server can read them.",
+  upload: "Upload",
+
+  // Servers
+  servers: "Servers",
+  serversDetail:
+    "On a unitex server, you can work on a project with others and open it on other computers. You do not need one.",
+  addServer: "Add a server",
+  addServerDetail:
+    "Enter its address, or paste a link that someone sent you to invite you.",
+  serverAddress: "Address",
+  serverAddressHint: "Such as latex.example.org",
+  add: "Add",
+  serverActions: (server: string) => `Actions for ${server}`,
+  signedInAs: (address: string) => `Signed in as ${address}`,
+  notSignedIn: "Not signed in",
+  noAccountYet: "Nobody has an account there yet",
+  ofServer: (what: string, server: string) => `${what}: ${server}`,
+  serverSays: (server: string, what: string) => `${server}: ${what}`,
+  serversInTrouble: (names: readonly string[]) =>
+    `${new Intl.ListFormat("en").format(names)} cannot be used now`,
+  serversInTroubleDetail:
+    "Projects on this computer still work, and so do those that were open here before. Below, each server says what is wrong.",
+  removeServer: "Remove",
+  removeServerTitle: (server: string) => `Remove ${server}?`,
+  removeServerDetail:
+    "You are signed out, and its projects are deleted from this computer. They stay on the server.",
+  removeWaitingDetail:
+    "Some changes that others made on this computer were never sent, and are lost too.",
+  removeUnsentDetail:
+    "Removing the server deletes them from this computer. They are in these projects:",
+  removeAnyway: "Remove anyway",
+  serverNotAdded: {
+    address: "This is not the address of a server.",
+    insecure:
+      "The address has to start with https://. Otherwise, others on the way could read your password and your projects. Only this computer itself works with http://.",
+    unreachable:
+      "There is no server at this address, or it cannot be reached. Check the address and your connection.",
+    certificate:
+      "The connection to this server is not secure, because its certificate is wrong or has expired. Tell whoever runs it.",
+    moved: "This server sends the app on to another address.",
+    "not-unitex":
+      "There is a server at this address, but unitex does not run on it.",
+    "app-outdated": "The server is newer than this app. Update the app first.",
+    "server-outdated":
+      "The server is older than this app. Whoever runs it has to update it first.",
+    "too-many": "You have 20 servers already. Remove one first.",
+    failed: "The server could not be stored on this computer.",
+  } satisfies Record<ServerNotAdded, string>,
+  movedTo: (address: string) =>
+    `It sends the app on to ${address}. Add that one if you trust it.`,
+  serverUnreachableBecause: {
+    certificate: {
+      title: "The connection to the server is not secure",
+      detail:
+        "Its certificate is wrong or has expired, so nothing is sent. Tell whoever runs it.",
+    },
+    moved: {
+      title: "The server sends the app on to another address",
+      detail:
+        "The app does not follow, so that your work goes nowhere else. Ask whoever runs it for the right address.",
+    },
+    "not-unitex": {
+      title: "Something other than unitex answers at this address",
+      detail: "The server may be starting. Try again, or ask whoever runs it.",
+    },
+  },
+  continueInBrowser: "Continue in your browser",
+  continueInBrowserDetail: (server: string) =>
+    `Sign in to ${server} there. This window goes on by itself once you are done.`,
 
   // Links that do not open
   linkRefused: "This link was not opened",

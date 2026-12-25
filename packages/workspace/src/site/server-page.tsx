@@ -1,41 +1,41 @@
 import {
   CannotOpen,
-  PageMessage,
   PageLoading,
+  PageMessage,
   TopBar,
   useText,
+  type Text,
 } from "@unitex/app-ui"
 import { Button } from "@unitex/ui/components/button"
-import type { ServerState } from "@unitex/workspace/server"
-import { useShellMenu } from "@unitex/workspace/shell"
-import { useNavigate } from "@tanstack/react-router"
 import { ServerOffIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
-import { server, useDocumentTitle, useServer } from "./server.ts"
+import type { ServerState } from "../server/connection.ts"
+import type { ShellMenu } from "../shell/shell-menu.tsx"
+import { home, useDocumentTitle, useGo, useSite, type Site } from "./site.tsx"
 
 /** Signed in or not, but a server is there. */
 export type ReadyServer = Extract<ServerState, { status: "ready" }>
 
-/** What is wrong with the server, with a way out if there is one. */
-export function useServerProblem() {
-  const text = useText()
-  const state = useServer()
+/**
+ * What is wrong with a server, and what helps. In the browser, the app itself
+ * comes from the server, so loading it again updates it.
+ */
+export function serverProblemOf(
+  { unreachable }: Site,
+  state: ServerState,
+  text: Text
+): { title: string; detail: string; help: "retry" | "reload" } | null {
   if (state.status === "unreachable") {
+    const { why, account } = state
+    const reason = why && unreachable?.[why]
+    if (reason) return { ...reason, help: "retry" }
     return {
       title: text.serverUnreachable,
-      detail: state.account
+      detail: account
         ? text.serverUnreachableHere
         : text.serverUnreachableDetail,
-      action: (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => void server.refresh()}
-        >
-          {text.tryAgain}
-        </Button>
-      ),
+      help: "retry",
     }
   }
   if (state.status !== "outdated") return null
@@ -43,17 +43,35 @@ export function useServerProblem() {
     ? {
         title: text.appOutdated,
         detail: text.appOutdatedDetail,
-        action: (
-          <Button size="sm" variant="outline" onClick={() => location.reload()}>
-            {text.reload}
-          </Button>
-        ),
+        help: "reload",
       }
     : {
         title: text.serverOutdated,
         detail: text.serverOutdatedDetail,
-        action: null,
+        help: "retry",
       }
+}
+
+export function useServerProblem(site: Site) {
+  const text = useText()
+  const problem = serverProblemOf(site, useSite(site), text)
+  if (!problem) return null
+  // An installed app does not get newer by loading it again.
+  const isReload = problem.help === "reload" && !site.name
+  return {
+    ...problem,
+    action: (
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() =>
+          isReload ? location.reload() : void site.connection.refresh()
+        }
+      >
+        {isReload ? text.reload : text.tryAgain}
+      </Button>
+    ),
+  }
 }
 
 /**
@@ -61,20 +79,23 @@ export function useServerProblem() {
  * said who is signed in, so that nobody sees a page that is not for them.
  */
 export function ServerPage({
+  site,
+  menu: { app, dialog },
   title,
   children,
 }: {
+  site: Site
+  menu: ShellMenu
   /** Of the browser's tab. */
   title: string
   children: (state: ReadyServer) => ReactNode
 }) {
   const text = useText()
-  const navigate = useNavigate()
-  const state = useServer()
-  const problem = useServerProblem()
-  const { app, dialog } = useShellMenu(__APP_VERSION__)
+  const go = useGo()
+  const state = useSite(site)
+  const problem = useServerProblem(site)
   useDocumentTitle(title)
-  const goHome = () => void navigate({ to: "/" })
+  const goHome = () => void go(home)
 
   if (state.status === "none") {
     return <CannotOpen problem="address" onAllProjects={goHome} />
@@ -88,7 +109,9 @@ export function ServerPage({
         <PageMessage
           icon={<ServerOffIcon />}
           title={problem.title}
-          detail={problem.detail}
+          detail={
+            site.name ? `${site.name}: ${problem.detail}` : problem.detail
+          }
           actions={
             <>
               {problem.action}

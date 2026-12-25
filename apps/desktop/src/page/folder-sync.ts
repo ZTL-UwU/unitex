@@ -7,7 +7,6 @@ import {
   type FileChange,
   type FileContent,
   type ProjectFile,
-  type ProjectId,
   type ProjectPath,
 } from "@unitex/project-model"
 import {
@@ -22,6 +21,7 @@ import type {
   FolderProblem,
   FolderReply,
 } from "../messages.ts"
+import type { ProjectKey } from "../project-key.ts"
 
 type Done = Required<Extract<FolderReply, { ok: true }>>
 /**
@@ -30,9 +30,10 @@ type Done = Required<Extract<FolderReply, { ok: true }>>
  * - `not-text`: it would turn a text into a binary file.
  * - `changed`: it is not the version that the person decided about.
  * - `not-stored`: the project has it, but could lose it again.
+ * - `read-only`: the person can only read the project.
  */
 export type NotTaken =
-  "not-text" | "too-large" | "changed" | "not-stored" | "failed"
+  "not-text" | "too-large" | "changed" | "not-stored" | "read-only" | "failed"
 
 export interface FolderState {
   /** Why nothing is written at all. */
@@ -53,6 +54,15 @@ export const nothingToSay: FolderState = {
 }
 export type FolderSync = ReturnType<typeof syncFolder>
 
+/** What this needs of an open project. */
+export interface FolderDocument extends Pick<
+  DocumentSession,
+  "project" | "save" | "getSaveProblem" | "subscribe"
+> {
+  /** Left out if the person can always change it. */
+  isReadOnly?(): boolean
+}
+
 /** How long typing collects before it is written. */
 const writeDelay = 500
 
@@ -62,7 +72,7 @@ const writeDelay = 500
  * direction: what others change in the folder comes into the project only
  * through `resolve`.
  *
- * The folder never gets what the app has not stored. Otherwise the project could
+ * The folder never gets what is stored nowhere else. Otherwise the project could
  * open again without it, and replace the newer text in the folder.
  */
 export function syncFolder({
@@ -71,11 +81,8 @@ export function syncFolder({
   blobs,
   ask,
 }: {
-  id: ProjectId
-  document: Pick<
-    DocumentSession,
-    "project" | "save" | "getSaveProblem" | "subscribe"
-  >
+  id: ProjectKey
+  document: FolderDocument
   blobs: BlobStore
   ask: Desktop["folder"]
 }) {
@@ -158,7 +165,11 @@ export function syncFolder({
     isAgain ||= again
     // When edits get stored again, this is called again.
     if (!isOpen || isStopped || !(await document.save())) return
-    if (!canReadNow()) await loadBlobs()
+    if (!canReadNow()) {
+      await loadBlobs()
+      // That can take a while, in which someone types or the copy is deleted.
+      if (!(await document.save())) return
+    }
     if (isOpen && !isStopped) await send()
   }
 
@@ -242,6 +253,7 @@ export function syncFolder({
     if (keep === "project") return settle(found)
     // Leaves the file to the person.
     if (deleting) return settle(null)
+    if (document.isReadOnly?.()) return "read-only"
     const reply = await ask({ op: "read", project: id, path })
     if (isStopped) return null
     if (!reply.ok) return "failed"

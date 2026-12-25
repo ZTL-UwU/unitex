@@ -11,6 +11,7 @@ import {
   API_PREFIX,
   personNameSchema,
   UNSAFE_IN_NAMES,
+  OIDC_CALLBACK_PATH,
 } from "@unitex/server-api"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { APIError, getOAuthState } from "better-auth/api"
@@ -26,7 +27,7 @@ import * as schema from "./schema.ts"
 
 /** Where Better Auth lives. The provider sends browsers back to a path in it. */
 export const AUTH_PATH = `${API_PREFIX}/auth`
-export const OIDC_CALLBACK = "/callback/oidc"
+export const OIDC_CALLBACK = OIDC_CALLBACK_PATH.slice(AUTH_PATH.length)
 /** Set in `account-routes.ts`, never by a client. */
 export const ADDRESS_HEADER = "x-unitex-client-address"
 

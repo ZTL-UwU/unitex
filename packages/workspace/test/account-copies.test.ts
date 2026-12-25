@@ -4,8 +4,13 @@ import { beforeEach, expect, test, vi } from "vitest"
 
 import { openProjectMemory } from "../src/device-state.ts"
 import { holdOpen } from "../src/project-lock.ts"
-import { accountCopies } from "../src/server/account-copies.ts"
+import {
+  accountCopies,
+  finishForgetting,
+  forgetServer,
+} from "../src/server/account-copies.ts"
 import type { ServerConnection, ServerState } from "../src/server/connection.ts"
+import { createProjectList } from "../src/server/project-list.ts"
 import {
   openServerDocument,
   type ServerHome,
@@ -21,6 +26,7 @@ import {
   newAccount,
   newId,
   stateOf,
+  storedText,
 } from "./fake-server.ts"
 
 vi.mock("../src/server/link.ts", async () => ({
@@ -45,6 +51,7 @@ function connectionOf(
     options,
   })
   const store = createStore<{ server: ServerState }>({ server: ready(account) })
+  const setState = (server: ServerState) => store.set({ server })
   const become = (account: Account | null) => {
     current = account
     store.set({ server: ready(account) })
@@ -61,7 +68,7 @@ function connectionOf(
     signedOut: () => become(null),
     close: () => {},
   }
-  return { server, files, become }
+  return { server, files, become, setState }
 }
 
 test("sends a file from the list whose first upload failed", async () => {
@@ -114,6 +121,127 @@ test("sends the text even if a file is refused", async () => {
   expect(await sending).toBe(false)
   await copies.storage.infos.change(id, { filesOnServer: [hash] })
   expect(await stateOf(copies, id)).toMatchObject({ hasUnsent: false })
+})
+
+test("two servers with the same account and project share nothing", async () => {
+  const ann = newAccount()
+  const id = newId()
+  const removed = vi.fn()
+  const [a, b] = ["A", "B"].map((name) => {
+    const { server } = connectionOf(ann)
+    server.client.listProjects = async () => [{ ...listed(id), name }]
+    const accounts = accountCopies(server, {
+      onRemoved: (project) => removed(name, project),
+    })
+    return {
+      server,
+      accounts,
+      copies: accounts.homeOf(ann).copies,
+      list: createProjectList(server, accounts),
+    }
+  })
+  const stops = [a!, b!].map(({ list }) => list.follow())
+  const names = ({ list }: typeof a & object) =>
+    list.getState().projects?.map(({ name }) => name)
+  await vi.waitFor(() => {
+    expect(names(a!)).toEqual(["A"])
+    expect(names(b!)).toEqual(["B"])
+  })
+  await addCopy(a!.copies, id)
+  const { change } = await addCopy(b!.copies, id)
+  await change((text) => text.insert(0, "Only for B. "))
+  expect(await storedText(a!.copies, id)).toBe("Hello")
+  expect(await storedText(b!.copies, id)).toBe("Only for B. Hello")
+
+  // Deleting it because it opens anew from the server is no removal.
+  await a!.copies.remove(id, { isBack: true })
+  expect(removed).not.toHaveBeenCalled()
+  await a!.copies.follow([listed(id)])
+  await a!.copies.remove(id)
+  expect(removed.mock.calls).toEqual([["A", id]])
+  expect(await stateOf(b!.copies, id)).toMatchObject({ hasUnsent: true })
+  for (const stop of stops) stop()
+})
+
+test("forgets only a server that was removed, also if that breaks off", async () => {
+  const ann = newAccount()
+  const id = newId()
+  const make = async () => {
+    const { server } = connectionOf(ann)
+    const accounts = accountCopies(server)
+    const { copies } = accounts.homeOf(ann)
+    await copies.follow([listed(id)])
+    const { change } = await addCopy(copies, id)
+    await change((text) => text.insert(0, "Unsent. "))
+    await accounts.close()
+    return { origin: server.origin, name: copies.name }
+  }
+  const [a, b, c] = [await make(), await make(), await make()]
+  const kept = async () => {
+    const names = await databaseNames()
+    return [a, b, c].map(({ name }) => names.includes(name))
+  }
+
+  // As when the list of servers could not be read.
+  await finishForgetting([])
+  expect(await kept()).toEqual([true, true, true])
+
+  // The server is still there, and so is what was not sent to it.
+  const refused = forgetServer(a.origin, () => Promise.reject(new Error("No")))
+  await expect(refused).rejects.toThrow("No")
+  await finishForgetting([])
+  expect(await kept()).toEqual([true, true, true])
+
+  localStorage.setItem(`unitex-account ${a.origin}`, "{}")
+  await forgetServer(a.origin, async () => {})
+  expect(JSON.stringify({ ...localStorage })).not.toContain(a.origin)
+  expect(await kept()).toEqual([false, true, true])
+
+  // The window ends after the server is gone, or before.
+  void forgetServer(b.origin, () => new Promise(() => {}))
+  void forgetServer(c.origin, () => new Promise(() => {}))
+  await finishForgetting([c.origin])
+  expect(await kept()).toEqual([false, false, true])
+  await finishForgetting([])
+  expect(await kept()).toEqual([false, false, true])
+})
+
+test("knows what waits here of someone else, also without the server", async () => {
+  const ann = newAccount()
+  const { server, become } = connectionOf(ann)
+  const accounts = accountCopies(server)
+  const { copies } = accounts.homeOf(ann)
+  const id = newId()
+  await copies.follow([listed(id)])
+  const { change } = await addCopy(copies, id)
+  await change((text) => text.insert(0, "Unsent. "))
+  // It is theirs, and they can send it.
+  expect(await accounts.isWaiting()).toBe(false)
+  become(null)
+  expect(await accounts.isWaiting()).toBe(true)
+  await accounts.close()
+
+  // After a restart, nobody has answered yet, or nobody does.
+  for (const status of ["checking", "unreachable"] as const) {
+    const again = connectionOf(ann, server.origin)
+    again.setState({ status, account: null })
+    const later = accountCopies(again.server)
+    expect(await later.isWaiting(), status).toBe(true)
+    await later.close()
+  }
+})
+
+test("the list shows no projects of someone who left while nobody looked", async () => {
+  const ann = newAccount()
+  const { server, become } = connectionOf(ann)
+  const id = newId()
+  server.client.listProjects = async () => [listed(id)]
+  const list = createProjectList(server, accountCopies(server))
+  const stop = list.follow()
+  await vi.waitFor(() => expect(list.getState().projects).toHaveLength(1))
+  stop()
+  become(null)
+  expect(list.getState().projects).toBeNull()
 })
 
 async function open(home: ServerHome, id: ReturnType<typeof newId>) {

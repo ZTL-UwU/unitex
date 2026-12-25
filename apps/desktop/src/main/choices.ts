@@ -6,7 +6,6 @@ import {
   openProjectFolder,
   type ProjectFolder,
 } from "@unitex/project-folder"
-import type { ProjectId } from "@unitex/project-model"
 import { z } from "zod"
 
 import type {
@@ -16,6 +15,7 @@ import type {
   FolderRequest,
   Input,
 } from "../messages.ts"
+import { isAmong, type ProjectKey, type Projects } from "../project-key.ts"
 import { jsonFile } from "./json-file.ts"
 
 // What is damaged allows nothing, and does not take the rest with it. What a
@@ -25,7 +25,7 @@ const storedSchema = z.looseObject({
   shellEscape: z.boolean().optional().catch(undefined),
 })
 type Stored = z.output<typeof storedSchema>
-type AllStored = Partial<Record<ProjectId, Stored>>
+type AllStored = Partial<Record<ProjectKey, Stored>>
 
 export interface ChoicesOptions {
   /**
@@ -41,12 +41,15 @@ export interface ChoicesOptions {
   pickFolder: (before: string | undefined) => Promise<string | null>
   /** Asks whether to write next to files that are there already. */
   askToMix: (folder: string) => Promise<boolean>
-  /** Asks whether the document may run programs. */
-  askForShellEscape: (project: ProjectId) => Promise<boolean>
+  /**
+   * Asks whether the document may run programs. Null if it could not ask,
+   * because nothing says what the project is called.
+   */
+  askForShellEscape: (project: ProjectKey) => Promise<boolean | null>
   /** Shows a folder in the system's file manager. */
   show: (folder: string) => Promise<void>
   /** The project's builds have to end, because what they may do changed. */
-  onShellEscape: (project: ProjectId) => Promise<unknown>
+  onShellEscape: (project: ProjectKey) => Promise<unknown>
 }
 
 function isInside(inner: string, outer: string): boolean {
@@ -66,17 +69,23 @@ export function createChoices(options: ChoicesOptions) {
     z.record(z.string(), storedSchema.catch({})) as z.ZodType<AllStored>,
     {}
   )
-  const folders = new Map<ProjectId, ProjectFolder>()
-  /** Deleted, perhaps while a question about them was open. */
-  const deleted = new Set<ProjectId>()
+  const folders = new Map<ProjectKey, ProjectFolder>()
+  /**
+   * What was forgotten, the last at the end. An answer to a question from
+   * before does not count: it was about what is gone. A project of a server can
+   * come back.
+   */
+  const forgotten: Projects[] = []
+  const now = () => forgotten.length
+  const isForgottenSince = (moment: number, project: ProjectKey) =>
+    forgotten.slice(moment).some((it) => isAmong(project, it))
 
-  const get = (project: ProjectId): Stored => stored.get()[project] ?? {}
-  function set(project: ProjectId, changes: Stored) {
-    if (deleted.has(project)) return
+  const get = (project: ProjectKey): Stored => stored.get()[project] ?? {}
+  function set(project: ProjectKey, changes: Stored) {
     const next = { ...get(project), ...changes }
     stored.set({ ...stored.get(), [project]: next })
   }
-  const answer = (project: ProjectId, problem?: FolderProblem): Choices => ({
+  const answer = (project: ProjectKey, problem?: FolderProblem): Choices => ({
     folder: get(project).folder ?? null,
     shellEscape: get(project).shellEscape ?? false,
     ...(problem && { problem }),
@@ -90,13 +99,13 @@ export function createChoices(options: ChoicesOptions) {
     return turn
   }
 
-  async function closeFolder(project: ProjectId) {
+  async function closeFolder(project: ProjectKey) {
     await folders.get(project)?.close()
     folders.delete(project)
   }
 
   async function openFolder(
-    project: ProjectId,
+    project: ProjectKey,
     folder: string,
     startOver: boolean
   ): Promise<FolderProblem | null> {
@@ -117,15 +126,16 @@ export function createChoices(options: ChoicesOptions) {
     return null
   }
 
-  async function chooseFolder(project: ProjectId): Promise<Choices> {
+  async function chooseFolder(project: ProjectKey): Promise<Choices> {
     const before = get(project).folder
+    const asked = now()
     const folder = await options.pickFolder(before)
     if (folder === null) return answer(project)
     const isUsed =
       folder !== before && (await readdir(folder).catch(() => [])).length > 0
     if (isUsed && !(await options.askToMix(folder))) return answer(project)
     return inTurn(async () => {
-      if (deleted.has(project)) return answer(project)
+      if (isForgottenSince(asked, project)) return answer(project)
       let problem = await openFolder(project, folder, false)
       // It is another one than before, and the person just chose it.
       if (problem === "other-folder") {
@@ -138,7 +148,7 @@ export function createChoices(options: ChoicesOptions) {
   }
 
   /** The files stay where they are. */
-  const leaveFolder = (project: ProjectId) =>
+  const leaveFolder = (project: ProjectKey) =>
     inTurn(async () => {
       await closeFolder(project)
       const forgotten = forgetProjectFolder({ project, records })
@@ -150,18 +160,29 @@ export function createChoices(options: ChoicesOptions) {
       return answer(project)
     })
 
-  async function setShellEscape(project: ProjectId, isAllowed: boolean) {
-    if (isAllowed && !(await options.askForShellEscape(project))) return
+  async function allowShellEscape(project: ProjectKey): Promise<Choices> {
+    const asked = now()
+    const isAllowed = await options.askForShellEscape(project)
+    if (isAllowed && !isForgottenSince(asked, project)) {
+      set(project, { shellEscape: true })
+    }
+    return {
+      ...answer(project),
+      ...(isAllowed === null && { isNameUnknown: true }),
+    }
+  }
+
+  async function forbidShellEscape(project: ProjectKey) {
     try {
-      set(project, { shellEscape: isAllowed })
+      set(project, { shellEscape: false })
     } finally {
       // Also if it could not be stored: until the app ends, it holds.
-      if (!isAllowed) await options.onShellEscape(project)
+      await options.onShellEscape(project)
     }
   }
 
   async function ask(
-    project: ProjectId,
+    project: ProjectKey,
     what: Input<"choices">["ask"]
   ): Promise<Choices> {
     switch (what) {
@@ -175,8 +196,9 @@ export function createChoices(options: ChoicesOptions) {
         break
       }
       case "allowShellEscape":
+        return allowShellEscape(project)
       case "forbidShellEscape":
-        await setShellEscape(project, what === "allowShellEscape")
+        await forbidShellEscape(project)
     }
     return answer(project)
   }
@@ -224,14 +246,17 @@ export function createChoices(options: ChoicesOptions) {
     /** Of all projects, also of those that are not open. */
     folders: () =>
       Object.values(stored.get()).flatMap((it) => it?.folder ?? []),
-    mayRunPrograms: (project: ProjectId) => get(project).shellEscape === true,
-    /** For a project that was deleted. The files in its folder stay. */
-    async forget(project: ProjectId): Promise<void> {
-      await leaveFolder(project)
-      deleted.add(project)
-      const rest = { ...stored.get() }
-      delete rest[project]
-      stored.set(rest)
+    mayRunPrograms: (project: ProjectKey) => get(project).shellEscape === true,
+    /** For what was deleted. The files in the folders stay. */
+    async forget(projects: Projects): Promise<void> {
+      forgotten.push(projects)
+      for (const project of Object.keys(stored.get()) as ProjectKey[]) {
+        if (!isAmong(project, projects)) continue
+        await leaveFolder(project)
+        const rest = { ...stored.get() }
+        delete rest[project]
+        stored.set(rest)
+      }
     },
     /** Writes what the page handed over, before the app ends. */
     close: () =>

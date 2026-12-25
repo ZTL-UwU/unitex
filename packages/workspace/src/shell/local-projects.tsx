@@ -20,6 +20,9 @@ import {
   renameProject,
 } from "../projects.ts"
 
+/** Where projects are that no server has. It is no address of a server. */
+export const HERE = "here"
+
 export type StoredProject = ListedProject & { id: ProjectId }
 
 /** Something to tell the person above the list. */
@@ -52,6 +55,7 @@ export function useLocalProjects(
           records.map(({ id, name, updatedAt }) => ({
             id,
             name,
+            place: HERE,
             changedAt: new Date(updatedAt),
           }))
         )

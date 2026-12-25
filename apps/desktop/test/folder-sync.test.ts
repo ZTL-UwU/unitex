@@ -5,7 +5,6 @@ import { join } from "node:path"
 
 import {
   createProject,
-  projectIdSchema,
   projectPath,
   type Bytes,
   type Project,
@@ -13,11 +12,12 @@ import {
 import { MemoryBlobStore } from "@unitex/project-model/memory"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
+import { projectKeySchema } from "../src/project-key.ts"
 import { createChoices } from "../src/main/choices.ts"
 import { requests, type Desktop } from "../src/messages.ts"
 import { syncFolder, type FolderSync } from "../src/page/folder-sync.ts"
 
-const id = projectIdSchema.parse(crypto.randomUUID())
+const id = projectKeySchema.parse(crypto.randomUUID())
 const main = projectPath("main.tex")
 const never = () => Promise.reject(new Error("Not asked"))
 let home: string
@@ -28,6 +28,7 @@ let blobs: MemoryBlobStore
 let sync: FolderSync | null
 /** What the app says of its own storage. */
 let saveProblem: "full" | null
+let isReadOnly: boolean
 let saved: Set<() => void>
 
 const ask = vi.fn<Desktop["folder"]>(async (request) =>
@@ -64,6 +65,7 @@ beforeEach(async () => {
   if (!created.ok) throw new Error("No project")
   project = created.project
   saveProblem = null
+  isReadOnly = false
   saved = new Set()
   ask.mockClear()
 })
@@ -81,6 +83,7 @@ const start = () =>
       project,
       save: () => Promise.resolve(saveProblem === null),
       getSaveProblem: () => saveProblem,
+      isReadOnly: () => isReadOnly,
       subscribe(listener) {
         saved.add(listener)
         return () => saved.delete(listener)
@@ -305,6 +308,24 @@ test("the folder gets nothing that the app could not store", async () => {
   await written("main.tex", "2")
 })
 
+test("nor what it could not store while a file was loaded", async () => {
+  const bytes = new Uint8Array([1, 2, 3])
+  const hash = await blobs.put(bytes)
+  const get = vi.spyOn(blobs, "get").mockImplementation(async () => {
+    setSaveProblem("full")
+    edit("2")
+    return bytes
+  })
+  start()
+  await written("main.tex", "1")
+  project.addFiles([{ path: "a.png", blob: { hash, size: bytes.length } }])
+  await vi.waitFor(() => expect(get).toHaveBeenCalled())
+  await new Promise((resolve) => setTimeout(resolve, 700))
+  expect(await readFile(outside("main.tex"), "utf8")).toBe("1")
+  setSaveProblem(null)
+  await written("main.tex", "2")
+})
+
 test("keeps a version in the folder until the app has stored it", async () => {
   start()
   await written("main.tex", "1")
@@ -362,3 +383,20 @@ test.each([
     await written("main.tex", "1")
   }
 )
+
+test("takes nothing into a project that the person can only read", async () => {
+  start()
+  await written(main, "1")
+  await writeFile(outside(main), "outside")
+  await sync!.check()
+  isReadOnly = true
+  await sync!.resolve(conflicts(), "folder")
+  expect(sync!.getState().notTaken).toEqual([
+    { path: main, reason: "read-only" },
+  ])
+  expect(project.textOf(project.fileAt(main)!.id)).toBe("1")
+  expect(await readFile(outside(main), "utf8")).toBe("outside")
+  // The other way still works.
+  await sync!.resolve(conflicts(), "project")
+  await written(main, "1")
+})

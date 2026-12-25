@@ -11,6 +11,12 @@ import { useEffect } from "react"
 
 import { desktop } from "./desktop.ts"
 import { ProjectsPage } from "./projects-page.tsx"
+import {
+  InBrowser,
+  InvitationPage,
+  SignInPage,
+  SignUpPage,
+} from "./server-pages.tsx"
 
 const goHome = () => void router.navigate({ to: "/" })
 const reload = () => location.reload()
@@ -28,6 +34,7 @@ const root = createRootRoute({
     <div className="h-svh bg-sidebar">
       <TitleBar />
       <Outlet />
+      <InBrowser />
     </div>
   ),
   notFoundComponent: () => (
@@ -51,8 +58,38 @@ const project = createRoute({
   path: "/projects/$id",
 }).lazy(() => import("./project-page.tsx").then(({ Route }) => Route))
 
+/** Apart from `/projects/`, because another project can have the same ID. */
+const serverProject = createRoute({
+  getParentRoute: () => root,
+  path: "/servers/$server/projects/$id",
+}).lazy(() =>
+  import("./project-page.tsx").then(({ ServerRoute }) => ServerRoute)
+)
+const signIn = createRoute({
+  getParentRoute: () => root,
+  path: "/servers/$server/sign-in",
+  component: SignInPage,
+})
+const signUp = createRoute({
+  getParentRoute: () => root,
+  path: "/servers/$server/sign-up",
+  component: SignUpPage,
+})
+const invitation = createRoute({
+  getParentRoute: () => root,
+  path: "/servers/$server/invite",
+  component: InvitationPage,
+})
+
 const router = createRouter({
-  routeTree: root.addChildren([projects, project]),
+  routeTree: root.addChildren([
+    projects,
+    project,
+    serverProject,
+    signIn,
+    signUp,
+    invitation,
+  ]),
   defaultPreload: "intent",
 })
 declare module "@tanstack/react-router" {

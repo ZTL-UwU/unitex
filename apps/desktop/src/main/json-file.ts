@@ -9,18 +9,26 @@ import type { z } from "zod"
  */
 export function jsonFile<T>(file: string, schema: z.ZodType<T>, empty: T) {
   let value = empty
+  let isRead = false
   try {
     const content = readFileSync(file, "utf8")
     try {
       value = schema.parse(JSON.parse(content))
+      isRead = true
     } catch (error) {
       console.warn(error)
       renameSync(file, `${file}.damaged`)
     }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn(error)
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") isRead = true
+    else console.warn(error)
   }
   return {
+    /**
+     * False if there is a file that could not be read. Then nothing may be
+     * deleted because `get` does not name it.
+     */
+    isRead,
     get: () => value,
     /** Throws if it cannot be stored. It holds until the app ends all the same. */
     set(next: T): void {

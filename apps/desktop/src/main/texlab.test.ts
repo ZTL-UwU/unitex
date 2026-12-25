@@ -11,17 +11,17 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { projectIdSchema, type ProjectId } from "@unitex/project-model"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { requests } from "../messages.ts"
+import { projectKeySchema, type ProjectKey } from "../project-key.ts"
 import type { TexlabQuestion } from "../texlab.ts"
 import { createTexlab, findTexlab, type Texlab } from "./texlab.ts"
 
 const [one, two] = [
   "0197f5f0-0000-7000-8000-000000000001",
   "0197f5f0-0000-7000-8000-000000000002",
-].map((id) => projectIdSchema.parse(id)) as [ProjectId, ProjectId]
+].map((id) => projectKeySchema.parse(id)) as [ProjectKey, ProjectKey]
 
 let folder: string
 let texlab: Texlab | null = null

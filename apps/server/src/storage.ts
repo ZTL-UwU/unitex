@@ -13,6 +13,7 @@ import {
 import { ConfigError, type Config } from "./config.ts"
 import { logError, patiently, type Database } from "./database.ts"
 import { projectFile } from "./schema.ts"
+import { deleteUnfinished } from "./uploads.ts"
 
 const HOUR_MS = 60 * 60_000
 /** Clocks of S3 and of this server differ, and an upload takes a while. */
@@ -126,6 +127,9 @@ export async function cleanUp(
 export function startCleanUp(db: Database, blobs: BlobStore): () => void {
   const run = async () => {
     try {
+      // First, so that nothing uses their files any more.
+      const uploads = await deleteUnfinished(db, Date.now() - UNUSED_FOR_MS)
+      if (uploads) console.log(`Deleted ${uploads} uploads that broke off`)
       const { deleted } = await cleanUp(db, blobs)
       if (deleted) console.log(`Deleted ${deleted} files that no project uses`)
     } catch (error) {

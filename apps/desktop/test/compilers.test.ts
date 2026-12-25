@@ -1,4 +1,10 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+} from "node:fs"
 import { mkdir, rm, writeFile } from "node:fs/promises"
 import { delimiter, join } from "node:path"
 
@@ -13,13 +19,13 @@ import {
   type ToolchainManifest,
 } from "@unitex/compiler-api/toolchain"
 import {
-  projectIdSchema,
   projectPath,
   type FileContent,
   type ProjectSnapshot,
 } from "@unitex/project-model"
 import { afterAll, describe, expect, test, vi } from "vitest"
 
+import { projectKeySchema } from "../src/project-key.ts"
 import { standIn } from "./manifest.ts"
 import { requests, events } from "../src/messages.ts"
 import { connectCompilers } from "../src/page/compiler-client.ts"
@@ -29,10 +35,11 @@ import { findToolchains, listCompilers } from "../src/main/toolchains.ts"
 // Not where other programs delete files all the time: TeX lists the folders
 // above the project.
 const cache = join(import.meta.dirname, "../../../node_modules/.cache")
+mkdirSync(cache, { recursive: true })
 const folder = mkdtempSync(join(cache, "unitex-host-"))
 afterAll(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }))
 
-const newId = () => projectIdSchema.parse(crypto.randomUUID())
+const newId = () => projectKeySchema.parse(crypto.randomUUID())
 const text = (text: string): FileContent => ({ kind: "text", text })
 const latex = (files: Record<string, string>): ProjectSnapshot => ({
   requirement: {
@@ -302,7 +309,7 @@ test("deletes what is left of projects that are gone", async () => {
   // The projects cannot be read.
   await host.tidy(async () => null)
   expect(readdirSync(own)).toHaveLength(2)
-  await host.tidy(async () => [known])
+  await host.tidy(async () => (name) => name === known)
   expect(readdirSync(own)).toEqual([known])
 })
 

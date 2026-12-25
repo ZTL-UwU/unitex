@@ -3,6 +3,8 @@ import {
   IMPORT_LIMITS,
   projectIdSchema,
   projectRecordSchema,
+  savedVersionSchema,
+  versionIdSchema,
 } from "@unitex/project-model"
 import { z } from "zod"
 
@@ -96,6 +98,20 @@ export const memberSchema = z.object({
   role: roleSchema,
 })
 export type Member = z.infer<typeof memberSchema>
+
+/** A `Date` can name later ones, but Postgres takes no year of five digits. */
+const MAX_TIME = Date.UTC(9999, 11, 31, 23, 59, 59, 999)
+
+/** A version of a project that was uploaded together with it. */
+export const uploadedVersionSchema = savedVersionSchema.extend({
+  /**
+   * The file with its state, a Yjs update that opens without other data. The
+   * server does not look into it, so a client has to expect anything.
+   */
+  state: contentHashSchema,
+  createdAt: z.int().min(0).max(MAX_TIME),
+})
+export type UploadedVersion = z.infer<typeof uploadedVersionSchema>
 
 /** Nobody becomes an owner through a link. An owner can promote them later. */
 export const invitedRoleSchema = roleSchema.exclude(["owner"])
@@ -202,7 +218,14 @@ export const routes = {
     method: "POST",
     path: "/projects",
     access: "account",
-    body: z.object({ name: projectNameSchema }),
+    body: z.object({
+      name: projectNameSchema,
+      /**
+       * That `fillProject` follows. Until then no list shows the project, and
+       * the server deletes it if nothing comes within a day.
+       */
+      isUpload: z.boolean().default(false),
+    }),
     answer: projectSchema,
   },
   getProject: {
@@ -238,6 +261,26 @@ export const routes = {
     access: { project: "edit" },
     params: inProject,
     body: BYTES,
+  },
+
+  /** Newest first. */
+  listVersions: {
+    method: "GET",
+    path: "/projects/:project/versions",
+    access: { project: "read" },
+    params: inProject,
+    answer: z.array(uploadedVersionSchema),
+  },
+  /**
+   * Adds a version to a new project, before `fillProject` and after its state
+   * was uploaded as a file. Later nobody can change what the history says.
+   */
+  addVersion: {
+    method: "PUT",
+    path: "/projects/:project/versions/:version",
+    access: { project: "manage" },
+    params: inProject.extend({ version: versionIdSchema }),
+    body: uploadedVersionSchema.omit({ id: true }),
   },
 
   listMembers: {

@@ -4,11 +4,17 @@ import { eq } from "drizzle-orm"
 import type { Database } from "./database.ts"
 import { project } from "./schema.ts"
 
-export const toProjectRecord = (row: typeof project.$inferSelect) =>
+export const toProjectRecord = ({
+  id,
+  name,
+  createdAt,
+  updatedAt,
+}: typeof project.$inferSelect) =>
   ({
-    ...row,
-    createdAt: row.createdAt.getTime(),
-    updatedAt: row.updatedAt.getTime(),
+    id,
+    name,
+    createdAt: createdAt.getTime(),
+    updatedAt: updatedAt.getTime(),
   }) as ProjectRecord
 
 /**

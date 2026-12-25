@@ -9,12 +9,13 @@ import {
   type Project,
   type Role,
 } from "@unitex/server-api"
-import { and, eq, gt, isNull, lte, ne } from "drizzle-orm"
+import { and, eq, gt, isNull, lte, ne, not } from "drizzle-orm"
 
 import type { Database } from "./database.ts"
 import { noProject, RequestError } from "./http.ts"
 import { createProjectList, toProjectRecord } from "./project-list.ts"
 import { invitation, project, projectMember, user } from "./schema.ts"
+import { isUnfinished } from "./uploads.ts"
 
 const isMembership = (projectId: ProjectId, userId: string) =>
   and(eq(projectMember.projectId, projectId), eq(projectMember.userId, userId))
@@ -111,7 +112,7 @@ export async function listProjects(
     .select({ project, role: projectMember.role })
     .from(projectMember)
     .innerJoin(project, eq(project.id, projectMember.projectId))
-    .where(eq(projectMember.userId, userId))
+    .where(and(eq(projectMember.userId, userId), not(isUnfinished(db)!)))
   return rows.map((row) => ({
     ...toProjectRecord(row.project),
     role: row.role,
@@ -121,7 +122,7 @@ export async function listProjects(
 export async function createProject(
   db: Database,
   userId: string,
-  name: string
+  { name, isUpload }: { name: string; isUpload: boolean }
 ): Promise<Project> {
   const now = Date.now()
   const record = {
@@ -134,6 +135,12 @@ export async function createProject(
   }
   await db.transaction(async (tx) => {
     await createProjectList(tx).put(record)
+    if (isUpload) {
+      await tx
+        .update(project)
+        .set({ isUpload })
+        .where(eq(project.id, record.id))
+    }
     await tx
       .insert(projectMember)
       .values({ projectId: record.id, userId, role: "owner" })

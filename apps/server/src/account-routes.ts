@@ -1,4 +1,8 @@
-import { accountSchema, type ErrorCode } from "@unitex/server-api"
+import {
+  accountSchema,
+  readStateOfApp,
+  type ErrorCode,
+} from "@unitex/server-api"
 import { and, eq, ne } from "drizzle-orm"
 
 import {
@@ -14,6 +18,19 @@ import { logError, type Database } from "./database.ts"
 import { errorResponse, RequestError } from "./http.ts"
 import { viewInvitation } from "./projects.ts"
 import { account, session, user } from "./schema.ts"
+
+/** Where to send a browser in which someone signs in to the desktop app. */
+function addressInApp(search: URLSearchParams): string | null {
+  const app = readStateOfApp(search.get("state") ?? "")
+  if (!app) return null
+  // Only this person's computer has it, and the code is of no use without the
+  // app's cookies.
+  const address = new URL(`http://127.0.0.1:${app.port}/`)
+  for (const [name, value] of search) {
+    address.searchParams.append(name, name === "state" ? app.state : value)
+  }
+  return address.href
+}
 
 /** Better Auth's codes that someone can cause without a mistake of ours. */
 const codes: Record<string, [ErrorCode, string]> = {
@@ -227,7 +244,11 @@ export function createAccountRoutes(options: {
     async oidcCallback(request: Request) {
       const headers = new Headers(request.headers)
       headers.set(ADDRESS_HEADER, addressOf(request))
-      const { search } = new URL(request.url)
+      const { search, searchParams } = new URL(request.url)
+      const location = addressInApp(searchParams)
+      if (location) {
+        return new Response(null, { status: 302, headers: { location } })
+      }
       // This is a person looking at a page, so take them back to ours.
       const failed = (code: ErrorCode) => {
         const location = `${config.origin}/?error=${code}`

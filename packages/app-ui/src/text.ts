@@ -319,10 +319,16 @@ export const english = {
   noAccess: "No access any more",
   copyToServer: "Copy to the server",
   copying: "Copying",
-  incompleteServerCopy: (name: string) =>
-    `${name} is on the server now, but not all of its files`,
+  /** `server` is its address, where people use several. */
+  incompleteServerCopy: (name: string, server = "the server") =>
+    `${name} is on ${server} now, but not all of its files`,
+  versionsNotCopied: (count: number) =>
+    count === 1
+      ? "1 saved version is damaged and was left out."
+      : `${count} saved versions are damaged and were left out.`,
   copyFailed: "The project was not copied",
-  copiedToServer: (name: string) => `${name} is on the server now`,
+  copiedToServer: (name: string, server = "the server") =>
+    `${name} is on ${server} now`,
   copiedToServerDetail:
     "The one in this browser is still there. Changes in one do not show up in the other.",
   deleteOriginal: "Delete the one in this browser",
@@ -446,7 +452,8 @@ export const english = {
     "Whoever runs it has to update it before you can sign in. Projects in this browser still work.",
   serverUnreachableHere:
     "Check your connection. Projects that were open on this device still work, and your changes are sent later.",
-  serverProjectsFailed: "Your projects on the server could not be loaded",
+  serverProjectsFailed: (server = "the server") =>
+    `Your projects on ${server} could not be loaded`,
 
   // Why the server refused, in place of its own words
   serverProblem: {
@@ -457,7 +464,7 @@ export const english = {
       "The address or the password is wrong. If you forgot your password, ask whoever runs this server for a new one.",
     forbidden: "Your role does not allow this any more.",
     "wrong-origin":
-      "The server expects another address in the browser. Ask whoever runs it for the right one.",
+      "The server expects to be opened at another address. Ask whoever runs it for the right one.",
     "invitation-needed":
       "You need an invitation to create an account here. Ask someone who has one.",
     "setup-code-wrong":
@@ -501,8 +508,8 @@ export const english = {
   accountByProvider: (provider: string) =>
     `No account yet? Continue with ${provider} to get one.`,
   firstAccount: "Create the first account",
-  firstAccountDetail:
-    "It becomes the administrator of this server, who can invite others.",
+  firstAccountDetail: (server = "this server") =>
+    `It becomes the administrator of ${server}, who can invite others.`,
   setupCode: "Setup code",
   setupCodeDetail:
     "It shows that this server is yours. The server wrote it to its log when it started. With Docker Compose, “docker compose logs” shows the log.",
@@ -720,6 +727,24 @@ export const englishOnDesktop: Text = {
   },
   projectsDetail:
     "Projects are stored only on this computer. Download a copy of what you want to keep safe.",
+  unstoredDetail:
+    "The app cannot store your changes. Keep this window open until they are sent, or download the project.",
+  inThisBrowser: "On this computer",
+  localProjectsDetail:
+    "Projects marked “On this computer” are stored only here. Upload them to a server, or download a copy of what you want to keep safe.",
+  copyToServer: "Upload to a server",
+  copying: "Uploading",
+  copyFailed: "The project was not uploaded",
+  copiedToServerDetail:
+    "The one on this computer is still there. Changes in one do not show up in the other.",
+  deleteOriginal: "Delete the one on this computer",
+  serverUnreachableDetail:
+    "Check your connection. Projects on this computer still work.",
+  appOutdated: "This app is older than the server",
+  appOutdatedDetail:
+    "Update the app to use this server. Projects on this computer still work.",
+  serverOutdatedDetail:
+    "Whoever runs it has to update it before you can use it. Projects on this computer still work.",
   notStored: "The app could not store it.",
   projectNotFound: "This project is not on this computer",
   projectNotFoundDetail: "It was deleted, or it is on another computer.",

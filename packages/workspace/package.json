@@ -14,6 +14,7 @@
     "./shell": "./src/shell/index.ts",
     "./window": "./src/window/project-window.tsx",
     "./server": "./src/server/index.ts",
+    "./site": "./src/site/index.ts",
     "./sync-socket": "./src/server/sync-socket.ts"
   },
   "scripts": {

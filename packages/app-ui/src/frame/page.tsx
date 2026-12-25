@@ -41,7 +41,11 @@ export function FormPage({
       <div className="mx-auto flex max-w-sm flex-col gap-6 px-4 py-8 sm:py-16">
         <div className="flex flex-col gap-1.5">
           <PageTitle>{title}</PageTitle>
-          {detail && <p className="text-sm text-muted-foreground">{detail}</p>}
+          {detail && (
+            <p className="text-sm wrap-anywhere text-muted-foreground">
+              {detail}
+            </p>
+          )}
         </div>
         {children}
       </div>

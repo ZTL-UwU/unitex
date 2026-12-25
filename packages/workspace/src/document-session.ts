@@ -28,7 +28,10 @@ export interface DocumentSession {
   /** Null while edits get stored. It stays until one does again. */
   getSaveProblem(): SaveProblem | null
   subscribe(listener: () => void): () => void
-  /** Stores what is not stored yet, now. Says whether everything is. */
+  /**
+   * Stores what is not stored yet, now. Says whether everything is, which it
+   * never is once the stored document is being deleted.
+   */
   save(): Promise<boolean>
   /** Stores what is left, and ends the session. */
   close(): Promise<void>
@@ -414,7 +417,7 @@ export async function keepDocument(
     },
     async save() {
       await save()
-      return unsaved.length === 0
+      return unsaved.length === 0 && !isForgotten
     },
     share() {
       if (isForgotten) return

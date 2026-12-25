@@ -358,17 +358,22 @@ export function NotArrived({
 export function UnsentDialog({
   open,
   projects,
+  detail,
+  confirm,
   problem,
   onDownload,
-  onSignOut,
+  onConfirm,
   onClose,
 }: {
   open: boolean
   projects: readonly string[]
   /** What the download came to, if it was not complete. */
   problem?: string | null
+  /** In place of the words about signing out. */
+  detail?: string
+  confirm?: string
   onDownload: () => void
-  onSignOut: () => void
+  onConfirm: () => void
   onClose: () => void
 }) {
   const text = useText()
@@ -377,9 +382,9 @@ export function UnsentDialog({
       open={open}
       destructive
       title={text.unsentTitle}
-      detail={text.unsentDetail}
-      confirm={text.signOutAnyway}
-      onConfirm={onSignOut}
+      detail={detail ?? text.unsentDetail}
+      confirm={confirm ?? text.signOutAnyway}
+      onConfirm={onConfirm}
       onClose={onClose}
     >
       <PathList items={projects.map((path) => ({ path }))} />

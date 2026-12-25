@@ -29,9 +29,19 @@ export const text = {
     const start = Array.from(name).slice(0, 60).join("")
     return `Let “${start}${start === name ? "" : "…"}” run programs?`
   },
+  /** For a project that others can edit too, on a server. */
+  shellEscapeOnServer: (server: string) =>
+    `The project is on ${server}. Whoever can edit it there, and whoever runs that server, decides what runs.`,
   shellEscapeDetail:
     "When this project is built, its document can then do everything on this computer that you can: read, change, delete and send your files. This also holds for whatever anyone adds to the project later.\n\nSome LaTeX packages need it, such as minted. Allow it only if you trust everyone who can edit the project. It applies to this project on this computer, and you can take it back in the settings.",
   allow: "Allow",
+  addServer: (server: string) => `Connect to ${server}?`,
+  addServerDetail:
+    "The app asks this server whether unitex runs on it. Add it only if you trust whoever runs it: they can read and change every project that you put there or open from there.",
+  connect: "Connect",
+  /** The page that a browser shows after signing in. */
+  backToApp: "Go back to unitex",
+  backToAppDetail: "You can close this tab.",
   setAside: "Start without your projects?",
   setAsideDetail:
     "The damaged file is not deleted. It gets another name in the same folder, and the app starts with an empty list.",

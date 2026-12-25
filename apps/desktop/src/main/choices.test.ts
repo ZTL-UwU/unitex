@@ -22,9 +22,10 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { requests, type FolderReply } from "../messages.ts"
+import { keyOf, projectKeySchema, serverIdSchema } from "../project-key.ts"
 import { createChoices, type ChoicesOptions } from "./choices.ts"
 
-const project = projectIdSchema.parse(crypto.randomUUID())
+const project = projectKeySchema.parse(crypto.randomUUID())
 const pickFolder = vi.fn<ChoicesOptions["pickFolder"]>()
 const askToMix = vi.fn<ChoicesOptions["askToMix"]>()
 const askForShellEscape = vi.fn<ChoicesOptions["askForShellEscape"]>()
@@ -265,9 +266,53 @@ test("a yes for a project that was deleted meanwhile allows nothing", async () =
   expect(create().mayRunPrograms(project)).toBe(false)
 })
 
+test("the same project of another server, or of this computer, has none of it", async () => {
+  const id = projectIdSchema.parse(crypto.randomUUID())
+  const [a, b] = [0, 1].map(() => serverIdSchema.parse(crypto.randomUUID()))
+  const [here, onA, onB] = [keyOf(id), keyOf(id, a), keyOf(id, b)]
+  const choices = create()
+  await choices.ask(onA, "chooseFolder")
+  await choices.ask(onA, "allowShellEscape")
+  expect(askForShellEscape).toHaveBeenCalledWith(onA)
+  const nothing = { folder: null, shellEscape: false }
+  for (const key of [here, onB]) {
+    expect(await choices.ask(key, undefined)).toEqual(nothing)
+    expect(choices.mayRunPrograms(key)).toBe(false)
+    expect(await choices.folder({ op: "check", project: key })).toEqual({
+      ok: false,
+      problem: "closed",
+    })
+    expect(await choices.ask(key, "chooseFolder")).toMatchObject({
+      problem: "taken",
+    })
+  }
+  // Leaving one server does not touch what belongs to another.
+  await choices.forget({ server: b! })
+  expect(choices.mayRunPrograms(onA)).toBe(true)
+  await choices.forget({ server: a! })
+  expect(await choices.ask(onA, undefined)).toEqual(nothing)
+  // It can come back, and the person can choose again.
+  expect(await choices.ask(onA, "chooseFolder")).toEqual({
+    ...nothing,
+    folder: paper,
+  })
+  await choices.close()
+})
+
+test("allows nothing if nobody can say which project it is", async () => {
+  askForShellEscape.mockResolvedValue(null)
+  const choices = create()
+  expect(await choices.ask(project, "allowShellEscape")).toEqual({
+    folder: null,
+    shellEscape: false,
+    isNameUnknown: true,
+  })
+  expect(choices.mayRunPrograms(project)).toBe(false)
+})
+
 test("two projects do not share a folder", async () => {
   const choices = create()
-  const other = projectIdSchema.parse(crypto.randomUUID())
+  const other = projectKeySchema.parse(crypto.randomUUID())
   await choices.ask(project, "chooseFolder")
   expect(await choices.ask(other, "chooseFolder")).toMatchObject({
     folder: null,
@@ -282,7 +327,7 @@ test("two projects do not share a folder", async () => {
 })
 
 test("the document runs programs only after a yes, for one project, until it is taken back", async () => {
-  const other = projectIdSchema.parse(crypto.randomUUID())
+  const other = projectKeySchema.parse(crypto.randomUUID())
   const choices = create()
   askForShellEscape.mockResolvedValueOnce(false)
   const refused = await choices.ask(project, "allowShellEscape")
@@ -315,7 +360,7 @@ test("knows the folders of all projects", async () => {
 test("a damaged choice allows nothing, and the others stay", async () => {
   mkdirSync(join(home, "data"))
   const file = join(home, "data", "choices.json")
-  const other = projectIdSchema.parse(crypto.randomUUID())
+  const other = projectKeySchema.parse(crypto.randomUUID())
   const theirs = { folder: "/some/where", shellEscape: true, fromNewerApp: 1 }
   writeFileSync(
     file,

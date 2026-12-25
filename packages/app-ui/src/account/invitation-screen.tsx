@@ -20,6 +20,7 @@ export interface OpenedInvitation {
 
 /** A valid invitation, with what someone has to do to accept it. */
 export function InvitationScreen({
+  server,
   invitation: { invitedBy, project, expiresAt },
   account,
   provider,
@@ -28,6 +29,8 @@ export function InvitationScreen({
   onJoin,
   onOtherAccount,
 }: {
+  /** Its address, where people use several. */
+  server?: string
   invitation: OpenedInvitation
   /** Whoever is signed in. */
   account: { name: string; email: string } | null
@@ -45,6 +48,7 @@ export function InvitationScreen({
       title={
         project ? text.invitedTo(`“${project.name}”`) : text.invitedToServer
       }
+      detail={server}
     >
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
         <Fact label={text.invitedBy}>{invitedBy}</Fact>

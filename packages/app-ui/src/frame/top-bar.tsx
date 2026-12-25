@@ -27,6 +27,7 @@ const side = "flex items-center gap-1 max-[22.5rem]:gap-0.5 sm:gap-2"
 export function TopBar({
   onAllProjects,
   projectName,
+  place,
   badge,
   status,
   build,
@@ -40,6 +41,8 @@ export function TopBar({
   /** Without it there is no button to go back. */
   onAllProjects?: () => void
   projectName?: string
+  /** Where the project is, for people who have several places. */
+  place?: string
   /** `ReadOnlyBadge`. */
   badge?: ReactNode
   /**
@@ -121,6 +124,14 @@ export function TopBar({
             >
               {projectName}
             </h1>
+          )}
+          {!narrow && place && (
+            <span
+              className="min-w-0 shrink-[3] truncate text-xs text-muted-foreground"
+              title={place}
+            >
+              {place}
+            </span>
           )}
           {badge}
         </div>

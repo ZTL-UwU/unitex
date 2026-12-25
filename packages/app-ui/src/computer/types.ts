@@ -44,7 +44,7 @@ export interface OutsideChange {
 
 /** Why the project did not take the version of the folder. */
 export type WhyNotTaken =
-  "not-text" | "too-large" | "changed" | "not-stored" | "failed"
+  "not-text" | "too-large" | "changed" | "not-stored" | "read-only" | "failed"
 
 export type SkippedReason = "acts-by-itself" | "misread-name" | "clash"
 
@@ -58,3 +58,18 @@ export interface TexlabState {
 
 /** Whether the person wants the download. `hidden`: there is none. */
 export type TexyonState = "hidden" | "open" | "refused" | "agreed"
+
+/** Why the app does not add a server. */
+export type ServerNotAdded =
+  | "address"
+  /** Plain HTTP, and not this computer. */
+  | "insecure"
+  | "unreachable"
+  | "certificate"
+  | "moved"
+  | "not-unitex"
+  | "app-outdated"
+  | "server-outdated"
+  | "too-many"
+  /** It could not be stored. */
+  | "failed"

@@ -1,67 +1,42 @@
-import { PageProblem, useText } from "@unitex/app-ui"
+import { useText } from "@unitex/app-ui"
 import { projectIdSchema, type ProjectId } from "@unitex/project-model"
-import type { Account } from "@unitex/server-api"
 import { OpenedProject } from "@unitex/workspace/opened-project"
-import { useShellMenu } from "@unitex/workspace/shell"
-import { createLazyRoute, Navigate, useNavigate } from "@tanstack/react-router"
+import type { ServerHome } from "@unitex/workspace/server"
+import { useShellMenu, type ShellMenu } from "@unitex/workspace/shell"
+import { ServerProjectPage, useAccount } from "@unitex/workspace/site"
+import { createLazyRoute } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 
-import { useAccount } from "./account.tsx"
 import { engines } from "./engines.ts"
-import { copies, useServer } from "./server.ts"
-import { ServerPage } from "./server-page.tsx"
+import { server } from "./server.ts"
 import { askToKeep } from "./storage.ts"
 
 export const Route = createLazyRoute("/server/projects/$id")({
-  component: ServerProjectPage,
+  component: ProjectPage,
 })
 
-function ServerProjectPage() {
+function ProjectPage() {
   const id = projectIdSchema.safeParse(Route.useParams().id).data
-  // Also while the server cannot be reached: their copies are on this device.
-  const { account } = useServer()
-  // Another account may see another project here, or none.
-  return account && id ? (
-    <SignedIn key={`${account.id} ${id}`} id={id} account={account} />
-  ) : (
-    <SignedOut id={id} />
-  )
-}
-
-function SignedOut({ id }: { id?: ProjectId }) {
-  const text = useText()
-  const navigate = useNavigate()
+  const menu = useShellMenu(__APP_VERSION__)
   return (
-    <ServerPage title={text.openProject}>
-      {({ account }) =>
-        account ? (
-          <PageProblem
-            title={text.serverProjectNotFound}
-            detail={text.serverProjectNotFoundDetail(account.email)}
-            onAllProjects={() => void navigate({ to: "/" })}
-          />
-        ) : (
-          // The window of the project may just have begun to ask before anyone
-          // leaves it, because its copy went with the account. It is gone now,
-          // and its question with it.
-          <Navigate
-            to="/sign-in"
-            search={{ project: id }}
-            replace
-            ignoreBlocker
-          />
-        )
-      }
-    </ServerPage>
+    <ServerProjectPage key={id} site={server} menu={menu} id={id}>
+      {(home) => <Opened home={home} id={id!} menu={menu} />}
+    </ServerProjectPage>
   )
 }
 
-function SignedIn({ id, account }: { id: ProjectId; account: Account }) {
+function Opened({
+  home,
+  id,
+  menu,
+}: {
+  home: ServerHome
+  id: ProjectId
+  menu: ShellMenu
+}) {
   const text = useText()
-  const [home] = useState(() => copies.homeOf(account))
   const [problem, setProblem] = useState<string | null>(null)
-  const shellMenu = useShellMenu(__APP_VERSION__)
-  const { menu, dialogs } = useAccount({ onProblem: setProblem })
+  const account = useAccount(server, { onProblem: setProblem })
   useEffect(askToKeep, [])
   return (
     <>
@@ -69,8 +44,8 @@ function SignedIn({ id, account }: { id: ProjectId; account: Account }) {
         home={home}
         id={id}
         engines={engines}
-        menu={shellMenu}
-        accountMenu={menu}
+        menu={menu}
+        accountMenu={account.menu}
         report={
           problem === null
             ? null
@@ -78,7 +53,7 @@ function SignedIn({ id, account }: { id: ProjectId; account: Account }) {
         }
         onCloseReport={() => setProblem(null)}
       />
-      {dialogs}
+      {account.dialogs}
     </>
   )
 }

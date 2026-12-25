@@ -24,6 +24,12 @@ export interface ServerProject {
   id: ProjectId
   name: string
   role: Role
+  /** Whom to ask, and as whom. */
+  access: {
+    client: Client
+    origin: string
+    account: Pick<Account, "id">
+  }
 }
 type InvitedRole = InputOf<Routes["createInvitation"]>["body"]["role"]
 
@@ -32,14 +38,9 @@ type InvitedRole = InputOf<Routes["createInvitation"]>["body"]["role"]
  * it. Everything is loaded before a dialog opens, so that none grows later.
  */
 export function useProjectAccess({
-  client,
-  account,
   onChange,
   onProblem,
 }: {
-  client: Client
-  /** Null while nobody is signed in. Then nothing here is called. */
-  account: Pick<Account, "id"> | null
   /** The list of projects, or the role in one, is another now. */
   onChange: () => void
   /** Says why something did not work while no dialog is open. */
@@ -54,9 +55,10 @@ export function useProjectAccess({
   const stuck = useDialog<ServerProject>()
 
   const load = async (project: ServerProject): Promise<Sharing> => {
+    const { client, account } = project.access
     const params = { project: project.id }
     const members = await client.listMembers({ params })
-    const own = members.find(({ id }) => id === account?.id)
+    const own = members.find(({ id }) => id === account.id)
     const invitations =
       own && can(own.role, "manage")
         ? await client.listInvitations({ params })
@@ -92,11 +94,16 @@ export function useProjectAccess({
     })
 
   /** Changes something, and shows what the server says afterwards. */
-  const change = (work: (params: { project: ProjectId }) => Promise<void>) => {
+  const change = (
+    work: (
+      params: { project: ProjectId },
+      access: ServerProject["access"]
+    ) => Promise<void>
+  ) => {
     const { project } = sharing.about!
     void requests.run(async () => {
       try {
-        await work({ project: project.id })
+        await work({ project: project.id }, project.access)
       } finally {
         // Also after a refusal, which mostly means that others were faster.
         await load(project).then(
@@ -123,7 +130,7 @@ export function useProjectAccess({
       void tryTo(async () => {
         const { members } = await load(project)
         const others = members
-          .filter(({ id }) => id !== account?.id)
+          .filter(({ id }) => id !== project.access.account.id)
           .map(({ name }) => name)
         deleting.show({ project, others })
       }),
@@ -131,7 +138,8 @@ export function useProjectAccess({
       void tryTo(async () => {
         const { members } = await load(project)
         const owners = members.filter(({ role }) => role === "owner")
-        const isStuck = owners.length === 1 && owners[0]!.id === account?.id
+        const isStuck =
+          owners.length === 1 && owners[0]!.id === project.access.account.id
         if (isStuck) stuck.show(project)
         else leaving.show(project)
       }),
@@ -142,12 +150,12 @@ export function useProjectAccess({
       <ShareDialog
         open={sharing.open}
         sharing={sharing.about?.loaded ?? null}
-        ownId={account?.id ?? ""}
+        ownId={sharing.about?.project.access.account.id ?? ""}
         problem={requests.problem}
         link={link}
         isBusy={requests.isBusy}
         onChangeRole={({ id }, role) =>
-          change((params) =>
+          change((params, { client }) =>
             client.changeRole({
               params: { ...params, user: id },
               body: { role },
@@ -155,7 +163,7 @@ export function useProjectAccess({
           )
         }
         onRemove={({ id }, revoke) =>
-          change(async (params) => {
+          change(async (params, { client }) => {
             // First the links, or there is a moment to come back with one.
             for (const invitation of revoke) {
               await client.revokeInvitation({
@@ -167,16 +175,16 @@ export function useProjectAccess({
           })
         }
         onInvite={(role, days) =>
-          change(async (params) => {
+          change(async (params, { client, origin }) => {
             const { token } = await client.createInvitation({
               params,
               body: { role: role as InvitedRole, days },
             })
-            setLink(invitationLink(token))
+            setLink(invitationLink(origin, token))
           })
         }
         onRevoke={({ id }) =>
-          change(async (params) => {
+          change(async (params, { client }) => {
             await client.revokeInvitation({
               params: { ...params, invitation: id },
             })
@@ -199,6 +207,7 @@ export function useProjectAccess({
           deleting.close()
           const { project } = deleting.about!
           void tryTo(async () => {
+            const { client } = project.access
             await client.deleteProject({ params: { project: project.id } })
             onChange()
           })
@@ -213,9 +222,9 @@ export function useProjectAccess({
         confirm={text.leave}
         onConfirm={() => {
           leaving.close()
-          const { id } = leaving.about!
+          const { id, access } = leaving.about!
           void tryTo(async () => {
-            await client.leaveProject({ params: { project: id } })
+            await access.client.leaveProject({ params: { project: id } })
             onChange()
           })
         }}

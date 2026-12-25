@@ -1,5 +1,18 @@
 import { HocuspocusProviderWebsocket } from "@hocuspocus/provider"
 
+/** The browser's `WebSocket`, or one that behaves like it. */
+export type SocketClass = new (
+  url: string
+) => Pick<
+  WebSocket,
+  | "binaryType"
+  | "readyState"
+  | "send"
+  | "close"
+  | "addEventListener"
+  | "removeEventListener"
+>
+
 /**
  * The provider keeps what it cannot send now, and sends it on the next
  * connection. That connection begins with everything the server does not have

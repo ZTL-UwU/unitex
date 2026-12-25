@@ -234,7 +234,7 @@ Result: an app that works without an account and uses the compilers on your comp
 **D7. Desktop screens.** Built: local compilers, toolchain setup, missing-tool help, project folder with the outside-change prompt, shell-escape approval, storage errors, refused links and the sites that open without asking, and the download of TexLab. See [Compilers of the computer](ARCHITECTURE.md#compilers-of-the-computer). Texyon has its consent, but no download, because its source is undecided. Also open: Typst packages and the Chinese, Japanese and Korean font, which the main process has to download.
 *Done when:* a project builds with a compiler of the computer, and the main paths of each screen have a test.
 
-**D8. Several servers and sharing.** Connect to several servers, handle incompatible versions, upload a local project with history as a separate choice.
+**D8. Several servers and sharing.** Built: adding and removing servers, signing in to each with a password or in the browser, one list of all projects, offline copies, clear words for servers that are away, moved or of another version, uploading a local project with saved versions as a separate choice, and folders, compilers and shell escape for projects of servers. See [Servers of the desktop app](ARCHITECTURE.md#servers-of-the-desktop-app). Nothing makes saved versions yet, so their choice shows up only once something does. Untested on macOS and Windows.
 *Done when:* a default upload contains none of the text deleted earlier.
 
 **D9. TexLab and Tinymist.** Separate processes connected to Monaco. TexLab is downloaded or already installed, never bundled. Built: see "TexLab on desktop" in the architecture. Tinymist stays a WebAssembly worker, for the reasons under "Tinymist" there.

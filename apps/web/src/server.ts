@@ -1,29 +1,36 @@
 import {
   accountCopies,
   connectToServer,
-  type ServerState,
-  type SignInOptions,
+  createProjectList,
 } from "@unitex/workspace/server"
-import { useStore } from "@unitex/workspace"
-import type { SignUpMode } from "@unitex/app-ui"
-import { useEffect } from "react"
+import type { Site } from "@unitex/workspace/site"
+
+/** Then something keeps the browser here, such as a program that blocks it. */
+const LONGEST_LEAVING_MS = 10_000
+
+const connection = connectToServer()
+const copies = accountCopies(connection)
 
 /** The unitex server that this page comes from, if one does. */
-export const server = connectToServer()
-
-/** What this device has of the projects there. */
-export const copies = accountCopies(server)
-
-export const useServer = (): ServerState => useStore(server)
-
-export const signUpMode = ({ signUp }: SignInOptions): SignUpMode =>
-  signUp === "oidc" ? "provider" : signUp
-
-/** The title of the browser's tab, while a page shows. */
-export function useDocumentTitle(title: string) {
-  useEffect(() => {
-    const before = document.title
-    document.title = `${title} – unitex`
-    return () => void (document.title = before)
-  }, [title])
+export const server: Site = {
+  connection,
+  copies,
+  projects: createProjectList(connection, copies),
+  pages: {
+    signIn: (search) => ({ to: "/sign-in", search: { ...search } }),
+    signUp: (search) => ({ to: "/sign-up", search: { ...search } }),
+    project: (id) => ({ to: `/server/projects/${id}` }),
+  },
+  async signInWithProvider({ project, invitation, setupCode }) {
+    const { url } = await connection.client.signInWithOidc({
+      body: {
+        returnTo: project ? `/sign-in?project=${project}` : "/sign-in",
+        invitation,
+        setupCode,
+      },
+    })
+    location.assign(url)
+    await new Promise((resolve) => setTimeout(resolve, LONGEST_LEAVING_MS))
+    return "cancelled"
+  },
 }

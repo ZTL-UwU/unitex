@@ -17,6 +17,8 @@ export interface UnitexServer {
   url: string
   /** What the first account needs. */
   setupCode: string
+  /** For what only someone at the server's own database could do. */
+  sql(command: string): Promise<unknown>
   stop(): Promise<void>
 }
 
@@ -57,6 +59,7 @@ export async function startUnitexServer(
   return {
     url,
     setupCode,
+    sql: (command) => db.exec(command),
     async stop() {
       if (server.exitCode === null) {
         server.kill("SIGKILL")

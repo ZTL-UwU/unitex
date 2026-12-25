@@ -105,6 +105,8 @@ export const project = pgTable("project", {
   name: text().notNull(),
   createdAt: time("created_at").notNull(),
   updatedAt: time("updated_at").notNull(),
+  /** Hidden until it has a document, see `isUpload` of the API. */
+  isUpload: boolean("is_upload").notNull().default(false),
 })
 
 export const role = pgEnum("role", roleSchema.enum)
@@ -176,6 +178,25 @@ export const projectFile = pgTable(
     primaryKey({ columns: [table.projectId, table.hash] }),
     // For finding files that no project has any more.
     index().on(table.hash),
+  ]
+)
+
+/** Versions that came with an upload. Their states are files of the project. */
+export const projectVersion = pgTable(
+  "project_version",
+  {
+    projectId: uuid("project_id").notNull(),
+    id: uuid().notNull(),
+    name: text(),
+    createdAt: time("created_at").notNull(),
+    state: text().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.id] }),
+    foreignKey({
+      columns: [table.projectId, table.state],
+      foreignColumns: [projectFile.projectId, projectFile.hash],
+    }).onDelete("cascade"),
   ]
 )
 

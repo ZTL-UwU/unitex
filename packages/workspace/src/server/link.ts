@@ -6,7 +6,7 @@ import {
 } from "@unitex/server-api"
 import type * as Y from "yjs"
 
-import { SyncSocket } from "./sync-socket.ts"
+import { SyncSocket, type SocketClass } from "./sync-socket.ts"
 
 /** Who the server takes this browser for, asked before each connection. */
 export type Admission = "ok" | "signed-out" | "unreachable"
@@ -16,6 +16,8 @@ export type LinkEnd = Exclude<CloseReason, "try-again" | "too-many">
 export interface LinkOptions {
   /** `wss://…`, with the path from `syncPath`. */
   url: string
+  /** In place of the browser's own. */
+  socket?: SocketClass
   doc: Y.Doc
   admit: () => Promise<Admission>
   /** Whether the server takes edits. Again when that changes. */
@@ -80,6 +82,7 @@ export function createLink(options: LinkOptions): Link {
   const { url, doc, admit } = options
   const socket = new SyncSocket({
     url,
+    WebSocketPolyfill: options.socket,
     autoConnect: false,
     maxAttempts: 1,
     // This decides about silence itself, and waits longer for large documents.

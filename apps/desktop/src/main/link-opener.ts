@@ -26,16 +26,19 @@ export function createLinkOpener({
   const sites = jsonFile(file, z.array(z.string()), [])
   let isBusy = false
 
-  async function openLink(url: string): Promise<void> {
-    if (isBusy) return
-    const refuse = (reason: LinkRefusal["reason"]) =>
+  /** Says whether it opened. */
+  async function openLink(url: string): Promise<boolean> {
+    if (isBusy) return false
+    const refuse = (reason: LinkRefusal["reason"]) => {
       refused({ reason, address: url.slice(0, 100) })
+      return false
+    }
     const link = parseLink(url)
     if (link.kind === "refused") return refuse(link.reason)
     isBusy = true
     try {
       if (link.kind === "website" && !sites.get().includes(link.site)) {
-        if (!(await ask(link.address, link.site))) return
+        if (!(await ask(link.address, link.site))) return false
         try {
           sites.set([...sites.get(), link.site])
         } catch (error) {
@@ -44,9 +47,10 @@ export function createLinkOpener({
         }
       }
       await open(link.address)
+      return true
     } catch (error) {
       console.warn("Could not open a link:", error)
-      refuse("failed")
+      return refuse("failed")
     } finally {
       // A double click is one link.
       setTimeout(() => (isBusy = false), 500)

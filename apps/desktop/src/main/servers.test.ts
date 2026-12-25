@@ -1,0 +1,201 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
+
+import { requests } from "../messages.ts"
+import type { ServerId } from "../project-key.ts"
+import { NoAnswer, type Ask, type NetRequest } from "./server-answer.ts"
+import { createServers } from "./servers.ts"
+
+const project = "0190b6a5-6d5c-7a3e-9b57-0d5a7c1e4f21"
+const a = "https://a.example"
+const b = "https://b.example"
+
+let home: string
+/** What each address answers. An error is thrown. */
+let answers: Record<string, unknown>
+/** Everything that was sent, and with whose cookies. */
+let sent: { server: ServerId | null; request: NetRequest }[]
+const askToAdd = vi.fn<(origin: string) => Promise<boolean>>()
+const storeCookies = vi.fn<(server: ServerId) => Promise<void>>()
+const clearSession = vi.fn<(server: ServerId) => Promise<void>>()
+
+const ask: Ask = async (server, request) => {
+  sent.push({ server, request })
+  const { origin, pathname } = new URL(request.url)
+  const answer = answers[`${origin}${pathname}`] ?? answers[origin]
+  if (answer instanceof Error) throw answer
+  if (answer === undefined) throw new NoAnswer("unreachable", "Nobody there")
+  const text = typeof answer === "string" ? answer : JSON.stringify(answer)
+  return { status: 200, body: new TextEncoder().encode(text) }
+}
+const unitex = (min = 1, max = min) => ({
+  product: "unitex",
+  release: "1",
+  api: { min, max },
+})
+const create = () =>
+  createServers({
+    file: join(home, "servers.json"),
+    ...{ ask, askToAdd, storeCookies, clearSession },
+  })
+async function added(servers: ReturnType<typeof create>, address: string) {
+  const result = await servers.add(address)
+  if (!result || "problem" in result) throw new Error(JSON.stringify(result))
+  return result.server.id
+}
+
+beforeEach(() => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  home = mkdtempSync(join(tmpdir(), "unitex-servers-"))
+  answers = { [a]: unitex(), [b]: unitex() }
+  sent = []
+  askToAdd.mockReset().mockResolvedValue(true)
+  storeCookies.mockReset().mockResolvedValue()
+  clearSession.mockReset().mockResolvedValue()
+})
+afterEach(() => rmSync(home, { recursive: true }))
+
+test("remembers a server under an ID of its own", async () => {
+  const servers = create()
+  expect(servers.isRead).toBe(true)
+  const id = await added(servers, "a.example")
+  expect(await added(servers, "https://a.example/sign-in")).toBe(id)
+  expect(await added(servers, b)).not.toBe(id)
+  // Once for each, and not again for one that is there.
+  expect(askToAdd.mock.calls).toEqual([[a], [b]])
+  expect(create().list()).toEqual(servers.list())
+  expect(servers.list().map(({ origin }) => origin)).toEqual([a, b])
+})
+
+test("asks no server before the person agrees", async () => {
+  askToAdd.mockResolvedValue(false)
+  const servers = create()
+  expect(await servers.add(a)).toBeNull()
+  expect(await servers.add("http://papers.example")).toEqual({
+    problem: "insecure",
+  })
+  expect(sent).toEqual([])
+  expect(servers.list()).toEqual([])
+})
+
+test.each([
+  [undefined, { problem: "unreachable" }],
+  [new NoAnswer("certificate", "Expired"), { problem: "certificate" }],
+  [
+    new NoAnswer("moved", "Redirected", "https://other.example/x?y"),
+    { problem: "moved", to: "https://other.example" },
+  ],
+  ["<html>A router</html>", { problem: "not-unitex" }],
+  [{ product: "other" }, { problem: "not-unitex" }],
+  [unitex(2, 3), { problem: "app-outdated" }],
+  [{ ...unitex(), api: { min: 0, max: 0 } }, { problem: "not-unitex" }],
+])("says why a server cannot be added: %#", async (answer, expected) => {
+  answers = { [a]: answer }
+  const servers = create()
+  const result = await servers.add(a)
+  expect(result).toEqual(expected)
+  expect(requests.addServer.output.parse(result)).toEqual(expected)
+  expect(create().list()).toEqual([])
+  // Nothing of the person went there.
+  expect(sent.every(({ server }) => server === null)).toBe(true)
+  // Trying again does not ask again, but another address does.
+  await servers.add(a)
+  expect(askToAdd).toHaveBeenCalledTimes(1)
+  await servers.add(b)
+  expect(askToAdd).toHaveBeenCalledTimes(2)
+})
+
+test("sends a request only to the server that it names", async () => {
+  const servers = create()
+  const [first, second] = [await added(servers, a), await added(servers, b)]
+  sent = []
+  const call = (server: ServerId, method: string, path: string, body = "{}") =>
+    servers.call({ server, method, path, body })
+  const path = `/api/v1/projects/${project}`
+  await call(first, "GET", path)
+  await call(second, "PATCH", path, `{"name":"B"}`)
+  expect(sent).toEqual([
+    { server: first, request: { method: "GET", url: a + path } },
+    {
+      server: second,
+      request: { method: "PATCH", url: b + path, body: `{"name":"B"}` },
+    },
+  ])
+  const other = crypto.randomUUID() as string as ServerId
+  await expect(call(other, "GET", path)).rejects.toThrow("No such server")
+})
+
+test.each([
+  ["GET", "//b.example/api/v1/session"],
+  ["GET", "@b.example/api/v1/session"],
+  ["GET", ".b.example/api/v1/session"],
+  ["GET", "https://b.example/api/v1/session"],
+  ["GET", "/api/v1/../../admin"],
+  ["GET", `/api/v1/projects/${project}/sync`],
+  ["GET", "/"],
+  ["POST", "/api/version"],
+  ["POST", "/api/v1/sign-in/oidc"],
+])("makes no request but those of the API: %s %s", async (method, path) => {
+  const servers = create()
+  const server = await added(servers, a)
+  sent = []
+  await expect(
+    servers.call({ server, method, path, body: "{}" })
+  ).rejects.toThrow("No such request")
+  expect(sent).toEqual([])
+})
+
+test("keeps cookies after signing in, and deletes them after signing out", async () => {
+  const servers = create()
+  const server = await added(servers, a)
+  const post = (path: string) =>
+    servers.call({ server, method: "POST", path: `/api/v1${path}`, body: "{}" })
+  await post("/sign-in")
+  expect(storeCookies).toHaveBeenCalledWith(server)
+  expect(clearSession).not.toHaveBeenCalled()
+  answers = {}
+  expect(await post("/sign-out")).toEqual({ problem: "unreachable" })
+  expect(clearSession).not.toHaveBeenCalled()
+  answers = { [a]: "{}" }
+  await post("/sign-out")
+  expect(clearSession).toHaveBeenCalledWith(server)
+})
+
+test("removes a server that cannot be reached, and leaves the others", async () => {
+  const servers = create()
+  const [first, second] = [await added(servers, a), await added(servers, b)]
+  answers = {}
+  await servers.remove(first)
+  expect(clearSession.mock.calls).toEqual([[first]])
+  expect(create().list()).toEqual([{ id: second, origin: b }])
+  await expect(
+    servers.call({ server: first, method: "GET", path: "/api/v1/session" })
+  ).rejects.toThrow("No such server")
+})
+
+test("asks about one server at a time", async () => {
+  let agree!: (isAgreed: boolean) => void
+  askToAdd.mockReturnValue(new Promise((resolve) => (agree = resolve)))
+  const servers = create()
+  const first = servers.add(a)
+  expect(await servers.add(b)).toBeNull()
+  expect(askToAdd).toHaveBeenCalledTimes(1)
+  agree(true)
+  expect(await first).toMatchObject({ server: { origin: a } })
+  expect(servers.list()).toHaveLength(1)
+})
+
+test("a damaged list names no server", () => {
+  writeFileSync(
+    join(home, "servers.json"),
+    JSON.stringify([{ id: "../..", origin: a }])
+  )
+  const servers = create()
+  expect(servers.list()).toEqual([])
+  // So nothing is deleted because its server is not in the list.
+  expect(servers.isRead).toBe(false)
+})

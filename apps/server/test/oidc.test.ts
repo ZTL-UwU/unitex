@@ -252,6 +252,67 @@ test("can be the way in for everyone, while passwords are not", async () => {
   await open.close()
 })
 
+test("the desktop app gets the answer from the person's own browser", async () => {
+  await server.person("someone")
+  const invited = await server.person("host")
+  const { id } = await invited.client.createProject({ body: { name: "Lab" } })
+  const { token } = await invited.client.createInvitation({
+    params: { project: id },
+    body: { role: "viewer" },
+  })
+  const app = server.browser()
+  const { url } = await app.client.signInWithOidc({
+    body: { returnTo: "/", invitation: token },
+  })
+  // The app opens this in the browser, with its port in the state.
+  const toProvider = new URL(url)
+  const state = toProvider.searchParams.get("state")!
+  toProvider.searchParams.set("state", `app.54321.${state}`)
+  const atProvider = await fetch(toProvider, { redirect: "manual" })
+  const browser = server.browser()
+  const back = await browser.fetch(atProvider.headers.get("location")!)
+
+  // The browser has no part in it, and nobody is signed in there.
+  expect(back.status).toBe(302)
+  const { origin, pathname, searchParams, search } = new URL(
+    back.headers.get("location")!
+  )
+  expect(origin + pathname).toBe("http://127.0.0.1:54321/")
+  expect(searchParams.get("state")).toBe(state)
+  expect(browser.cookies.size).toBe(0)
+  // Whoever else gets hold of the answer can do nothing with it.
+  const callback = "/api/v1/auth/callback/oidc" + search
+  const thief = server.browser()
+  await thief.fetch(callback)
+  expect((await thief.client.getSession()).account).toBeNull()
+
+  const done = await app.fetch(callback)
+  expect(done.headers.get("location")).toBe("/")
+  expect(await app.client.listProjects()).toMatchObject([{ id }])
+})
+
+test("the way back leads to this computer or nowhere", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {})
+  for (const [state, expected] of [
+    ["app.54321.abc", "http://127.0.0.1:54321/?code=1&state=abc"],
+    ["app.80.abc", null],
+    ["app.99999.abc", null],
+    ["app.54321@evil.test:1.abc", null],
+    ["app.5432.a.b", null],
+    ["app.54321.", null],
+  ]) {
+    const back = await server
+      .browser()
+      .fetch(
+        `/api/v1/auth/callback/oidc?code=1&state=${encodeURIComponent(state!)}`
+      )
+    const location = back.headers.get("location")!
+    if (expected) expect(location).toBe(expected)
+    else expect(location).toMatch(/^https:\/\/unitex\.test\//)
+  }
+  log.mockRestore()
+})
+
 test("a mistake on the way back ends on a page, not in raw data", async () => {
   const back = await server
     .browser()

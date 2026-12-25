@@ -26,6 +26,7 @@
     "@unitex/language-typst": "workspace:*",
     "@unitex/project-folder": "workspace:*",
     "@unitex/project-model": "workspace:*",
+    "@unitex/server-api": "workspace:*",
     "@unitex/ui": "workspace:*",
     "@unitex/workspace": "workspace:*",
     "lucide-react": "catalog:",

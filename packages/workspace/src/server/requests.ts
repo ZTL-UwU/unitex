@@ -26,5 +26,5 @@ export function useRequests() {
 }
 
 /** The token is after the #, so that no server ever has it in its log. */
-export const invitationLink = (token: string) =>
-  `${location.origin}/invite#${token}`
+export const invitationLink = (origin: string, token: string) =>
+  `${origin}/invite#${token}`

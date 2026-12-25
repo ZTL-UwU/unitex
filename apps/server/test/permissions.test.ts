@@ -11,6 +11,7 @@ import {
   project,
   projectFile,
   projectMember,
+  projectVersion,
 } from "../src/schema.ts"
 import {
   PASSWORD,
@@ -84,6 +85,10 @@ const stateOf = (id: ProjectId) =>
     server.db.select().from(invitation).where(eq(invitation.projectId, id)),
     server.db.select().from(projectFile).where(eq(projectFile.projectId, id)),
     server.db.select().from(document).where(eq(document.projectId, id)),
+    server.db
+      .select()
+      .from(projectVersion)
+      .where(eq(projectVersion.projectId, id)),
   ])
 
 type Call = (client: Client, target: TestProject) => Promise<unknown>
@@ -122,6 +127,10 @@ const table: Record<Exclude<RouteName, "signOut">, [Call, ...string[]]> = {
                                                               ok,   no,    no,       no,    gone,   gone,    out],
   fillProject:      [(c, { params }) => c.fillProject({ params, body: firstContent() }),
                                                               ok,   ok,    no,       no,    gone,   gone,    out],
+  listVersions:     [(c, { params }) => c.listVersions({ params }),
+                                                              ok,   ok,    ok,       ok,    gone,   gone,    out],
+  addVersion:       [(c, { params }) => c.addVersion({ params: { ...params, version: randomUUID() }, body: { name: null, createdAt: 1, state: hash } }),
+                                                              ok,   no,    no,       no,    gone,   gone,    out],
   listMembers:      [(c, { params }) => c.listMembers({ params }),
                                                               ok,   ok,    ok,       ok,    gone,   gone,    out],
   changeRole:       [(c, { params }) => c.changeRole({ params: { ...params, user: people.viewer.id }, body: { role: "owner" } }),

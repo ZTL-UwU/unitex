@@ -1,12 +1,15 @@
 import {
   createProject,
   hashContent,
+  openStoredProject,
   type BlobStore,
   type Bytes,
   type ContentHash,
+  type Project as OpenedProject,
   type ProjectId,
   type ProjectPath,
   type ProjectStorage,
+  type SavedVersion,
 } from "@unitex/project-model"
 import { ApiError, type Project } from "@unitex/server-api"
 import * as Y from "yjs"
@@ -62,27 +65,78 @@ export async function importToServer(
   return { ...imported, id }
 }
 
+export interface Upload {
+  id: ProjectId
+  /** Files that are not on this device either, also of its versions. */
+  missing: ProjectPath[]
+  /** Saved versions that cannot be read, so they stayed out. */
+  lostVersions: number
+}
+
 /**
- * Copies a project of this browser. The copy starts anew, without what was
- * deleted long ago. The original is not touched. `missing` are files that are
- * not in this browser either. Null if the project cannot be read.
+ * Copies a project of this device. The copy starts anew, without anything that
+ * was deleted. The original is not touched. Null if it cannot be read.
  */
 export async function copyToServer(
   home: ServerHome,
   storage: ProjectStorage,
-  id: ProjectId
-): Promise<{ id: ProjectId; missing: ProjectPath[] } | null> {
+  id: ProjectId,
+  /**
+   * Also its saved versions, each as it was then. They can have what someone
+   * deleted later, so only a person decides this.
+   */
+  { withVersions = false } = {}
+): Promise<Upload | null> {
   const [record, original] = await Promise.all([
     storage.projects.get(id),
     openStored(id, storage),
   ])
   if (!record || !original) return null
+  const current = await freshCopy(original, storage.blobs)
+  if (!current) return null
+  const { document, files } = current
+  const missing = new Set(current.missing)
+  let lostVersions = 0
+  async function* versions() {
+    for (const version of await storage.documents.listVersions(id)) {
+      const state = await storage.documents.loadVersion(id, version.id)
+      const opened = state && openStoredProject([state])
+      const copy = opened?.ok
+        ? await freshCopy(opened.project, storage.blobs)
+        : null
+      for (const path of copy?.missing ?? []) missing.add(path)
+      if (copy) yield { version, copy }
+      else lostVersions++
+    }
+  }
+  const copy = await create(
+    home,
+    record.name,
+    document,
+    files,
+    withVersions ? versions() : undefined
+  )
+  return { id: copy.id, missing: [...missing], lostVersions }
+}
+
+/** What to send in place of a project whose document remembers too much. */
+interface FreshCopy {
+  document: Bytes
+  files: Map<ContentHash, Bytes>
+  missing: ProjectPath[]
+}
+
+/** Closes `original`. Null if it has something that no new project can have. */
+async function freshCopy(
+  original: OpenedProject,
+  blobs: BlobStore
+): Promise<FreshCopy | null> {
   const files = new Map<ContentHash, Bytes>()
   const missing: ProjectPath[] = []
   for (const file of original.view.files) {
     if (file.kind === "text") continue
     const { hash } = file.blob
-    const bytes = await storage.blobs.get(hash).catch(() => null)
+    const bytes = await blobs.get(hash).catch(() => null)
     if (bytes) files.set(hash, bytes)
     else missing.push(file.path)
   }
@@ -98,36 +152,35 @@ export async function copyToServer(
   if (!restored.ok) return null
   const document = new Uint8Array(Y.encodeStateAsUpdate(created.project.doc))
   created.project.doc.destroy()
-  const copy = await create(home, record.name, document, files)
-  return { id: copy.id, missing }
+  return { document, files, missing }
 }
 
 /**
- * The document comes last, so nobody ever opens half of a project. If anything
- * fails, nothing stays on the server.
+ * The document comes last, so nobody ever opens half of a project, and until
+ * then the server lists it nowhere. If anything fails, nothing stays there.
  */
 async function create(
   { client, copies }: ServerHome,
   name: string,
   document: Bytes,
-  files: ReadonlyMap<ContentHash, Bytes>
+  files: ReadonlyMap<ContentHash, Bytes>,
+  versions?: AsyncIterable<{ version: SavedVersion; copy: FreshCopy }>
 ): Promise<Project> {
-  const project = await client.createProject({ body: { name } })
+  const project = await client.createProject({ body: { name, isUpload: true } })
   const params = { project: project.id }
-  try {
+
+  async function send(files: ReadonlyMap<ContentHash, Bytes>) {
+    if (files.size === 0) return
     const hashes = [...files.keys()]
-    const { missing } =
-      hashes.length > 0
-        ? await persist(() =>
-            client.findMissingFiles({ params, body: { hashes } })
-          )
-        : { missing: [] }
+    const { missing } = await persist(() =>
+      client.findMissingFiles({ params, body: { hashes } })
+    )
     const waiting = [...missing]
     let hasFailed = false
     const sendSome = async () => {
       while (waiting.length > 0 && !hasFailed) {
         const hash = waiting.shift()!
-        await whenUploadsAllow(() =>
+        await whenUploadsAllow(copies.name, () =>
           persist(() =>
             client.uploadFile({
               params: { ...params, hash },
@@ -141,6 +194,21 @@ async function create(
       }
     }
     await Promise.all([sendSome(), sendSome()])
+  }
+
+  try {
+    await send(files)
+    for await (const { version, copy } of versions ?? []) {
+      const state = await hashContent(copy.document)
+      await send(new Map([...copy.files, [state, copy.document]]))
+      const { id, ...about } = version
+      await persist(() =>
+        client.addVersion({
+          params: { ...params, version: id },
+          body: { ...about, state },
+        })
+      )
+    }
     let isFirst = true
     await persist(async () => {
       try {

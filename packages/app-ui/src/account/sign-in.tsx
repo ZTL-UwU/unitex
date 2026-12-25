@@ -138,6 +138,7 @@ const linkClasses =
   "font-medium text-foreground underline underline-offset-4 outline-none rounded-sm focus-visible:ring-3 focus-visible:ring-ring/50"
 
 export function SignInScreen({
+  server,
   mode,
   provider,
   problem,
@@ -145,6 +146,8 @@ export function SignInScreen({
   signUpLink,
   onSignIn,
 }: {
+  /** Its address, where people use several. */
+  server?: string
   mode: SignUpMode
   provider?: Provider
   /** From the provider. */
@@ -156,7 +159,7 @@ export function SignInScreen({
 }) {
   const text = useText()
   return (
-    <FormPage title={text.signIn}>
+    <FormPage title={text.signIn} detail={server}>
       <ProviderProblem>{problem}</ProviderProblem>
       {isWaiting && (
         <Alert role="note">
@@ -181,12 +184,15 @@ export function SignInScreen({
 }
 
 export function SignUpScreen({
+  server,
   isFirst,
   provider,
   problem,
   signInLink,
   onSignUp,
 }: {
+  /** Its address, where people use several. */
+  server?: string
   /** The first account of a server. Nobody can sign in yet. */
   isFirst: boolean
   provider?: Provider
@@ -198,7 +204,7 @@ export function SignUpScreen({
   return (
     <FormPage
       title={isFirst ? text.firstAccount : text.createAccount}
-      detail={isFirst ? text.firstAccountDetail : undefined}
+      detail={isFirst ? text.firstAccountDetail(server) : server}
     >
       <ProviderProblem>{problem}</ProviderProblem>
       <SignUpForm

@@ -2,7 +2,7 @@
 
 A realtime collaborative editor for LaTeX and Typst, with a web app and a desktop app that share one codebase.
 
-Status: the web app edits, previews and exports projects that are stored in the browser. The server has accounts, projects, roles and files, and lets people edit a project together. People can sign in, make projects on it and share them, but no screen opens them yet. The desktop app edits and previews Typst projects without a network. It has no installer yet, and no compiler for LaTeX. Package versions and licences were checked on 23 December 2026.
+Status: the web app edits, previews and exports projects that are stored in the browser. The server has accounts, projects, roles and files, and lets people edit a project together. The desktop app edits, previews and stores projects on this computer, with the compilers it finds there, and on any number of servers. It has no installer yet. Package versions and licences were checked on 23 December 2026.
 
 ## Goals
 
@@ -140,7 +140,7 @@ Two windows with the same project send each other every edit through a `Broadcas
 
 Open tabs, carets, panel sizes, the theme and the chosen engine are kept per device in `localStorage` and never synced. What belongs to a project of a server, such as its open tabs, is kept in its offline copy instead, so that signing out deletes it too.
 
-The desktop app can hold local projects next to projects from several servers. Each server has its own storage on the device, apart from local projects, so a server cannot read or replace a project from elsewhere, and signing out deletes one storage.
+The desktop app can hold local projects next to projects from [several servers](#servers-of-the-desktop-app). Each server has its own storage on the device, apart from local projects, so a server cannot read or replace a project from elsewhere, and signing out deletes one storage. The list says where each project is, and so does the top bar of an open one.
 
 A self-hosted server may be older than the desktop app. `GET /api/version` never changes and says which API versions the server speaks. The two use the newest version both know, as in `/api/v1/…`, and show a clear message if there is none.
 
@@ -239,7 +239,7 @@ A collaborator controls only names and contents, and can make neither links nor 
 
 **What can still be lost.** New files and deletions have no gap. When the app replaces a file, there are two system calls between the last look and the rename, about 10 microseconds. A program that puts its own new file there by renaming at that moment loses it. A program that writes into the old file does not, because the app looks at it again afterwards and puts it back. If a program keeps the old file open and writes much later, it writes into a file that no longer has a name. Disks without hard links, such as exFAT, have the 10 microseconds for new files too, and changes to the old file in them are lost.
 
-**What the person sees.** The page follows the project and has the picked folder written half a second after an edit, and at once when the window closes. The folder only gets what the app has stored, so that a project that opens again is never older than its folder. The page has the folder checked when the project opens and when the window gets the focus. Files that differ are listed in one dialog, and stay as they are until the person decides for each whether the project's version or the one in the folder stays. An answer counts only for the version that was shown. If the folder is gone, belongs to another project or cannot be written, a bar says so, and nothing is created elsewhere. The settings on this computer list the files that are not written.
+**What the person sees.** The page follows the project and has the picked folder written half a second after an edit, and at once when the window closes. The folder only gets what the app has stored, so that a project that opens again is never older than its folder. For a project of a server, that means stored in the offline copy or confirmed by the server. So the folder also follows without a connection, and with a full disk while the server takes the edits. When the copy is deleted, such as after signing out or losing access, nothing more is written. The folder keeps what it has. Someone who may only read a project can have a folder for it, but cannot take changes from there into the project. The page has the folder checked when the project opens and when the window gets the focus. Files that differ are listed in one dialog, and stay as they are until the person decides for each whether the project's version or the one in the folder stays. An answer counts only for the version that was shown. If the folder is gone, belongs to another project or cannot be written, a bar says so, and nothing is created elsewhere. The settings on this computer list the files that are not written.
 
 A build reads the files while it runs. So the [compiler runner](#running-local-compilers) tells the folder what to hold, waits until that is written, and expects no change until it asks for the next one. This is all that it knows about the folder:
 
@@ -252,9 +252,9 @@ interface ProjectFolder {
 
 ### Sharing a local project
 
-The user picks a server and signs in, and the app uploads the project. It uploads a fresh copy of the current text, because old versions may contain things the user deleted on purpose. Including history can become a separate choice.
+The person picks a server where they are signed in, and the app uploads the project. The copy is a new document with the current text, because the edits of the old one contain everything that was ever deleted. Saved versions can contain it too. So they are a separate choice, which the dialog offers only if there are any, off and with what it means. Each version becomes a new document as well.
 
-The files go first and the text last, so nobody ever opens half of a project. If something fails, the app deletes what it created on the server. The original always stays. Once the copy is complete, the app asks whether to delete it. Importing to the server and creating a project there work the same way.
+Files, versions and text go to the server in parts of an upload that nobody sees. The last request turns it into a project, all of it or nothing. If something fails, the app deletes what it created on the server, which also deletes by itself what nobody finished within a day. The upload can then be repeated. The original always stays. Once the copy is complete, the app asks whether to delete it. Importing to the server and creating a project there work the same way.
 
 ## Compiler API
 
@@ -459,9 +459,9 @@ Only Linux with TeX Live was tested so far.
 
 #### Compilers of the computer
 
-The desktop's main process runs them, and the page has a `CompilerDriver` for each that sends the calls of its sessions through `callCompiler`. `connect-page.ts` answers them. The sessions end when the page does.
+The desktop's main process runs them, for local projects and those of servers alike, and the page has a `CompilerDriver` for each that sends the calls of its sessions through `callCompiler`. `connect-page.ts` answers them. The sessions end when the page does.
 
-- **Builds never use the folder that the person picked.** Each project has one in the app's data, `builds/<project>`, with `files` and `output`. So files that others changed there neither stop a build nor get into it, and saving never waits for a build. What a build changed in `files` is put back before the next one.
+- **Builds never use the folder that the person picked.** Each project has one in the app's data, `builds/<project>`, with the server's ID in the name if it is on one, with `files` and `output`. So files that others changed there neither stop a build nor get into it, and saving never waits for a build. What a build changed in `files` is put back before the next one.
 - **Finding them:** the main process has the descriptions, and tells the page only their IDs, names and languages. A `.json` file in `compilers` in the app's data adds one, or replaces the preset with the same `id`. A description that cannot be used is shown with the reason.
 - **If there is none** for the project's language, the preview says what to install on this system, with a link. The settings show each compiler with its version, or why it cannot be used.
 - **Shell escape** needs a yes in both places. The page puts it into the build options, so the caches stay apart, and the main process turns it off unless the person approved it. Taking the approval back stops the project's builds at once.
@@ -533,17 +533,17 @@ A shell passes a storage, a list of engines and what its menus do to `ProjectWin
 
 ## Desktop shell
 
-`apps/desktop` is Electron. Its page has the same screens as the web app without a server, from the same packages. It has a main process, a page, and a preload script between them.
+`apps/desktop` is Electron. Its page has the same screens as the web app, from the same packages. It has a main process, a page, and a preload script between them.
 
 - **Origin:** the page is at `app://unitex`, a scheme of our own. IndexedDB and `localStorage` belong to that address, so it must never change, or people lose their projects. Links that open the app from elsewhere need another scheme.
 - **Files:** the main process lists the files of the build when it starts, and serves only those. It sends the page's policy, and the narrower ones for the scripts of Typst and Tinymist, as the server does.
-- **Network:** the page cannot reach one. Its policy stops requests, but not WebRTC. So its session also has a proxy that cannot exist, and WebRTC may not go around that. Servers will need an exception in both, `connect-src` and `proxyBypassRules`. Downloads in the main process have a session of their own, `downloads`. Chromium itself would download a dictionary for the spell checker of each session, so none has a language.
+- **Network:** the page cannot reach one. Its policy stops requests, but not WebRTC. So its session also has a proxy that cannot exist, and WebRTC may not go around that. Requests to [servers](#servers-of-the-desktop-app) come from the main process, so they need no exception. Downloads there have a session of their own, `downloads`. Chromium itself would download a dictionary for the spell checker of each session, so none has a language.
 - **Typst packages** and the Chinese, Japanese and Korean font need a download in the main process, which does not exist yet. The one of TexLab shows how.
 - **Page code** runs in Chromium's sandbox, without Node, and gets only the functions in `preload.ts`. The app never leaves its page, opens no second window and allows only two permissions: writing to the clipboard and keeping storage when the disk is nearly full.
 - **Links** come from other people's documents. Before an `http:` or `https:` link opens in the browser, the main process asks in a dialog of the system, once for each origin. It shows the address that opens, with other alphabets in host names as `xn--` and without the middle if it is long. A yes is kept in `sites.json` in the app's data folder, where the page cannot reach it. `mailto:` opens without asking, with only the people, the subject and the text. Nothing else opens, and neither do links with a user name or more than 2,000 characters. One link is handled at a time, and others are dropped meanwhile.
-- **What is left for a script in the page:** it can read and change the projects stored there. It can send data out only in the address of a link, to a site that the person allowed, now or before. It can also fill in a mail, which the person would have to send, replace what is in the clipboard, and open the system's dialog for saving a file. It can have TexLab downloaded, and ask it about any text.
+- **What is left for a script in the page:** it can read and change the projects stored there. It can send data out in the address of a link, to a site that the person allowed, now or before, and as a project to a server that the person added. It can also fill in a mail, which the person would have to send, replace what is in the clipboard, and open the system's dialog for saving a file. It can have TexLab downloaded, and ask it about any text.
 - **Links that do not open** are named in a bar, with the reason. The settings on this computer list the sites that open without asking, and can forget each.
-- **What the main process keeps** in the app's data: `choices.json` with the folder and the approval of shell escape for each project, `sites.json`, `texyon.json`, the descriptions in `compilers`, and the builds. None of it is synced, and the page reaches it only through requests.
+- **What the main process keeps** in the app's data: `choices.json` with the folder and the approval of shell escape for each project, `servers.json`, `sites.json`, `texyon.json`, the descriptions in `compilers`, and the builds. None of it is synced, and the page reaches it only through requests.
 - **What a script in the page can do with that:** it can build with a compiler from the list, with programs if the person approved shell escape for that project. It can also read and replace files in the folder that the person picked, also those that were there before, if it guesses their names. That is what the page does for the person. A folder inside the app's own data cannot be picked, because a file there could describe a compiler. It cannot approve anything, name a folder, or name a program.
 - **Closing:** the page stores the last edits when its window closes, the app quits or the system stops it. If they could not be stored, the app asks before it closes. If the page's process crashes, the edits of the last fraction of a second can be lost, and the app offers to reload or quit.
 - **Window:** Electron remembers its size and place, except the place on Wayland, which does not tell. The window appears once the page is drawn, so it does not flash. The system's buttons lie over the top bar.
@@ -563,11 +563,29 @@ A damaged, conflicting or oversized project stays in IndexedDB. The app logs its
 
 If the database cannot be read, the projects page says why, whether anything is lost and what to do, and shows no list. `newer` asks for an update of the app. `damaged` can show the file in its folder, or rename it and start without projects after a dialog of the system. The file is never deleted. In an open project, a full disk or an edit that is too large shows the bar that offers a download.
 
+### Servers of the desktop app
+
+The app needs none. Someone who uses servers adds each by its address, and signs in there as in the web app.
+
+- **All requests come from the main process,** in `src/main/server-net.ts`. The page keeps its policy, which allows no network at all. It says which server, by ID, and which request of our API, which has to be in `packages/server-api/src/routes.ts`. The main process knows the address. If the page asked by itself, its policy would need every server's address, and each server would have to accept requests from another origin, with cookies.
+- **Adding one** asks in a dialog of the system before anything is sent. The address needs `https:`, except for this computer itself: `localhost`, `127.0.0.1` and `[::1]`. The app then asks for `/api/version`, without cookies. It remembers the server in `servers.json` under a random ID that it makes itself, at most 20.
+- **Sessions:** each server has an Electron session of its own, `persist:server-<id>`. Cookies are bound to a host but not to a port, so one session for all would mix two servers on one machine. The page never sees a cookie. Removing a server deletes its session.
+- **To the server** the app looks like its own web page, with the server's address as `Origin`. So its checks stay as strict as they are for browsers.
+- **Redirects** are never followed, so a server cannot make the app ask another one. The app says that the server moved. Neither does it go on after a certificate error, or offer to. Client certificates are not supported.
+- **WebSockets** run in the main process too, at most 32. The page has a class that looks like the browser's, for Hocuspocus.
+- **Cookies on the disk** are in the app's data, in a folder that only this person can open. The `EnableCookieEncryption` fuse, which installers turn on, encrypts them with a key from the keychain of the system. On Linux without a keyring, Chromium uses a key that everyone knows, and only the permissions of the folder protect them. The same holds in development, without the fuse.
+
+**The browser signs in** with a server's provider, as [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) recommends. People see the provider's address there, have their passwords, and are often signed in already. The provider sends the browser back to the server, whose callback sees in the `state` that the sign-in belongs to an app, and at which port of `127.0.0.1`. It passes the answer on to there without using it. The app listens at that port only until then, and at most 10 minutes. It hands the answer to the server with the cookies that it began with, so nobody else's answer signs it in. `app-sign-in.ts` in `packages/server-api` has both ends.
+
+**A server is trusted only with its own projects.** It chooses its projects' IDs, which can be those of a local project or of another server. So every key has the server in it: `<server>.<project>` in the main process, for the folder, the approval of shell escape, builds and TexLab, and the server's origin in the page's databases, locks and channels. An approval for one says nothing about the other. What a server sends reaches the main process only as answers to requests, which are limited in size and passed on to the page unread. The exception is the project's name, for the dialog about shell escape, which the main process asks the server for.
+
+**Without a connection** the list still has each server's projects, and those that were open on this computer open. A server that cannot be reached, has a wrong certificate, moved, or speaks no common version says so in its row. The others go on. Removing a server deletes everything of it from this computer except the folders that people picked, and first names projects with unsent changes. Nothing else deletes a server's copies: if `servers.json` cannot be read, the list is empty, and the copies are there again once the person adds the server and signs in. A copy that opens without a connection can be older than the server's text, and then so is the folder until the connection is back.
+
 ### Messages
 
 The page and the main process talk through the messages in `src/messages.ts`, each with a zod schema. There are requests, which get an answer, and events from the main process. Whoever receives a message checks it. The main process answers only the main frame of our own page. If something fails, the page learns that it did, and the log says why.
 
-A script that got into the page can send every message too. So a request says what the person wants, such as "open this project", and never gives a power, such as "write this file". The main process decides about paths and programs. It names projects and compilers by ID. Folders and approvals come only from its own dialogs, so a script can ask for one but not answer.
+A script that got into the page can send every message too. So a request says what the person wants, such as "open this project", and never gives a power, such as "write this file". The main process decides about paths and programs. It names projects, servers and compilers by ID. Folders, approvals and new servers come only from its own dialogs, so a script can ask for one but not answer.
 
 To add one, declare it in `messages.ts`. The compiler then asks for a line in `preload.ts` and for the answer in `main/main.ts`. A compiler session is one request that carries the calls and one event that carries what comes back, both with the ids they have already. Electron keeps the order, and moves binary data at about 600 MB a second in both directions: 3 ms for 1 MB, 17 ms for 10 MB.
 
@@ -818,7 +836,7 @@ Project files come from other people, and TeX is a programming language.
 - **No shell.** Commands are argument lists, and latexmk starts its tools without a shell. A version of latexmk where that does not work is refused.
 - **Nothing a collaborator adds is written outside the project folder,** through links or otherwise, and files that programs run by themselves are not written at all. See [Project folder on desktop](#project-folder-on-desktop).
 - **latexmk runs with `-norc`,** because a project's `.latexmkrc` is executable Perl.
-- **Shell escape is off.** Each person approves it per project, on their own machine, in a dialog of the system. After that, a document can do whatever the person can, and a program it starts can outlive the build.
+- **Shell escape is off.** Each person approves it per project, on their own machine, in a dialog of the system. The same project on another server needs its own approval. After that, a document can do whatever the person can, and a program it starts can outlive the build.
 - **A document can read every file that the person can read,** and put it into the PDF. TeX has no reliable setting against this, so it also holds without shell escape. Whoever then shares the PDF shares the file. Typst reads only the project folder and packages.
 - **A LaTeX document can write** only to the project folder and the output folder. The person's own TeX folder is only read. This needs latexmk with our configuration.
 - **Biber before 2.22 and LuaTeX before 1.17** are refused, unless shell escape is approved.

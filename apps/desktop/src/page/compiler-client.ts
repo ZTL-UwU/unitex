@@ -13,12 +13,12 @@ import {
 import { readSynctex, type Synctex } from "@unitex/compiler-node/synctex"
 import type {
   FileChange,
-  ProjectId,
   ProjectPath,
   ProjectSnapshot,
 } from "@unitex/project-model"
 
 import type { Compilers, Desktop } from "../messages.ts"
+import type { ProjectKey } from "../project-key.ts"
 
 type Bridge = Pick<Desktop, "callCompiler" | "onCompilerSaid">
 type Reply = Extract<SessionResponse, { type: "reply" }>
@@ -48,7 +48,7 @@ export function connectCompilers(bridge: Bridge) {
     else asked.fail(new CompilerError(response.error))
   })
 
-  function send(project: ProjectId, call: SessionRequest) {
+  function send(project: ProjectKey, call: SessionRequest) {
     bridge.callCompiler({ project, call }).catch((error: unknown) => {
       console.error(error)
       if (!("id" in call)) return
@@ -60,7 +60,7 @@ export function connectCompilers(bridge: Bridge) {
 
   /** `make` puts the new ID into the call. */
   const ask = <Method extends Reply["method"]>(
-    project: ProjectId,
+    project: ProjectKey,
     make: (id: number) => Extract<SessionRequest, { type: Method }>
   ) =>
     new Promise<Values[Method]>((resolve, reject) => {
@@ -74,7 +74,7 @@ export function connectCompilers(bridge: Bridge) {
     })
 
   function open(
-    project: ProjectId,
+    project: ProjectKey,
     driver: string,
     hasSynctex: boolean,
     snapshot: ProjectSnapshot,
@@ -139,7 +139,7 @@ export function connectCompilers(bridge: Bridge) {
   }
 
   return (
-    project: ProjectId,
+    project: ProjectKey,
     { id: driver, language, hasSynctex }: Compilers["compilers"][number]
   ): CompilerDriver => ({
     id: driver,

@@ -1,15 +1,15 @@
 import type { LatexServer, ServerQuestion } from "@unitex/language-latex"
-import type { ProjectId } from "@unitex/project-model"
 
+import type { ProjectKey } from "../project-key.ts"
 import { maxTexlabText } from "../texlab.ts"
 import { desktop } from "./desktop.ts"
 
 /** TexLab in the main process, for one project. */
-export function connectTexlab(project: ProjectId): LatexServer {
+export function connectTexlab(project: ProjectKey): LatexServer {
   const about =
     <Answer>(
       ask: (
-        question: ServerQuestion & { project: ProjectId }
+        question: ServerQuestion & { project: ProjectKey }
       ) => Promise<Answer | null>
     ) =>
     async (question: ServerQuestion) =>

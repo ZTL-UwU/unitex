@@ -8,18 +8,19 @@ import {
   useDialog,
   useText,
 } from "@unitex/app-ui"
-import type { ProjectId } from "@unitex/project-model"
 import { createStore, useStore } from "@unitex/workspace"
 import type {
   ComputerParts,
   OpenOnComputer,
 } from "@unitex/workspace/opened-project"
 import { TriangleAlertIcon } from "lucide-react"
-import { useCallback, useState, useSyncExternalStore } from "react"
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react"
 
 import type { Choices, Compilers, Conflict, Input } from "../messages.ts"
+import type { ProjectKey } from "../project-key.ts"
 import { useComputerSettings } from "./computer-settings.tsx"
 import { desktop } from "./desktop.ts"
+import { folderDocument } from "./folder-document.ts"
 import { nothingToSay, syncFolder, type FolderSync } from "./folder-sync.ts"
 
 const noFolder = createStore(nothingToSay)
@@ -29,7 +30,7 @@ const noFolder = createStore(nothingToSay)
  * document may run programs. The main process keeps both, and asks the person.
  */
 export function useComputer(
-  id: ProjectId,
+  id: ProjectKey,
   { system }: Compilers,
   first: Choices
 ) {
@@ -46,7 +47,10 @@ export function useComputer(
     sync: FolderSync
   } | null>(null)
   const sync = opened?.sync
-  const document = opened?.it.document
+  const document = useMemo(
+    () => opened && folderDocument(opened.it.document),
+    [opened]
+  )
   const saveProblem = useSyncExternalStore(
     document?.subscribe ?? noFolder.subscribe,
     () => document?.getSaveProblem() ?? null
@@ -65,6 +69,7 @@ export function useComputer(
         const { title, detail } = text.folderProblem[next.problem]
         tell(`${title}. ${detail}`)
       }
+      if (next.isNameUnknown) tell(text.shellEscapeNameUnknown)
       if (what === "chooseFolder" || what === "leaveFolder") {
         void sync?.retry()
       }
@@ -85,7 +90,7 @@ export function useComputer(
     (it: OpenOnComputer) => {
       const sync = syncFolder({
         id,
-        document: it.document,
+        document: folderDocument(it.document),
         blobs: it.storage.blobs,
         ask: desktop.folder,
       })

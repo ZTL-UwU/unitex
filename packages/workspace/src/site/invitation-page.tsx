@@ -10,46 +10,53 @@ import {
 } from "@unitex/app-ui"
 import { ApiError, type Project } from "@unitex/server-api"
 import { Button } from "@unitex/ui/components/button"
-import { useLocation, useNavigate } from "@tanstack/react-router"
 import { TriangleAlertIcon } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
-import { server } from "./server.ts"
+import type { ShellMenu } from "../shell/shell-menu.tsx"
 import { ServerPage, type ReadyServer } from "./server-page.tsx"
-import { attempt, providerOf } from "./sign-in-page.tsx"
+import { providerOf } from "./sign-in-page.tsx"
 import { useSignOut } from "./sign-out.tsx"
+import { attempt, home, useGo, type Site } from "./site.tsx"
 
-/**
- * Opens an invitation link. Its token is after the #, where no server sees it,
- * and moves from there into this component, which is the only place that has it.
- */
-export function InvitationPage() {
+/** Opens an invitation. Whoever shows this is the only one that has its token. */
+export function InvitationPage({
+  site,
+  menu,
+  token,
+}: {
+  site: Site
+  menu: ShellMenu
+  /** Empty if the link was not complete. */
+  token: string
+}) {
   const text = useText()
-  const navigate = useNavigate()
-  const { hash } = useLocation()
-  const [token, setToken] = useState(hash)
-  // Someone may open a second link in the same tab.
-  if (hash && hash !== token) setToken(hash)
-  useEffect(() => {
-    if (hash) void navigate({ to: "/invite", replace: true })
-  }, [hash, navigate])
-
   return (
-    <ServerPage title={text.invitationLink}>
+    <ServerPage site={site} menu={menu} title={text.invitationLink}>
       {(state) =>
         token ? (
-          <Invitation key={token} token={token} state={state} />
+          <Invitation key={token} site={site} token={token} state={state} />
         ) : (
-          <Problem problem="missing" state={state} />
+          <Problem problem="missing" site={site} state={state} />
         )
       }
     </ServerPage>
   )
 }
 
-function Invitation({ token, state }: { token: string; state: ReadyServer }) {
+function Invitation({
+  site,
+  token,
+  state,
+}: {
+  site: Site
+  token: string
+  state: ReadyServer
+}) {
   const text = useText()
-  const navigate = useNavigate()
+  const go = useGo()
+  const { connection, pages } = site
+  const { client } = connection
   const [invitation, setInvitation] = useState<OpenedInvitation | null>(null)
   const [error, setError] = useState<unknown>(null)
   /** Signing in is one step of joining, so it does not change the page. */
@@ -58,33 +65,31 @@ function Invitation({ token, state }: { token: string; state: ReadyServer }) {
 
   const load = useCallback(
     () =>
-      server.client.viewInvitation({ body: { token } }).then(
+      client.viewInvitation({ body: { token } }).then(
         ({ expiresAt, ...rest }) => {
           setInvitation({ ...rest, expiresAt: new Date(expiresAt) })
           setError(null)
         },
         (error: unknown) => setError(error)
       ),
-    [token]
+    [client, token]
   )
   useEffect(() => void load(), [load])
 
   const goTo = (project: Project | null | undefined) =>
-    project
-      ? navigate({ to: "/server/projects/$id", params: { id: project.id } })
-      : navigate({ to: "/" })
+    go(project ? pages.project(project.id) : home)
 
   const join = async (work: () => Promise<Project | null | undefined>) => {
     setJoining(!state.account)
     const problem = await attempt(text, async () => {
       try {
         const project = await work()
-        await server.accountChanged()
+        await connection.accountChanged()
         await goTo(project)
       } catch (error) {
         if (isInvalid(error)) setError(error)
         // Signing in may have worked, and only joining not.
-        await server.accountChanged()
+        await connection.accountChanged()
         throw error
       }
     })
@@ -94,9 +99,10 @@ function Invitation({ token, state }: { token: string; state: ReadyServer }) {
   const other = useSignOut({
     onProblem: (why) => console.warn("Still signed in:", why),
   })
-  const accept = () => server.client.acceptInvitation({ body: { token } })
+  const accept = () => client.acceptInvitation({ body: { token } })
 
-  if (isInvalid(error)) return <Problem problem="invalid" state={state} />
+  if (isInvalid(error))
+    return <Problem problem="invalid" site={site} state={state} />
   if (error) {
     return (
       <PageMessage
@@ -113,31 +119,38 @@ function Invitation({ token, state }: { token: string; state: ReadyServer }) {
   }
   if (!invitation) return <PageLoading />
   if (!invitation.project && account) {
-    return <Problem problem="not-needed" state={state} />
+    return <Problem problem="not-needed" site={site} state={state} />
   }
   return (
     <>
       <InvitationScreen
+        server={site.name}
         invitation={invitation}
         account={account}
-        provider={providerOf(state.options, text, { invitation: token })}
+        provider={providerOf(
+          site,
+          state.options,
+          text,
+          { invitation: token },
+          () => go(home)
+        )}
         onSignUp={({ name = "", email = "", password = "" }) =>
           join(async () => {
-            await server.client.signUp({
+            await client.signUp({
               body: { name, email, password, invitation: token },
             })
             // The account is new, so this is the project it was invited to.
-            return (await server.client.listProjects())[0]
+            return (await client.listProjects())[0]
           })
         }
         onSignIn={({ email = "", password = "" }) =>
           join(async () => {
-            await server.client.signIn({ body: { email, password } })
+            await client.signIn({ body: { email, password } })
             return accept()
           })
         }
         onJoin={() => join(accept)}
-        onOtherAccount={() => account && other.signOut(account)}
+        onOtherAccount={() => account && other.signOut(site, account)}
       />
       {other.dialog}
     </>
@@ -149,27 +162,29 @@ const isInvalid = (error: unknown) =>
 
 function Problem({
   problem,
+  site,
   state,
 }: {
   problem: InvitationProblem
+  site: Site
   state: ReadyServer
 }) {
   const text = useText()
-  const navigate = useNavigate()
+  const go = useGo()
   return (
     <InvitationProblemScreen
       problem={problem}
       actions={
         <>
           {!state.account && (
-            <Button size="sm" onClick={() => void navigate({ to: "/sign-in" })}>
+            <Button size="sm" onClick={() => void go(site.pages.signIn())}>
               {text.signIn}
             </Button>
           )}
           <Button
             size="sm"
             variant={state.account ? "default" : "outline"}
-            onClick={() => void navigate({ to: "/" })}
+            onClick={() => void go(home)}
           >
             {text.allProjects}
           </Button>

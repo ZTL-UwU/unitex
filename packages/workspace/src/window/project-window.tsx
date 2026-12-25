@@ -111,6 +111,8 @@ export interface ProjectWindowProps {
   app: AppCommands
   /** `AccountMenu`. */
   accountMenu?: ReactNode
+  /** Where the project is, for people who have several places. */
+  place?: string
   /** What went wrong in something that the shell added. */
   report?: Report | null
   onCloseReport?: () => void
@@ -204,8 +206,6 @@ function ServerProject({
     [sync]
   )
   const access = useProjectAccess({
-    client: server.client,
-    account: server.copies.account,
     onChange: refresh,
     onProblem: setProblem,
   })
@@ -253,7 +253,17 @@ function ServerProject({
         connection={<SyncStatus workbench={workbench} sync={sync} />}
         onShare={
           can(role, "manage")
-            ? () => access.share({ id, name, role })
+            ? () =>
+                access.share({
+                  id,
+                  name,
+                  role,
+                  access: {
+                    client: server.client,
+                    origin: server.origin,
+                    account: server.copies.account,
+                  },
+                })
             : undefined
         }
         notice={(download) => (
@@ -287,6 +297,7 @@ function OpenProject({
   onAllProjects,
   app,
   accountMenu,
+  place,
   report: shellReport,
   onCloseReport,
   onSaveProblem,
@@ -411,6 +422,7 @@ function OpenProject({
           <TopBar
             onAllProjects={onAllProjects}
             projectName={name}
+            place={place}
             badge={isReadOnly && <ReadOnlyBadge />}
             status={
               <>

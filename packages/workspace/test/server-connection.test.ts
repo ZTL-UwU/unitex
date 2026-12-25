@@ -1,7 +1,7 @@
 import type { Fetch } from "@unitex/server-api"
 import { beforeEach, expect, test, vi } from "vitest"
 
-import { connectToServer } from "../src/server/connection.ts"
+import { connectToServer, NoAnswer } from "../src/server/connection.ts"
 
 const account = {
   id: "0b0e7a52-6b0f-4c63-9b0a-0d1f3a2b4c5d",
@@ -59,6 +59,30 @@ test("tells a server that is down from none", async () => {
   expect(await stateWith({ "/api/version": portal })).toEqual(unreachable)
 })
 
+test("a server that someone added is one, whatever answers there", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  const origin = "https://a.example"
+  const stateOf = async (answer: () => Promise<Response>) => {
+    const connection = connectToServer({ origin, fetch: answer, isKnown: true })
+    await vi.waitFor(() =>
+      expect(connection.getState().status).toBe("unreachable")
+    )
+    connection.close()
+    return connection.getState()
+  }
+  const unreachable = { status: "unreachable", account: null }
+  expect(await stateOf(async () => notFound())).toEqual({
+    ...unreachable,
+    why: "not-unitex",
+  })
+  for (const why of ["certificate", "moved"] as const) {
+    const fail = () => Promise.reject(new NoAnswer("No", why))
+    expect(await stateOf(fail)).toEqual({ ...unreachable, why })
+  }
+  const silent = () => Promise.reject(new NoAnswer("No"))
+  expect(await stateOf(silent)).toEqual(unreachable)
+})
+
 test("says which side needs an update", async () => {
   expect(await stateWith({ "/api/version": () => version(2, 3) })).toEqual({
     status: "outdated",
@@ -99,6 +123,51 @@ test("notices when the server comes back and when the session ends", async () =>
     expect(connection.getState()).toMatchObject({ account: null })
   )
   connection.close()
+})
+
+test("notices that a server has moved, or has another version", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  let answer = () => version(1, 1)
+  let fails: Error | null = null
+  const send = serverWith({
+    "https://a.example/api/version": () => answer(),
+    "https://a.example/api/v1/sign-in/options": () => json(options),
+    "https://a.example/api/v1/session": () => json({ account }),
+  })
+  const connection = connectToServer({
+    origin: "https://a.example",
+    fetch: (url, init) => (fails ? Promise.reject(fails) : send(url, init)),
+    isKnown: true,
+  })
+  const ready = { status: "ready", account, options }
+  await vi.waitFor(() => expect(connection.getState()).toEqual(ready))
+  for (const why of ["moved", "certificate"] as const) {
+    fails = new NoAnswer("No", why)
+    await connection.refresh()
+    // Their offline copies still open.
+    const moved = { status: "unreachable", account, why }
+    expect(connection.getState()).toEqual(moved)
+    fails = null
+    await connection.refresh()
+    expect(connection.getState()).toEqual(ready)
+  }
+  fails = new NoAnswer("Silence")
+  await connection.refresh()
+  expect(connection.getState()).toEqual(ready)
+  connection.close()
+
+  const answers = {
+    "/api/version": () => answer(),
+    "/api/v1/sign-in/options": () => json(options),
+    "/api/v1/session": () => json({ account }),
+  }
+  const other = connectToServer({ fetch: serverWith(answers) })
+  await vi.waitFor(() => expect(other.getState()).toEqual(ready))
+  answer = () => version(2, 2)
+  answers["/api/v1/session"] = notFound as () => Response
+  await other.refresh()
+  expect(other.getState()).toEqual({ status: "outdated", part: "app", account })
+  other.close()
 })
 
 test("remembers who was signed in for when there is no connection", async () => {

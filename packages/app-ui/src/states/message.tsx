@@ -57,7 +57,9 @@ export function Message({
         {icon}
         <div className="flex items-start gap-x-3">
           <div className="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
-            <AlertTitle className="mr-auto">{title}</AlertTitle>
+            <AlertTitle className="mr-auto min-w-0 wrap-anywhere">
+              {title}
+            </AlertTitle>
             {!more && buttons}
           </div>
           {onClose && (
@@ -90,8 +92,12 @@ export function Message({
       <Empty className="m-auto h-fit flex-none p-6">
         <EmptyHeader>
           {icon && <EmptyMedia variant="icon">{icon}</EmptyMedia>}
-          <EmptyTitle>{title}</EmptyTitle>
-          {detail && <EmptyDescription>{detail}</EmptyDescription>}
+          <EmptyTitle className="wrap-anywhere">{title}</EmptyTitle>
+          {detail && (
+            <EmptyDescription className="wrap-anywhere">
+              {detail}
+            </EmptyDescription>
+          )}
         </EmptyHeader>
         {(children || actions) && (
           <EmptyContent>

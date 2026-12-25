@@ -1,7 +1,6 @@
 import type { CompileEvent, SessionResponse } from "@unitex/compiler-api"
 import { readSynctex } from "@unitex/compiler-node/synctex"
 import {
-  projectIdSchema,
   projectPath,
   type Bytes,
   type ProjectSnapshot,
@@ -9,6 +8,7 @@ import {
 import { beforeEach, expect, test, vi } from "vitest"
 
 import type { Input } from "../src/messages.ts"
+import { projectKeySchema } from "../src/project-key.ts"
 import { connectCompilers } from "../src/page/compiler-client.ts"
 
 vi.mock("@unitex/compiler-node/synctex", () => ({
@@ -17,7 +17,7 @@ vi.mock("@unitex/compiler-node/synctex", () => ({
   ),
 }))
 
-const project = projectIdSchema.parse(crypto.randomUUID())
+const project = projectKeySchema.parse(crypto.randomUUID())
 const compiler = {
   id: "latexmk",
   name: "latexmk",

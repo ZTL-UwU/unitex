@@ -62,6 +62,8 @@ export interface ListedProject {
   id: string
   name: string
   changedAt: Date
+  /** The ID of the `ProjectPlace` where it is. Another can have the same ID. */
+  place: string
   /** What the person is in a project on the server. Others are only here. */
   role?: Role
   /**
@@ -93,9 +95,10 @@ const matches = (name: string, query: string) =>
     .split(/\s+/)
     .every((word) => name.toLowerCase().includes(word))
 
-/** The projects here and on the server. Fills the window below a `TopBar`. */
+/** The projects here and on servers. Fills the window below a `TopBar`. */
 export function ProjectsScreen({
   projects,
+  places,
   account = "none",
   busy = null,
   notice,
@@ -109,9 +112,12 @@ export function ProjectsScreen({
   onLeave,
   onDelete,
   onCopyToServer,
+  children,
 }: {
   /** Null while they load. */
   projects: readonly ListedProject[] | null
+  /** Where projects can be. If it is only one, nothing says which. */
+  places: readonly ProjectPlace[]
   account?: ServerAccount
   /** Such as "Importing", while that goes on. */
   busy?: string | null
@@ -122,7 +128,7 @@ export function ProjectsScreen({
   /** Or to create the first account. */
   onSignIn?: () => void
   onNew: () => void
-  onImport: (from: ImportFrom, place: ProjectPlace) => void
+  onImport: (from: ImportFrom, place: string) => void
   /** Only for projects in this browser. Without it, there is no server. */
   onCopyToServer?: (project: ListedProject) => void
   onRename: (project: ListedProject) => void
@@ -132,20 +138,21 @@ export function ProjectsScreen({
   /** Only for projects on the server. */
   onShare?: (project: ListedProject) => void
   onLeave?: (project: ListedProject) => void
+  /** Below the projects. */
+  children?: ReactNode
 }) {
   const text = useText()
   const now = useNow()
   const [query, setQuery] = useState("")
   const count = projects?.length ?? 0
+  const placeName =
+    places.length > 1 &&
+    ((id: string) => places.find((place) => place.id === id)?.name)
   const canSearch = count > 0 && (count >= SEARCH_FROM || query !== "")
   const shown = projects?.filter(({ name }) => matches(name, query.trim()))
   const buttons = (
     <>
-      <ImportMenu
-        busy={busy}
-        hasServer={onCopyToServer !== undefined}
-        onImport={onImport}
-      />
+      <ImportMenu busy={busy} places={places} onImport={onImport} />
       <Button onClick={onNew}>
         <PlusIcon data-icon="inline-start" />
         {text.newProject}
@@ -258,7 +265,7 @@ export function ProjectsScreen({
           >
             {shown.map((project) => (
               <Item
-                key={project.id}
+                key={`${project.place} ${project.id}`}
                 role="listitem"
                 size="xs"
                 title={`${project.name}\n${text.changed(project.changedAt)}`}
@@ -274,11 +281,11 @@ export function ProjectsScreen({
                       project,
                       "truncate font-medium outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50 focus-visible:after:ring-inset"
                     )}
-                    {account === "signed-in" && (
+                    {placeName && (
                       <span className="truncate text-xs text-muted-foreground">
                         {project.role
                           ? [
-                              text.onTheServer,
+                              placeName(project.place) ?? project.place,
                               project.note === "lost"
                                 ? text.noAccess
                                 : text.role[project.role],
@@ -290,7 +297,7 @@ export function ProjectsScreen({
                                     ? [text.notHere]
                                     : []),
                             ].join(" · ")
-                          : text.inThisBrowser}
+                          : placeName(project.place)}
                         <span aria-hidden className="sm:hidden">
                           {` · ${text.timeAgo(project.changedAt, now)}`}
                         </span>
@@ -301,9 +308,7 @@ export function ProjectsScreen({
                     dateTime={project.changedAt.toISOString()}
                     className={cn(
                       "shrink-0 text-muted-foreground sm:ml-4",
-                      account === "signed-in"
-                        ? "max-sm:sr-only"
-                        : "max-sm:text-xs"
+                      placeName ? "max-sm:sr-only" : "max-sm:text-xs"
                     )}
                   >
                     {text.timeAgo(project.changedAt, now)}
@@ -323,6 +328,7 @@ export function ProjectsScreen({
             ))}
           </ItemGroup>
         )}
+        {children}
       </div>
     </Page>
   )
@@ -417,16 +423,14 @@ function Search({
   )
 }
 
-const places = ["server", "browser"] as const
-
 function ImportMenu({
   busy,
-  hasServer,
+  places,
   onImport,
 }: {
   busy: string | null
-  hasServer: boolean
-  onImport: (from: ImportFrom, place: ProjectPlace) => void
+  places: readonly ProjectPlace[]
+  onImport: (from: ImportFrom, place: string) => void
 }) {
   const text = useText()
   if (busy) {
@@ -451,19 +455,17 @@ function ImportMenu({
           className="text-muted-foreground"
         />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44">
-        {(hasServer ? places : (["browser"] as const)).map((place) => (
-          <DropdownMenuGroup key={place}>
-            {hasServer && (
-              <DropdownMenuLabel>
-                {place === "server" ? text.onTheServer : text.inThisBrowser}
-              </DropdownMenuLabel>
+      <DropdownMenuContent align="end" className="w-auto max-w-72 min-w-44">
+        {places.map(({ id, name }) => (
+          <DropdownMenuGroup key={id}>
+            {places.length > 1 && (
+              <DropdownMenuLabel className="truncate">{name}</DropdownMenuLabel>
             )}
-            <DropdownMenuItem onClick={() => onImport("folder", place)}>
+            <DropdownMenuItem onClick={() => onImport("folder", id)}>
               <FolderIcon />
               {text.importFolder}
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onImport("zip", place)}>
+            <DropdownMenuItem onClick={() => onImport("zip", id)}>
               <FileArchiveIcon />
               {text.importZip}
             </DropdownMenuItem>

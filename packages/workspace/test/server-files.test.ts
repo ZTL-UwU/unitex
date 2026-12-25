@@ -79,6 +79,7 @@ function openAt(
   const local = new MemoryBlobStore()
   const files = createServerFiles({
     client,
+    scope: crypto.randomUUID(),
     project: crypto.randomUUID() as ProjectId,
     local,
     onServer,

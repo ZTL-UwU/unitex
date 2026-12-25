@@ -8,10 +8,10 @@ import {
   realPath,
   type LanguageServerOptions,
 } from "@unitex/compiler-node/language-server"
-import type { ProjectId } from "@unitex/project-model"
 import { z } from "zod"
 
 import type { Output } from "../messages.ts"
+import type { ProjectKey } from "../project-key.ts"
 import type { TexlabQuestion } from "../texlab.ts"
 import { texlabProgram } from "./texlab-download.ts"
 
@@ -19,7 +19,7 @@ export interface Texlab {
   complete(question: TexlabQuestion): Promise<Output<"completeLatex">>
   explain(question: TexlabQuestion): Promise<Output<"explainLatex">>
   /** Ends it, for this project or for any. The next question starts it again. */
-  close(project?: ProjectId): void
+  close(project?: ProjectKey): void
 }
 
 export interface TexlabOptions {
@@ -53,13 +53,13 @@ export async function findTexlab(
  */
 export function createTexlab({ folder, find, limits }: TexlabOptions): Texlab {
   let session: {
-    project: ProjectId
+    project: ProjectKey
     server: Promise<LanguageServer | null>
     inTurn: ReturnType<typeof newestInTurn>
     close(): void
   } | null = null
 
-  function open(project: ProjectId): NonNullable<typeof session> {
+  function open(project: ProjectKey): NonNullable<typeof session> {
     let isClosed = false
     let running: LanguageServer | null = null
     const start = async () => {

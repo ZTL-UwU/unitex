@@ -13,7 +13,14 @@ import {
   FieldDescription,
   FieldTitle,
 } from "@unitex/ui/components/field"
-import { useState } from "react"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@unitex/ui/components/select"
+import { useId, useState } from "react"
 
 import { PathList } from "../dialogs/confirm-dialog.tsx"
 import { TextDialog, type Refusal } from "../dialogs/text-dialog.tsx"
@@ -26,29 +33,91 @@ const languages = [
   { value: "typst", label: "Typst" },
 ] as const
 
-/** Where a project is stored. */
-export type ProjectPlace = "server" | "browser"
+/** Where projects are stored: this device, or a server. */
+export interface ProjectPlace {
+  id: string
+  name: string
+  /** What it means for a project to be there. */
+  detail: string
+}
+
+/** The name of a server can take a whole line. */
+const LONGEST_SEGMENT = 16
+
+/** Asks for one of several places. */
+export function PlaceField({
+  label,
+  places,
+  value,
+  onChange,
+}: {
+  label: string
+  places: readonly ProjectPlace[]
+  value: string
+  onChange: (place: string) => void
+}) {
+  const id = useId()
+  const isShort =
+    places.length < 3 &&
+    places.every(({ name }) => name.length < LONGEST_SEGMENT)
+  return (
+    <Field>
+      <FieldTitle id={id}>{label}</FieldTitle>
+      {isShort ? (
+        <Segmented
+          aria-labelledby={id}
+          segments={places.map(({ id, name }) => ({ value: id, label: name }))}
+          value={value}
+          onChange={onChange}
+        />
+      ) : (
+        <Select
+          items={places.map(({ id, name }) => ({ value: id, label: name }))}
+          value={value}
+          onValueChange={(place) => place && onChange(place)}
+        >
+          <SelectTrigger aria-labelledby={id} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent alignItemWithTrigger={false}>
+            {places.map(({ id, name }) => (
+              <SelectItem key={id} value={id}>
+                <span className="wrap-anywhere whitespace-normal">{name}</span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+      <FieldDescription>
+        {places.find((place) => place.id === value)?.detail}
+      </FieldDescription>
+    </Field>
+  )
+}
 
 export function NewProjectDialog({
   open,
-  hasServer = false,
+  places,
   onCreate,
   onClose,
 }: {
   open: boolean
-  /** Asks where. Otherwise, it is always the browser. */
-  hasServer?: boolean
+  /** If there are several, it asks where. The first is suggested. */
+  places: readonly ProjectPlace[]
   onCreate: (
     name: string,
     language: Language,
-    place: ProjectPlace
+    place: string
   ) => Promise<Refusal>
   onClose: () => void
 }) {
   const text = useText()
   const [language, setLanguage] = useState<Language>("latex")
-  const [chosenPlace, setPlace] = useState<ProjectPlace>("server")
-  const place = hasServer ? chosenPlace : "browser"
+  const [chosenPlace, setPlace] = useState<string | null>(null)
+  const [first] = places
+  // Someone can have signed out of the server that was chosen.
+  const place =
+    places.find(({ id }) => id === chosenPlace)?.id ?? first?.id ?? ""
   return (
     <TextDialog
       open={open}
@@ -60,20 +129,13 @@ export function NewProjectDialog({
       }
       onClose={onClose}
     >
-      {hasServer && (
-        <Field>
-          <FieldTitle id="new-project-place">{text.where}</FieldTitle>
-          <Segmented
-            aria-labelledby="new-project-place"
-            segments={[
-              { value: "server", label: text.onTheServer },
-              { value: "browser", label: text.inThisBrowser },
-            ]}
-            value={place}
-            onChange={setPlace}
-          />
-          <FieldDescription>{text.whereDetail[place]}</FieldDescription>
-        </Field>
+      {places.length > 1 && (
+        <PlaceField
+          label={text.where}
+          places={places}
+          value={place}
+          onChange={setPlace}
+        />
       )}
       <Field>
         <FieldTitle id="new-project-language">{text.language}</FieldTitle>

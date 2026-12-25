@@ -27,6 +27,7 @@ import { addUpdate, isConfirmed, nothingConfirmed } from "./confirmed.ts"
 import type { OfflineCopies } from "./copies.ts"
 import { createLink, type Admission, type LinkEnd } from "./link.ts"
 import { createServerFiles, type ServerFiles } from "./server-files.ts"
+import type { SocketClass } from "./sync-socket.ts"
 
 /** The facts about one open project of a server. */
 export interface SyncState {
@@ -87,6 +88,8 @@ export type ServerDocumentProblem =
 /** What a project on a server needs, besides its ID. */
 export interface ServerHome {
   client: Client
+  /** In place of the browser's own. */
+  socket?: SocketClass
   copies: OfflineCopies
   /** Such as `https://unitex.example`. */
   origin: string
@@ -210,6 +213,7 @@ export async function openServerDocument(
 
   const files = createServerFiles({
     client,
+    scope: copies.name,
     project: id,
     local: copies.storage.blobs,
     onServer: info?.filesOnServer ?? [],
@@ -231,7 +235,9 @@ export async function openServerDocument(
     })
   }
 
-  const checkUnsent = async () => hasUnsentText() || files.hasUnsent()
+  const checkUnsent = async () =>
+    // Someone can type while the files are looked for.
+    hasUnsentText() || (await files.hasUnsent()) || hasUnsentText()
 
   /** Writes down what the server has. It is not needed at once. */
   async function writeConfirmed() {
@@ -282,7 +288,9 @@ export async function openServerDocument(
     isGone = true
     // What others still send is not to be answered.
     link.stop()
-    await kept.deleteStored(() => copies.remove(id))
+    const { end } = store.getState()
+    const isBack = end !== "no-access" && end !== "project-deleted"
+    await kept.deleteStored(() => copies.remove(id, { isBack }))
   }
 
   /** What opening waits for: the first content, or why there is none. */
@@ -293,6 +301,7 @@ export async function openServerDocument(
 
   const link = createLink({
     url: home.origin.replace(/^http/, "ws") + syncPath(id),
+    socket: home.socket,
     doc,
     admit: home.admit,
     onScope(next) {

@@ -47,8 +47,11 @@ export interface OfflineCopies {
   follow(listed: readonly Project[]): Promise<void>
   /** Remembers one project, such as one that was just opened. */
   remember(project: Project): Promise<void>
-  /** Deletes the copy of one project, whatever is in it. */
-  remove(id: ProjectId): Promise<void>
+  /**
+   * Deletes the copy of one project, whatever is in it. `isBack`: it is opened
+   * again from the server at once, so it was not removed from this device.
+   */
+  remove(id: ProjectId, options?: { isBack: boolean }): Promise<void>
   /**
    * Deletes it if no window has it open and nothing in it is unsent. Says
    * whether it is gone. `patience` is for windows that are closing.
@@ -62,7 +65,9 @@ export const copiesName = (server: string, account: string) =>
 
 export function openCopies(
   server: string,
-  account: CopiesAccount
+  account: CopiesAccount,
+  /** Hears of each project that this device has nothing of any more. */
+  onRemoved?: (id: ProjectId) => void
 ): OfflineCopies {
   const name = copiesName(server, account.id)
   const storage = openCopyStorage(name)
@@ -120,7 +125,7 @@ export function openCopies(
     await infos.change(id, { role, isLost: false })
   }
 
-  async function remove(id: ProjectId) {
+  async function remove(id: ProjectId, { isBack } = { isBack: false }) {
     const files = new Set<ContentHash>()
     const opened = openStoredProject((await documents.load(id)).updates)
     for (const file of opened.ok ? opened.project.view.files : []) {
@@ -130,6 +135,7 @@ export function openCopies(
     await projects.delete(id)
     await documents.delete(id)
     await deleteUnusedFiles(storage, Date.now(), files).catch(console.warn)
+    if (!isBack) onRemoved?.(id)
     listChanged()
   }
 

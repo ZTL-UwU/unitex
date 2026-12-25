@@ -12,8 +12,13 @@ import {
   createToolchainDriver,
   type ToolchainSession,
 } from "@unitex/compiler-node"
-import type { ProjectId } from "@unitex/project-model"
 
+import {
+  isAmong,
+  projectKeySchema,
+  type ProjectKey,
+  type Projects,
+} from "../project-key.ts"
 import { buildFiles, type BuildFiles } from "./build-files.ts"
 import { text } from "./text.ts"
 
@@ -22,7 +27,7 @@ export interface CompilerHostOptions {
   /** In the app's data. Each project gets a folder of its own in it. */
   folder: string
   /** Whether this person lets the project's document run programs. */
-  mayRunPrograms: (project: ProjectId) => boolean
+  mayRunPrograms: (project: ProjectKey) => boolean
   /** Folders outside `folder` that projects are written to. */
   projectFolders: () => string[]
 }
@@ -42,12 +47,12 @@ export function createCompilerHost({
   mayRunPrograms,
   projectFolders,
 }: CompilerHostOptions) {
-  const places = new Map<ProjectId, BuildFiles>()
+  const places = new Map<ProjectKey, BuildFiles>()
   const connections = new Set<{
-    stop: (project?: ProjectId) => Promise<unknown>
+    stop: (projects?: Projects) => Promise<unknown>
   }>()
 
-  function filesOf(project: ProjectId): BuildFiles {
+  function filesOf(project: ProjectKey): BuildFiles {
     let files = places.get(project)
     if (!files) {
       files = buildFiles(join(folder, project, "files"))
@@ -56,7 +61,7 @@ export function createCompilerHost({
     return files
   }
 
-  async function driverOf(project: ProjectId, id: string) {
+  async function driverOf(project: ProjectKey, id: string) {
     const manifest = (await manifests).find((manifest) => manifest.id === id)
     if (!manifest) {
       throw new CompilerError({ reason: "usage", detail: "No such compiler" })
@@ -72,7 +77,7 @@ export function createCompilerHost({
   /** For one page, for as long as it is loaded. */
   function connect(send: (response: SessionResponse) => void) {
     interface Open {
-      project: ProjectId
+      project: ProjectKey
       session: Promise<ToolchainSession>
       /** Set once it is open. */
       ready: ToolchainSession | null
@@ -83,22 +88,22 @@ export function createCompilerHost({
       if (!hasEnded) send(response)
     }
 
-    async function stop(project?: ProjectId) {
+    async function stop(projects?: Projects) {
       const ours = Array.from(sessions.values()).filter(
-        (open) => project === undefined || open.project === project
+        ({ project }) => projects === undefined || isAmong(project, projects)
       )
       await Promise.allSettled(
         ours.map(async ({ session }) => (await session).close())
       )
     }
 
-    function sessionOf(id: number, project: ProjectId): ToolchainSession {
+    function sessionOf(id: number, project: ProjectKey): ToolchainSession {
       const open = sessions.get(id)
       if (open?.ready && open.project === project) return open.ready
       throw new CompilerError({ reason: "usage", detail: "No such session" })
     }
 
-    async function run(project: ProjectId, call: SessionRequest) {
+    async function run(project: ProjectKey, call: SessionRequest) {
       switch (call.type) {
         case "probe": {
           const value = await (await driverOf(project, call.driver)).probe()
@@ -172,7 +177,7 @@ export function createCompilerHost({
     }
 
     const connection = {
-      async call(project: ProjectId, call: SessionRequest): Promise<void> {
+      async call(project: ProjectKey, call: SessionRequest): Promise<void> {
         try {
           await run(project, call)
         } catch (error) {
@@ -198,30 +203,41 @@ export function createCompilerHost({
     return connection
   }
 
-  /** Stops what runs for a project, or everything. */
-  const stop = (project?: ProjectId) =>
-    Promise.all(Array.from(connections, (it) => it.stop(project)))
+  /** Stops what runs for these projects, or everything. */
+  const stop = (projects?: Projects) =>
+    Promise.all(Array.from(connections, (it) => it.stop(projects)))
 
   return {
     connect,
     stop,
-    /** Deletes what is there for projects that do not exist. */
-    async tidy(projects: () => Promise<string[] | null>): Promise<void> {
+    /**
+     * Deletes what is there for projects that do not exist. `findOut` says
+     * which do, or null if it cannot.
+     */
+    async tidy(
+      findOut: () => Promise<((name: string) => boolean) | null>
+    ): Promise<void> {
       // In this order, because a new project can start to build meanwhile.
       const there = await readdir(folder).catch(() => [])
-      const known = there.length > 0 ? await projects() : null
-      if (!known) return
+      const isKnown = there.length > 0 ? await findOut() : null
+      if (!isKnown) return
       for (const name of there) {
-        if (known.includes(name)) continue
+        if (isKnown(name)) continue
         await rm(join(folder, name), { recursive: true, force: true })
       }
     },
-    /** Deletes what builds of a project left behind. */
-    async forget(project: ProjectId): Promise<void> {
-      await stop(project)
-      places.delete(project)
-      const own = join(folder, project)
-      await rm(own, { recursive: true, force: true, maxRetries: 5 })
+    /** Deletes what builds of these projects left behind. */
+    async forget(projects: Projects): Promise<void> {
+      await stop(projects)
+      for (const project of places.keys()) {
+        if (isAmong(project, projects)) places.delete(project)
+      }
+      for (const name of await readdir(folder).catch(() => [])) {
+        const { data } = projectKeySchema.safeParse(name)
+        if (!data || !isAmong(data, projects)) continue
+        const own = join(folder, data)
+        await rm(own, { recursive: true, force: true, maxRetries: 5 })
+      }
     },
   }
 }

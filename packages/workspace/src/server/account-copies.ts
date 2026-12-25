@@ -15,7 +15,12 @@ import { deleteDatabase } from "../indexeddb.ts"
 import { fileNameOf } from "../device-files.ts"
 import { listChanged } from "../projects.ts"
 import { packZip } from "../zip.ts"
-import { within, PATIENCE_MS, type ServerConnection } from "./connection.ts"
+import {
+  forgetAccount,
+  PATIENCE_MS,
+  within,
+  type ServerConnection,
+} from "./connection.ts"
 import {
   canSend,
   copiesName,
@@ -74,6 +79,8 @@ export interface AccountCopies {
   signOut(account: Known, onSignedOut?: () => Promise<void>): Promise<void>
   /** Whether something is unsent of someone who is not signed in any more. */
   isWaiting(): Promise<boolean>
+  /** Lets go of the databases, for `forgetServer`. */
+  close(): Promise<void>
 }
 
 /** How long signing out waits for the server to confirm the last edits. */
@@ -127,33 +134,33 @@ async function untilSent(session: ServerDocument, isOver: () => boolean) {
   }
 }
 
-export function accountCopies(server: ServerConnection): AccountCopies {
+export function accountCopies(
+  server: ServerConnection,
+  {
+    onRemoved,
+    onAllRemoved,
+  }: {
+    /** This device has nothing of a project any more. */
+    onRemoved?: (project: ProjectId) => void
+    /** The same for all projects of the server, because someone signed out. */
+    onAllRemoved?: () => void
+  } = {}
+): AccountCopies {
   const homes = new Map<string, ServerHome>()
+  let isClosed = false
 
-  const read = () => {
-    try {
-      return knownSchema.parse(JSON.parse(localStorage.getItem(KEY) ?? "[]"))
-    } catch {
-      return []
-    }
-  }
   const isOf =
     (id: string) =>
     (known: Entry): boolean =>
       known.server === server.origin && known.id === id
-  const entryOf = (id: string) => read().find(isOf(id))
+  const entryOf = (id: string) => readEntries().find(isOf(id))
   function write(id: string, entry: Entry | null) {
-    const others = read().filter((known) => !isOf(id)(known))
-    try {
-      const entries = entry ? [...others, entry] : others
-      if (entries.length > 0) localStorage.setItem(KEY, JSON.stringify(entries))
-      else localStorage.removeItem(KEY)
-    } catch (error) {
-      console.warn(error)
-    }
+    if (isClosed) return
+    const others = readEntries().filter((known) => !isOf(id)(known))
+    writeEntries(entry ? [...others, entry] : others)
   }
   const knownHere = () =>
-    read().filter((known) => known.server === server.origin)
+    readEntries().filter((known) => known.server === server.origin)
   const isSignedIn = (id: string) => server.getState().account?.id === id
 
   /** Asked before each connection, as the browser can have another cookie. */
@@ -181,9 +188,10 @@ export function accountCopies(server: ServerConnection): AccountCopies {
     const { id } = account
     const known = homes.get(id)
     if (known && !known.copies.storage.isGone()) return known
-    const copies = openCopies(server.origin, account)
+    const copies = openCopies(server.origin, account, onRemoved)
     const home: ServerHome = {
       client: server.client,
+      socket: server.socket,
       copies,
       origin: server.origin,
       admit: () => admit(account),
@@ -193,7 +201,7 @@ export function accountCopies(server: ServerConnection): AccountCopies {
     // The entry goes together with the database.
     const entry = entryOf(id)
     const isOver = entry ? entry.isOver : known !== undefined
-    if (!isSignedIn(id) || isOver) {
+    if (!isSignedIn(id) || isOver || isClosed) {
       copies.storage.close()
       return known ?? home
     }
@@ -217,7 +225,6 @@ export function accountCopies(server: ServerConnection): AccountCopies {
    */
   async function sweep() {
     clearTimeout(sweepTimer)
-    waiting.clear()
     for (const { id, since } of knownHere()) {
       if (leaving.has(id) || entryOf(id)?.isOver) {
         // Also if they are signed in again. Until this is done, they get no
@@ -225,22 +232,21 @@ export function accountCopies(server: ServerConnection): AccountCopies {
         // over the entry, so `leaving` counts as well.
         await deleteDatabase(copiesName(server.origin, id))
         write(id, null)
+        onAllRemoved?.()
         if (isSignedIn(id)) listChanged()
         continue
       }
       const isStill = () => !isSignedIn(id) && entryOf(id)?.since === since
       if (!isStill()) continue
-      const copies = openCopies(server.origin, { id })
+      const copies = openCopies(server.origin, { id }, onRemoved)
       const left = await keepOnlyUnsent(copies, isStill)
       copies.storage.close()
       if (!isStill()) continue
       if (left === "nothing") write(id, null)
-      else if (left === "unsent") waiting.add(id)
-      else sweepTimer = setTimeout(() => void sweepSoon(), SWEEP_AGAIN_MS)
+      if (left === "open")
+        sweepTimer = setTimeout(() => void sweepSoon(), SWEEP_AGAIN_MS)
     }
   }
-  /** Who has something unsent here and is not signed in. */
-  const waiting = new Set<string>()
   let sweepTimer: ReturnType<typeof setTimeout> | undefined
   /** One after the other, and each looks at who is signed in then. */
   let sweeping: Promise<void> = Promise.resolve()
@@ -261,7 +267,7 @@ export function accountCopies(server: ServerConnection): AccountCopies {
     }
     if (status === "ready") void sweepSoon()
   }
-  server.subscribe(follow)
+  const stopFollowing = server.subscribe(follow)
   follow()
 
   const listUnsent = async (copies: OfflineCopies) =>
@@ -390,7 +396,7 @@ export function accountCopies(server: ServerConnection): AccountCopies {
   const sendUnsent = (account: Known): Promise<boolean> =>
     // One window is enough.
     navigator.locks.request(
-      `unitex-sending-${account.id}`,
+      `unitex-sending ${copiesName(server.origin, account.id)}`,
       { ifAvailable: true },
       async (lock) => {
         if (!lock) return false
@@ -412,7 +418,8 @@ export function accountCopies(server: ServerConnection): AccountCopies {
       const end = Date.now() + LAST_EDITS_MS
       for (;;) {
         const unsent = await listAllUnsent(home)
-        if (!unsent.some(canSend) || Date.now() > end) return unsent
+        const canWait = server.getState().status === "ready" && Date.now() < end
+        if (!unsent.some(canSend) || !canWait) return unsent
         await wait(AGAIN_MS)
       }
     },
@@ -466,7 +473,112 @@ export function accountCopies(server: ServerConnection): AccountCopies {
     },
     async isWaiting() {
       await sweeping
-      return waiting.size > 0
+      // Not from the last sweep: without the server, there is none.
+      for (const { id, isOver } of knownHere()) {
+        if (isOver || isSignedIn(id)) continue
+        const copies = openCopies(server.origin, { id })
+        try {
+          if ((await listUnsent(copies)).length > 0) return true
+        } catch (error) {
+          console.warn("The offline copies could not be read:", error)
+          return true
+        } finally {
+          copies.storage.close()
+        }
+      }
+      return false
     },
+    async close() {
+      isClosed = true
+      stopFollowing()
+      clearTimeout(sweepTimer)
+      channel.close()
+      await sweeping
+      for (const { copies } of homes.values()) copies.storage.close()
+    },
+  }
+}
+
+/**
+ * Removes a server and then everything on this device that is from there, also
+ * what is unsent. The window can end before that is done, so it is written down
+ * for `finishForgetting`.
+ */
+export async function forgetServer(
+  origin: string,
+  remove: () => Promise<void>
+): Promise<void> {
+  setGone(origin, true)
+  try {
+    await remove()
+  } catch (error) {
+    setGone(origin, false)
+    throw error
+  }
+  await deleteAllOf(origin)
+}
+
+/**
+ * Call it when the app starts, and before a server is added again. It deletes
+ * only what someone removed. A list of servers can also be empty because it
+ * could not be read, and unsent edits must outlive that.
+ */
+export async function finishForgetting(
+  known: readonly string[]
+): Promise<void> {
+  for (const origin of readGone()) {
+    if (known.includes(origin)) setGone(origin, false)
+    else await deleteAllOf(origin)
+  }
+}
+
+async function deleteAllOf(origin: string): Promise<void> {
+  for (const { server, id } of readEntries()) {
+    if (server !== origin) continue
+    await deleteDatabase(copiesName(server, id))
+    writeEntries(
+      readEntries().filter((it) => it.server !== server || it.id !== id)
+    )
+  }
+  forgetAccount(origin)
+  setGone(origin, false)
+}
+
+const GONE_KEY = "unitex-servers-gone"
+
+function readGone(): string[] {
+  try {
+    const gone: unknown = JSON.parse(localStorage.getItem(GONE_KEY) ?? "[]")
+    return z.array(z.string()).parse(gone)
+  } catch {
+    return []
+  }
+}
+
+function setGone(origin: string, isGone: boolean): void {
+  const others = readGone().filter((it) => it !== origin)
+  const gone = isGone ? [...others, origin] : others
+  try {
+    if (gone.length > 0) localStorage.setItem(GONE_KEY, JSON.stringify(gone))
+    else localStorage.removeItem(GONE_KEY)
+  } catch (error) {
+    console.warn(error)
+  }
+}
+
+function readEntries(): Entry[] {
+  try {
+    return knownSchema.parse(JSON.parse(localStorage.getItem(KEY) ?? "[]"))
+  } catch {
+    return []
+  }
+}
+
+function writeEntries(entries: readonly Entry[]): void {
+  try {
+    if (entries.length > 0) localStorage.setItem(KEY, JSON.stringify(entries))
+    else localStorage.removeItem(KEY)
+  } catch (error) {
+    console.warn(error)
   }
 }

@@ -7,17 +7,18 @@ import type { ProjectId } from "@unitex/project-model"
 const lockName = (id: ProjectId, scope: string) =>
   `unitex-project-${scope && `${scope}-`}${id}`
 
-/** One upload at a time holds each, in all windows together. */
-const uploadSlots = ["unitex-upload-1", "unitex-upload-2"]
-
 /**
- * Runs `work` when fewer than two others run. The server refuses a third upload
- * of one account.
+ * Runs `work` when fewer than two others run, in all windows together. The
+ * server refuses a third upload of one account. `scope` is that account, so
+ * that nobody waits for another server, which may be slow.
  */
-export function whenUploadsAllow(work: () => Promise<void>): Promise<void> {
-  const [first, second] = uploadSlots as [string, string]
-  return navigator.locks.request(first, { ifAvailable: true }, (lock) =>
-    lock ? work() : navigator.locks.request(second, () => work())
+export function whenUploadsAllow(
+  scope: string,
+  work: () => Promise<void>
+): Promise<void> {
+  const slot = (number: 1 | 2) => `unitex-upload-${number} ${scope}`
+  return navigator.locks.request(slot(1), { ifAvailable: true }, (lock) =>
+    lock ? work() : navigator.locks.request(slot(2), () => work())
   )
 }
 

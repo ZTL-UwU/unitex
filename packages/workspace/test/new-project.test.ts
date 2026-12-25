@@ -1,5 +1,14 @@
-import { createProject, openStoredProject } from "@unitex/project-model"
-import type { Bytes, ContentHash, ProjectId } from "@unitex/project-model"
+import {
+  createProject,
+  openStoredProject,
+  saveVersion,
+} from "@unitex/project-model"
+import type {
+  Bytes,
+  ContentHash,
+  ProjectId,
+  VersionId,
+} from "@unitex/project-model"
 import { ApiError, type Client, type Project } from "@unitex/server-api"
 import { expect, test, vi } from "vitest"
 import * as Y from "yjs"
@@ -12,6 +21,10 @@ import type { ServerHome } from "../src/server/server-document.ts"
 /** Writes down what happens. `fail` can refuse any of it. */
 function serverWith(fail: (what: string, count: number) => void = () => {}) {
   const calls: string[] = []
+  /** Everything that left this device, but not the document. */
+  const sent: Uint8Array[] = []
+  const note = (value: unknown) =>
+    sent.push(new TextEncoder().encode(JSON.stringify(value)))
   let document: Bytes | null = null
   const call = (what: string) => {
     calls.push(what)
@@ -20,13 +33,23 @@ function serverWith(fail: (what: string, count: number) => void = () => {}) {
   const id = crypto.randomUUID() as ProjectId
   const client = {
     async createProject({ body }): Promise<Project> {
+      expect(body.isUpload).toBe(true)
+      note(body)
       call("create")
       return { id, name: body.name, role: "owner", createdAt: 1, updatedAt: 1 }
     },
-    findMissingFiles: async ({ body }) => ({
-      missing: body.hashes as ContentHash[],
-    }),
-    uploadFile: async () => call("upload"),
+    async findMissingFiles({ body }) {
+      note(body)
+      return { missing: body.hashes as ContentHash[] }
+    },
+    async uploadFile({ body }) {
+      sent.push(body)
+      call("upload")
+    },
+    async addVersion({ params, body }) {
+      note({ params, body })
+      call("version")
+    },
     async fillProject({ body }) {
       if (document) throw new ApiError(409, "already-filled", "Too late")
       document = body
@@ -41,7 +64,7 @@ function serverWith(fail: (what: string, count: number) => void = () => {}) {
     admit: async () => "ok",
     open: new Map(),
   }
-  return { home, calls, id, document: () => document }
+  return { home, calls, sent, id, document: () => document }
 }
 
 async function localProject() {
@@ -75,8 +98,16 @@ test("copies a project with its files, the document last", async () => {
     if (what === "fill") throw new TypeError("Failed to fetch")
   })
   const copy = await copyToServer(server.home, storage, id)
-  expect(copy).toEqual({ id: server.id, missing: ["lost.png"] })
+  expect(copy).toEqual({
+    id: server.id,
+    missing: ["lost.png"],
+    lostVersions: 0,
+  })
   expect(server.calls).toEqual(["create", "upload", "fill"])
+  // Opening it does not download what was here.
+  for await (const { hash } of storage.blobs.list()) {
+    expect(await server.home.copies.storage.blobs.has(hash)).toBe(true)
+  }
   const opened = openStoredProject([server.document()!])
   const { view } = opened.ok ? opened.project : expect.fail("Damaged")
   expect(view.main).toMatchObject({ path: "main.typ" })
@@ -96,4 +127,94 @@ test("leaves nothing on the server if it does not work", async () => {
   await expect(copyToServer(home, storage, id)).rejects.toThrow("No")
   expect(calls).toEqual(["create", "upload", "delete"])
   expect(await storage.projects.get(id)).not.toBeNull()
+})
+
+/** With text, a file and a picture that were deleted again. */
+async function projectWithSecrets() {
+  const { storage, id } = await localProject()
+  const { updates } = await storage.documents.load(id)
+  const opened = openStoredProject(updates)
+  const { project } = opened.ok ? opened : expect.fail("Damaged")
+  project.doc.on("update", (update: Uint8Array) => {
+    void storage.documents.append(id, update)
+  })
+  const picture = new TextEncoder().encode("secret picture")
+  const hash = await storage.blobs.put(picture)
+  const main = project.fileAt("main.typ")!.id
+  project.replaceContent(main, "Hello, secret text")
+  project.addFiles([
+    { path: "secret-name.typ", text: "secret file" },
+    { path: "secret.png", blob: { hash, size: picture.length } },
+  ])
+  const old = await saveVersion(storage.documents, id, project, "Before")
+  project.replaceContent(main, "Hello again")
+  project.deleteFile(project.fileAt("secret-name.typ")!.id)
+  project.deleteFile(project.fileAt("secret.png")!.id)
+  await vi.waitFor(async () =>
+    expect((await storage.documents.load(id)).updates).toHaveLength(6)
+  )
+  return { storage, id, old, hash }
+}
+const has = (bytes: readonly Uint8Array[], text: string) =>
+  bytes.some((some) => new TextDecoder("latin1").decode(some).includes(text))
+
+test("an upload has nothing that was deleted, unless versions are asked for", async () => {
+  const { storage, id, old, hash } = await projectWithSecrets()
+  // What is on this device does have it. Otherwise this would prove nothing.
+  const { updates } = await storage.documents.load(id)
+  expect(has(updates, "secret text")).toBe(true)
+  expect(has(updates, "secret-name")).toBe(true)
+
+  const server = serverWith()
+  await copyToServer(server.home, storage, id)
+  const all = [...server.sent, server.document()!]
+  expect(has(all, "Hello again")).toBe(true)
+  expect(has(all, "secret")).toBe(false)
+  expect(has(all, hash)).toBe(false)
+
+  const other = serverWith()
+  const copy = await copyToServer(other.home, storage, id, {
+    withVersions: true,
+  })
+  expect(copy!.lostVersions).toBe(0)
+  expect(other.calls.slice(-2)).toEqual(["version", "fill"])
+  for (const secret of ["secret text", "secret-name", "secret picture", old.id])
+    expect(has(other.sent, secret), secret).toBe(true)
+  // The text that people open is the same as without.
+  expect(has([other.document()!], "secret")).toBe(false)
+  // And the version opens by itself.
+  const states = other.sent.map((bytes) => {
+    try {
+      return openStoredProject([new Uint8Array(bytes)])
+    } catch {
+      return null
+    }
+  })
+  const version = states.find((state) => state?.ok)
+  expect(
+    version?.ok && version.project.view.files.map(({ path }) => path).sort()
+  ).toEqual(["a.png", "lost.png", "main.typ", "secret-name.typ", "secret.png"])
+})
+
+test("says which files of versions are missing", async () => {
+  const { storage, id, hash } = await projectWithSecrets()
+  await storage.blobs.delete(hash)
+  const copy = (withVersions: boolean) =>
+    copyToServer(serverWith().home, storage, id, { withVersions })
+  expect((await copy(false))!.missing).toEqual(["lost.png"])
+  expect((await copy(true))!.missing.sort()).toEqual(["lost.png", "secret.png"])
+})
+
+test("a version that cannot be read does not stop an upload", async () => {
+  const { storage, id } = await localProject()
+  const version = { id: crypto.randomUUID() as VersionId, name: null }
+  await storage.documents.saveVersion(
+    id,
+    { ...version, createdAt: 1 },
+    new Uint8Array([9, 9, 9])
+  )
+  const { home, calls } = serverWith()
+  const copy = await copyToServer(home, storage, id, { withVersions: true })
+  expect(copy!.lostVersions).toBe(1)
+  expect(calls).toEqual(["create", "upload", "fill"])
 })

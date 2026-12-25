@@ -1,5 +1,6 @@
-import { projectIdSchema } from "@unitex/project-model"
 import { z } from "zod"
+
+import { projectKeySchema } from "./project-key.ts"
 
 /** The messages about TexLab, which `messages.ts` includes. */
 
@@ -10,7 +11,7 @@ const count = z.int().nonnegative().max(maxTexlabText)
 
 /** About one place in one text. TexLab sees nothing else of the project. */
 const question = z.strictObject({
-  project: projectIdSchema,
+  project: projectKeySchema,
   language: z.enum(["latex", "bibtex"]),
   text: z.string().max(maxTexlabText),
   /** Both from 0, in UTF-16 units. */
@@ -37,7 +38,7 @@ export const texlabRequests = {
   completeLatex: { input: question, output: completions.nullable() },
   explainLatex: { input: question, output: explanation.nullable() },
   /** The project is closed, and its TexLab ends. */
-  closeLatex: { input: projectIdSchema, output: z.undefined() },
+  closeLatex: { input: projectKeySchema, output: z.undefined() },
   /** `unsupported` if there is none to download for this computer. */
   findTexlab: {
     input: z.undefined(),

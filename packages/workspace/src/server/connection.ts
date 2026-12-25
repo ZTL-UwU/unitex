@@ -10,6 +10,7 @@ import {
 } from "@unitex/server-api"
 
 import { createStore, type Store } from "../store.ts"
+import type { SocketClass } from "./sync-socket.ts"
 
 export type SignInOptions = AnswerOf<Routes["getSignInOptions"]>
 
@@ -24,13 +25,37 @@ export type ServerState =
    * if that is certain, because it hides the offline copies.
    */
   | { status: "none"; account: null }
-  | { status: "unreachable"; account: Account | null }
+  | {
+      status: "unreachable"
+      account: Account | null
+      /** If more is known than that there is no answer. */
+      why?: WhyUnreachable
+    }
   /** The two speak no common API version. `part` is what needs an update. */
   | { status: "outdated"; part: "app" | "server"; account: Account | null }
   | { status: "ready"; account: Account | null; options: SignInOptions }
 
+/**
+ * - `certificate`: the connection is not safe, so nothing was sent.
+ * - `moved`: the address leads to another server now.
+ * - `not-unitex`: something else answers there.
+ */
+export type WhyUnreachable = "certificate" | "moved" | "not-unitex"
+
+/** What a `fetch` of ours rejects with if it knows more than the browser's. */
+export class NoAnswer extends TypeError {
+  readonly why: WhyUnreachable | undefined
+
+  constructor(message: string, why?: WhyUnreachable) {
+    super(message)
+    this.why = why
+  }
+}
+
 export interface ServerConnection extends Store<ServerState> {
   readonly client: Client
+  /** In place of the browser's own, see `ConnectionOptions`. */
+  readonly socket?: SocketClass
   /** Such as `https://unitex.example`. */
   readonly origin: string
   /** Asks again who is signed in, or whether the server is back. */
@@ -76,6 +101,23 @@ function writeAccount(origin: string, account: Account | null): void {
   }
 }
 
+/** For a server that this device has nothing to do with any more. */
+export const forgetAccount = (origin: string): void =>
+  writeAccount(origin, null)
+
+export interface ConnectionOptions {
+  /** Left out for the server that this page comes from, if one does. */
+  origin?: string
+  /**
+   * Both for a page that must not reach a network. `fetch` rejects without an
+   * answer, best with `NoAnswer`.
+   */
+  fetch?: Fetch
+  socket?: SocketClass
+  /** Someone added this server, so it is certain that there is one. */
+  isKnown?: boolean
+}
+
 /**
  * Finds out whether a unitex server is behind this app, and who is signed in.
  * It looks again when someone comes back to the window.
@@ -83,7 +125,9 @@ function writeAccount(origin: string, account: Account | null): void {
 export function connectToServer({
   origin = "",
   fetch: send = (url, init) => fetch(url, init),
-}: { origin?: string; fetch?: Fetch } = {}): ServerConnection {
+  socket,
+  isKnown = false,
+}: ConnectionOptions = {}): ServerConnection {
   const home = origin || location.origin
   const store = createStore<{ server: ServerState }>({
     server: { status: "checking", account: readAccount(home) },
@@ -134,10 +178,13 @@ export function connectToServer({
       return agreement.ok
         ? null
         : { status: "outdated", part: agreement.outdated, account }
-    } catch {
-      return isPlain && !account
-        ? { status: "none", account: null }
-        : { status: "unreachable", account }
+    } catch (error) {
+      if (isPlain && !account && !isKnown) {
+        return { status: "none", account: null }
+      }
+      const why =
+        isPlain && isKnown ? "not-unitex" : (error as Partial<NoAnswer>).why
+      return { status: "unreachable", account, ...(why && { why }) }
     }
   }
 
@@ -155,10 +202,18 @@ export function connectToServer({
       return { status: "ready", account, options }
     } catch (error) {
       console.warn("The server did not say who is signed in:", error)
-      // Whatever needs the server will say that it cannot be reached.
-      return before.status === "ready"
-        ? before
-        : { status: "unreachable", account: before.account }
+      if (before.status !== "ready") {
+        const { why } = error as Partial<NoAnswer>
+        const { account } = before
+        return { status: "unreachable", account, ...(why && { why }) }
+      }
+      // It can have moved since, or be another version. For all else, what
+      // needs the server will say that it cannot be reached.
+      const other = await findServer()
+      const isCertain =
+        other?.status === "outdated" ||
+        (other?.status === "unreachable" && other.why !== undefined)
+      return isCertain ? other : before
     }
   }
 
@@ -191,7 +246,8 @@ export function connectToServer({
     writeAccount(home, null)
   }
 
-  const channel = new BroadcastChannel("unitex-account")
+  // Someone who signs out of one server stays signed in on the others.
+  const channel = new BroadcastChannel(`${ACCOUNT_KEY} ${home}`)
   const onFocus = () => void refresh()
   channel.onmessage = ({ data }: MessageEvent<"changed" | "signed-out">) => {
     if (data === "signed-out") forget()
@@ -203,6 +259,7 @@ export function connectToServer({
 
   return {
     client,
+    ...(socket && { socket }),
     origin: home,
     getState,
     subscribe: store.subscribe,

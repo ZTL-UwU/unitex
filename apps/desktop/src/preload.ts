@@ -28,6 +28,16 @@ const bridge: Bridge = {
   folder: (input) => ask("folder", input),
   getSites: (input) => ask("getSites", input),
   texyon: (input) => ask("texyon", input),
+  getServers: () => ask("getServers"),
+  addServer: (address) => ask("addServer", address),
+  removeServer: (server) => ask("removeServer", server),
+  askServer: (request) => ask("askServer", request),
+  signInWithBrowser: (input) => ask("signInWithBrowser", input),
+  cancelSignIn: () => ask("cancelSignIn"),
+  openSocket: (input) => ask("openSocket", input),
+  sendToSocket: (input) => ask("sendToSocket", input),
+  closeSocket: (socket) => ask("closeSocket", socket),
+  forgetServerProjects: (input) => ask("forgetServerProjects", input),
   completeLatex: (question) => ask("completeLatex", question),
   explainLatex: (question) => ask("explainLatex", question),
   closeLatex: (project) => ask("closeLatex", project),
@@ -37,5 +47,6 @@ const bridge: Bridge = {
   onAboutChosen: (listener) => listen("aboutChosen", listener),
   onCompilerSaid: (listener) => listen("compilerSaid", listener),
   onLinkRefused: (listener) => listen("linkRefused", listener),
+  onSocketSaid: (listener) => listen("socketSaid", listener),
 }
 contextBridge.exposeInMainWorld("unitexDesktop", bridge)

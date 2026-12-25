@@ -1,7 +1,7 @@
-import { projectIdSchema, type ProjectId } from "@unitex/project-model"
 import { lazyDriver, type AvailableEngine } from "@unitex/workspace"
 
 import type { Compilers } from "../messages.ts"
+import { projectKeySchema, type ProjectKey } from "../project-key.ts"
 import { connectCompilers } from "./compiler-client.ts"
 import { desktop } from "./desktop.ts"
 
@@ -22,7 +22,7 @@ const typst: AvailableEngine = {
 
 /** What builds a project: the app itself, and the compilers around it. */
 export const enginesFor = (
-  project: ProjectId,
+  project: ProjectKey,
   { compilers }: Compilers
 ): AvailableEngine[] => [
   typst,
@@ -34,6 +34,6 @@ export const enginesFor = (
 ]
 
 /** Whether a compiler is there has nothing to do with a project. */
-const noProject = projectIdSchema.parse("00000000-0000-0000-0000-000000000000")
+const noProject = projectKeySchema.parse("00000000-0000-0000-0000-000000000000")
 export const probe = (compiler: Compilers["compilers"][number]) =>
   driverOf(noProject, compiler).probe()

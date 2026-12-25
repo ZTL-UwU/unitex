@@ -60,6 +60,8 @@ const isFinal = (error: unknown) =>
  */
 export function createServerFiles(options: {
   client: Client
+  /** The account on this server, for `whenUploadsAllow`. */
+  scope: string
   project: ProjectId
   /** Of the offline copies. */
   local: BlobStore
@@ -171,7 +173,7 @@ export function createServerFiles(options: {
   async function upload(hash: ContentHash) {
     const isMeant = () =>
       isConnected && mayWrite && !isStopped && wanted.has(hash)
-    await whenUploadsAllow(async () => {
+    await whenUploadsAllow(options.scope, async () => {
       if (!isMeant()) return
       try {
         // Someone else may have signed in meanwhile, in another window.

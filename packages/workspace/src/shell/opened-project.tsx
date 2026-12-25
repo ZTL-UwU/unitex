@@ -27,6 +27,7 @@ export function OpenedProject({
   | "engines"
   | "connectLatexServer"
   | "accountMenu"
+  | "place"
   | "report"
   | "onCloseReport"
   | "computer"

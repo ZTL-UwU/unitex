@@ -15,6 +15,8 @@ import {
 } from "@unitex/project-model"
 import { z } from "zod"
 
+import { projectKeySchema } from "./project-key.ts"
+import { serverRequests, socketSaidSchema } from "./servers.ts"
 import { texlabRequests } from "./texlab.ts"
 
 // Keep copies made by Electron and the main process small. Only the last
@@ -26,6 +28,8 @@ const chunk = bytesSchema.refine(
     value.byteLength <= chunkSize && value.buffer.byteLength <= chunkSize
 )
 const project = projectIdSchema
+/** Also of a server. `storage` is only for those of this computer. */
+const anyProject = projectKeySchema
 const hash = contentHashSchema
 const id = versionIdSchema
 const cursor = z.int().nonnegative()
@@ -130,30 +134,43 @@ const choicesSchema = z.object({
   shellEscape: z.boolean(),
   /** Why the last choice did not work. */
   problem: folderProblemSchema.optional(),
+  /**
+   * The person was not asked, because the project's server could not say what
+   * the project is called.
+   */
+  isNameUnknown: z.literal(true).optional(),
 })
 export type Choices = z.output<typeof choicesSchema>
 
 const unavailable = z.array(projectPathSchema)
 const folderInput = z.discriminatedUnion("op", [
   /** `startOver`: also if it is not the folder that it was. */
-  z.strictObject({ op: z.literal("open"), project, startOver: z.boolean() }),
+  z.strictObject({
+    op: z.literal("open"),
+    project: anyProject,
+    startOver: z.boolean(),
+  }),
   z.strictObject({
     op: z.literal("write"),
-    project,
+    project: anyProject,
     files: z.array(snapshotFileSchema),
     unavailable,
   }),
   z.strictObject({
     op: z.literal("apply"),
-    project,
+    project: anyProject,
     changes: z.array(fileChangeSchema),
     unavailable,
   }),
-  z.strictObject({ op: z.literal("check"), project }),
-  z.strictObject({ op: z.literal("read"), project, path: projectPathSchema }),
+  z.strictObject({ op: z.literal("check"), project: anyProject }),
+  z.strictObject({
+    op: z.literal("read"),
+    project: anyProject,
+    path: projectPathSchema,
+  }),
   z.strictObject({
     op: z.literal("settle"),
-    project,
+    project: anyProject,
     path: projectPathSchema,
     found: hash.nullable(),
   }),
@@ -245,7 +262,7 @@ export const requests = {
   getCompilers: { input: z.undefined(), output: compilersSchema },
   /** A call of a compiler session. `compilerSaid` brings what comes back. */
   callCompiler: {
-    input: z.strictObject({ project, call: sessionRequestSchema }),
+    input: z.strictObject({ project: anyProject, call: sessionRequestSchema }),
     output: z.undefined(),
   },
   /**
@@ -255,7 +272,7 @@ export const requests = {
    */
   choices: {
     input: z.strictObject({
-      project,
+      project: anyProject,
       ask: z
         .enum([
           ...["chooseFolder", "leaveFolder", "showFolder"],
@@ -277,6 +294,7 @@ export const requests = {
     input: z.strictObject({ offer: z.boolean() }),
     output: texyonSchema,
   },
+  ...serverRequests,
   ...texlabRequests,
 }
 
@@ -286,6 +304,7 @@ export const events = {
   aboutChosen: z.undefined(),
   compilerSaid: sessionResponseSchema,
   linkRefused: linkRefusalSchema,
+  socketSaid: socketSaidSchema,
 }
 
 type Requests = typeof requests
