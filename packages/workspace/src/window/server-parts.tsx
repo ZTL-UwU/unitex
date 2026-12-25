@@ -15,17 +15,14 @@ import {
   type Connection,
   type OwnChanges,
   type OpenProblemKind,
+  type Person,
 } from "@unitex/app-ui"
 import { can } from "@unitex/server-api"
-import {
-  useEffect,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react"
+import { useEffect, useSyncExternalStore, type ReactNode } from "react"
 
 import type { SaveProblem } from "../document-session.ts"
 import { fillOnServer } from "../server/new-project.ts"
+import type { PersonHere } from "../server/people.ts"
 import type {
   ServerDocumentProblem,
   ServerHome,
@@ -34,6 +31,7 @@ import type {
 } from "../server/server-document.ts"
 import { useStore } from "../store.ts"
 import type { Workbench } from "../workbench.ts"
+import { useSettled } from "./settled.ts"
 
 /** Why there is no project to see, and what helps. */
 export function ProblemPage({
@@ -149,14 +147,6 @@ export function LostProject({
 export const useIsOnline = (sync: ServerSync | null): boolean =>
   useStore<Partial<SyncState>>(sync ?? never).connection === "connected"
 
-/** Short losses are over before anyone has to know. */
-const DELAYS: Record<Connection, number> = {
-  online: 0,
-  offline: 0,
-  reconnecting: 1500,
-  sending: 3000,
-}
-
 function connectionOf({
   connection,
   end,
@@ -192,22 +182,31 @@ export function SyncStatus({
 }) {
   const state = useStore(sync)
   const isStored = useIsStored(workbench)
-  const now = connectionOf(state)
-  const [shown, setShown] = useState<Connection>("online")
-  useEffect(() => {
-    const timer = setTimeout(() => setShown(now), DELAYS[now])
-    return () => clearTimeout(timer)
-  }, [now])
   return (
     <>
       <ConnectionStatus
-        connection={shown}
+        connection={useSettled(connectionOf(state))}
         changes={changesOf(state, isStored)}
       />
       {state.isReadOnly && <ReadOnlyBadge />}
     </>
   )
 }
+
+/** Who else is there, as the screens show them. */
+export function usePeople({
+  people,
+  document: { project },
+}: Workbench): readonly Person[] {
+  const here = useStore<{ people: readonly PersonHere[] }>(people ?? nobody)
+  // A file that is not here can have been deleted, or be on its way.
+  return here.people.map(({ file, ...person }) => {
+    const { id, path } = (file && project.file(file)) || {}
+    return { ...person, file: id && path ? { id, path } : null }
+  })
+}
+const noPeople = { people: [] }
+const nobody = { getState: () => noPeople, subscribe: () => () => {} }
 
 /** What is wrong with the sync, over the window. */
 export function SyncNotice({

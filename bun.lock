@@ -286,6 +286,7 @@
         "@types/react-dom": "catalog:",
         "fflate": "catalog:",
         "lib0": "catalog:",
+        "y-protocols": "catalog:",
       },
     },
   },

@@ -8,6 +8,7 @@ import {
 import {
   ApiError,
   can,
+  PROJECT_CHANGED,
   syncPath,
   type Client,
   type Project,
@@ -54,7 +55,7 @@ export interface SyncState {
 
 export interface ServerSync extends Store<SyncState> {
   readonly files: ServerFiles
-  /** Who else is there. The provider sends it to the others. */
+  /** What the windows of all people share, such as carets. Not stored. */
   readonly awareness: NonNullable<HocuspocusProvider["awareness"]>
   /** Whether something here may be unsent, files included. */
   checkUnsent(): Promise<boolean>
@@ -350,6 +351,9 @@ export async function openServerDocument(
   })
   keepOptions.server = link.provider
   stopKeeping = end
+  link.provider.on("stateless", ({ payload }: { payload: string }) => {
+    if (payload === PROJECT_CHANGED) void refreshQuietly()
+  })
   const connectionNow = (isConnected: boolean) =>
     isConnected ? "connected" : navigator.onLine ? "connecting" : "offline"
   const onNetwork = () => {

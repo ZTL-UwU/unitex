@@ -20,6 +20,7 @@ import {
 import * as Y from "yjs"
 
 import type { Place, ProjectMemory } from "./device-state.ts"
+import type { ServerSync } from "./server/server-document.ts"
 import { createStore, type Store } from "./store.ts"
 
 export interface OpenFile {
@@ -43,6 +44,8 @@ export interface OpenFilesState {
 export interface OpenFilesOptions {
   project: Project
   memory: ProjectMemory
+  /** Shares carets with the others. Left out if there are none. */
+  awareness?: ServerSync["awareness"]
   onShowInPreview: (location: SourceLocation) => void
   /** The caret has not moved for a moment. */
   onCaretRest: (location: SourceLocation) => void
@@ -80,6 +83,7 @@ interface Bound {
 export function openFiles({
   project,
   memory,
+  awareness,
   onShowInPreview,
   onCaretRest,
   loadServices = async () => [],
@@ -144,6 +148,7 @@ export function openFiles({
     const binding = new MonacoBinding({
       text,
       model,
+      awareness,
       undoManager: undoManagerOf(text),
       onMismatch: (lengths) =>
         console.error("The editor differed from the project:", lengths),

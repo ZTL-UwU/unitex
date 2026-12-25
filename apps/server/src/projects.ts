@@ -9,7 +9,7 @@ import {
   type Project,
   type Role,
 } from "@unitex/server-api"
-import { and, eq, gt, isNull, lte } from "drizzle-orm"
+import { and, eq, gt, isNull, lte, ne } from "drizzle-orm"
 
 import type { Database } from "./database.ts"
 import { noProject, RequestError } from "./http.ts"
@@ -141,15 +141,18 @@ export async function createProject(
   return { ...record, role: "owner" }
 }
 
+/** Says whether the name is another one than before. */
 export async function renameProject(
   db: Database,
   projectId: ProjectId,
   name: string
-) {
-  await db
+): Promise<boolean> {
+  const renamed = await db
     .update(project)
     .set({ name, updatedAt: new Date() })
-    .where(eq(project.id, projectId))
+    .where(and(eq(project.id, projectId), ne(project.name, name)))
+    .returning({ id: project.id })
+  return renamed.length > 0
 }
 
 export const deleteProject = (

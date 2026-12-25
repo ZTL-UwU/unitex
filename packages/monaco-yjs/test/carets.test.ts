@@ -16,6 +16,7 @@ import {
   stateOf,
   Y,
   type ClientOptions,
+  person,
 } from "./client.ts"
 
 const pause = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -23,8 +24,16 @@ const pause = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms))
 /** Two people with names, and the caret of the second one. */
 async function people(text: string, options: ClientOptions = {}) {
   const both = await pair(text, options)
-  both.a.awareness.setLocalStateField("user", { name: "Ada", color: 1 })
-  both.b.awareness.setLocalStateField("user", { name: "Bo", color: 2 })
+  both.a.awareness.setLocalStateField("user", {
+    ...person,
+    name: "Ada",
+    color: 1,
+  })
+  both.b.awareness.setLocalStateField("user", {
+    ...person,
+    name: "Bo",
+    color: 2,
+  })
   return both
 }
 
@@ -132,7 +141,7 @@ describe("Carets", () => {
     b.caret = 13
     await frames()
     // The same place, sent once more.
-    b.awareness.setLocalStateField("user", { name: "Bob", color: 2 })
+    b.awareness.setLocalStateField("user", { ...person, name: "Bob", color: 2 })
     await frames()
     expect(drawn(a)).toEqual([])
     network.deliver()
@@ -163,7 +172,7 @@ describe("Carets", () => {
     b.caret = 3
     const come = (offset: number) =>
       receive(a, {
-        user: { name: "Eve", color: 1 },
+        user: { ...person, name: "Eve", color: 1 },
         selection: { anchor: at(a, offset), head: at(a, offset) },
       })
     const crowd = Array.from({ length: 1000 }, () => come(1))
@@ -196,7 +205,7 @@ describe("Carets", () => {
     expect(b.awareness.getLocalState()).toMatchObject({ selection: null })
 
     const other = receive(a, {
-      user: { name: "Cy", color: 3 },
+      user: { ...person, name: "Cy", color: 3 },
       selection: { anchor: at(a, 0), head: at(a, 3) },
     })
     await frames()
@@ -269,7 +278,7 @@ describe("Carets", () => {
     })
     const others = Array.from({ length: 30 }, (_, i) =>
       receive(a, {
-        user: { name: `Person ${i}`, color: (i % 6) + 1 },
+        user: { ...person, name: `Person ${i}`, color: (i % 6) + 1 },
         selection: { anchor: at(a, i * 10), head: at(a, i * 10 + 7) },
       })
     )
@@ -307,7 +316,7 @@ describe("Name labels", () => {
     expect(names(a)).toEqual([])
     // An edit by someone else is no move, and neither is a new name.
     a.edit(0, 0, "X")
-    b.awareness.setLocalStateField("user", { name: "Bob", color: 2 })
+    b.awareness.setLocalStateField("user", { ...person, name: "Bob", color: 2 })
     await frames()
     expect(drawn(a)).toEqual(["2: |4"])
     expect(names(a)).toEqual([])
@@ -319,7 +328,7 @@ describe("Name labels", () => {
     await frames()
     const [label] = labels(a)
     expect(label!.className).toBe("remote-label remote-color-2")
-    b.awareness.setLocalStateField("user", { name: "Bo", color: 3 })
+    b.awareness.setLocalStateField("user", { ...person, name: "Bo", color: 3 })
     await frames()
     expect(labels(a)).toEqual([label])
     expect(label!.className).toBe("remote-label remote-color-3")
@@ -378,7 +387,7 @@ describe("Name labels", () => {
     const { a } = await people(`${long}\n${long}\n${long}`)
     const show = async (offset: number, name: string) => {
       const other = receive(a, {
-        user: { name, color: 3 },
+        user: { ...person, name, color: 3 },
         selection: { anchor: at(a, offset), head: at(a, offset) },
       })
       await frames(3)
@@ -478,7 +487,7 @@ describe("Remote names and colours", () => {
     const requests = vi.spyOn(window, "fetch")
     const { a } = await people("one two")
     const name = `<img src=//evil.test onerror=alert(1)>`
-    receive(a, { user: { name, color: 1 }, selection: selection(a) })
+    receive(a, { user: { ...person, name, color: 1 }, selection: selection(a) })
     await frames(3)
     expect(names(a)).toEqual([name])
     expect(labels(a)[0]!.childElementCount).toBe(0)
@@ -489,7 +498,7 @@ describe("Remote names and colours", () => {
   test("one that hides, reverses or fills the line is cleaned", async () => {
     const { a } = await people("one two")
     const name = `A\u202e\u2066b\n\n\u0000c${"x".repeat(200)}`
-    receive(a, { user: { name, color: 1 }, selection: selection(a) })
+    receive(a, { user: { ...person, name, color: 1 }, selection: selection(a) })
     await frames(3)
     expect(names(a)).toEqual([`Ab c${"x".repeat(36)}`])
     const label = labels(a)[0]!
@@ -500,15 +509,23 @@ describe("Remote names and colours", () => {
   test("a bad state draws nothing and breaks nothing", async () => {
     const { a, b } = await people("one two")
     const good = selection(a)
-    const user = { name: "Eve", color: 1 }
+    const user = { ...person, name: "Eve", color: 1 }
     const { type } = good.anchor as { type: unknown }
     const named = { type, tname: "evil" }
     for (const state of [
-      { user: { name: "Eve", color: "red; background: url(//evil.test)" } },
-      { user: { name: "Eve", color: 7 }, selection: good },
-      { user: { name: "Eve", color: "1" }, selection: good },
-      { user: { name: "\u200b\u202e ", color: 1 }, selection: good },
-      { user: { name: { toString: "x" }, color: 1 }, selection: good },
+      {
+        user: {
+          ...person,
+          name: "Eve",
+          color: "red; background: url(//evil.test)",
+        },
+      },
+      { user: { ...person, name: "Eve", color: 7 }, selection: good },
+      { user: { ...person, name: "Eve", color: "1" }, selection: good },
+      {
+        user: { ...person, name: { toString: "x" }, color: 1 },
+        selection: good,
+      },
       { user: "Eve", selection: good },
       { selection: good },
       { user, selection: "x" },
@@ -559,7 +576,7 @@ describe("Remote names and colours", () => {
       Y.relativePositionToJSON(
         Y.createRelativePositionFromTypeIndex(other, offset, -1)
       ) as object
-    const user = { name: "Eve", color: 1 }
+    const user = { ...person, name: "Eve", color: 1 }
     receive(a, { user, selection: { anchor: json(0), head: json(3) } })
     // It says that it is in this text, but its item is in the other.
     const { type } = at(a, 0) as { type: unknown }
@@ -583,7 +600,7 @@ test("30 people in a long file", async () => {
   }, "test")
   for (let i = 0; i < 30; i++) {
     receive(client, {
-      user: { name: `Person ${i}`, color: (i % 6) + 1 },
+      user: { ...person, name: `Person ${i}`, color: (i % 6) + 1 },
       selection: {
         anchor: at(client, i * 3000),
         head: at(client, i * 3000 + 9),

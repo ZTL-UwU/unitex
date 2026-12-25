@@ -159,6 +159,12 @@ Hocuspocus's own server is not used. It acknowledges an edit once it is in memor
 - **The first content** of a new project comes from a client, because that knows the language and the files: `POST /api/v1/projects/<id>/document`. Only the first one counts. Until then the server ignores edits.
 - **Who may stay:** every 2 seconds, the server asks the database about the session and the role of everyone who is connected. This also finds what `reset-password` did in another process. If the database does not answer for 5 seconds, all connections end. A changed role applies without a new connection.
 - **People who only read** may still send edits, because the editor repairs carriage returns when it opens a file. The server ignores these edits and keeps the connection.
+- **Who is there** is never stored. Each connection shares the file that its window shows and its selection. The server adds who it is: the account's ID and name, a colour, and whether they only read. Everyone who may open the project is shown to the others, viewers too, with their carets.
+  - **Colours** come from the server, so everyone sees the same. All windows of a person have one colour, and no two people share one until there are more than six.
+  - **Who is who** is also up to the server. It gives each connection an ID that the others see, and tells nobody the one that a client chose. Otherwise someone could take over the ID of a person whose connection was lost.
+  - **Your own other windows** are not sent to you, so nobody meets themselves.
+  - **Hidden windows** stay in the list. Browsers hold up their timers, so an answer to a ping also counts as a sign of life.
+- **A new name or role** makes the server send `PROJECT_CHANGED` to those who have the project open. The app then asks for both. Several changes within a second are one message.
 - **Builds** call `snapshotWith`, which waits until the server has the edits in the client's snapshot. Someone who only reads can have repairs that the server never takes, so their client must not wait for those.
 
 Limits, because a collaborator can send anything:
@@ -172,6 +178,7 @@ Limits, because a collaborator can send anything:
 | Connections | 20 for each account, 100 for each project | Refused |
 | Unsent data for a slow reader | 30 MiB | Disconnected |
 | Presence | 16 KiB | Disconnected |
+| People in one presence message | 1, as a client speaks for itself | Ignored |
 
 Yjs makes a piece whenever someone starts to type at another place. Pieces decide how much memory a document needs, about 270 bytes each. 1 MB of text, typed with many corrections, has about 130,000 of them. A piece can also hold a list of values, such as numbers and objects, and each of these counts like a piece. Yjs has no limits of its own, and compares each piece with all others at the same place, so 140 KB made for it would keep the server busy for half a minute.
 
@@ -185,6 +192,7 @@ An edit that is damaged, too expensive, writes the schema version or has kinds o
 - **What is unsent** is everything the server is not known to have. For the text, the copy has a list of the Yjs edits that the server has. It only ever grows, by two facts: the server sent an edit, or it acknowledged all that was waiting. Windows add to the same list, so an old window cannot undo what another one knows. For files, it is the hashes that the server said it has. A file counts as unsent while that is not known. The app still knows all this after a restart. The list of projects marks those with unsent changes, and sends them without opening them.
 - **Each window has its own connection.** The server ties a caret to its connection, and a browser may freeze the window that others would depend on. Windows also send each other their edits, so they stay the same offline, and one can send what another could not. If such an edit builds on one that is not here yet, Yjs would hold it back, and add it as soon as anyone brings the missing one. If the server did, the edit would seem to come from there and would never be sent. So it waits outside of Yjs, counts as unsent, and is only ever added as an edit of a window.
 - **When to connect** is decided in `link.ts`. After a loss, the client waits for a random time of up to 5 seconds, then longer each time, up to 30, so that not everyone returns in the same second. Being online again, waking up and coming back to the window make it try at once. The server pings every 10 seconds. After 25 seconds without anything from it, the client gives the connection up and starts a new one. It waits longer for the first content, which can be one large message.
+- **Short losses go unmentioned.** For 6 seconds, the top bar shows neither "Reconnecting" nor that the others are gone, because the first new attempt starts within 5. Without a network it says so after 2. The time counts from when all was well, so a connection that comes and goes shows too. Carets go at once, because they would be wrong. `watchPeople` in `people.ts` makes one person of all windows of an account.
 - **Before each connection** the client asks who is signed in. Only the account of the copy may send its edits.
 - **Files** are uploaded and downloaded by hash. All windows together upload two at a time. Until a file has arrived, the preview says that it is missing. It builds again when the file is there.
 - **People who only read** get an editor that takes no input. What the editor repairs by itself stays in their window. If someone loses the right to edit, what they had not sent stays in their copy. The app offers to download it, and sends it if they may edit again.
@@ -514,7 +522,7 @@ binding.dispose();
 | Carets | Shared through awareness as Yjs relative positions. While edits are held, convert local and remote caret positions too. A name shows for 2 seconds after its owner typed or moved, or while the pointer is on the caret. |
 | Line endings | Always LF. Convert on import and repair carriage returns that arrive later. Every client with the file open does this. For a carriage return on its own each adds a line break, and then all but one of those are deleted again. A repair marks its line breaks, so that it never deletes what someone typed there. If the server refuses a viewer's repairs, that viewer can keep a line break that everyone else has deleted. |
 | Emoji and objects | Yjs turns an emoji that is split into two U+FFFD without reporting it, so the binding does the same in the model. Formatting half an emoji splits it too, and so does text or an object in the middle that is deleted before the editor gets it. So the binding compares the texts whenever something arrived that the editor will not see. Embedded objects are deleted. Formatting is otherwise ignored. |
-| Remote names and colours | Untrusted. Validate them so they cannot inject CSS or load URLs. `@unitex/monaco-yjs/awareness` has the check, also for the server. A name needs a letter, a number or an emoji. At most 50 people are drawn in a file, those who came first. |
+| Remote names and colours | Untrusted. Validate them so they cannot inject CSS or load URLs. `@unitex/monaco-yjs/awareness` has the check, also for the server. A name with nothing to see in it becomes a question mark, so nobody is there unnoticed. At most 50 people are drawn in a file, those who came first. |
 | Safety net | If the model plus the held edits differs in length from the shared text, the shared text wins. `onMismatch` reports it, because it is always a bug. |
 | Deleted files | The model keeps its text, `onTextDeleted` tells the app, and nothing is shared any more. |
 | Dependencies | No import of Monaco, so a new Monaco version rarely needs a change here. |
@@ -647,7 +655,7 @@ Project files come from other people, and TeX is a programming language.
 - **After signing in** people go to a project or to the list. The address of the sign-in page can only name a project by its ID, not an address, so no link can lead them to another site.
 - **Offline copies are not encrypted.** The app keeps accounts apart, but someone who can use the same browser profile can read the files on its disk. Signing out deletes them.
 - **What the sign-in provider answers** comes back in the address, where anyone can write. The app only looks up the code in its own texts.
-- **Nobody can appear as someone else.** The server puts the account's name on each caret, and a connection can move only its own.
+- **Nobody can appear as someone else.** The server puts the account's ID and name on each caret, and a connection can move only its own.
 - **A collaborator cannot break a project** by sending damaged edits, or by raising its schema version so that no app opens it. They can still delete its content, like every editor, or use up its limits, so that others have to continue in a copy. [Editing together](#editing-together) has the limits.
 - **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is stored. Further ones get status 429. Eight files of 50 MiB at once brought the server from 170 MiB to about 800 MiB with a disk, and to between 840 and 920 MiB with S3.
 - **Commands are never synced.** Custom toolchains live only on the user's machine.

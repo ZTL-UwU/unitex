@@ -7,6 +7,8 @@ import {
   type Encoder,
 } from "lib0/encoding"
 
+import { PROJECT_CHANGED } from "@unitex/server-api"
+
 /**
  * The messages of `@hocuspocus/provider`, which are those of `y-protocols` with
  * an address before them and an answer to each edit. The address is the name of
@@ -17,6 +19,7 @@ export const messages = {
   awareness: 1,
   auth: 2,
   queryAwareness: 3,
+  stateless: 5,
   close: 7,
   syncStatus: 8,
   ping: 9,
@@ -67,6 +70,12 @@ export const roleMessage = (address: string, mayWrite: boolean) =>
     writeVarUint(encoder, authMessages.authenticated)
     writeVarString(encoder, mayWrite ? "read-write" : "readonly")
   })
+
+/** That the project has another name, or the client's owner another role. */
+export const changedMessage = (address: string) =>
+  message(address, messages.stateless, (encoder) =>
+    writeVarString(encoder, PROJECT_CHANGED)
+  )
 
 /** One person's awareness state, or null when they left. */
 export interface PresenceEntry {

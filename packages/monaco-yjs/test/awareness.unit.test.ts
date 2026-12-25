@@ -4,9 +4,9 @@ import * as Y from "yjs"
 import { awarenessStateSchema, parseAwarenessState } from "../src/awareness.ts"
 
 const position = { type: { client: 1, clock: 0 }, tname: undefined, assoc: 0 }
-const user = { name: "Ada", color: 1 }
+const user = { id: "1", name: "Ada", color: 1, isReader: false }
 const nameOf = (name: unknown) =>
-  parseAwarenessState({ user: { name, color: 1 }, selection: null })?.user.name
+  parseAwarenessState({ user: { ...user, name } })?.user.name
 
 test("keeps what the binding sends, and nothing else", () => {
   const doc = new Y.Doc()
@@ -20,14 +20,14 @@ test("keeps what the binding sends, and nothing else", () => {
     { anchor: at(0, 0), head: at(3, -1) },
     { anchor: at(3, 0), head: at(0, -1) },
   ]) {
-    const state = { user, selection }
+    const state = { user, file: "1", selection }
     expect(parseAwarenessState(state)).toEqual(state)
     const json = JSON.parse(JSON.stringify(state)) as unknown
     expect(parseAwarenessState(json)).toEqual(json)
   }
   expect(
-    parseAwarenessState({ user: { ...user, x: 1 }, selection: null, x: 1 })
-  ).toEqual({ user, selection: null })
+    parseAwarenessState({ user: { ...user, x: 1 }, file: 5, x: 1 })
+  ).toEqual({ user, file: null, selection: null })
 })
 
 test("a bad selection does not hide the person", () => {
@@ -47,22 +47,24 @@ test("a bad selection does not hide the person", () => {
   ]) {
     expect(parseAwarenessState({ user, selection })).toEqual({
       user,
+      file: null,
       selection: null,
     })
   }
 })
 
-test("without a name and a colour there is nobody", () => {
+test("without an ID, a name and a colour there is nobody", () => {
   for (const state of [
     null,
     undefined,
     "x",
     {},
     { user: null },
-    { user: { name: "Ada" } },
-    { user: { color: 1 } },
+    { user: { ...user, id: undefined } },
+    { user: { ...user, name: undefined } },
+    { user: { ...user, isReader: undefined } },
     ...[0, 7, 1.5, "1", "red", null, NaN].map((color) => ({
-      user: { name: "Ada", color },
+      user: { ...user, color },
     })),
   ]) {
     expect(parseAwarenessState(state)).toBeNull()
@@ -85,6 +87,8 @@ describe("names", () => {
       "דוד",
       "7",
       "🇫🇷",
+      "...",
+      "★",
     ]) {
       expect(nameOf(name)).toBe(name.normalize("NFC"))
     }
@@ -109,7 +113,7 @@ describe("names", () => {
     expect(nameOf("x".repeat(1001))).toBeUndefined()
   })
 
-  test("need something to see", () => {
+  test("with nothing to see become a question mark", () => {
     for (const name of [
       "",
       " ",
@@ -120,10 +124,9 @@ describe("names", () => {
       // Symbols without a picture: an empty Braille cell and a musical one.
       "\u2800",
       "\u{1d159}",
-      "...",
-      5,
     ]) {
-      expect(nameOf(name)).toBeUndefined()
+      expect(nameOf(name)).toBe("?")
     }
+    expect(nameOf(5)).toBeUndefined()
   })
 })

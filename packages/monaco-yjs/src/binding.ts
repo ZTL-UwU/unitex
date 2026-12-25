@@ -46,8 +46,9 @@ export interface MonacoBindingOptions {
   /** Its content is replaced by that of `text`. */
   model: Model
   /**
-   * Shares the user's selection, and brings those of the others. The app sets
-   * the field `user`, see `awarenessStateSchema`. Load `styles.css` as well.
+   * Shares the user's selection, and brings those of the others. The field
+   * `user` is not set here, see `awarenessStateSchema`. Load `styles.css` as
+   * well.
    */
   awareness?: Awareness
   /**

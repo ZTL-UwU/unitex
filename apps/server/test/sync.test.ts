@@ -9,6 +9,7 @@ import {
   SOURCE_DOCUMENT,
   syncPath,
   type CloseReason,
+  PROJECT_CHANGED,
 } from "@unitex/server-api"
 import { eq } from "drizzle-orm"
 import {
@@ -34,6 +35,7 @@ import * as Y from "yjs"
 import { resetPassword } from "../src/reset-password.ts"
 import { project, session } from "../src/schema.ts"
 import {
+  messages,
   presenceMessage,
   savedMessage,
   syncMessage,
@@ -826,51 +828,204 @@ describe("what a collaborator may send", () => {
     const a = connect(ann, id)
     const b = connect(ben, id)
     const e = connect(eve, id)
-    const stateOf = (of: typeof a) =>
-      b.provider.awareness!.getStates().get(of.doc.clientID)
-    const user = (name: string) => ({ name, color: 1 })
+    const people = { ann, ben, eve }
+    const seenBy = (viewer: typeof a, name: "ann" | "eve") =>
+      [...viewer.provider.awareness!.getStates()].filter(
+        ([client, state]) =>
+          client !== viewer.doc.clientID && state.user?.id === people[name].id
+      )
+    const stateOf = (name: "ann" | "eve") => seenBy(b, name)[0]?.[1]
+    const user = (name: "ann" | "eve", isReader = false) => ({
+      id: people[name].id,
+      name,
+      color: expect.any(Number),
+      isReader,
+    })
     await Promise.all([a, b, e].map((client) => client.saved()))
 
-    a.provider.setAwarenessField("user", user("ann"))
-    e.provider.setAwarenessField("user", { ...user("ann"), html: "<b>" })
+    const annIsHere = { user: user("ann"), file: null, selection: null }
+    e.provider.setAwarenessField("user", { id: ann.id, name: "ann", html: "" })
     await eventually(() => {
-      expect(stateOf(a)).toEqual({ user: user("ann"), selection: null })
-      expect(stateOf(e)).toEqual({ user: user("eve"), selection: null })
+      expect(stateOf("ann")).toEqual(annIsHere)
+      expect(stateOf("eve")).toEqual({ ...annIsHere, user: user("eve", true) })
     })
 
-    // Eve's client says that Ann moved, and then that she left.
-    const states = e.provider.awareness!
-    const meta = states.meta.get(a.doc.clientID)!
-    const pretend = (state: Record<string, unknown> | null) => {
-      if (state) states.states.set(a.doc.clientID, state)
-      else states.states.delete(a.doc.clientID)
-      meta.clock += 1000
-      states.emit("update", [
-        { added: [], updated: [a.doc.clientID], removed: [] },
-        "local",
-      ])
+    // Eve says that Ann moved, and then that she left, by all that she may
+    // know her by.
+    const known = seenBy(e, "ann")[0]![0]
+    expect(known).not.toBe(a.doc.clientID)
+    const notAnn = JSON.stringify({ user: { id: eve.id, name: "Not Ann" } })
+    const sockets: WebSocket[] = []
+    const pretend = async (client: number) => {
+      const { socket } = await openSocket(eve, id)
+      sockets.push(socket)
+      for (const state of [notAnn, "null", notAnn]) {
+        socket.send(
+          presenceMessage(SOURCE_DOCUMENT, [{ client, clock: 1000, state }])
+        )
+      }
     }
-    pretend({ user: user("Not Ann") })
-    pretend(null)
-    // Also not when that is all her client says.
-    const { socket } = await openSocket(eve, id)
-    const state = JSON.stringify({ user: user("Not Ann") })
-    socket.send(
-      presenceMessage(SOURCE_DOCUMENT, [
-        { client: a.doc.clientID, clock: 1000, state },
-      ])
-    )
+    await pretend(known)
+    await pretend(a.doc.clientID)
     await aWhile()
-    socket.terminate()
-    expect(stateOf(a)).toEqual({ user: user("ann"), selection: null })
+    expect(seenBy(b, "ann")).toEqual([[known, annIsHere]])
+
+    // Not either while Ann is away, and she never meets Eve as herself.
+    a.disconnect()
+    await eventually(() => expect(stateOf("ann")).toBeUndefined())
+    await pretend(a.doc.clientID)
+    await aWhile()
+    a.provider.setAwarenessField("file", "main")
+    await a.connect()
+    await eventually(() => {
+      expect(stateOf("ann")).toEqual({ ...annIsHere, file: "main" })
+      // The last two sockets named the same client, so they count as one.
+      expect(seenBy(a, "eve")).toHaveLength(3)
+    })
+    expect(a.provider.awareness!.getLocalState()).toEqual({ file: "main" })
+    expect(seenBy(a, "ann")).toEqual([])
+    for (const socket of sockets) socket.terminate()
+    await eventually(() => expect(seenBy(b, "eve")).toHaveLength(1))
 
     // Whoever really leaves is gone.
     a.disconnect()
-    await eventually(() => expect(stateOf(a)).toBeUndefined())
-    expect(stateOf(e)).toBeDefined()
+    await eventually(() => expect(stateOf("ann")).toBeUndefined())
+    expect(stateOf("eve")).toBeDefined()
     // And there again when they come back.
     await a.connect()
-    await vi.waitFor(() => expect(stateOf(a)).toBeDefined(), 2000)
+    await vi.waitFor(() => expect(stateOf("ann")).toBeDefined(), 2000)
     expect(e.closed).toEqual([])
+
+    // Someone who was away sees at once who is there and does nothing.
+    b.disconnect()
+    await eventually(() => expect(stateOf("eve")).toBeUndefined())
+    await b.connect()
+    await vi.waitFor(() => expect(stateOf("eve")).toBeDefined(), 2000)
   })
+
+  test("people have a colour each, in all their windows", async () => {
+    const id = await shared([
+      [ben, "editor"],
+      [eve, "viewer"],
+    ])
+    const a = connect(ann, id)
+    const windows = [connect(ben, id), connect(ben, id), connect(eve, id)]
+    const usersSeenBy = (of: typeof a) =>
+      [...of.provider.awareness!.getStates()].flatMap(([client, { user }]) =>
+        client === of.doc.clientID
+          ? []
+          : [user as { id: string; color: number; isReader: boolean }]
+      )
+    await eventually(() => expect(usersSeenBy(a)).toHaveLength(3))
+    const colours = new Map(usersSeenBy(a).map(({ id, color }) => [id, color]))
+    expect(colours.size).toBe(2)
+    expect(new Set(colours.values()).size).toBe(2)
+    for (const { id, color } of usersSeenBy(a)) {
+      expect(color).toBe(colours.get(id))
+    }
+    // Ben sees the same colour for Eve, and not his other window.
+    await eventually(() => {
+      const seen = usersSeenBy(windows[0]!)
+      expect(seen.map(({ id }) => id).sort()).toEqual([ann.id, eve.id].sort())
+      expect(seen.find(({ id }) => id === eve.id)?.color).toBe(
+        colours.get(eve.id)
+      )
+    })
+
+    await ann.client.changeRole({
+      params: { project: id, user: eve.id },
+      body: { role: "editor" },
+    })
+    await eventually(() =>
+      expect(usersSeenBy(a).filter(({ isReader }) => isReader)).toEqual([])
+    )
+  })
+
+  test("whoever answers pings stays, also when others come", async () => {
+    // Not the others: when the clock goes back, their accounts seem to owe
+    // the server a lot of time.
+    const quiet = await server.person("quiet")
+    const watching = await server.person("watching")
+    const late = await server.person("late")
+    const id = await newProject(quiet)
+    await server.addMember(id, watching, "viewer")
+    await server.addMember(id, late, "viewer")
+    const { socket } = await openSocket(quiet, id)
+    const state = JSON.stringify({ file: "main" })
+    socket.send(
+      presenceMessage(SOURCE_DOCUMENT, [{ client: 1, clock: 1, state }])
+    )
+    const w = connect(watching, id)
+    const awareness = w.provider.awareness!
+    const news = vi.fn()
+    await eventually(() => expect(awareness.getStates().size).toBe(2))
+    // What is on its way to everyone arrives after the greeting.
+    await aWhile()
+    awareness.on("update", ({ updated }: { updated: number[] }) => {
+      if (updated.some((client) => client !== w.doc.clientID)) news()
+    })
+
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 16_000 })
+    try {
+      const l = connect(late, id)
+      await eventually(() =>
+        expect(l.provider.awareness!.getStates().size).toBe(3)
+      )
+      expect(news).not.toHaveBeenCalled()
+      socket.send(new Uint8Array([messages.pong]))
+      await eventually(() => expect(news).toHaveBeenCalledOnce())
+      // Not for each.
+      socket.send(new Uint8Array([messages.pong]))
+      await aWhile()
+      expect(news).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+      socket.terminate()
+    }
+  })
+
+  test("a list of many people is not read", async () => {
+    const id = await shared([[eve, "viewer"]])
+    const a = connect(ann, id)
+    await a.saved()
+    const { socket } = await openSocket(eve, id)
+    const parse = vi.spyOn(JSON, "parse")
+    const many = Array.from({ length: 3000 }, () => ({
+      client: 1,
+      clock: 1,
+      state: "7",
+    }))
+    socket.send(presenceMessage(SOURCE_DOCUMENT, many))
+    await aWhile()
+    expect(parse).not.toHaveBeenCalledWith("7")
+    // Clients send lists after they were asleep, so it stays.
+    expect(socket.readyState).toBe(socket.OPEN)
+    socket.terminate()
+  })
+
+  test("everyone who is there hears of a new name or role, once", async () => {
+    const id = await shared([[ben, "editor"]])
+    const b = connect(ben, id)
+    await b.saved()
+    const heard: string[] = []
+    b.provider.on("stateless", ({ payload }: { payload: string }) =>
+      heard.push(payload)
+    )
+    const rename = (name: string) =>
+      ann.client.renameProject({ params: { project: id }, body: { name } })
+    await rename("Thes")
+    await rename("Thesis")
+    await vi.waitFor(() => expect(heard).toEqual([PROJECT_CHANGED]), 3000)
+    // It has this name already.
+    await rename("Thesis")
+    await sleep(1200)
+    expect(heard).toHaveLength(1)
+
+    // An owner may write as before, but also share.
+    await ann.client.changeRole({
+      params: { project: id, user: ben.id },
+      body: { role: "owner" },
+    })
+    await vi.waitFor(() => expect(heard).toHaveLength(2), 4000)
+  }, 10_000)
 })

@@ -175,6 +175,8 @@ export const english = {
   // People
   people: (count: number) =>
     count === 1 ? "1 other person here" : `${count} other people here`,
+  peopleNamed: (names: readonly string[]) =>
+    `${listPeople(names)} ${names.length === 1 ? "is" : "are"} here`,
   offline: "Offline",
   offlineDetail:
     "Your changes are saved on this device. They sync when you are back online.",

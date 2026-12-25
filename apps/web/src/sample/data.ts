@@ -6,6 +6,7 @@ import type {
 } from "@unitex/app-ui"
 import type { Diagnostic, MissingItem } from "@unitex/compiler-api"
 import { projectPath } from "@unitex/project-model"
+import { cursorColors } from "@unitex/ui/lib/cursor-colors"
 
 /** Everything the sample page shows. All of it is made up. */
 
@@ -51,13 +52,19 @@ export const manyOpenFiles = manyFiles.filter(
 )
 
 export const people: Person[] = [
-  { id: "1", name: "Ines Moreau", color: 1 },
-  { id: "2", name: "Tomás Rivera", color: 2 },
-  { id: "3", name: "Aiko Tanaka", color: 3 },
-  { id: "4", name: "Samuel Osei", color: 4 },
-  { id: "5", name: "Lena Brandt", color: 5 },
-  { id: "6", name: "Ravi", color: 6 },
-]
+  "Ines Moreau",
+  "Tomás Rivera",
+  "Aiko Tanaka",
+  "Samuel Osei",
+  "Lena Brandt",
+  "Ravi",
+].map((name, i) => ({
+  id: name,
+  name,
+  color: cursorColors[i]!,
+  isReader: i === 3,
+  file: i === 5 ? null : { id: "main.tex", path: "main.tex" },
+}))
 
 const texyon: EngineOption = {
   id: "texyon",

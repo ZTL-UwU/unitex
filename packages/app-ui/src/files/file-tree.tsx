@@ -23,6 +23,8 @@ import { useFrame } from "../frame/frame-context.ts"
 import { moveRowFocus } from "../roving-focus.ts"
 import { useText } from "../text.ts"
 import { FileName } from "./file-name.tsx"
+import { PeopleDots } from "../people/people-dots.tsx"
+import type { Person } from "../people/collaborators.tsx"
 import { type ProjectFile, type TreeRow, treeRows } from "./tree-rows.ts"
 
 /** Each kind has its own shape, and a quiet tint that finds it faster. */
@@ -74,6 +76,7 @@ export function FileTree({
   files,
   activeId,
   mainId,
+  people = [],
   expandedFolders,
   onExpandedFoldersChange,
   onOpen,
@@ -83,6 +86,8 @@ export function FileTree({
   /** The file in the editor. */
   activeId?: string | null
   mainId?: string | null
+  /** The others, who get a dot at the file that they are in. */
+  people?: readonly Person[]
   /** Paths of the open folders. `foldersOf` lists those of one file. */
   expandedFolders: ReadonlySet<string>
   onExpandedFoldersChange: (folders: ReadonlySet<string>) => void
@@ -205,6 +210,11 @@ export function FileTree({
               <KindIcon name={row.name} />
             )}
             <FileName name={row.name} />
+            {row.kind === "file" && (
+              <PeopleDots
+                people={people.filter(({ file }) => file?.id === row.id)}
+              />
+            )}
             {row.kind === "file" && row.id === mainId && (
               <Badge
                 variant="outline"

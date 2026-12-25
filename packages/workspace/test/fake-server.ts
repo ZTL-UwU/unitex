@@ -27,7 +27,10 @@ export interface FakeLink extends LinkOptions {
 export const links: FakeLink[] = []
 
 export const fakeLink: typeof createLink = (options) => {
-  const provider = { awareness: {} } as Link["provider"]
+  const provider = {
+    awareness: {},
+    on: () => {},
+  } as unknown as Link["provider"]
   links.push({ ...options, provider })
   return {
     provider,

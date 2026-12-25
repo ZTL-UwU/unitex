@@ -156,7 +156,7 @@ test("the top bar has space for everything at every width", async ({
 }) => {
   // With the longest names there are, and more people than fit.
   await openSample("crowded")
-  for (const width of [320, 640, 768, 1024]) {
+  for (const width of [320, 360, 640, 768, 1024]) {
     await page.setViewportSize({ width, height: 700 })
     const buttons = page.getByRole("banner").getByRole("button")
     await expect

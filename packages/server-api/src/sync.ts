@@ -22,6 +22,8 @@ import { API_PREFIX } from "./routes.ts"
  * - **The role** arrives as the provider's `authorizedScope`, and again as
  *   `authenticated` when it changes. Edits of people who may only read are
  *   ignored and never acknowledged.
+ * - **Who is there** goes through the provider's awareness. What a client says
+ *   about its `user` is replaced by what the server knows.
  * - **The end:** the server always accepts the connection, and closes it with
  *   one of `closeCodes`, because a browser does not tell why it was refused.
  */
@@ -30,6 +32,12 @@ export const syncPath = (project: ProjectId) =>
 
 /** The project itself. Comments will be a second document. */
 export const SOURCE_DOCUMENT = "source"
+
+/**
+ * A message of the provider's kind `stateless`: the project has another name, or
+ * this person another role. `getProject` says which.
+ */
+export const PROJECT_CHANGED = "project-changed"
 
 /** The largest document, with its history, and so the largest edit. */
 export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024

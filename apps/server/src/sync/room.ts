@@ -1,6 +1,10 @@
 import { setImmediate } from "node:timers/promises"
 
-import { MAX_DOCUMENT_BYTES, type CloseReason } from "@unitex/server-api"
+import {
+  MAX_DOCUMENT_BYTES,
+  type Account,
+  type CloseReason,
+} from "@unitex/server-api"
 import * as Y from "yjs"
 
 import { logError, type Database } from "../database.ts"
@@ -53,6 +57,8 @@ const SLICE_MS = 50
 
 /** One connection to a document. */
 export interface Member {
+  readonly account: Pick<Account, "id" | "name">
+  readonly mayWrite: boolean
   send(message: Uint8Array): void
   close(reason: CloseReason): void
 }

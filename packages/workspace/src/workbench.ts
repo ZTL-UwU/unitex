@@ -13,6 +13,7 @@ import {
 import { openDocument, type DocumentSession } from "./document-session.ts"
 import { languageServices } from "./language-services.ts"
 import { openFiles, type OpenFiles } from "./open-files.ts"
+import { watchPeople, type People } from "./server/people.ts"
 import {
   openServerDocument,
   type ServerDocumentProblem,
@@ -31,6 +32,8 @@ export interface Workbench {
   readonly files: OpenFiles
   /** Null for a project that is only in this browser. */
   readonly sync: ServerSync | null
+  /** Who else is there. Null like `sync`. */
+  readonly people: People | null
   /** The person may only read. It can change at any moment. */
   isReadOnly(): boolean
   /** Someone asked to see a place in the preview, which can be hidden. */
@@ -89,6 +92,7 @@ export async function openWorkbench(
   const files = openFiles({
     project,
     memory,
+    awareness: sync?.awareness,
     loadServices: languages.load,
     onShowInPreview(location) {
       for (const listener of [...showListeners]) listener()
@@ -96,6 +100,11 @@ export async function openWorkbench(
     },
     onCaretRest: (location) => compile.prepare(location),
   })
+
+  const people = sync && watchPeople(sync.awareness, project)
+  const shareFile = () => people?.showFile(files.getState().activeId)
+  shareFile()
+  const stopSharing = files.subscribe(shareFile)
 
   /** Only while the editor can be seen: a reader does not want to lose it. */
   async function jumpToSource(
@@ -139,6 +148,7 @@ export async function openWorkbench(
     compile,
     files,
     sync,
+    people,
     isReadOnly,
     onShowPreview(listener) {
       showListeners.add(listener)
@@ -149,6 +159,8 @@ export async function openWorkbench(
       stopMarking()
       stopSync?.()
       stopArrivals?.()
+      stopSharing()
+      people?.stop()
       languages.dispose()
       files.dispose()
       compile.close()

@@ -99,7 +99,7 @@ export function TopBar({
     <header className="shrink-0 on-window">
       <div
         className={cn(
-          "flex h-[max(2.75rem,var(--titlebar-height,env(titlebar-area-height,0px)))] items-center gap-1 sm:gap-2",
+          "flex h-[max(2.75rem,var(--titlebar-height,env(titlebar-area-height,0px)))] items-center gap-1 max-[22.5rem]:gap-0.5 sm:gap-2",
           "pl-[calc(var(--titlebar-start,env(titlebar-area-x,0px))+0.5rem)]",
           "pr-[calc(var(--titlebar-end,calc(100vw_-_env(titlebar-area-x,0px)_-_env(titlebar-area-width,100vw)))+0.5rem)]",
           "[app-region:drag] [&_button]:[app-region:no-drag]"
@@ -120,13 +120,14 @@ export function TopBar({
           </IconButton>
         )}
         <h1
-          className="min-w-12 truncate px-1 text-sm font-medium"
+          // On a phone, the buttons and signs need the space more.
+          className="min-w-0 truncate px-1 text-sm font-medium sm:min-w-12"
           title={projectName}
         >
           {projectName ?? "unitex"}
         </h1>
         {connection}
-        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1 max-[22.5rem]:gap-0.5 sm:gap-2">
           {status}
           {engine}
           {frame && !narrow && (
@@ -136,7 +137,7 @@ export function TopBar({
               className="h-7 p-0.5"
             />
           )}
-          {people}
+          {!narrow && people}
           {!narrow && share}
           {!narrow && download}
           {/* No gap between them: they have no edges to keep apart. */}
@@ -145,7 +146,12 @@ export function TopBar({
       </div>
       {narrow && (
         <div className="flex items-center gap-2 px-2 pb-2">
-          <ViewSwitch views={["editor", "preview"]} className="flex-1" />
+          <ViewSwitch
+            views={["editor", "preview"]}
+            // The smallest phones have no room for the icons beside people.
+            className="flex-1 max-[22.5rem]:[&_svg]:hidden"
+          />
+          {people}
           {share}
           {download}
         </div>

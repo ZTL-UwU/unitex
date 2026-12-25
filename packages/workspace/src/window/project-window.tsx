@@ -1,6 +1,7 @@
 import {
   BuildButton,
   BuildStatus,
+  Collaborators,
   EditorFrame,
   EditorNotLoaded,
   EmptyProject,
@@ -23,6 +24,7 @@ import {
   describeProblem,
   baseName,
   type MenuItem,
+  type Person,
 } from "@unitex/app-ui"
 import type { Diagnostic } from "@unitex/compiler-api"
 import { DownloadButton } from "@unitex/preview"
@@ -65,6 +67,7 @@ import {
   SyncNotice,
   SyncStatus,
   useIsOnline,
+  usePeople,
   useSaveProblem,
 } from "./server-parts.tsx"
 import { isDocument, useFileActions, type Report } from "./use-file-actions.tsx"
@@ -334,6 +337,12 @@ function OpenProject({
       )
     : []
   const isOnline = useIsOnline(workbench.sync)
+  const people = usePeople(workbench)
+  const goToPerson = ({ id, file }: Person) => {
+    const caret = workbench.people?.caretOf(id)
+    if (caret) files.jumpTo(caret)
+    else if (file) files.open(file.id as FileId)
+  }
   const active = open.files.find(({ id }) => id === open.activeId)
   const activeFile = active && project.file(active.id)
   const { choice } = state
@@ -349,6 +358,11 @@ function OpenProject({
             onAllProjects={onAllProjects}
             projectName={name}
             connection={connection}
+            people={
+              people.length > 0 && (
+                <Collaborators people={people} onChoose={goToPerson} />
+              )
+            }
             onShare={onShare}
             status={
               <>
@@ -434,6 +448,7 @@ function OpenProject({
             files={view.files}
             activeId={open.activeId}
             mainId={view.main?.id}
+            people={people}
             expandedFolders={open.expandedFolders}
             onExpandedFoldersChange={files.setExpandedFolders}
             onOpen={(id) => {

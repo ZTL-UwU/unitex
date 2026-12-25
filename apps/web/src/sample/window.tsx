@@ -121,6 +121,7 @@ export function SampleWindow({
             people={
               <Collaborators
                 people={connection === "online" ? data.people : []}
+                onChoose={({ file }) => file && openFile(file.id)}
               />
             }
             onShare={ignore}

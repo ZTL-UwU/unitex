@@ -12,6 +12,7 @@ import {
   monaco,
   pair,
   type Client,
+  person,
 } from "./client.ts"
 
 declare module "vitest/browser" {
@@ -480,7 +481,7 @@ export function testInput(editContext: boolean): void {
     await composing("ni h")
     expect(b.value).toBe("oZne\ntwo\nAXYAAni hBBB\nfour\nfive")
     // Drawn for the other person right after the composed text.
-    a.awareness.setLocalStateField("user", { name: "Ada", color: 1 })
+    a.awareness.setLocalStateField("user", { ...person, name: "Ada", color: 1 })
     await frames(3)
     const [caret] = b.model
       .getAllDecorations()

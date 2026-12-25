@@ -10,19 +10,22 @@ import {
 } from "y-protocols/awareness"
 import * as Y from "yjs"
 
-import { MonacoBinding } from "../src/index.ts"
+import { MonacoBinding, type AwarenessState } from "../src/index.ts"
 import "../src/styles.css"
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() }
 
 export { monaco, Y }
 
+/** What the server says about someone, besides the name. */
+export const person = { id: "1", color: 1, isReader: false } as const
+
 export interface ClientOptions {
   /** Monaco's input mode: EditContext, or a hidden textarea. */
   editContext?: boolean
   /** Of the hosting element, in pixels. */
   height?: number
-  user?: { name: string; color: number }
+  user?: AwarenessState["user"]
   /** Yjs picks one by chance, and it decides whose text goes first. */
   clientID?: number
 }

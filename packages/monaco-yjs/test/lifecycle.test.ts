@@ -11,6 +11,7 @@ import {
   pair,
   stateOf,
   Y,
+  person,
 } from "./client.ts"
 import { Random } from "./random.ts"
 
@@ -63,7 +64,11 @@ describe("Disposing", () => {
     const random = new Random(1)
     for (const moment of ["idle", "typed", "held", "ended", "undone"]) {
       const { a, b } = await pair("one |two")
-      b.awareness.setLocalStateField("user", { name: "Bo", color: 1 })
+      b.awareness.setLocalStateField("user", {
+        ...person,
+        name: "Bo",
+        color: 1,
+      })
       b.editor.focus()
       await frames()
       if (moment !== "idle") a.edit(4, 0, "a")
@@ -166,7 +171,7 @@ describe("Disposing", () => {
 
     const binding = new MonacoBinding({ text, model, awareness, undoManager })
     binding.attach(a.editor)
-    b.awareness.setLocalStateField("user", { name: "Bo", color: 1 })
+    b.awareness.setLocalStateField("user", { ...person, name: "Bo", color: 1 })
     b.editor.focus()
     await frames()
     compose(a, "n")
@@ -192,7 +197,7 @@ describe("Disposing", () => {
 
   test("nothing keeps a binding in memory that was disposed of", async () => {
     const { a, b } = await pair("one two")
-    b.awareness.setLocalStateField("user", { name: "Bo", color: 1 })
+    b.awareness.setLocalStateField("user", { ...person, name: "Bo", color: 1 })
     a.binding.dispose()
     const { text, model, editor, awareness, undoManager } = a
     const use = () => {
@@ -331,7 +336,7 @@ describe("Editors", () => {
 describe("The text is deleted from its document", () => {
   test("the model keeps it, and it can be added again", async () => {
     const { a, b } = await pair("one |two")
-    a.awareness.setLocalStateField("user", { name: "Ada", color: 1 })
+    a.awareness.setLocalStateField("user", { ...person, name: "Ada", color: 1 })
     b.doc.getMap("files").delete("main")
     expect([a.deletions, b.deletions]).toEqual([1, 1])
     expect(a.awareness.getLocalState()!.selection).toBeNull()

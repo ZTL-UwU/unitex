@@ -37,8 +37,10 @@ export function createProjectRoutes(db: Database, sync: Sync) {
       if (!record) throw noProject()
       return { ...record, role }
     },
-    renameProject: ({ params: { project }, body }) =>
-      renameProject(db, project, body.name),
+    async renameProject({ params: { project }, body }) {
+      const isNew = await renameProject(db, project, body.name)
+      if (isNew) sync.projectChanged(project)
+    },
     deleteProject: ({ params: { project }, account }) =>
       deleteProject(db, project, account.id),
     async fillProject({ params: { project }, account, readBytes }) {

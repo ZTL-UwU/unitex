@@ -23,6 +23,7 @@ import {
   type Budget,
 } from "./budget.ts"
 import {
+  changedMessage,
   messages,
   pingMessage,
   roleMessage,
@@ -37,7 +38,7 @@ import { decodeUpdate, hasUpdate } from "./yjs.ts"
 export const MAX_MESSAGE_BYTES = MAX_DOCUMENT_BYTES + 1024
 /** It has a few bytes for each time someone opened the project and edited. */
 const MAX_STATE_VECTOR_BYTES = 1024 * 1024
-/** What everyone there shares, or a list of those who left. */
+/** What someone shares, or a list of those who seem to have left. */
 const MAX_PRESENCE_BYTES = 16 * 1024
 
 /** What may wait here before we stop reading from the network. */
@@ -152,7 +153,7 @@ export class Connection implements Member {
     this.onClose()
   }
 
-  private get mayWrite(): boolean {
+  get mayWrite(): boolean {
     return can(this.role, "edit")
   }
 
@@ -161,12 +162,18 @@ export class Connection implements Member {
     if (role === this.role) return
     const { mayWrite } = this
     this.role = role
-    if (mayWrite === this.mayWrite) return
+    if (mayWrite === this.mayWrite) return this.projectChanged()
     this.send(roleMessage(SOURCE_DOCUMENT, this.mayWrite))
+    this.room.presence.update(this)
     // Asks for what was ignored before.
     if (this.mayWrite) {
       this.room.read((doc) => this.askForMissing(doc, false)).catch(() => {})
     }
+  }
+
+  /** Tells the client to ask for the name of the project and its role. */
+  projectChanged(): void {
+    this.send(changedMessage(SOURCE_DOCUMENT))
   }
 
   send(message: Uint8Array): void {
@@ -234,7 +241,9 @@ export class Connection implements Member {
 
   /** Answers with a promise if the next message has to wait for it. */
   private handle(message: Uint8Array): Promise<void> | void {
-    if (message.length === 1 && message[0] === messages.pong) return
+    if (message.length === 1 && message[0] === messages.pong) {
+      return this.room.presence.renew(this)
+    }
     const decoder = createDecoder(message)
     if (readVarString(decoder) !== SOURCE_DOCUMENT) {
       throw new Refusal("There is no such document")
@@ -361,11 +370,14 @@ export class Connection implements Member {
       throw new Refusal("Too much to share")
     }
     const decoder = createDecoder(update)
-    for (let left = readVarUint(decoder); left > 0; left--) {
-      const client = readVarUint(decoder)
-      readVarUint(decoder)
-      const state = parseJson(readVarString(decoder))
-      this.room.presence.set(this, this.account, client, state)
-    }
+    // Longer lists say of others that they seem to be gone, such as after the
+    // computer was asleep. A client says nothing about itself in those.
+    if (readVarUint(decoder) !== 1) return
+    const start = performance.now()
+    const client = readVarUint(decoder)
+    readVarUint(decoder)
+    const state = parseJson(readVarString(decoder))
+    this.room.presence.set(this, client, state)
+    this.budget.spend(costOfTime(performance.now() - start))
   }
 }

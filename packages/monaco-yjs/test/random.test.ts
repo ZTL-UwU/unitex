@@ -14,6 +14,7 @@ import {
   pair,
   stateOf,
   Y,
+  person,
 } from "./client.ts"
 import { forSeeds, type Random } from "./random.ts"
 
@@ -127,10 +128,10 @@ describe.each([
   async function sequence(random: Random): Promise<void> {
     const start = "abcdef\nghijkl\nmnopqr"
     const state = stateOf(start)
-    const people = [1, 2, 3].map(
+    const people = ([1, 2, 3] as const).map(
       (color) =>
         new Client(state, {
-          user: { name: `Person ${color}`, color },
+          user: { ...person, name: `Person ${color}`, color },
           editContext: color === 1,
           clientID: random.below(1e9),
         })

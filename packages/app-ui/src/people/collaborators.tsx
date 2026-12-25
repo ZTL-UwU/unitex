@@ -6,33 +6,40 @@ import {
 } from "@unitex/ui/components/avatar"
 import { Button } from "@unitex/ui/components/button"
 import {
-  Popover,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@unitex/ui/components/popover"
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@unitex/ui/components/dropdown-menu"
 import {
   type CursorColor,
   cursorColor,
   cursorForeground,
 } from "@unitex/ui/lib/cursor-colors"
 
+import { baseName } from "../files/file-name.tsx"
 import { useFrame } from "../frame/frame-context.ts"
 import { useText } from "../text.ts"
 import { initials } from "./person-avatar.tsx"
 
+/** Someone else who has the project open. */
 export interface Person {
-  /** One per open window, since a person can have several. */
+  /** Of the account, so there is one for all their windows. */
   id: string
   name: string
   color: CursorColor
+  isReader: boolean
+  /** The one they look at, if any. */
+  file: { id: string; path: string } | null
 }
 
 function PersonAvatar({ person }: { person: Person }) {
   return (
     <Avatar aria-hidden size="sm" className="after:hidden">
       <AvatarFallback
-        className="font-medium"
+        className="font-medium whitespace-nowrap"
         style={{
           backgroundColor: cursorColor(person.color),
           color: cursorForeground,
@@ -45,18 +52,29 @@ function PersonAvatar({ person }: { person: Person }) {
 }
 
 /** Who else is in the project, in the colours of their cursors. */
-export function Collaborators({ people }: { people: readonly Person[] }) {
+export function Collaborators({
+  people,
+  onChoose,
+}: {
+  people: readonly Person[]
+  /** Goes to where someone is. */
+  onChoose: (person: Person) => void
+}) {
   const text = useText()
-  const limit = useFrame()?.size === "wide" ? 3 : 1
+  const frame = useFrame()
+  const limit = frame?.size === "wide" ? 3 : 1
   if (people.length === 0) return null
   // "+1" would take the place of the person it stands for.
   const shown = people.length <= limit + 1 ? people : people.slice(0, limit)
+  const label = text.peopleNamed(people.map(({ name }) => name))
   return (
-    <Popover>
-      <PopoverTrigger
-        render={<Button variant="ghost" size="sm" className="px-1" />}
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button variant="ghost" size="sm" title={label} className="px-1" />
+        }
       >
-        <span className="sr-only">{text.people(people.length)}</span>
+        <span className="sr-only">{label}</span>
         <AvatarGroup aria-hidden className="space-x-0.5">
           {shown.map((person) => (
             <PersonAvatar key={person.id} person={person} />
@@ -67,18 +85,37 @@ export function Collaborators({ people }: { people: readonly Person[] }) {
             </AvatarGroupCount>
           )}
         </AvatarGroup>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-60 gap-2">
-        <PopoverTitle>{text.people(people.length)}</PopoverTitle>
-        <ul className="flex max-h-72 flex-col gap-1.5 overflow-y-auto">
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="max-h-[min(var(--available-height),24rem)] w-60"
+      >
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{text.people(people.length)}</DropdownMenuLabel>
           {people.map((person) => (
-            <li key={person.id} className="flex items-center gap-2">
+            <DropdownMenuItem
+              key={person.id}
+              disabled={!person.file}
+              title={person.file?.path}
+              onClick={() => {
+                onChoose(person)
+                frame?.filePicked()
+              }}
+            >
               <PersonAvatar person={person} />
-              <span className="truncate">{person.name}</span>
-            </li>
+              <span className="flex min-w-0 flex-col items-start">
+                <bdi className="max-w-full truncate">{person.name}</bdi>
+                <span className="max-w-full truncate text-xs text-muted-foreground">
+                  {[
+                    person.file ? baseName(person.file.path) : text.noFileOpen,
+                    ...(person.isReader ? [text.readOnly] : []),
+                  ].join(" · ")}
+                </span>
+              </span>
+            </DropdownMenuItem>
           ))}
-        </ul>
-      </PopoverContent>
-    </Popover>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

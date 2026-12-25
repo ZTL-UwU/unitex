@@ -225,7 +225,12 @@ function slowEdits(count: number): Uint8Array[] {
 test("a project that takes edits can be opened again soon", async () => {
   const id = await newProject(ann)
   const key = { project: id, kind: "source" } as const
-  const member = { send: () => {}, close: vi.fn() }
+  const member = {
+    account: { id: ann.id, name: "ann" },
+    mayWrite: true,
+    send() {},
+    close: vi.fn(),
+  }
   const enter = async () => {
     const onEnd = vi.fn()
     const room = new Room({ db: server.db, key, onEnd })
@@ -382,7 +387,12 @@ test("until a merged state is stored, nothing counts on it", async () => {
       await new Promise<void>((resolve) => (compact = resolve))
       return transaction.apply(server.db, args)
     })
-  const member = { send: () => {}, close: vi.fn() }
+  const member = {
+    account: { id: ann.id, name: "ann" },
+    mayWrite: true,
+    send() {},
+    close: vi.fn(),
+  }
   const room = new Room({ db: server.db, key, onEnd: () => {} })
   room.enter(member)
   await eventually(() => expect(compacting).toHaveBeenCalledTimes(2))

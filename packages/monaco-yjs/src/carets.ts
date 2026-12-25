@@ -1,11 +1,7 @@
 import type { Awareness } from "y-protocols/awareness"
 import * as Y from "yjs"
 
-import {
-  parseAwarenessState,
-  type AwarenessState,
-  type SelectionPosition,
-} from "./awareness.ts"
+import { parseAwarenessState, type AwarenessState } from "./awareness.ts"
 import { move, type Edits } from "./edits.ts"
 import {
   ABOVE,
@@ -19,6 +15,7 @@ import {
   type MouseEvent,
   type Position,
 } from "./monaco.ts"
+import { isInText, lookUp } from "./positions.ts"
 
 /** For how long a name shows after its owner typed or moved. */
 const LABEL_TIME = 2000
@@ -57,8 +54,6 @@ interface Person {
 export class RemoteCarets {
   private readonly people = new Map<number, Person>()
   private readonly views = new Set<View>()
-  /** How Yjs refers to this text. */
-  private readonly self: Y.RelativePosition
   private frame: number | undefined
   private labelTimer: ReturnType<typeof setTimeout> | undefined
   private readonly text: Y.Text
@@ -77,7 +72,6 @@ export class RemoteCarets {
     this.model = model
     this.awareness = awareness
     this.toEditor = toEditor
-    this.self = Y.createRelativePositionFromTypeIndex(text, 0, -1)
     for (const id of awareness.getStates().keys()) this.read(id, 0)
     awareness.on("change", this.onAwareness)
   }
@@ -144,8 +138,8 @@ export class RemoteCarets {
     const selection = state?.selection
     if (
       !selection ||
-      !this.isInThisText(selection.anchor) ||
-      !this.isInThisText(selection.head)
+      !isInText(this.text, selection.anchor) ||
+      !isInText(this.text, selection.head)
     ) {
       this.people.delete(id)
       return
@@ -164,35 +158,14 @@ export class RemoteCarets {
     })
   }
 
-  /**
-   * Checked before Yjs sees a position, because it would add a shared type to
-   * the document for any `tname` that it is asked about.
-   */
-  private isInThisText({ type, tname }: SelectionPosition): boolean {
-    return (
-      Y.compareIDs((type ?? null) as Y.ID | null, this.self.type) &&
-      (tname ?? null) === this.self.tname
-    )
-  }
-
-  private look(position: Y.RelativePosition): number | undefined {
-    const found = Y.createAbsolutePositionFromRelativePosition(
-      position,
-      this.text.doc!,
-      false
-    )
-    if (found?.type !== this.text) return undefined
-    return Math.min(found.index, this.text.length)
-  }
-
   private drawNow(): void {
     const now = performance.now()
     const carets: Caret[] = []
     let nextChange = Infinity
     for (const [id, person] of this.people) {
       if (person.unread) {
-        const anchor = this.look(person.anchor)
-        const head = this.look(person.head)
+        const anchor = lookUp(this.text, person.anchor)
+        const head = lookUp(this.text, person.head)
         // Otherwise the text they refer to is still on its way.
         if (anchor !== undefined && head !== undefined) {
           person.place = { anchor, head }

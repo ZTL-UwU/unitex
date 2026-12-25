@@ -3,9 +3,11 @@ import {
   Popover,
   PopoverContent,
   PopoverDescription,
+  PopoverTitle,
   PopoverTrigger,
 } from "@unitex/ui/components/popover"
 import { Spinner } from "@unitex/ui/components/spinner"
+import { cn } from "@unitex/ui/lib/utils"
 import { CloudOffIcon } from "lucide-react"
 
 import { useText } from "../text.ts"
@@ -46,7 +48,13 @@ export function ConnectionStatus({
                 variant="ghost"
                 size="sm"
                 aria-label={text[connection]}
-                className="px-2 font-normal text-warning hover:text-warning"
+                className={cn(
+                  "px-2 font-normal",
+                  // Nothing is wrong while it sends.
+                  connection === "sending"
+                    ? "text-muted-foreground"
+                    : "text-warning hover:text-warning"
+                )}
               />
             }
           >
@@ -57,7 +65,9 @@ export function ConnectionStatus({
             )}
             <span className="max-sm:sr-only">{text[connection]}</span>
           </PopoverTrigger>
-          <PopoverContent align="start" aria-label={text[connection]}>
+          <PopoverContent align="start">
+            {/* On phones, the button has no text. */}
+            <PopoverTitle>{text[connection]}</PopoverTitle>
             <PopoverDescription>
               {changes === "kept"
                 ? text[`${connection}Detail`]

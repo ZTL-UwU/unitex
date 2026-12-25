@@ -41,6 +41,8 @@ const CHECK_ACCESS_MS = 2000
 const ANSWER_MS = 3000
 /** How long people may stay while the database does not answer. */
 const MAX_UNCHECKED_MS = 5000
+/** Each client asks for the project then, so changes in this time are one. */
+const COLLECT_NEWS_MS = 1000
 /** How long an account may owe the server before it is turned away. */
 const MAX_DEBT_MS = 10_000
 /** The provider gives up after 30 seconds without a message. */
@@ -74,6 +76,8 @@ export function createSync(options: SyncOptions) {
   const connections = new Map<Connection, ProjectId>()
   /** By account. Kept, or coming back would be a way to get a new one. */
   const budgets = new Map<string, Budget>()
+  /** The projects whose people soon hear that something changed. */
+  const news = new Map<ProjectId, NodeJS.Timeout>()
   let isStopping = false
 
   // The types of `ws` do not know this option yet.
@@ -307,6 +311,18 @@ export function createSync(options: SyncOptions) {
       })
     },
 
+    /** Tells everyone who has the project open, such as after a new name. */
+    projectChanged(id: ProjectId): void {
+      if (news.has(id)) return
+      const tell = () => {
+        news.delete(id)
+        for (const [connection, project] of connections) {
+          if (project === id) connection.projectChanged()
+        }
+      }
+      news.set(id, setTimeout(tell, COLLECT_NEWS_MS).unref())
+    },
+
     /** Gives a new project its first content. `read` gets it from the client. */
     async fill(
       id: ProjectId,
@@ -394,6 +410,7 @@ export function createSync(options: SyncOptions) {
       isStopping = true
       clearTimeout(timer)
       clearInterval(pinging)
+      for (const timer of news.values()) clearTimeout(timer)
       const open = [...connections.keys()]
       for (const connection of open) connection.stopReading()
       // If one fails, it has closed its connections already.
