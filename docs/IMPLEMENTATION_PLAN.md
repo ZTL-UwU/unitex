@@ -190,7 +190,8 @@ After trying phase 1, the user asked for completion, so L1 to L3 come before the
 **B8. Container image and Compose file.** Server and Postgres, health checks, volumes, no root user.
 *Done when:* a clean machine goes from download to first sign-in with the documented commands, and data survives an upgrade.
 
-**B9. Multi-user browser tests.** Several browsers, dropped connections and a server restart, run against B8's containers.
+**B9. Multi-user browser tests.** Built. Several browsers, dropped connections and a server restart, run against B8's containers.
+Run `bun run test:multi-user` with Docker Compose. The random test prints its seed. Set `UNITEX_MULTI_SEED` to repeat the choices and `UNITEX_MULTI_SECONDS` to change the duration (default 30 seconds).
 
 **B10. Self-hosting guide.** Install, OIDC, S3, backup, restore and upgrade.
 *Done when:* another agent follows it from scratch without help.

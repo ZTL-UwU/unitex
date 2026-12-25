@@ -16,6 +16,7 @@ Needs the Bun version from `packageManager` in `package.json` and the Node versi
 | `bun run check`                             | Types of every package. `bun check` in a package checks only that one      |
 | `bun run test --project @unitex/ui`         | Unit tests of one package                                                  |
 | `bun run test:e2e`                          | Playwright against the last `bun run build`; downloads Chromium once       |
+| `bun run test:multi-user`                   | Browser tests against isolated Docker Compose containers                   |
 | `bun run licences`                          | Check production dependencies and the last shell builds                    |
 | `bun run licences:off`                      | Build and check the web app without Texyon                                 |
 | `bun run --filter @unitex/web dev`          | Web app with live reload                                                   |

@@ -15,6 +15,7 @@
     "check": "bun check --no-script && bun run --filter '@unitex/*' check",
     "test": "playwright install --only-shell chromium && vitest run",
     "test:e2e": "playwright install --only-shell chromium && bun run --cwd apps/desktop install-electron && playwright test",
+    "test:multi-user": "playwright install --only-shell chromium && node e2e/multi-user/run.ts",
     "licences": "node tooling/licences.ts",
     "licences:off": "UNITEX_TEXYON=off bun run --cwd apps/web vite build --outDir node_modules/.cache/without-texyon && node tooling/licences.ts --off"
   },

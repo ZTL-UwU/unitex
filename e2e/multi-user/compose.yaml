@@ -1,0 +1,8 @@
+services:
+  server:
+    # Never read settings (including storage credentials) from the checkout.
+    env_file: !reset []
+    environment:
+      UNITEX_PORT: ${UNITEX_PORT}
+      UNITEX_SIGN_UP: open
+      UNITEX_TRUSTED_PROXIES: "1"

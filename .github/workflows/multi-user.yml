@@ -1,0 +1,59 @@
+name: Multi-user browser tests
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - apps/server/**
+      - apps/web/**
+      - packages/workspace/**
+      - packages/project-model/**
+      - packages/server-api/**
+      - packages/monaco-yjs/**
+      - packages/editor/**
+      - packages/app-ui/**
+      - e2e/multi-user/**
+      - e2e/fixtures.ts
+      - e2e/app/app.ts
+      - e2e/app/server.ts
+      - e2e/build.ts
+      - e2e/menus.ts
+      - Dockerfile
+      - compose.yaml
+      - .dockerignore
+      - patches/**
+      - bunfig.toml
+      - package.json
+      - bun.lock
+      - .github/workflows/multi-user.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: multi-user-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: bun ci
+      - run: bun run test:multi-user
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: multi-user-results
+          path: test-results/multi-user
+          if-no-files-found: ignore
+          retention-days: 7
