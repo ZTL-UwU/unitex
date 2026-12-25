@@ -58,6 +58,10 @@ async function open(page: Page) {
     { name: "Paper.zip", mimeType: "application/zip", buffer: zipOf(project) }
   )
   await waitForEditor(page)
+  // Monaco closes no brackets while the colours of a file are being worked out.
+  await expect(
+    lines(page).locator('[class*="mtk"]:not(.mtk1)').first()
+  ).toBeVisible()
   await goTo(page, "First words.")
 }
 
