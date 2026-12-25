@@ -67,7 +67,7 @@ export function NoCompiler({
     <Message
       icon={<PackageXIcon />}
       title={isBroken ? text.brokenCompiler : text.noCompiler}
-      detail={isBroken ? text.brokenCompilerDetail : text.installLatex[system]}
+      detail={!isBroken && text.installLatex[system]}
       actions={
         <>
           <Button

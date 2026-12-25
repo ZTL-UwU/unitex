@@ -83,7 +83,6 @@ export const english = {
   replace: "Replace",
   keepExisting: "Keep existing",
   notText: "This file is not text",
-  notShown: "It cannot be shown here.",
   fileMissing: "The content of this file is missing",
   fileMissingDetail: "Delete it and add it again.",
   image: (name: string) => `Image ${name}`,
@@ -184,13 +183,12 @@ export const english = {
   // Compilers on this computer
   noCompiler: "No LaTeX compiler on this computer",
   brokenCompiler: "The LaTeX compiler on this computer does not work",
-  brokenCompilerDetail: "The settings show what it says.",
   /** What to install, for someone who never did. */
   installLatex: {
     linux:
       "Install TeX Live with your system’s package manager: texlive-full on Ubuntu and Debian, texlive-scheme-full on Fedora, or texlive-meta on Arch.",
-    macos: "Install MacTeX. It has everything that LaTeX needs on a Mac.",
-    windows: "Install TeX Live. It has everything that LaTeX needs on Windows.",
+    macos: "Install MacTeX.",
+    windows: "Install TeX Live.",
   } satisfies Record<System, string>,
   installLatexLink: {
     linux: "About TeX Live",
@@ -233,7 +231,6 @@ export const english = {
   needsConnectionDetail:
     "It was never open on this device. After the first time, it also opens offline.",
   notFilled: "This project has no files yet",
-  notFilledDetail: "Choose what to write it in.",
   notFilledWait: "Someone who can edit it has to open it first.",
   start: "Start",
   lostAccess: "You have no access to this project any more",
@@ -306,7 +303,6 @@ export const english = {
   projectsDetail:
     "Projects are stored only in this browser. Clearing its site data deletes them, so download a copy of what you want to keep.",
   noProjects: "No projects yet",
-  noProjectsDetail: "Create one, or import a folder or a zip file.",
   import: "Import",
   importFolder: "Folder",
   importZip: "Zip file",
@@ -414,7 +410,6 @@ export const english = {
   projectNotFoundDetail:
     "It was deleted, or it is in another browser or on another device.",
   projectDamaged: "This project is damaged",
-  projectDamagedDetail: "What is stored of it cannot be read.",
   projectNewer: "This project needs a newer version of the app",
   projectNewerDetail: "Reload the page to get it.",
   /** What is stored could not be read. */
@@ -446,8 +441,6 @@ export const english = {
   startWithoutDetail:
     "You can also start without your projects. Then this file is kept under another name.",
   insecurePage: "Open this page over HTTPS or on localhost",
-  insecurePageDetail:
-    "Browsers do not offer what the app needs over plain HTTP.",
   notFound: "There is nothing at this address",
   crashed: "Something went wrong in the app",
   crashedDetail: "Text you typed before is saved. Reload the page to go on.",
@@ -520,8 +513,6 @@ export const english = {
   showPassword: "Show password",
   or: "or",
   continueWith: (provider: string) => `Continue with ${provider}`,
-  noAccount: "No account yet?",
-  haveAccount: "Already have an account?",
   accountByInvitation: "No account yet? Ask someone who has one to invite you.",
   accountByProvider: (provider: string) =>
     `No account yet? Continue with ${provider} to get one.`,
@@ -568,7 +559,6 @@ export const english = {
   accountOf: (name: string, initials: string) =>
     `${initials}, account of ${name}`,
   changePassword: "Change password",
-  changePasswordDetail: "This signs you out on your other devices.",
   noPasswordWith: (provider: string) =>
     `If you sign in with ${provider}, you change your password there.`,
   currentPassword: "Current password",
@@ -671,10 +661,8 @@ export const english = {
   newProject: "New project",
   openProject: "Open project",
   emptyProject: "This project is empty",
-  emptyProjectDetail: "Create a file, or add files you already have.",
   noFiles: "No files",
   noFileOpen: "No file open",
-  noFileOpenDetail: "Choose a file from the list.",
   nothingToPreview: "Nothing to preview",
   noMain: "No main file",
   noMainDetail: "Choose the file that the project is built from.",
@@ -683,8 +671,6 @@ export const english = {
   chooseMain: "Choose main file",
   chooseCompiler: "Choose compiler",
   noEngineFor: (language: string) => `No engine for ${language} here`,
-  noEngineForDetail:
-    "You can edit and download the project, but not preview it.",
   chosenEngineGone: "The engine you chose cannot build now",
   chosenEngineGoneDetail: "Choose another one, or let the app choose.",
   letAppChoose: "Let the app choose",
@@ -705,7 +691,6 @@ export const english = {
       timeout: `${engine} took too long`,
       memory: `${engine} ran out of memory`,
     })[reason],
-  engineFailedDetail: "It failed twice. Your text is safe.",
   engineOffline: (engine: string) => `${engine} could not be loaded`,
   engineOfflineDetail:
     "You are offline. Your text is saved on this device. The preview starts when you are back online.",
@@ -732,12 +717,14 @@ export const english = {
   noExactEngineDetail: (engine: string) =>
     `${engine} shows an approximate preview. Line and page breaks can differ.`,
 }
-export type Text = typeof english
+export type Text = Omit<typeof english, "editorFailedDetail"> & {
+  editorFailedDetail: string | null
+}
 
 /** For the desktop app, which is no browser and has no site. */
 export const englishOnDesktop: Text = {
   ...english,
-  editorFailedDetail: "Try again. Your text is safe.",
+  editorFailedDetail: null,
   inBrowser: "Part of this app",
   notSavedDetail: {
     ...english.notSavedDetail,

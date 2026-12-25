@@ -2,7 +2,6 @@ import { Button } from "@unitex/ui/components/button"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@unitex/ui/components/dialog"
@@ -98,7 +97,6 @@ export function ComputerSettingsDialog({
       <DialogContent className="max-h-[90svh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{general.computerSettings}</DialogTitle>
-          <DialogDescription>{text.computerSettingsDetail}</DialogDescription>
         </DialogHeader>
         <Problem>{problem}</Problem>
         {project && (
@@ -148,7 +146,8 @@ export function ComputerSettingsDialog({
         {texyon !== "hidden" && (
           <Section title={text.texyon}>
             <p className="text-sm text-muted-foreground">
-              {text.texyonDetail} {text.texyonState[texyon]}
+              {text.texyonDetail}
+              {texyon === "agreed" && ` ${text.texyonAgreed}`}
             </p>
             {texyon !== "agreed" && (
               <Button

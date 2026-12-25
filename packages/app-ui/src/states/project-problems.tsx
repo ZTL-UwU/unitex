@@ -38,13 +38,13 @@ export function CannotOpen({
   const text = useText()
   const [title, detail] = {
     "not-found": [text.projectNotFound, text.projectNotFoundDetail],
-    damaged: [text.projectDamaged, text.projectDamagedDetail],
+    damaged: [text.projectDamaged, undefined],
     newer: [text.projectNewer, text.projectNewerDetail],
     storage: [
       text.storageProblem[storageProblem].title,
       text.storageProblem[storageProblem].detail,
     ],
-    insecure: [text.insecurePage, text.insecurePageDetail],
+    insecure: [text.insecurePage, undefined],
     address: [text.notFound, undefined],
     crashed: [text.crashed, text.crashedDetail],
   }[problem] as [string, string | undefined]
@@ -55,22 +55,24 @@ export function CannotOpen({
         title={title}
         detail={detail}
         actions={
-          <>
-            {onReload && (
-              <Button size="sm" onClick={onReload}>
-                {text.reload}
-              </Button>
-            )}
-            {onAllProjects && (
-              <Button
-                size="sm"
-                variant={onReload ? "outline" : "default"}
-                onClick={onAllProjects}
-              >
-                {text.allProjects}
-              </Button>
-            )}
-          </>
+          (onReload || onAllProjects) && (
+            <>
+              {onReload && (
+                <Button size="sm" onClick={onReload}>
+                  {text.reload}
+                </Button>
+              )}
+              {onAllProjects && (
+                <Button
+                  size="sm"
+                  variant={onReload ? "outline" : "default"}
+                  onClick={onAllProjects}
+                >
+                  {text.allProjects}
+                </Button>
+              )}
+            </>
+          )
         }
       />
     </div>

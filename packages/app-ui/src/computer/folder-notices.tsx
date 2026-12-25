@@ -61,7 +61,9 @@ export function FolderTrouble({
       layout="bar"
       icon={<FolderXIcon className="text-warning!" />}
       title={title}
-      detail={isStored ? `${detail} ${text.safeInApp}` : detail}
+      detail={
+        isStored ? [detail, text.safeInApp].filter(Boolean).join(" ") : detail
+      }
       actions={
         <>
           <Button size="xs" onClick={onClick}>

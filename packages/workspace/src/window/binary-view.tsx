@@ -101,7 +101,6 @@ export function BinaryView({
     <Message
       icon={<FileIcon />}
       title={text.notText}
-      detail={text.notShown}
       actions={
         <Button
           size="sm"

@@ -38,7 +38,7 @@ export function CannotBuild({
     <Message
       icon={isMain ? <FileTextIcon /> : <Settings2Icon />}
       title={isMain ? text.noMain : text.noTarget}
-      detail={isMain ? text.noMainDetail : text.noTargetDetail}
+      detail={isMain ? text.noMainDetail : !onChoose && text.noTargetDetail}
       actions={
         onChoose && (
           <Button size="sm" onClick={onChoose}>
@@ -68,9 +68,7 @@ export function NoEngine({
     <Message
       icon={<CircleSlashIcon />}
       title={onAutomatic ? text.chosenEngineGone : text.noEngineFor(language)}
-      detail={
-        onAutomatic ? text.chosenEngineGoneDetail : text.noEngineForDetail
-      }
+      detail={onAutomatic && text.chosenEngineGoneDetail}
       actions={
         (onAutomatic || onRetry) && (
           <>
@@ -244,7 +242,7 @@ export function EngineFailed({
       title={
         offline ? text.engineOffline(engine) : text.engineFailed(engine, reason)
       }
-      detail={offline ? text.engineOfflineDetail : text.engineFailedDetail}
+      detail={offline && text.engineOfflineDetail}
       actions={
         <EngineActions
           other={other}

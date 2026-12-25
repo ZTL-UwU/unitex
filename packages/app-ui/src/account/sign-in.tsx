@@ -135,7 +135,7 @@ function ProviderProblem({ children }: { children?: string }) {
 }
 
 const linkClasses =
-  "font-medium text-foreground underline underline-offset-4 outline-none rounded-sm focus-visible:ring-3 focus-visible:ring-ring/50"
+  "self-start text-sm font-medium text-foreground underline underline-offset-4 outline-none rounded-sm focus-visible:ring-3 focus-visible:ring-ring/50"
 
 export function SignInScreen({
   server,
@@ -168,17 +168,15 @@ export function SignInScreen({
         </Alert>
       )}
       <SignInForm autoFocus provider={provider} onSignIn={onSignIn} />
-      <p className="text-sm text-muted-foreground">
-        {mode === "open" ? (
-          <>
-            {text.noAccount} {signUpLink(text.createAccount, linkClasses)}
-          </>
-        ) : mode === "provider" && provider ? (
-          text.accountByProvider(provider.name)
-        ) : (
-          text.accountByInvitation
-        )}
-      </p>
+      {mode === "open" ? (
+        signUpLink(text.createAccount, linkClasses)
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          {mode === "provider" && provider
+            ? text.accountByProvider(provider.name)
+            : text.accountByInvitation}
+        </p>
+      )}
     </FormPage>
   )
 }
@@ -213,11 +211,7 @@ export function SignUpScreen({
         provider={provider}
         onSignUp={onSignUp}
       />
-      {!isFirst && (
-        <p className="text-sm text-muted-foreground">
-          {text.haveAccount} {signInLink(text.signIn, linkClasses)}
-        </p>
-      )}
+      {!isFirst && signInLink(text.signIn, linkClasses)}
     </FormPage>
   )
 }

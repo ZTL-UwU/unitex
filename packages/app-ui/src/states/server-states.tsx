@@ -56,7 +56,7 @@ export function PageProblem({
 }: {
   icon?: ReactNode
   title: string
-  detail: string
+  detail?: string
   children?: ReactNode
   actions?: ReactNode
   onAllProjects: () => void
@@ -186,7 +186,7 @@ export function NotFilled({
     <PageProblem
       icon={<FilePlusIcon />}
       title={text.notFilled}
-      detail={canEdit ? text.notFilledDetail : text.notFilledWait}
+      detail={canEdit ? undefined : text.notFilledWait}
       actions={
         canEdit && (
           <Button size="sm" disabled={isBusy} onClick={() => void start()}>

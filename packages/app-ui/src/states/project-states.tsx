@@ -59,29 +59,30 @@ export function EmptyProject({
     <Message
       icon={<FilePlusIcon />}
       title={text.emptyProject}
-      detail={onNewFile && text.emptyProjectDetail}
       actions={
-        <>
-          {onNewFile && (
-            <Button
-              size="sm"
-              onClick={() => {
-                // Its name is asked for there.
-                frame?.showFiles()
-                onNewFile()
-              }}
-            >
-              <FilePlusIcon data-icon="inline-start" />
-              {text.newFile}
-            </Button>
-          )}
-          {onAddFiles && (
-            <Button size="sm" variant="outline" onClick={onAddFiles}>
-              <UploadIcon data-icon="inline-start" />
-              {text.addFiles}
-            </Button>
-          )}
-        </>
+        (onNewFile || onAddFiles) && (
+          <>
+            {onNewFile && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  // Its name is asked for there.
+                  frame?.showFiles()
+                  onNewFile()
+                }}
+              >
+                <FilePlusIcon data-icon="inline-start" />
+                {text.newFile}
+              </Button>
+            )}
+            {onAddFiles && (
+              <Button size="sm" variant="outline" onClick={onAddFiles}>
+                <UploadIcon data-icon="inline-start" />
+                {text.addFiles}
+              </Button>
+            )}
+          </>
+        )
       }
     />
   )
@@ -90,11 +91,5 @@ export function EmptyProject({
 /** For `empty` of `FileTabs`. */
 export function NoFileOpen() {
   const text = useText()
-  return (
-    <Message
-      icon={<FileTextIcon />}
-      title={text.noFileOpen}
-      detail={text.noFileOpenDetail}
-    />
-  )
+  return <Message icon={<FileTextIcon />} title={text.noFileOpen} />
 }

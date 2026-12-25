@@ -12,7 +12,6 @@ import {
 import {
   Empty,
   EmptyContent,
-  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -232,7 +231,6 @@ export function ProjectsScreen({
                 <FolderOpenIcon />
               </EmptyMedia>
               <EmptyTitle>{text.noProjects}</EmptyTitle>
-              <EmptyDescription>{text.noProjectsDetail}</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
               <div className="flex flex-wrap justify-center gap-2">

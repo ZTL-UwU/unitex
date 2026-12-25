@@ -29,7 +29,6 @@ export const english = {
   incompleteDetail:
     "This engine cannot draw every font. The PDF can still have all the text.",
   failed: "The preview stopped working",
-  failedDetail: "Your text is safe. Try again, or download the PDF.",
   tryAgain: "Try again",
 }
 export type PreviewText = typeof english

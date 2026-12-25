@@ -67,7 +67,7 @@ export function useComputer(
       setChoices(next)
       if (next.problem) {
         const { title, detail } = text.folderProblem[next.problem]
-        tell(`${title}. ${detail}`)
+        tell(detail ? `${title}. ${detail}` : `${title}.`)
       }
       if (next.isNameUnknown) tell(text.shellEscapeNameUnknown)
       if (next.isAccountUnknown) tell(text.accountUnknown)

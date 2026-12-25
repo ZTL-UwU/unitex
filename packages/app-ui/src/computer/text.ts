@@ -5,13 +5,11 @@ import type {
   ServerNotAdded,
   SkippedReason,
   TexlabState,
-  TexyonState,
 } from "./types.ts"
 
 /** Only the desktop app shows it, so it is not part of what every page loads. */
 export const englishOfComputer = {
   // Settings on this computer
-  computerSettingsDetail: "They apply only to you, and only here.",
   thisProject: "This project",
   projectFolder: "Folder",
   noFolder:
@@ -88,11 +86,7 @@ export const englishOfComputer = {
   texyon: "Texyon",
   texyonDetail:
     "Builds LaTeX inside the app, without a compiler on this computer. It is by other people, has another licence than this app, and is downloaded separately.",
-  texyonState: {
-    open: "You were not asked yet.",
-    refused: "You did not want to download it.",
-    agreed: "You agreed to download it.",
-  } satisfies Record<Exclude<TexyonState, "hidden">, string>,
+  texyonAgreed: "You agreed to download it.",
   downloadTexyon: "Download Texyon",
 
   // The folder that a project is written to
@@ -107,7 +101,7 @@ export const englishOfComputer = {
     },
     "not-a-folder": {
       title: "The project’s folder is not a folder any more",
-      detail: "Something else has its name now.",
+      detail: null,
     },
     "not-allowed": {
       title: "The app may not write to the project’s folder",
@@ -135,7 +129,7 @@ export const englishOfComputer = {
     },
     disk: {
       title: "The project’s folder cannot be used",
-      detail: "The disk does not say why.",
+      detail: null,
     },
     unsuitable: {
       title: "A project cannot be written to this folder",
@@ -163,7 +157,7 @@ export const englishOfComputer = {
       title: "The project’s folder is closed",
       detail: "Open it again.",
     },
-  } satisfies Record<FolderProblem, { title: string; detail: string }>,
+  } satisfies Record<FolderProblem, { title: string; detail: string | null }>,
   /** After each of these, while it is true. */
   safeInApp: "Your project is safe in the app.",
   writeAgainHere: "Write there again",

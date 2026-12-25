@@ -32,7 +32,6 @@ export function PreviewNotice({
         layout="bar"
         icon={<CircleXIcon className="text-destructive!" />}
         title={text.failed}
-        detail={text.failedDetail}
         actions={
           <>
             <Button size="xs" onClick={() => preview.retry()}>

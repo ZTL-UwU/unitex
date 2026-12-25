@@ -126,7 +126,7 @@ type FieldProps = Omit<ComponentProps<"input">, "id" | "name"> & {
   hint?: string
 }
 
-function useField(name: string) {
+function useField(name: string, hint?: string) {
   const id = useId()
   const problem = useContext(ProblemContext)
   const message = problem?.field === name ? problem.message : null
@@ -137,7 +137,7 @@ function useField(name: string) {
       id,
       name,
       "aria-invalid": message !== null,
-      "aria-describedby": `${id}-more`,
+      "aria-describedby": message || hint ? `${id}-more` : undefined,
     },
   }
 }
@@ -171,7 +171,7 @@ function FieldFrame({
 }
 
 export function TextField({ name, label, hint, ...props }: FieldProps) {
-  const field = useField(name)
+  const field = useField(name, hint)
   return (
     <FieldFrame field={field} label={label} hint={hint}>
       <Input {...props} {...field.input} />
@@ -204,7 +204,7 @@ export function PasswordField({
   autoComplete: "current-password" | "new-password"
 }) {
   const text = useText()
-  const field = useField(name)
+  const field = useField(name, hint)
   const [isShown, setShown] = useState(false)
   return (
     <FieldFrame field={field} label={label} hint={hint}>

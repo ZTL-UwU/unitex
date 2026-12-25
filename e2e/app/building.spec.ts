@@ -133,7 +133,7 @@ test("says what to do after an engine crashed", async ({ page }) => {
   await expect(drawing(page)).toBeVisible()
   await addLine(page, "\\item Another one", "% fake-crash: x")
   await expect(page.getByText("Texyon stopped working")).toBeVisible()
-  await expect(page.getByText("Your text is safe.")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible()
   // The pages from before stay.
   await expect(drawing(page)).toBeVisible()
   // Without the preview, the problems say it and lead there.

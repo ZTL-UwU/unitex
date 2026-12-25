@@ -67,10 +67,11 @@ function ChangePassword({
         <h3 id="change-password" className="font-medium">
           {text.changePassword}
         </h3>
-        <p className="text-muted-foreground">
-          {text.changePasswordDetail}
-          {providerName && ` ${text.noPasswordWith(providerName)}`}
-        </p>
+        {providerName && (
+          <p className="text-muted-foreground">
+            {text.noPasswordWith(providerName)}
+          </p>
+        )}
       </div>
       {changes > 0 && (
         <Message
