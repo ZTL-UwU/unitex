@@ -126,6 +126,39 @@ test.describe("panels", () => {
     await expect(text).toBeFocused()
   })
 
+  test("a menu that is gone late does not take the focus from the next", async ({
+    page,
+  }) => {
+    const item = (name: string) => page.getByRole("menuitem", { name })
+    await item("File").focus()
+    await page.keyboard.press("ArrowDown")
+    await expect(item("New file")).toBeFocused()
+    // On a slow computer, both fade out until the same frame.
+    const animations = await page.evaluateHandle(() => {
+      const ends: (() => void)[] = []
+      const real = Element.prototype.getAnimations
+      Element.prototype.getAnimations = function (options) {
+        if (!this.matches("[role=menu][data-closed]")) {
+          return real.call(this, options)
+        }
+        const finished = new Promise<void>((resolve) => ends.push(resolve))
+        return [{ finished, pending: false, playState: "running" }] as never
+      }
+      return ends
+    })
+    await page.keyboard.press("ArrowRight")
+    await expect(page.locator("[role=menu][data-menu=View]")).toBeFocused()
+    await page.keyboard.press("Escape")
+    await expect
+      .poll(() => animations.evaluate((ends) => ends.length))
+      .toBeGreaterThanOrEqual(2)
+    await animations.evaluate((ends) => {
+      for (const end of ends.reverse()) end()
+    })
+    await expect(page.getByRole("menu")).toHaveCount(0)
+    await expect(item("View")).toBeFocused()
+  })
+
   test("F6 moves between the panels and returns to the same place", async ({
     page,
   }) => {

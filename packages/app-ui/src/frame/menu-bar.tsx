@@ -31,7 +31,7 @@ export function MenuBar({ menus }: { menus: readonly Menu[] }) {
   return (
     <Menubar {...area} className="h-7 shrink-0 border-0 p-0">
       {menus.map(({ label, groups }) => (
-        <MenubarMenu key={label} {...root}>
+        <MenubarMenu key={label} {...root(label)}>
           <MenubarTrigger
             data-menu={label}
             className="h-full px-2 font-normal focus-visible:ring-3 focus-visible:ring-ring/30 sm:px-2.5"
@@ -52,7 +52,7 @@ export function MenuButton({ menus }: { menus: readonly Menu[] }) {
   const text = useText()
   const { area, root, content, onCommand } = useFocusReturn()
   return (
-    <DropdownMenu {...root}>
+    <DropdownMenu {...root(text.more)}>
       <DropdownMenuTrigger
         {...area}
         data-menu={text.more}
@@ -183,6 +183,8 @@ function useFocusReturn() {
   const before = useRef<HTMLElement>(null)
   const isByKeyboard = useRef(false)
   const reason = useRef("")
+  /** The menu that opened last. */
+  const latest = useRef("")
 
   const target = (isDone: boolean) => {
     const element = !isByKeyboard.current
@@ -220,16 +222,19 @@ function useFocusReturn() {
         }
       },
     },
-    root: {
+    root: (menu: string): Root => ({
       onOpenChange: (isOpen, details) => {
-        if (!isOpen) reason.current = details.reason
+        if (isOpen) latest.current = menu
+        else reason.current = details.reason
       },
-    } satisfies Root,
+    }),
     content: (menu: string) => ({
       "data-menu": menu,
       finalFocus: () => {
-        // Another menu can have opened as this one closes, or a dialog. Its own
-        // name has it for a moment after a press.
+        // This comes when the menu has faded out, which can be after the next
+        // one was opened, and even closed.
+        if (latest.current !== menu) return
+        // Or a dialog has opened. Its own name has it for a moment after a press.
         const now = document.activeElement
         const place = now?.closest<HTMLElement>("[data-menu]")?.dataset.menu
         if (now !== document.body && place !== menu) return
