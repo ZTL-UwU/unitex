@@ -89,7 +89,7 @@ export function NotSaved({
   onDownload,
   onRetry,
 }: {
-  reason: "full" | "failed"
+  reason: "full" | "failed" | "on-server"
   onDownload: () => void
   onRetry: () => void
 }) {
@@ -98,7 +98,7 @@ export function NotSaved({
     <Message
       layout="bar"
       icon={<SaveOffIcon className="text-destructive!" />}
-      title={text.notSaved}
+      title={reason === "on-server" ? text.notSavedHere : text.notSaved}
       detail={text.notSavedDetail[reason]}
       actions={
         <>
@@ -121,7 +121,8 @@ export function FileDeleted({
   onCloseFile,
 }: {
   name: string
-  onAddAgain: () => void
+  /** Without it, the person may not add files. */
+  onAddAgain?: () => void
   onCloseFile: () => void
 }) {
   const text = useText()
@@ -133,9 +134,11 @@ export function FileDeleted({
       detail={text.fileDeletedDetail}
       actions={
         <>
-          <Button size="xs" onClick={onAddAgain}>
-            {text.addAgain}
-          </Button>
+          {onAddAgain && (
+            <Button size="xs" onClick={onAddAgain}>
+              {text.addAgain}
+            </Button>
+          )}
           <Button size="xs" variant="outline" onClick={onCloseFile}>
             {text.closeWithoutKeeping}
           </Button>

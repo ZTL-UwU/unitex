@@ -39,7 +39,7 @@ export function useProjectAccess({
 }: {
   client: Client
   /** Null while nobody is signed in. Then nothing here is called. */
-  account: Account | null
+  account: Pick<Account, "id"> | null
   /** The list of projects, or the role in one, is another now. */
   onChange: () => void
   /** Says why something did not work while no dialog is open. */

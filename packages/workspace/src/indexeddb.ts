@@ -12,6 +12,9 @@ import {
   type StoredBlob,
   type VersionId,
 } from "@unitex/project-model"
+import type { Role } from "@unitex/server-api"
+
+import { joinConfirmed, type Confirmed } from "./server/confirmed.ts"
 
 /**
  * Projects in the browser's own database. People can clear it at any time, and
@@ -23,27 +26,119 @@ import {
  * versions   [project, ID]      { project, version, state }
  * blobs      hash               bytes
  * blobInfo   hash               StoredBlob, to list files without reading them
+ * copies     ID                 CopyInfo, only for projects of a server
  * ```
  */
-export function openIndexedDbStorage(name = "unitex"): ProjectStorage {
-  const database = new Database(name)
+export function openIndexedDbStorage(name = "unitex"): BrowserStorage {
+  return storageIn(new Database(name))
+}
+
+export interface BrowserStorage extends ProjectStorage {
+  /** The database was deleted or closed, and nothing works any more. */
+  onLost?(listener: () => void): () => void
+}
+
+const storageIn = (database: Database): BrowserStorage => ({
+  onLost: (listener) => database.onLost(listener),
+  projects: new IndexedDbProjects(database),
+  documents: new IndexedDbDocuments(database),
+  blobs: new IndexedDbBlobs(database),
+})
+
+/** What else there is to know of a project whose original is on a server. */
+export interface CopyInfo {
+  id: ProjectId
+  /** What the person was in it when the server last said so. */
+  role: Role
+  /** What the server has of the document. A change adds to it. */
+  confirmed: Confirmed | null
+  /** The binary files that the server had. */
+  filesOnServer: ContentHash[]
+  /** They have no access any more, and the copy has something unsent. */
+  isLost: boolean
+  /** How the window was left. Here, it is deleted with everything else. */
+  window: unknown
+}
+
+export interface CopyChanges extends Partial<Omit<CopyInfo, "id">> {
+  filesNotOnServer?: ContentHash[]
+}
+
+export interface CopyInfos {
+  list(): Promise<CopyInfo[]>
+  get(id: ProjectId): Promise<CopyInfo | null>
+  /**
+   * Adds what is not there yet. Without a role, only if it is there. What the
+   * server has is added to what other windows know that it has, and only
+   * `filesNotOnServer` takes something away.
+   */
+  change(id: ProjectId, changes: CopyChanges): Promise<void>
+  delete(id: ProjectId): Promise<void>
+}
+
+export interface CopyStorage extends BrowserStorage {
+  infos: CopyInfos
+  /** The database was deleted or closed. Nothing works any more. */
+  isGone(): boolean
+  /** From now on, nothing can read, write or create the database here. */
+  close(): void
+}
+
+/** The offline copies of one account's projects, in a database of its own. */
+export function openCopyStorage(name: string): CopyStorage {
+  const database = new Database(name, true)
   return {
-    projects: new IndexedDbProjects(database),
-    documents: new IndexedDbDocuments(database),
-    blobs: new IndexedDbBlobs(database),
+    ...storageIn(database),
+    infos: new IndexedDbCopyInfos(database),
+    isGone: () => database.isLost,
+    close: () => database.close(),
   }
 }
 
-type StoreName = "projects" | "updates" | "versions" | "blobs" | "blobInfo"
+/** Windows that have it open lose it, and read and write nothing any more. */
+export function deleteDatabase(name: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(name)
+    request.onsuccess = () => resolve()
+    request.onerror = () => reject(request.error!)
+  })
+}
+
+type StoreName =
+  "projects" | "updates" | "versions" | "blobs" | "blobInfo" | "copies"
 
 class Database {
   readonly #name: string
+  readonly #hasCopies: boolean
   #opened: Promise<IDBDatabase> | null = null
   /** Set once the data may be gone, or belongs to a newer version of the app. */
   #lost = false
 
-  constructor(name: string) {
+  constructor(name: string, hasCopies = false) {
     this.#name = name
+    this.#hasCopies = hasCopies
+  }
+
+  get isLost(): boolean {
+    return this.#lost
+  }
+
+  readonly #listeners = new Set<() => void>()
+
+  onLost(listener: () => void): () => void {
+    this.#listeners.add(listener)
+    return () => void this.#listeners.delete(listener)
+  }
+
+  #lose(): void {
+    if (this.#lost) return
+    this.#lost = true
+    for (const listener of [...this.#listeners]) listener()
+  }
+
+  close(): void {
+    this.#lose()
+    this.#opened?.then((database) => database.close()).catch(() => {})
   }
 
   /**
@@ -103,16 +198,19 @@ class Database {
           .createIndex("project", "project")
         database.createObjectStore("blobs")
         database.createObjectStore("blobInfo", { keyPath: "hash" })
+        if (this.#hasCopies) {
+          database.createObjectStore("copies", { keyPath: "id" })
+        }
       }
       request.onerror = () => reject(request.error!)
       request.onsuccess = () => {
         const database = request.result
         // The user cleared the site's data. A new database would be empty, and
         // edits without the text they belong to are of no use in it.
-        database.onclose = () => (this.#lost = true)
+        database.onclose = () => this.#lose()
         // Another tab has a newer version of the app and waits for this one.
         database.onversionchange = () => {
-          this.#lost = true
+          this.#lose()
           database.close()
         }
         resolve(database)
@@ -344,5 +442,62 @@ class IndexedDbBlobs implements BlobStore {
     yield* await this.#database.run(["blobInfo"], "readonly", (transaction) =>
       result<StoredBlob[]>(transaction.objectStore("blobInfo").getAll())
     )
+  }
+}
+
+class IndexedDbCopyInfos implements CopyInfos {
+  readonly #database: Database
+  constructor(database: Database) {
+    this.#database = database
+  }
+
+  list(): Promise<CopyInfo[]> {
+    return this.#database.run(["copies"], "readonly", (transaction) =>
+      result<CopyInfo[]>(transaction.objectStore("copies").getAll())
+    )
+  }
+
+  async get(id: ProjectId): Promise<CopyInfo | null> {
+    const info = await this.#database.run(
+      ["copies"],
+      "readonly",
+      (transaction) =>
+        result<CopyInfo | undefined>(transaction.objectStore("copies").get(id))
+    )
+    return info ?? null
+  }
+
+  change(
+    id: ProjectId,
+    { filesNotOnServer = [], ...changes }: CopyChanges
+  ): Promise<void> {
+    return this.#database.run(["copies"], "readwrite", async (transaction) => {
+      const store = transaction.objectStore("copies")
+      const before = await result<CopyInfo | undefined>(store.get(id))
+      const { role } = { ...before, ...changes }
+      if (!role) return
+      const [old, more] = [before?.confirmed, changes.confirmed]
+      const files = new Set(before?.filesOnServer)
+      for (const hash of filesNotOnServer) files.delete(hash)
+      for (const hash of changes.filesOnServer ?? []) files.add(hash)
+      store.put({
+        confirmed: null,
+        isLost: false,
+        window: null,
+        ...before,
+        ...changes,
+        // Another window may know of edits that this one has not heard of.
+        ...(old && more && { confirmed: joinConfirmed(old, more) }),
+        filesOnServer: [...files],
+        id,
+        role,
+      } satisfies CopyInfo)
+    })
+  }
+
+  delete(id: ProjectId): Promise<void> {
+    return this.#database.run(["copies"], "readwrite", (transaction) => {
+      transaction.objectStore("copies").delete(id)
+    })
   }
 }

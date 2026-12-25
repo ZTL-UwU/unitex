@@ -1,4 +1,5 @@
 import {
+  accountCopies,
   connectToServer,
   type ServerState,
   type SignInOptions,
@@ -9,6 +10,9 @@ import { useEffect } from "react"
 
 /** The unitex server that this page comes from, if one does. */
 export const server = connectToServer()
+
+/** What this device has of the projects there. */
+export const copies = accountCopies(server)
 
 export const useServer = (): ServerState => useStore(server)
 

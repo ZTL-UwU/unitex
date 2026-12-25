@@ -1,0 +1,400 @@
+import { Badge } from "@unitex/ui/components/badge"
+import { Button } from "@unitex/ui/components/button"
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTrigger,
+} from "@unitex/ui/components/popover"
+import {
+  CloudAlertIcon,
+  CloudOffIcon,
+  EyeIcon,
+  FilePlusIcon,
+  FolderXIcon,
+  ImageOffIcon,
+} from "lucide-react"
+import { useState, type ReactNode } from "react"
+
+import { ConfirmDialog, PathList } from "../dialogs/confirm-dialog.tsx"
+import type { Refusal } from "../dialogs/text-dialog.tsx"
+import { Segmented } from "../segmented.tsx"
+import { useText } from "../text.ts"
+import { Message } from "./message.tsx"
+
+/** For the top bar, beside `ConnectionStatus`. */
+export function ReadOnlyBadge() {
+  const text = useText()
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Badge
+            variant="secondary"
+            render={<button type="button" aria-label={text.readOnly} />}
+          />
+        }
+      >
+        <EyeIcon data-icon="inline-start" />
+        <span className="max-sm:sr-only">{text.readOnly}</span>
+      </PopoverTrigger>
+      <PopoverContent align="start" aria-label={text.readOnly}>
+        <PopoverDescription>{text.readOnlyDetail}</PopoverDescription>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** In place of a project of the server. */
+export function PageProblem({
+  icon = <FolderXIcon />,
+  title,
+  detail,
+  children,
+  actions,
+  onAllProjects,
+}: {
+  icon?: ReactNode
+  title: string
+  detail: string
+  children?: ReactNode
+  actions?: ReactNode
+  onAllProjects: () => void
+}) {
+  const text = useText()
+  return (
+    <main className="size-full">
+      <div role="alert" className="size-full">
+        <Message
+          icon={icon}
+          title={title}
+          detail={detail}
+          actions={
+            <>
+              {actions}
+              <Button
+                size="sm"
+                variant={actions ? "outline" : "default"}
+                onClick={onAllProjects}
+              >
+                {text.allProjects}
+              </Button>
+            </>
+          }
+        >
+          {children}
+        </Message>
+      </div>
+    </main>
+  )
+}
+
+export function NeedsConnection({
+  onRetry,
+  onAllProjects,
+}: {
+  onRetry: () => void
+  onAllProjects: () => void
+}) {
+  const text = useText()
+  return (
+    <PageProblem
+      icon={<CloudOffIcon />}
+      title={text.needsConnection}
+      detail={text.needsConnectionDetail}
+      actions={
+        <Button size="sm" onClick={onRetry}>
+          {text.tryAgain}
+        </Button>
+      }
+      onAllProjects={onAllProjects}
+    />
+  )
+}
+
+/** With something unsent, there is one more chance to keep it. */
+export function LostAccess({
+  hasUnsent,
+  problem,
+  onDownload,
+  onDelete,
+  onAllProjects,
+}: {
+  hasUnsent: boolean
+  /** What the download came to, if it was not complete. */
+  problem?: string | null
+  onDownload: () => void
+  onDelete: () => void
+  onAllProjects: () => void
+}) {
+  const text = useText()
+  return (
+    <PageProblem
+      title={text.lostAccess}
+      detail={hasUnsent ? text.lostUnsent : text.lostAccessDetail}
+      actions={
+        hasUnsent && (
+          <>
+            <Button size="sm" onClick={onDownload}>
+              {text.download}
+            </Button>
+            <Discard
+              size="sm"
+              label={text.deleteCopy}
+              title={text.discardTitle}
+              onDiscard={onDelete}
+            />
+          </>
+        )
+      }
+      onAllProjects={onAllProjects}
+    >
+      {problem && (
+        <p role="status" className="text-sm wrap-anywhere text-destructive">
+          {problem}
+        </p>
+      )}
+    </PageProblem>
+  )
+}
+
+const languages = [
+  { value: "latex", label: "LaTeX" },
+  { value: "typst", label: "Typst" },
+] as const
+
+/** A project that was created, and got no content. */
+export function NotFilled({
+  canEdit,
+  onStart,
+  onAllProjects,
+}: {
+  canEdit: boolean
+  onStart: (language: "latex" | "typst") => Promise<Refusal>
+  onAllProjects: () => void
+}) {
+  const text = useText()
+  const [language, setLanguage] = useState<"latex" | "typst">("latex")
+  const [problem, setProblem] = useState<Refusal>(null)
+  const [isBusy, setBusy] = useState(false)
+  const start = async () => {
+    setBusy(true)
+    setProblem(await onStart(language))
+    setBusy(false)
+  }
+  return (
+    <PageProblem
+      icon={<FilePlusIcon />}
+      title={text.notFilled}
+      detail={canEdit ? text.notFilledDetail : text.notFilledWait}
+      actions={
+        canEdit && (
+          <Button size="sm" disabled={isBusy} onClick={() => void start()}>
+            {text.start}
+          </Button>
+        )
+      }
+      onAllProjects={onAllProjects}
+    >
+      {canEdit && (
+        <Segmented
+          aria-label={text.language}
+          segments={languages}
+          value={language}
+          onChange={setLanguage}
+        />
+      )}
+      {problem && <p className="text-sm text-destructive">{problem}</p>}
+    </PageProblem>
+  )
+}
+
+function Discard({
+  size,
+  label,
+  title,
+  onDiscard,
+}: {
+  size: "xs" | "sm"
+  label: string
+  title: string
+  onDiscard: () => void
+}) {
+  const text = useText()
+  const [isAsking, setAsking] = useState(false)
+  return (
+    <>
+      <Button size={size} variant="outline" onClick={() => setAsking(true)}>
+        {label}
+      </Button>
+      <ConfirmDialog
+        open={isAsking}
+        destructive
+        title={title}
+        detail={text.discardDetail}
+        confirm={label}
+        onConfirm={() => {
+          setAsking(false)
+          onDiscard()
+        }}
+        onClose={() => setAsking(false)}
+      />
+    </>
+  )
+}
+
+/** Someone may only read now, and typed something before they knew. */
+export function NotTaken({
+  onDownload,
+  onDiscard,
+}: {
+  onDownload: () => void
+  onDiscard: () => void
+}) {
+  const text = useText()
+  return (
+    <Message
+      layout="bar"
+      icon={<CloudAlertIcon className="text-warning!" />}
+      title={text.notTaken}
+      detail={text.notTakenDetail}
+      actions={
+        <>
+          <Button size="xs" onClick={onDownload}>
+            {text.downloadMine}
+          </Button>
+          <Discard
+            size="xs"
+            label={text.discard}
+            title={text.discardTitle}
+            onDiscard={onDiscard}
+          />
+        </>
+      }
+    />
+  )
+}
+
+/** The server refuses, so nothing is sent until someone does something. */
+export function SyncEnded({
+  reason,
+  isStored,
+  onDownload,
+  onRetry,
+}: {
+  reason: "refused" | "too-large"
+  /** The changes are on this device, and not only in this window. */
+  isStored: boolean
+  onDownload: () => void
+  onRetry: () => void
+}) {
+  const text = useText()
+  return (
+    <Message
+      layout="bar"
+      icon={<CloudAlertIcon className="text-destructive!" />}
+      title={text.syncEnded[reason]}
+      detail={text.syncEndedDetail[reason](isStored)}
+      actions={
+        <>
+          <Button size="xs" onClick={onRetry}>
+            {text.tryAgain}
+          </Button>
+          <Button size="xs" variant="outline" onClick={onDownload}>
+            {text.downloadProject}
+          </Button>
+        </>
+      }
+    />
+  )
+}
+
+/** Files of this person that the server did not take. */
+export function NotUploaded({
+  paths,
+  why,
+  onRetry,
+}: {
+  paths: readonly string[]
+  why: string
+  onRetry: () => void
+}) {
+  const text = useText()
+  return (
+    <Message
+      layout="bar"
+      icon={<CloudAlertIcon className="text-warning!" />}
+      title={text.notUploaded(paths)}
+      detail={why}
+      actions={
+        <Button size="xs" onClick={onRetry}>
+          {text.tryAgain}
+        </Button>
+      }
+    />
+  )
+}
+
+/** Above the preview: files that others have added and not sent yet. */
+export function NotArrived({
+  paths,
+  isOnline,
+}: {
+  paths: readonly string[]
+  isOnline: boolean
+}) {
+  const text = useText()
+  return (
+    <Message
+      layout="bar"
+      icon={<ImageOffIcon className="text-warning!" />}
+      title={text.notArrived(paths)}
+      detail={text.notArrivedDetail(isOnline)}
+    />
+  )
+}
+
+/** Before signing out deletes what only this device has. */
+export function UnsentDialog({
+  open,
+  projects,
+  problem,
+  onDownload,
+  onSignOut,
+  onClose,
+}: {
+  open: boolean
+  projects: readonly string[]
+  /** What the download came to, if it was not complete. */
+  problem?: string | null
+  onDownload: () => void
+  onSignOut: () => void
+  onClose: () => void
+}) {
+  const text = useText()
+  return (
+    <ConfirmDialog
+      open={open}
+      destructive
+      title={text.unsentTitle}
+      detail={text.unsentDetail}
+      confirm={text.signOutAnyway}
+      onConfirm={onSignOut}
+      onClose={onClose}
+    >
+      <PathList items={projects.map((path) => ({ path }))} />
+      <Button
+        variant="outline"
+        className="justify-self-start"
+        onClick={onDownload}
+      >
+        {text.download}
+      </Button>
+      {problem && (
+        <p role="status" className="text-sm wrap-anywhere text-destructive">
+          {problem}
+        </p>
+      )}
+    </ConfirmDialog>
+  )
+}

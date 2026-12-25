@@ -4,7 +4,9 @@ import { Button } from "@unitex/ui/components/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@unitex/ui/components/dropdown-menu"
 import {
@@ -32,6 +34,7 @@ import { Spinner } from "@unitex/ui/components/spinner"
 import { cn } from "@unitex/ui/lib/utils"
 import {
   ChevronDownIcon,
+  CloudUploadIcon,
   DownloadIcon,
   FileArchiveIcon,
   FileTextIcon,
@@ -53,6 +56,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Page, PageTitle } from "../frame/page.tsx"
 import { MoreMenu, type MenuItem } from "../menu.tsx"
 import { useText } from "../text.ts"
+import type { ProjectPlace } from "./project-dialogs.tsx"
 
 export interface ListedProject {
   id: string
@@ -60,7 +64,18 @@ export interface ListedProject {
   changedAt: Date
   /** What the person is in a project on the server. Others are only here. */
   role?: Role
+  /**
+   * What to know of a project on the server:
+   * - `not-here`: there is no connection, and this device has no copy.
+   * - `unsent`: the server does not have all changes from this device.
+   * - `only-here`: the same, and they may not edit it any more.
+   * - `lost`: they have no access any more, and some changes were never sent.
+   */
+  note?: "not-here" | "unsent" | "only-here" | "lost"
 }
+
+/** Where to put a project that is imported. */
+export type ImportFrom = "folder" | "zip"
 
 /**
  * - `none`: the app has no server, or cannot use it now.
@@ -82,7 +97,7 @@ const matches = (name: string, query: string) =>
 export function ProjectsScreen({
   projects,
   account = "none",
-  importing = false,
+  busy = null,
   notice,
   link,
   onSignIn,
@@ -93,11 +108,13 @@ export function ProjectsScreen({
   onDownload,
   onLeave,
   onDelete,
+  onCopyToServer,
 }: {
   /** Null while they load. */
   projects: readonly ListedProject[] | null
   account?: ServerAccount
-  importing?: boolean
+  /** Such as "Importing", while that goes on. */
+  busy?: string | null
   /** A `Message` as a bar. */
   notice?: ReactNode
   /** The name of a project, as a link that opens it. */
@@ -105,7 +122,9 @@ export function ProjectsScreen({
   /** Or to create the first account. */
   onSignIn?: () => void
   onNew: () => void
-  onImport: (from: "folder" | "zip") => void
+  onImport: (from: ImportFrom, place: ProjectPlace) => void
+  /** Only for projects in this browser. Without it, there is no server. */
+  onCopyToServer?: (project: ListedProject) => void
   onRename: (project: ListedProject) => void
   onDelete: (project: ListedProject) => void
   /** Only for projects in this browser. */
@@ -122,7 +141,11 @@ export function ProjectsScreen({
   const shown = projects?.filter(({ name }) => matches(name, query.trim()))
   const buttons = (
     <>
-      <ImportMenu importing={importing} onImport={onImport} />
+      <ImportMenu
+        busy={busy}
+        hasServer={onCopyToServer !== undefined}
+        onImport={onImport}
+      />
       <Button onClick={onNew}>
         <PlusIcon data-icon="inline-start" />
         {text.newProject}
@@ -146,6 +169,15 @@ export function ProjectsScreen({
     if (!role) {
       return [
         rename,
+        ...(onCopyToServer
+          ? [
+              {
+                label: text.copyToServer,
+                icon: <CloudUploadIcon />,
+                onSelect: () => onCopyToServer(project),
+              },
+            ]
+          : []),
         {
           label: text.download,
           icon: <DownloadIcon />,
@@ -245,7 +277,19 @@ export function ProjectsScreen({
                     {account === "signed-in" && (
                       <span className="truncate text-xs text-muted-foreground">
                         {project.role
-                          ? `${text.onTheServer} · ${text.role[project.role]}`
+                          ? [
+                              text.onTheServer,
+                              project.note === "lost"
+                                ? text.noAccess
+                                : text.role[project.role],
+                              ...(project.note === "unsent"
+                                ? [text.notSent]
+                                : project.note === "only-here"
+                                  ? [text.onlyHere]
+                                  : project.note === "not-here"
+                                    ? [text.notHere]
+                                    : []),
+                            ].join(" · ")
                           : text.inThisBrowser}
                         <span aria-hidden className="sm:hidden">
                           {` · ${text.timeAgo(project.changedAt, now)}`}
@@ -266,10 +310,14 @@ export function ProjectsScreen({
                   </time>
                 </ItemContent>
                 <ItemActions className="relative z-10">
-                  <MoreMenu
-                    label={text.projectActions(project.name)}
-                    items={actionsFor(project)}
-                  />
+                  {project.note === "lost" ? (
+                    <div className="size-8" />
+                  ) : (
+                    <MoreMenu
+                      label={text.projectActions(project.name)}
+                      items={actionsFor(project)}
+                    />
+                  )}
                 </ItemActions>
               </Item>
             ))}
@@ -369,15 +417,19 @@ function Search({
   )
 }
 
+const places = ["server", "browser"] as const
+
 function ImportMenu({
-  importing,
+  busy,
+  hasServer,
   onImport,
 }: {
-  importing: boolean
-  onImport: (from: "folder" | "zip") => void
+  busy: string | null
+  hasServer: boolean
+  onImport: (from: ImportFrom, place: ProjectPlace) => void
 }) {
   const text = useText()
-  if (importing) {
+  if (busy) {
     return (
       <Button variant="outline" disabled role="status">
         <Spinner
@@ -386,7 +438,7 @@ function ImportMenu({
           aria-label={undefined}
           aria-hidden
         />
-        {text.importing}
+        {busy}
       </Button>
     )
   }
@@ -399,15 +451,24 @@ function ImportMenu({
           className="text-muted-foreground"
         />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-36">
-        <DropdownMenuItem onClick={() => onImport("folder")}>
-          <FolderIcon />
-          {text.importFolder}
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => onImport("zip")}>
-          <FileArchiveIcon />
-          {text.importZip}
-        </DropdownMenuItem>
+      <DropdownMenuContent align="end" className="w-44">
+        {(hasServer ? places : (["browser"] as const)).map((place) => (
+          <DropdownMenuGroup key={place}>
+            {hasServer && (
+              <DropdownMenuLabel>
+                {place === "server" ? text.onTheServer : text.inThisBrowser}
+              </DropdownMenuLabel>
+            )}
+            <DropdownMenuItem onClick={() => onImport("folder", place)}>
+              <FolderIcon />
+              {text.importFolder}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onImport("zip", place)}>
+              <FileArchiveIcon />
+              {text.importZip}
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   )

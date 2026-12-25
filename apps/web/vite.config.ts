@@ -6,6 +6,7 @@ import { defineConfig } from "vite"
 import { licenceManifest } from "../../tooling/licence-manifest.ts"
 import packageJson from "./package.json" with { type: "json" }
 import { engineFiles } from "./vite/engine-files.ts"
+import { offline } from "./vite/offline.ts"
 import { notices } from "./vite/notices.ts"
 import { policies } from "./vite/policies.ts"
 import { texyonEnabled } from "./vite/texyon.ts"
@@ -21,6 +22,7 @@ export default defineConfig({
     tailwindcss(),
     policies(),
     engineFiles(),
+    offline(),
     inApp,
     manifest.app,
   ],

@@ -1,7 +1,6 @@
 import {
   BuildButton,
   BuildStatus,
-  CannotOpen,
   EditorFrame,
   EditorNotLoaded,
   EmptyProject,
@@ -24,11 +23,11 @@ import {
   describeProblem,
   baseName,
   type MenuItem,
-  type OpenProblemKind,
 } from "@unitex/app-ui"
 import type { Diagnostic } from "@unitex/compiler-api"
 import { DownloadButton } from "@unitex/preview"
-import type { FileId, ProjectId, ProjectStorage } from "@unitex/project-model"
+import type { FileId, ProjectId } from "@unitex/project-model"
+import { can } from "@unitex/server-api"
 import { DownloadIcon, Settings2Icon, TriangleAlertIcon } from "lucide-react"
 import {
   useCallback,
@@ -43,21 +42,37 @@ import {
 import type { AvailableEngine } from "../compile-session.ts"
 import { fileNameOf, saveFile } from "../device-files.ts"
 import { readLayout, writeLayout } from "../device-state.ts"
-import type { OpenDocumentProblem, SaveProblem } from "../document-session.ts"
+import type { SaveProblem } from "../document-session.ts"
 import type { OpenFiles } from "../open-files.ts"
 import { exportProject, onProjectsChanged } from "../projects.ts"
+import type { ServerHome, ServerSync } from "../server/server-document.ts"
+import { useProjectAccess } from "../server/use-project-access.tsx"
 import { useStore } from "../store.ts"
 import { targetVersions } from "../templates.ts"
-import { openWorkbench, type Workbench } from "../workbench.ts"
+import {
+  openWorkbench,
+  type ProjectHome,
+  type Workbench,
+} from "../workbench.ts"
 import { BinaryView } from "./binary-view.tsx"
 import { useBuildState } from "./build-state.ts"
 import { engineOptions, keyOf, refOf, refOfKey } from "./engine-options.ts"
 import { PreviewSide } from "./preview-side.tsx"
+import {
+  isLost,
+  LostProject,
+  ProblemPage,
+  SyncNotice,
+  SyncStatus,
+  useIsOnline,
+  useSaveProblem,
+} from "./server-parts.tsx"
 import { isDocument, useFileActions, type Report } from "./use-file-actions.tsx"
 import { usePdf } from "./use-pdf.tsx"
 
 export interface ProjectWindowProps {
-  storage: ProjectStorage
+  /** The storage of this browser, or a server. Keep the same one. */
+  home: ProjectHome
   id: ProjectId
   /** Of this machine. Keep the same list while the window is open. */
   engines: readonly AvailableEngine[]
@@ -66,13 +81,22 @@ export interface ProjectWindowProps {
   menuItems?: readonly MenuItem[]
   /** `ThemeMenu`. */
   themeMenu?: ReactNode
+  /** `AccountMenu`. */
+  accountMenu?: ReactNode
+  /** What went wrong in something that the shell added. */
+  report?: Report | null
+  onCloseReport?: () => void
   /** Leaving now loses text while this is not null. */
   onSaveProblem?: (problem: SaveProblem | null) => void
 }
 
 /** The window of one project. Fills its parent. */
 export function ProjectWindow(props: ProjectWindowProps) {
-  const { storage, id, engines, onAllProjects } = props
+  const { home, id, engines, onAllProjects } = props
+  const server = "client" in home ? home : null
+  /** Counts how often this was opened again. */
+  const [round, setRound] = useState(0)
+  const reopen = useCallback(() => setRound((round) => round + 1), [])
   const [opened, setOpened] = useState<Awaited<
     ReturnType<typeof openWorkbench>
   > | null>(null)
@@ -80,7 +104,7 @@ export function ProjectWindow(props: ProjectWindowProps) {
   useEffect(() => {
     let isGone = false
     let close = () => {}
-    openWorkbench(storage, id, engines)
+    openWorkbench(home, id, engines)
       .catch((error: unknown) => {
         console.error("The project could not be opened:", error)
         return { ok: false, problem: { type: "storage", error } } as const
@@ -95,36 +119,127 @@ export function ProjectWindow(props: ProjectWindowProps) {
       close()
       setOpened(null)
     }
-  }, [storage, id, engines])
+  }, [home, id, engines, round])
 
   if (!opened) return <OpeningProject />
   if (!opened.ok) {
-    const problem = whyNotOpen(opened.problem)
     return (
-      <CannotOpen
-        problem={problem}
+      <ProblemPage
+        problem={opened.problem}
+        server={server}
         onAllProjects={onAllProjects}
-        onReload={
-          problem === "newer" || problem === "storage"
-            ? () => location.reload()
-            : undefined
-        }
+        onReopen={reopen}
       />
     )
   }
-  return <OpenProject {...props} workbench={opened.workbench} />
+  const { workbench } = opened
+  const { sync } = workbench
+  return server && sync ? (
+    <ServerProject
+      {...props}
+      workbench={workbench}
+      server={server}
+      sync={sync}
+      onReopen={reopen}
+    />
+  ) : (
+    <OpenProject {...props} workbench={workbench} />
+  )
 }
 
-function whyNotOpen({ type }: OpenDocumentProblem): OpenProblemKind {
-  switch (type) {
-    case "not-found":
-    case "storage":
-      return type
-    case "newer-schema":
-      return "newer"
-    default:
-      return "damaged"
+/** What a project on a server has besides: sharing, and losing it. */
+function ServerProject({
+  server,
+  sync,
+  onReopen,
+  ...props
+}: ProjectWindowProps & {
+  workbench: Workbench
+  server: ServerHome
+  sync: ServerSync
+  onReopen: () => void
+}) {
+  const text = useText()
+  const { workbench, onAllProjects } = props
+  const { id } = workbench
+  const state = useStore(sync)
+  const [problem, setProblem] = useState<string | null>(null)
+  const refresh = useCallback(
+    () => void sync.refresh().catch(console.warn),
+    [sync]
+  )
+  const access = useProjectAccess({
+    client: server.client,
+    account: server.copies.account,
+    onChange: refresh,
+    onProblem: setProblem,
+  })
+  useEffect(() => {
+    // Someone else can have given it another name.
+    addEventListener("focus", refresh)
+    return () => removeEventListener("focus", refresh)
+  }, [refresh])
+
+  const { name, role } = state
+  const isGone = isLost(state)
+  // Without its copy, the window opens again with what the server has.
+  const mustReopen = state.isDeleted && !isGone
+  useEffect(() => {
+    if (mustReopen) onReopen()
+  }, [mustReopen, onReopen])
+
+  if (isGone) {
+    return (
+      <LostProject
+        sync={sync}
+        problem={problem}
+        onDownload={() => {
+          exportProject(workbench.document.project, workbench.storage).then(
+            ({ zip, problems }) => {
+              saveFile(`${fileNameOf(name)}.zip`, zip, "application/zip")
+              const paths = problems.map(({ path }) => path).join(", ")
+              setProblem(paths && `${text.incompleteCopyDetail} ${paths}`)
+            },
+            (error: unknown) => {
+              console.error(error)
+              setProblem(text.somethingFailed)
+            }
+          )
+        }}
+        onAllProjects={onAllProjects}
+      />
+    )
   }
+  return (
+    <>
+      <OpenProject
+        {...props}
+        isReadOnly={state.isReadOnly}
+        connection={<SyncStatus workbench={workbench} sync={sync} />}
+        onShare={
+          can(role, "manage")
+            ? () => access.share({ id, name, role })
+            : undefined
+        }
+        notice={(download) => (
+          <>
+            <SyncNotice
+              workbench={workbench}
+              sync={sync}
+              onDownload={download}
+            />
+            {problem && (
+              <ReportBar
+                report={{ title: text.somethingFailed, detail: problem }}
+                onClose={() => setProblem(null)}
+              />
+            )}
+          </>
+        )}
+      />
+      {access.dialogs}
+    </>
+  )
 }
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
@@ -137,8 +252,22 @@ function OpenProject({
   onAllProjects,
   menuItems = [],
   themeMenu,
+  accountMenu,
+  report: shellReport,
+  onCloseReport,
   onSaveProblem,
-}: ProjectWindowProps & { workbench: Workbench }) {
+  isReadOnly = false,
+  connection,
+  onShare,
+  notice,
+}: ProjectWindowProps & {
+  workbench: Workbench
+  /** Then nothing here offers a change. */
+  isReadOnly?: boolean
+  connection?: ReactNode
+  onShare?: () => void
+  notice?: (download: () => void) => ReactNode
+}) {
   const text = useText()
   const { document: session, compile, files, storage, engines } = workbench
   const { project } = session
@@ -150,20 +279,24 @@ function OpenProject({
   const state = useStore(compile)
   const build = useBuildState(state)
   const name = useProjectName(workbench)
-  const saveProblem = useSyncExternalStore(
-    session.subscribe,
-    session.getSaveProblem
+  const saveProblem = useSaveProblem(
+    useSyncExternalStore(session.subscribe, session.getSaveProblem),
+    workbench.sync
   )
+  const canLose = saveProblem === "on-server" ? null : saveProblem
   useEffect(() => {
-    onSaveProblem?.(saveProblem)
+    onSaveProblem?.(canLose)
     return () => onSaveProblem?.(null)
-  }, [onSaveProblem, saveProblem])
+  }, [onSaveProblem, canLose])
 
   const [report, setReport] = useState<Report | null>(null)
-  const { actions, dialogs } = useFileActions(workbench, setReport)
+  const { actions: allActions, dialogs } = useFileActions(workbench, setReport)
+  const actions = isReadOnly ? undefined : allActions
+  const onNewFile = actions && (() => actions.onNewFile(""))
+  const onAddFiles = actions && (() => actions.onAddFiles(""))
   const pdf = usePdf(compile, name)
   const settings = useDialog<true>()
-  const { show: showSettings } = settings
+  const showSettings = isReadOnly ? undefined : () => settings.show(true)
   const [layout] = useState(() => {
     const isPhone = matchMedia("(max-width: 40rem)").matches
     return isPhone
@@ -195,6 +328,12 @@ function OpenProject({
   }
 
   const problems = useProblems(workbench)
+  const notArrived = workbench.sync
+    ? state.fileProblems.flatMap(({ path, problem }) =>
+        problem === "missing" ? [path] : []
+      )
+    : []
+  const isOnline = useIsOnline(workbench.sync)
   const active = open.files.find(({ id }) => id === open.activeId)
   const activeFile = active && project.file(active.id)
   const { choice } = state
@@ -209,6 +348,8 @@ function OpenProject({
           <TopBar
             onAllProjects={onAllProjects}
             projectName={name}
+            connection={connection}
+            onShare={onShare}
             status={
               <>
                 <BuildStatus build={build} />
@@ -230,7 +371,7 @@ function OpenProject({
                   }
                   target={targetName(target)}
                   onChoose={chooseEngine}
-                  onSettings={() => showSettings(true)}
+                  onSettings={showSettings}
                 />
               )
             }
@@ -244,6 +385,7 @@ function OpenProject({
             }
             menu={
               <>
+                {accountMenu}
                 {themeMenu}
                 <MoreMenu
                   label={text.more}
@@ -253,11 +395,15 @@ function OpenProject({
                       icon: <DownloadIcon />,
                       onSelect: () => void downloadProject(),
                     },
-                    {
-                      label: text.projectSettings,
-                      icon: <Settings2Icon />,
-                      onSelect: () => showSettings(true),
-                    },
+                    ...(showSettings
+                      ? [
+                          {
+                            label: text.projectSettings,
+                            icon: <Settings2Icon />,
+                            onSelect: showSettings,
+                          },
+                        ]
+                      : []),
                     ...menuItems,
                   ]}
                 />
@@ -274,14 +420,12 @@ function OpenProject({
                 onRetry={() => void session.save()}
               />
             )}
+            {notice?.(() => void downloadProject())}
             {report && (
-              <Message
-                layout="bar"
-                icon={<TriangleAlertIcon className="text-warning!" />}
-                title={report.title}
-                detail={report.detail}
-                onClose={() => setReport(null)}
-              />
+              <ReportBar report={report} onClose={() => setReport(null)} />
+            )}
+            {shellReport && (
+              <ReportBar report={shellReport} onClose={onCloseReport} />
             )}
           </>
         }
@@ -297,8 +441,8 @@ function OpenProject({
               focusUnlessTouch(files)
             }}
             actions={actions}
-            onNewFile={() => actions.onNewFile("")}
-            onAddFiles={() => actions.onAddFiles("")}
+            onNewFile={onNewFile}
+            onAddFiles={onAddFiles}
           />
         }
         editor={
@@ -314,30 +458,35 @@ function OpenProject({
               view.files.length > 0 ? (
                 <NoFileOpen />
               ) : (
-                <EmptyProject
-                  onNewFile={() => actions.onNewFile("")}
-                  onAddFiles={() => actions.onAddFiles("")}
-                />
+                <EmptyProject onNewFile={onNewFile} onAddFiles={onAddFiles} />
               )
             }
           >
             {activeFile?.kind === "binary" ? (
-              <BinaryView file={activeFile} blobs={storage.blobs} />
+              <BinaryView
+                file={activeFile}
+                blobs={storage.blobs}
+                sync={workbench.sync}
+              />
             ) : (
               <div className="flex h-full flex-col">
                 {active?.isDeleted && (
                   <div className="p-2">
                     <FileDeleted
                       name={baseName(active.path)}
-                      onAddAgain={() => {
-                        const problem = files.addAgain(active.id)
-                        if (problem) {
-                          setReport({
-                            title: text.filesNotAdded,
-                            detail: describeProblem(problem, text),
-                          })
-                        }
-                      }}
+                      onAddAgain={
+                        isReadOnly
+                          ? undefined
+                          : () => {
+                              const problem = files.addAgain(active.id)
+                              if (problem) {
+                                setReport({
+                                  title: text.filesNotAdded,
+                                  detail: describeProblem(problem, text),
+                                })
+                              }
+                            }
+                      }
                       onCloseFile={() => files.close(active.id)}
                     />
                   </div>
@@ -365,17 +514,19 @@ function OpenProject({
               engines={engines}
               target={target}
               onChooseEngine={chooseEngine}
-              onSettings={() => showSettings(true)}
+              onSettings={showSettings}
+              notArrived={notArrived}
+              isOnline={isOnline}
               onDownload={pdf.download}
               pdfNotice={pdf.notice}
             />
           </>
         }
       />
-      {dialogs}
+      {!isReadOnly && dialogs}
       {pdf.dialog}
       <SettingsDialog
-        open={settings.open}
+        open={settings.open && !isReadOnly}
         settings={{ mainId: view.main?.id ?? null, target }}
         files={view.files.filter(({ path }) => isDocument(path))}
         versions={targetVersions}
@@ -389,6 +540,24 @@ function OpenProject({
         onClose={settings.close}
       />
     </>
+  )
+}
+
+function ReportBar({
+  report,
+  onClose,
+}: {
+  report: Report
+  onClose?: () => void
+}) {
+  return (
+    <Message
+      layout="bar"
+      icon={<TriangleAlertIcon className="text-warning!" />}
+      title={report.title}
+      detail={report.detail}
+      onClose={onClose}
+    />
   )
 }
 
@@ -486,7 +655,7 @@ function useProjectName({ storage, id }: Workbench): string {
 }
 
 /** What the build reported, and what is wrong with the project itself. */
-function useProblems({ compile, document: { project } }: Workbench) {
+function useProblems({ compile, sync, document: { project } }: Workbench) {
   const text = useText()
   const { live, fileProblems } = useStore(compile)
   const reported = live?.diagnostics.items
@@ -503,7 +672,9 @@ function useProblems({ compile, document: { project } }: Workbench) {
       hints: [],
     })
     const missing = fileProblems.flatMap(({ path, problem }) =>
-      problem === "wrong-size" ? [] : [about(path, text.textMissing(path))]
+      problem === "wrong-size"
+        ? []
+        : [about(path, sync ? text.notArrived([path]) : text.textMissing(path))]
     )
     const clashing = problems.flatMap((problem) => {
       if (problem.type !== "clash") return []
@@ -511,5 +682,5 @@ function useProblems({ compile, document: { project } }: Workbench) {
       return file ? [about(file.path, text.sharedPath(problem.stored))] : []
     })
     return [...(reported ?? []), ...missing, ...clashing]
-  }, [reported, fileProblems, files, problems, text])
+  }, [reported, fileProblems, files, problems, sync, text])
 }

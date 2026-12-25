@@ -17,6 +17,7 @@ import { useCallback, useEffect, useState } from "react"
 import { server } from "./server.ts"
 import { ServerPage, type ReadyServer } from "./server-page.tsx"
 import { attempt, providerOf } from "./sign-in-page.tsx"
+import { useSignOut } from "./sign-out.tsx"
 
 /**
  * Opens an invitation link. Its token is after the #, where no server sees it,
@@ -90,6 +91,9 @@ function Invitation({ token, state }: { token: string; state: ReadyServer }) {
     if (problem) setJoining(false)
     return problem
   }
+  const other = useSignOut({
+    onProblem: (why) => console.warn("Still signed in:", why),
+  })
   const accept = () => server.client.acceptInvitation({ body: { token } })
 
   if (isInvalid(error)) return <Problem problem="invalid" state={state} />
@@ -112,33 +116,31 @@ function Invitation({ token, state }: { token: string; state: ReadyServer }) {
     return <Problem problem="not-needed" state={state} />
   }
   return (
-    <InvitationScreen
-      invitation={invitation}
-      account={account}
-      provider={providerOf(state.options, text, { invitation: token })}
-      onSignUp={({ name = "", email = "", password = "" }) =>
-        join(async () => {
-          await server.client.signUp({
-            body: { name, email, password, invitation: token },
+    <>
+      <InvitationScreen
+        invitation={invitation}
+        account={account}
+        provider={providerOf(state.options, text, { invitation: token })}
+        onSignUp={({ name = "", email = "", password = "" }) =>
+          join(async () => {
+            await server.client.signUp({
+              body: { name, email, password, invitation: token },
+            })
+            // The account is new, so this is the project it was invited to.
+            return (await server.client.listProjects())[0]
           })
-          // The account is new, so this is the project it was invited to.
-          return (await server.client.listProjects())[0]
-        })
-      }
-      onSignIn={({ email = "", password = "" }) =>
-        join(async () => {
-          await server.client.signIn({ body: { email, password } })
-          return accept()
-        })
-      }
-      onJoin={() => join(accept)}
-      onOtherAccount={() =>
-        void attempt(text, async () => {
-          await server.client.signOut()
-          await server.accountChanged()
-        })
-      }
-    />
+        }
+        onSignIn={({ email = "", password = "" }) =>
+          join(async () => {
+            await server.client.signIn({ body: { email, password } })
+            return accept()
+          })
+        }
+        onJoin={() => join(accept)}
+        onOtherAccount={() => account && other.signOut(account)}
+      />
+      {other.dialog}
+    </>
   )
 }
 

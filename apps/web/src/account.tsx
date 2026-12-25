@@ -4,12 +4,12 @@ import {
   useDialog,
   useText,
   whyFormRefused,
-  whyRefused,
 } from "@unitex/app-ui"
 import { useServerInvitations } from "@unitex/workspace/server"
 import { useNavigate } from "@tanstack/react-router"
 
 import { server, useServer } from "./server.ts"
+import { useSignOut } from "./sign-out.tsx"
 
 /**
  * Who is signed in, for the top bar. It is the first thing at the end of the
@@ -26,27 +26,22 @@ export function useAccount({
   const settings = useDialog<true>()
   const invitations = useServerInvitations(server.client)
 
-  if (state.status !== "ready") return { menu: null, dialogs: null }
-  const { account, options } = state
+  const { signOut, dialog: signOutDialog } = useSignOut({
+    onSignedOut: () => navigate({ to: "/" }),
+    onProblem,
+  })
+
+  const { account } = state
   // The list of projects has a button to sign in.
   if (!account) return { menu: null, dialogs: null }
-
-  const signOut = async () => {
-    try {
-      await server.client.signOut()
-      await server.accountChanged()
-      await navigate({ to: "/" })
-    } catch (error) {
-      onProblem(whyRefused(error, text))
-    }
-  }
+  const oidc = state.status === "ready" ? state.options.oidc : null
   return {
     menu: (
       <AccountMenu
         account={account}
         onAccount={() => settings.show(true)}
         onInvite={account.isAdmin ? () => void invitations.show() : undefined}
-        onSignOut={() => void signOut()}
+        onSignOut={() => signOut(account)}
       />
     ),
     dialogs: (
@@ -54,7 +49,7 @@ export function useAccount({
         <AccountDialog
           open={settings.open}
           account={account}
-          providerName={options.oidc ?? undefined}
+          providerName={oidc ?? undefined}
           onChangePassword={async ({ current = "", next = "" }) => {
             try {
               await server.client.changePassword({ body: { current, next } })
@@ -69,6 +64,7 @@ export function useAccount({
           onClose={settings.close}
         />
         {invitations.dialog}
+        {signOutDialog}
       </>
     ),
   }

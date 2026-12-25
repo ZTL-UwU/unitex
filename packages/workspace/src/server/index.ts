@@ -5,3 +5,7 @@
 export * from "./connection.ts"
 export * from "./use-project-access.tsx"
 export * from "./use-server-invitations.tsx"
+export * from "./account-copies.ts"
+export * from "./new-project.ts"
+export { canSend, type CopiedProject } from "./copies.ts"
+export type { ServerHome } from "./server-document.ts"

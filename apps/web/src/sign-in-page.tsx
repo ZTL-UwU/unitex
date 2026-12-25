@@ -12,8 +12,9 @@ import {
 import { projectIdSchema, type ProjectId } from "@unitex/project-model"
 import type { SignInOptions } from "@unitex/workspace/server"
 import { getRouteApi, Link, Navigate } from "@tanstack/react-router"
+import { useEffect, useState } from "react"
 
-import { server, signUpMode } from "./server.ts"
+import { copies, server, signUpMode } from "./server.ts"
 import { ServerPage } from "./server-page.tsx"
 
 /** What the address of these pages can say. */
@@ -84,6 +85,8 @@ const signIn = getRouteApi("/sign-in")
 export function SignInPage() {
   const text = useText()
   const { project, error } = signIn.useSearch()
+  const [isWaiting, setWaiting] = useState(false)
+  useEffect(() => void copies.isWaiting().then(setWaiting, console.warn), [])
   return (
     <ServerPage title={text.signIn}>
       {({ account, options }) => {
@@ -100,6 +103,7 @@ export function SignInPage() {
             mode={mode}
             provider={provider}
             problem={problem}
+            isWaiting={isWaiting}
             signUpLink={(label, className) => (
               <Link to="/sign-up" search={{ project }} className={className}>
                 {label}

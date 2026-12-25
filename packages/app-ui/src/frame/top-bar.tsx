@@ -84,6 +84,17 @@ export function TopBar({
   const text = useText()
   const frame = useFrame()
   const narrow = frame?.size === "narrow"
+  const share = onShare && (
+    <Button
+      variant="outline"
+      size={narrow ? "icon-sm" : "sm"}
+      aria-label={text.share}
+      onClick={onShare}
+    >
+      <UserPlusIcon data-icon="inline-start" />
+      {!narrow && <span className="max-lg:hidden">{text.share}</span>}
+    </Button>
+  )
   return (
     <header className="shrink-0 on-window">
       <div
@@ -126,17 +137,7 @@ export function TopBar({
             />
           )}
           {people}
-          {onShare && (
-            <Button
-              variant="outline"
-              size={narrow ? "icon-sm" : "sm"}
-              aria-label={text.share}
-              onClick={onShare}
-            >
-              <UserPlusIcon data-icon="inline-start" />
-              {!narrow && <span className="max-lg:hidden">{text.share}</span>}
-            </Button>
-          )}
+          {!narrow && share}
           {!narrow && download}
           {/* No gap between them: they have no edges to keep apart. */}
           <div className="flex">{menu}</div>
@@ -145,6 +146,7 @@ export function TopBar({
       {narrow && (
         <div className="flex items-center gap-2 px-2 pb-2">
           <ViewSwitch views={["editor", "preview"]} className="flex-1" />
+          {share}
           {download}
         </div>
       )}

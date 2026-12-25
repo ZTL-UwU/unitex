@@ -1,0 +1,53 @@
+import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import type { Plugin } from "vite"
+
+const path = join(import.meta.dirname, "service-worker.js")
+const source = readFileSync(path, "utf8")
+
+/**
+ * Of the build, what is loaded before anyone needs it: scripts, styles, and the
+ * fonts of the app and of the editor's icons. Engines are kept once they were
+ * used.
+ */
+const isFirst = (path: string) =>
+  /\.(?:js|css|woff2)$|\/codicon-[^/]*\.ttf$/.test(path)
+
+/** Writes the service worker, which knows all files of the build. */
+export function offline(): Plugin {
+  return {
+    name: "unitex:offline",
+    apply: "build",
+    enforce: "post",
+    generateBundle: {
+      order: "post",
+      handler(_, bundle) {
+        // Such as a test that builds one module.
+        const page = bundle["index.html"]
+        if (page?.type !== "asset") return
+        const all = Object.keys(bundle)
+          .filter((name) => name.startsWith("assets/"))
+          .map((name) => `/${name}`)
+          .sort()
+        const list = (paths: string[]) =>
+          paths.map((path) => JSON.stringify(path)).join(",")
+        // The page or the worker can change while all other files stay the same.
+        const version = createHash("sha256")
+          .update(source)
+          .update(all.join())
+          .update(page.source)
+          .digest("hex")
+        this.emitFile({
+          type: "asset",
+          fileName: "sw.js",
+          originalFileName: path,
+          source: source
+            .replace("__VERSION__", version.slice(0, 12))
+            .replace('"__FIRST__"', () => list(all.filter(isFirst)))
+            .replace('"__ALL__"', () => list(all)),
+        })
+      },
+    },
+  }
+}

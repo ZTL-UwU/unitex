@@ -9,7 +9,11 @@ import { MemoryDocumentStore } from "@unitex/project-model/memory"
 import { expect, test, vi } from "vitest"
 import * as Y from "yjs"
 
-import { openDocument, type DocumentSession } from "../src/document-session.ts"
+import {
+  keepDocument,
+  openDocument,
+  type DocumentSession,
+} from "../src/document-session.ts"
 import { openIndexedDbStorage } from "../src/indexeddb.ts"
 
 const newStorage = () => openIndexedDbStorage(`session-${crypto.randomUUID()}`)
@@ -188,4 +192,47 @@ test("does not wait for a slow save when the window closes", async () => {
   await vi.waitFor(async () =>
     expect(await storedText(storage, id)).toBe("Hello one two")
   )
+})
+
+test("a copy keeps no repairs of people who can only read, and tells no other account", async () => {
+  const storage = newStorage()
+  const id = await store(storage)
+  const server = {}
+  const openCopy = async (scope: string, isReadOnly: boolean) => {
+    const kept = await keepDocument(storage, id, {
+      scope,
+      server,
+      isReadOnly: () => isReadOnly,
+      onEdit: () => {},
+      onServerEdit: () => {},
+      onWaiting: () => {},
+      onDeleted: () => {},
+      isSafe: () => true,
+    })
+    return kept.ok ? kept.kept : expect.fail(kept.problem.type)
+  }
+  const [reader, writer, stranger] = await Promise.all([
+    openCopy("ann", true),
+    openCopy("ann", false),
+    openCopy("ben", false),
+  ])
+  const add = (doc: Y.Doc, key: string) => doc.getMap("test").set(key, true)
+  const keysOf = (doc: Y.Doc) => [...doc.getMap("test").keys()].sort()
+
+  add(reader.doc, "repair")
+  const others = new Y.Doc()
+  add(others, "from-server")
+  Y.applyUpdate(reader.doc, Y.encodeStateAsUpdate(others), server)
+  add(writer.doc, "typed")
+  await vi.waitFor(() => {
+    expect(keysOf(writer.doc)).toEqual(["from-server", "typed"])
+    expect(keysOf(reader.doc)).toEqual(["from-server", "repair", "typed"])
+  })
+  expect(keysOf(stranger.doc)).toEqual([])
+  for (const kept of [reader, writer, stranger]) await kept.close()
+  const stored = new Y.Doc()
+  for (const update of (await storage.documents.load(id)).updates) {
+    Y.applyUpdate(stored, update)
+  }
+  expect(keysOf(stored)).toEqual(["from-server", "typed"])
 })

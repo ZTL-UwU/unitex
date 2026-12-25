@@ -1,5 +1,5 @@
 import { Alert, AlertDescription } from "@unitex/ui/components/alert"
-import { TriangleAlertIcon } from "lucide-react"
+import { CloudAlertIcon, TriangleAlertIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { FormPage } from "../frame/page.tsx"
@@ -141,6 +141,7 @@ export function SignInScreen({
   mode,
   provider,
   problem,
+  isWaiting = false,
   signUpLink,
   onSignIn,
 }: {
@@ -148,6 +149,8 @@ export function SignInScreen({
   provider?: Provider
   /** From the provider. */
   problem?: string
+  /** This device has changes that need someone to sign in again. */
+  isWaiting?: boolean
   signUpLink: (label: string, className: string) => ReactNode
   onSignIn: SubmitForm
 }) {
@@ -155,6 +158,12 @@ export function SignInScreen({
   return (
     <FormPage title={text.signIn}>
       <ProviderProblem>{problem}</ProviderProblem>
+      {isWaiting && (
+        <Alert role="note">
+          <CloudAlertIcon className="text-warning!" />
+          <AlertDescription>{text.unsentWaiting}</AlertDescription>
+        </Alert>
+      )}
       <SignInForm autoFocus provider={provider} onSignIn={onSignIn} />
       <p className="text-sm text-muted-foreground">
         {mode === "open" ? (

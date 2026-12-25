@@ -5,14 +5,20 @@ import {
   type AvailableEngine,
   type CompileSession,
 } from "./compile-session.ts"
-import { openProjectMemory, type ProjectMemory } from "./device-state.ts"
 import {
-  openDocument,
-  type DocumentSession,
-  type OpenDocumentProblem,
-} from "./document-session.ts"
+  memoryPlace,
+  openProjectMemory,
+  type ProjectMemory,
+} from "./device-state.ts"
+import { openDocument, type DocumentSession } from "./document-session.ts"
 import { languageServices } from "./language-services.ts"
 import { openFiles, type OpenFiles } from "./open-files.ts"
+import {
+  openServerDocument,
+  type ServerDocumentProblem,
+  type ServerHome,
+  type ServerSync,
+} from "./server/server-document.ts"
 
 /** Everything that runs behind the window of one open project. */
 export interface Workbench {
@@ -23,24 +29,47 @@ export interface Workbench {
   readonly memory: ProjectMemory
   readonly compile: CompileSession
   readonly files: OpenFiles
+  /** Null for a project that is only in this browser. */
+  readonly sync: ServerSync | null
+  /** The person may only read. It can change at any moment. */
+  isReadOnly(): boolean
   /** Someone asked to see a place in the preview, which can be hidden. */
   onShowPreview(listener: () => void): () => void
   close(): Promise<void>
 }
 
+/** Where a project is: in this browser, or on a server. */
+export type ProjectHome = ProjectStorage | ServerHome
+
+/** The project's storage, and what keeps it in sync if anything does. */
+async function openAt(home: ProjectHome, id: ProjectId) {
+  if ("client" in home) {
+    const opened = await openServerDocument(home, id)
+    if (!opened.ok) return opened
+    const { session } = opened
+    const { storage, sync, memory } = session
+    return { ok: true, document: session, storage, sync, memory } as const
+  }
+  const opened = await openDocument(home, id)
+  if (!opened.ok) return opened
+  const document: DocumentSession = opened.session
+  const memory = memoryPlace(id)
+  return { ok: true, document, storage: home, sync: null, memory } as const
+}
+
 export async function openWorkbench(
-  storage: ProjectStorage,
+  home: ProjectHome,
   id: ProjectId,
   engines: readonly AvailableEngine[]
 ): Promise<
   | { ok: true; workbench: Workbench }
-  | { ok: false; problem: OpenDocumentProblem }
+  | { ok: false; problem: ServerDocumentProblem }
 > {
-  const opened = await openDocument(storage, id)
+  const opened = await openAt(home, id)
   if (!opened.ok) return opened
-  const document = opened.session
+  const { document, storage, sync, memory: place } = opened
   const { project } = document
-  const memory = openProjectMemory(id)
+  const memory = openProjectMemory(place)
 
   const showListeners = new Set<() => void>()
 
@@ -90,6 +119,17 @@ export async function openWorkbench(
   })
   addEventListener("pagehide", memory.flush)
 
+  const isReadOnly = () => sync?.getState().isReadOnly ?? false
+  files.setReadOnly(isReadOnly())
+  const stopSync = sync?.subscribe(() => files.setReadOnly(isReadOnly()))
+  let arrived = 0
+  const stopArrivals = sync?.files.subscribe(() => {
+    const now = sync.files.getState().arrived
+    if (now === arrived) return
+    arrived = now
+    compile.lookForFiles()
+  })
+
   const workbench: Workbench = {
     id,
     storage,
@@ -98,6 +138,8 @@ export async function openWorkbench(
     memory,
     compile,
     files,
+    sync,
+    isReadOnly,
     onShowPreview(listener) {
       showListeners.add(listener)
       return () => void showListeners.delete(listener)
@@ -105,6 +147,8 @@ export async function openWorkbench(
     async close() {
       removeEventListener("pagehide", memory.flush)
       stopMarking()
+      stopSync?.()
+      stopArrivals?.()
       languages.dispose()
       files.dispose()
       compile.close()

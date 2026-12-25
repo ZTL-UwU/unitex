@@ -1,0 +1,192 @@
+import type { Page } from "@playwright/test"
+import { strFromU8, unzipSync } from "fflate"
+
+import { choose, download, file, lines, tab } from "../app/app.ts"
+import { expect, test, type Person } from "./sync.ts"
+
+const button = (page: Page, name: string | RegExp) =>
+  page.getByRole("button", { name })
+
+const row = (page: Page, name: string) =>
+  page.getByRole("listitem").filter({ hasText: name })
+/** What is in the main file of a zip that the app makes. */
+async function downloadedText(page: Page, click: () => Promise<void>) {
+  const { content } = await download(page, click)
+  return strFromU8(unzipSync(content)["main.tex"]!)
+}
+
+/** Monaco writes some spaces as others. */
+const textOf = async ({ text }: Person) =>
+  (await text.textContent())!.replaceAll("\u00a0", " ")
+
+/** One black pixel. */
+const picture = {
+  name: "dot.png",
+  mimeType: "image/png",
+  buffer: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+    "base64"
+  ),
+}
+
+test("two people work on one project, together and apart", async ({
+  ann,
+  ben,
+}) => {
+  const id = await ann.create("Thesis")
+  await ann.invite(id, ben, "editor")
+  await ben.open(id)
+  await ann.type("Ann is here. ")
+  await expect(ben.text).toContainText("Ann is here.")
+  await ben.type("Ben too. ")
+  await expect(ann.text).toContainText("Ben too.")
+
+  // Both change the same line, and neither hears of the other.
+  await ann.goOffline()
+  await ben.goOffline()
+  await ann.type("Written on a train. ")
+  await ben.type("Written on a plane. ")
+  await ann.goOnline()
+  await ben.goOnline()
+  for (const { text } of [ann, ben]) {
+    await expect(text).toContainText("Written on a train.")
+    await expect(text).toContainText("Written on a plane.")
+  }
+  const [first, second] = [await textOf(ann), await textOf(ben)]
+  expect(first).toBe(second)
+  // Nothing is there twice.
+  expect(first).toHaveLength(
+    "Written on a train. Written on a plane. Ben too. Ann is here. The beginning."
+      .length
+  )
+})
+
+test("a project opens without a connection, and keeps what is added", async ({
+  ann,
+  ben,
+  gate,
+}) => {
+  const { page } = ann
+  const id = await ann.create("Poster")
+  await ann.invite(id, ben, "editor")
+  // From now on, the app itself opens without a connection too.
+  await page.evaluate(async () => void (await navigator.serviceWorker.ready))
+
+  gate.shut(true)
+  await ann.type("Without a connection. ")
+  await choose(page, () => button(page, "Add files").first().click(), picture)
+  await expect(page.getByRole("img", { name: "Image dot.png" })).toBeVisible()
+  await page.close({ runBeforeUnload: false })
+  const again = await ann.page.context().newPage()
+  await again.goto(`/server/projects/${id}`)
+  await file(again, "dot.png").click()
+  await expect(again.getByRole("img", { name: "Image dot.png" })).toBeVisible()
+  await tab(again, "main.tex").click()
+  await expect(lines(again)).toContainText("Without a connection.")
+  await again.goto("/")
+  await expect(row(again, "Poster")).toContainText("Changes not sent yet")
+
+  // From the list, too, everything is sent. Nobody has to open it.
+  gate.shut(false)
+  await again.reload()
+  await expect(row(again, "Poster")).toBeVisible()
+  await expect(row(again, "Poster")).not.toContainText("not sent")
+  await ben.open(id)
+  await expect(ben.text).toContainText("Without a connection.")
+  await file(ben.page, "dot.png").click()
+  await expect(
+    ben.page.getByRole("img", { name: "Image dot.png" })
+  ).toBeVisible()
+})
+
+test("signing out deletes the copies, and warns before it loses any", async ({
+  ann,
+}) => {
+  const { page } = ann
+  const id = await ann.create("Budget")
+  const context = page.context()
+  // As behind a proxy that does not know WebSockets.
+  await page.goto("/")
+  await context.routeWebSocket(/sync/, (socket) => socket.close())
+  await ann.open(id)
+  await ann.type("Nobody else has this. ")
+  const other = await context.newPage()
+  await other.goto(`/server/projects/${id}`)
+  await expect(lines(other)).toContainText("Nobody else has this.")
+
+  await button(page, /account of/).click()
+  await page.getByRole("menuitem", { name: "Sign out" }).click()
+  const question = page.getByRole("alertdialog")
+  await expect(question).toContainText("Budget")
+  const kept = await downloadedText(page, () =>
+    button(page, "Download").last().click()
+  )
+  expect(kept).toContain("Nobody else has this.")
+
+  await question.getByRole("button", { name: "Sign out anyway" }).click()
+  await expect(button(page, "Sign in")).toBeVisible()
+  await expect(other.getByRole("textbox", { name: "Email" })).toBeVisible()
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await indexedDB.databases()).map(({ name }) => name)
+      )
+    )
+    .not.toContainEqual(expect.stringContaining("unitex-server"))
+  const left = await page.evaluate(() => JSON.stringify(localStorage))
+  expect(left).not.toContain(id)
+  expect(left).not.toContain("ann@example")
+})
+
+test("what someone may do changes while they are there", async ({
+  ann,
+  ben,
+}) => {
+  const { page } = ben
+  const id = await ann.create("Report")
+  await ann.invite(id, ben, "viewer")
+  await ben.open(id)
+  await expect(ben.text).toContainText("The beginning.")
+  await expect(button(page, "Read only")).toBeVisible()
+  await expect(button(page, /New file|Add files/)).toHaveCount(0)
+  await ben.type("Not allowed. ")
+  await expect(ben.text).not.toContainText("Not allowed.")
+
+  const member = await ann.memberPath(id, "Ben Example")
+  await ann.call("PATCH", member, { role: "editor" })
+  await expect(button(page, "Read only")).toHaveCount(0)
+  await ben.type("Allowed now. ")
+  await expect(ann.text).toContainText("Allowed now.")
+  await expect(ann.text).not.toContainText("Not allowed.")
+
+  // What the server does not take from a viewer waits until they may edit.
+  await ben.goOffline()
+  await ben.type("In between. ")
+  await ann.call("PATCH", member, { role: "viewer" })
+  await ben.goOnline()
+  await expect(button(page, "Read only")).toBeVisible()
+  await expect(ben.text).toContainText("In between.")
+  await expect(ann.text).not.toContainText("In between.")
+  await ann.call("PATCH", member, { role: "editor" })
+  await expect(ann.text).toContainText("In between.")
+
+  await ben.goOffline()
+  await ben.type("Too late. ")
+  await ann.call("DELETE", member)
+  await ben.goOnline()
+  await expect(
+    page.getByText("Some of your changes did not reach the server.")
+  ).toBeVisible()
+  const kept = await downloadedText(page, () =>
+    button(page, "Download").click()
+  )
+  expect(kept).toContain("Too late.")
+  await button(page, "Delete from this device").click()
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Delete from this device" })
+    .click()
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible()
+  await expect(row(page, "Report")).toHaveCount(0)
+  await expect(ann.text).not.toContainText("Too late.")
+})

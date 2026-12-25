@@ -77,10 +77,22 @@ export interface ProjectMemory {
   flush(): void
 }
 
+/** Where the state of one project is kept. */
+export interface ProjectMemoryPlace {
+  stored: unknown
+  write(state: ProjectState): void
+}
+
+/** For projects in this browser. */
+export const memoryPlace = (id: ProjectId): ProjectMemoryPlace => ({
+  stored: read(projectKey(id)),
+  write: (state) => write(projectKey(id), state),
+})
+
 /** Collects changes, because a caret moves with every key. */
-export function openProjectMemory(id: ProjectId): ProjectMemory {
+export function openProjectMemory(place: ProjectMemoryPlace): ProjectMemory {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const stored = projectSchema.safeParse(read(projectKey(id)))
+  const stored = projectSchema.safeParse(place.stored ?? {})
   const memory = {
     state: stored.data ?? projectSchema.parse({}),
     set(changes: Partial<ProjectState>) {
@@ -91,7 +103,7 @@ export function openProjectMemory(id: ProjectId): ProjectMemory {
       if (timer === undefined) return
       clearTimeout(timer)
       timer = undefined
-      write(projectKey(id), memory.state)
+      place.write(memory.state)
     },
   }
   return memory

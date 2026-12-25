@@ -57,7 +57,7 @@ export function EmptyProject({
     <Message
       icon={<FilePlusIcon />}
       title={text.emptyProject}
-      detail={text.emptyProjectDetail}
+      detail={onNewFile && text.emptyProjectDetail}
       actions={
         <>
           {onNewFile && (

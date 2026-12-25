@@ -10,10 +10,28 @@ import { CloudOffIcon } from "lucide-react"
 
 import { useText } from "../text.ts"
 
-export type Connection = "online" | "offline" | "reconnecting"
+/** `sending`: online, and the server does not have the last changes yet. */
+export type Connection = "online" | "offline" | "reconnecting" | "sending"
 
-/** Shows nothing while online. */
-export function ConnectionStatus({ connection }: { connection: Connection }) {
+/**
+ * What is true of this person's changes:
+ * - `kept`: they are stored here, and are sent later.
+ * - `not-stored`: they are only in this window.
+ * - `only-in-window`: they are not stored, and will not be sent either.
+ * - `not-taken`: they may not edit any more, so nobody else gets them.
+ * - `none`: they can only read, and there are none.
+ */
+export type OwnChanges =
+  "kept" | "not-stored" | "only-in-window" | "not-taken" | "none"
+
+/** Shows nothing while everyone has everything. */
+export function ConnectionStatus({
+  connection,
+  changes = "kept",
+}: {
+  connection: Connection
+  changes?: OwnChanges
+}) {
   const text = useText()
   return (
     <>
@@ -41,7 +59,14 @@ export function ConnectionStatus({ connection }: { connection: Connection }) {
           </PopoverTrigger>
           <PopoverContent align="start" aria-label={text[connection]}>
             <PopoverDescription>
-              {text[`${connection}Detail`]}
+              {changes === "kept"
+                ? text[`${connection}Detail`]
+                : {
+                    "not-stored": text.unstoredDetail,
+                    "only-in-window": text.onlyInWindow,
+                    "not-taken": text.notTakenOffline,
+                    none: text.viewOffline,
+                  }[changes]}
             </PopoverDescription>
           </PopoverContent>
         </Popover>

@@ -114,9 +114,7 @@ test("follows a rename in another window, and keeps text deleted there", async (
     .getByRole("button", { name: "Delete" })
     .click()
   await expect(file(page, "sources.bib")).toHaveCount(0)
-  await expect(
-    page.getByText("sources.bib was deleted in another window")
-  ).toBeVisible()
+  await expect(page.getByText("sources.bib was deleted")).toBeVisible()
   await expect(lines(page)).toContainText("% mine")
   // It is not shared any more, so nobody can type into the void.
   await editor(page).click()

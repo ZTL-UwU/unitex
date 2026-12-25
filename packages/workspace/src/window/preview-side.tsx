@@ -5,6 +5,7 @@ import {
   NoEngine,
   NoExactEngine,
   NoPreviewYet,
+  NotArrived,
   NothingToPreview,
   OldPreview,
   PreviewPanel,
@@ -35,7 +36,11 @@ interface Props {
   engines: readonly AvailableEngine[]
   target: Target | null
   onChooseEngine: (key: string | null) => void
-  onSettings: () => void
+  /** Without it, the person may not change the settings. */
+  onSettings?: () => void
+  /** Files that the server does not have yet, so nobody else does. */
+  notArrived: readonly string[]
+  isOnline: boolean
   onDownload: () => void
   /** What the last PDF came to. */
   pdfNotice: ReactNode
@@ -61,6 +66,10 @@ export function PreviewSide(props: Props) {
     }
     if (props.pdfNotice) return props.pdfNotice
     const { live, choice } = state
+    // It can be the reason for the errors.
+    if (props.notArrived.length > 0) {
+      return <NotArrived paths={props.notArrived} isOnline={props.isOnline} />
+    }
     if (isOld(state)) {
       return <OldPreview errors={countOf(live!.diagnostics.items, "error")} />
     }

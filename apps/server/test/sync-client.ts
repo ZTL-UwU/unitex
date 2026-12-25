@@ -1,10 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises"
 
-import {
-  HocuspocusProvider,
-  HocuspocusProviderWebsocket,
-  WebSocketStatus,
-} from "@hocuspocus/provider"
+import { HocuspocusProvider, WebSocketStatus } from "@hocuspocus/provider"
 import {
   createProject,
   openProject,
@@ -17,6 +13,7 @@ import {
   syncPath,
   type CloseReason,
 } from "@unitex/server-api"
+import { SyncSocket } from "@unitex/workspace/sync-socket"
 import { vi } from "vitest"
 import { WebSocket, type ClientOptions } from "ws"
 import * as Y from "yjs"
@@ -65,13 +62,6 @@ export const socketsOf = (browser: Pick<Browser, "cookies" | "origin">) =>
     }
   }
 
-/** Without a queue, see `syncPath`. */
-class Socket extends HocuspocusProviderWebsocket {
-  override send(message: unknown): void {
-    if (this.webSocket?.readyState === WebSocket.OPEN) super.send(message)
-  }
-}
-
 /** The client of `@hocuspocus/provider`, as the app will use it. */
 export function connect(
   server: string,
@@ -81,7 +71,7 @@ export function connect(
   doc = new Y.Doc()
 ) {
   const closed: CloseReason[] = []
-  const socket = new Socket({
+  const socket = new SyncSocket({
     url: server + syncPath(project),
     WebSocketPolyfill: socketsOf(browser),
     delay: 50,

@@ -28,7 +28,8 @@ export function CannotBuild({
   onChoose,
 }: {
   reason: "main" | "target"
-  onChoose: () => void
+  /** Without it, the person may not change it. */
+  onChoose?: () => void
 }) {
   const text = useText()
   const isMain = reason === "main"
@@ -38,9 +39,11 @@ export function CannotBuild({
       title={isMain ? text.noMain : text.noTarget}
       detail={isMain ? text.noMainDetail : text.noTargetDetail}
       actions={
-        <Button size="sm" onClick={onChoose}>
-          {isMain ? text.chooseMain : text.chooseCompiler}
-        </Button>
+        onChoose && (
+          <Button size="sm" onClick={onChoose}>
+            {isMain ? text.chooseMain : text.chooseCompiler}
+          </Button>
+        )
       }
     />
   )

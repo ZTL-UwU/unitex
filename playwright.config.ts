@@ -12,7 +12,9 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   reporter: "list",
-  use: { baseURL: url },
+  // What a service worker fetches does not go through `page.route`. The tests of
+  // working offline have a browser of their own.
+  use: { baseURL: url, serviceWorkers: "block" },
   projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],
   // Serves the existing production build; run `bun run build` first.
   webServer: {

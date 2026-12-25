@@ -6,10 +6,12 @@ import {
 } from "@unitex/preview"
 import type { BinaryFile, BlobStore, Bytes } from "@unitex/project-model"
 import { Button } from "@unitex/ui/components/button"
-import { DownloadIcon, FileIcon, FileXIcon } from "lucide-react"
-import { useCallback, useEffect, useState } from "react"
+import { DownloadIcon, FileIcon, FileXIcon, ImageOffIcon } from "lucide-react"
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 
 import { saveFile } from "../device-files.ts"
+import type { ServerSync } from "../server/server-document.ts"
+import { useIsOnline } from "./server-parts.tsx"
 
 const imageTypes: Record<string, string> = {
   png: "image/png",
@@ -26,9 +28,12 @@ const imageTypes: Record<string, string> = {
 export function BinaryView({
   file,
   blobs,
+  sync = null,
 }: {
   file: BinaryFile
   blobs: BlobStore
+  /** What is missing can still come from the server. */
+  sync?: ServerSync | null
 }) {
   const text = useText()
   const { hash } = file.blob
@@ -40,17 +45,36 @@ export function BinaryView({
   /** The picture that the browser could not read. */
   const [badPicture, setBadPicture] = useState<string | null>(null)
 
+  const arrived = useSyncExternalStore(
+    useCallback((look) => sync?.files.subscribe(look) ?? (() => {}), [sync]),
+    () => sync?.files.getState().arrived ?? 0
+  )
+
   useEffect(() => {
     let isGone = false
-    const show = (bytes: Bytes | null) => isGone || setLoaded({ hash, bytes })
+    const show = (bytes: Bytes | null) => {
+      if (isGone) return
+      // Reading it again would only make it flicker.
+      setLoaded((before) =>
+        before?.hash === hash && before.bytes ? before : { hash, bytes }
+      )
+    }
     blobs.get(hash).then(show, () => show(null))
     return () => void (isGone = true)
-  }, [blobs, hash])
+  }, [blobs, hash, arrived])
+
+  const isOnline = useIsOnline(sync)
 
   if (loaded?.hash !== hash) return null
   const { bytes } = loaded
   if (!bytes) {
-    return (
+    return sync ? (
+      <Message
+        icon={<ImageOffIcon />}
+        title={text.notArrived([baseName(file.path)])}
+        detail={text.notArrivedHere(isOnline)}
+      />
+    ) : (
       <Message
         icon={<FileXIcon />}
         title={text.fileMissing}

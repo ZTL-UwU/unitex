@@ -21,7 +21,15 @@ export type AddedFiles =
       skipped: SkippedFile[]
       keptAsBinary: KeptAsBinary[]
     }
-  | { ok: false; problem: "too-many-entries" | "too-large" | OperationProblem }
+  | {
+      ok: false
+      problem:
+        | "too-many-entries"
+        | "too-large"
+        /** The person lost the right to add files meanwhile. */
+        | "read-only"
+        | OperationProblem
+    }
 
 /**
  * Puts files from this device into a folder of the project, or "" for the root.
@@ -32,7 +40,8 @@ export async function addFilesTo(
   { project, blobs }: { project: Project; blobs: BlobStore },
   folder: string,
   files: readonly File[],
-  mayReplace: (paths: ProjectPath[]) => Promise<boolean>
+  mayReplace: (paths: ProjectPath[]) => Promise<boolean>,
+  isReadOnly = () => false
 ): Promise<AddedFiles> {
   const read = await importFiles(
     readFiles(files, ({ name }) => (folder ? `${folder}/${name}` : name))
@@ -63,6 +72,7 @@ export async function addFilesTo(
     stored = await storeImported(wanted, blobs)
   }
 
+  if (isReadOnly()) return { ok: false, problem: "read-only" }
   const ids: FileId[] = []
   let problem: OperationProblem | null = null
   project.doc.transact(() => {

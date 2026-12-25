@@ -37,7 +37,7 @@ export interface Report {
 
 /** Creates, adds, renames and deletes files, and the dialogs for it. */
 export function useFileActions(
-  { storage, document: { project }, files }: Workbench,
+  { storage, document: { project }, files, isReadOnly }: Workbench,
   report: (report: Report) => void
 ) {
   const text = useText()
@@ -74,16 +74,19 @@ export function useFileActions(
           { project, blobs },
           folder,
           picked,
-          askFirst
+          askFirst,
+          isReadOnly
         )
         if (!result.ok) {
           const { problem } = result
           return report({
             title: text.filesNotAdded,
             detail:
-              typeof problem === "string"
-                ? text.importProblem[problem]
-                : describeProblem(problem, text),
+              problem === "read-only"
+                ? text.readOnlyDetail
+                : typeof problem === "string"
+                  ? text.importProblem[problem]
+                  : describeProblem(problem, text),
           })
         }
         const { ids, skipped, keptAsBinary } = result
@@ -105,6 +108,7 @@ export function useFileActions(
     project,
     storage,
     files,
+    isReadOnly,
     text,
     report,
     showNewFile,

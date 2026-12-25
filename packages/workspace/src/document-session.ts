@@ -3,10 +3,10 @@ import {
   type OpenProblem,
   type Project,
   type ProjectId,
-  type ProjectStorage,
 } from "@unitex/project-model"
 import * as Y from "yjs"
 
+import type { BrowserStorage } from "./indexeddb.ts"
 import { holdOpen } from "./project-lock.ts"
 
 /** Why edits are not stored. `full`: there is no space left. */
@@ -37,32 +37,114 @@ const RETRY_DELAY = 3000
 const MANY_UPDATES = 200
 /** The list of projects need not know the time of the last edit exactly. */
 const TOUCH_INTERVAL = 60_000
+/** Before looking for what is missing, which mostly is on its way. */
+const FIRST_SEARCH_MS = 500
+const MAX_SEARCH_MS = 60_000
 
 type Message =
-  | { type: "update"; update: Uint8Array }
+  | {
+      type: "update"
+      update: Uint8Array
+      /** So whoever gets it need not send it to the server. */
+      isFromServer: boolean
+    }
   /** Asks for what the sender, who has `vector`, does not have. */
   | { type: "hello"; vector: Uint8Array; isAnswer: boolean }
+  /** The stored document is being deleted, with edits that nobody may keep. */
+  | { type: "deleting" }
+  | { type: "deleted" }
+
+/** A document that is stored here while it is open, whatever is in it. */
+export interface KeptDocument extends Omit<DocumentSession, "project"> {
+  readonly doc: Y.Doc
+  /** Stores what the document has now, and gives it to the other windows. */
+  share(): void
+  /** Edits are here that build on something that is not. Nobody sees them. */
+  isWaiting(): boolean
+  /** Runs `work`, which deletes the stored document. No window stores then. */
+  deleteStored(work: () => Promise<void>): Promise<void>
+}
+
+/** How a copy of a document on a server differs from one that is only here. */
+export interface KeepOptions {
+  /** Windows share edits only with those of the same account. */
+  scope: string
+  /** What brings edits from the server uses it as their origin. */
+  server: object
+  /**
+   * The person may only read. The editor still repairs what it opens, and that
+   * is for this window only, because the server never takes it.
+   */
+  isReadOnly(): boolean
+  /** Something was edited here, or in another window, that may be unsent. */
+  onEdit(update: Uint8Array): void
+  /** `isWaiting` changed. */
+  onWaiting(): void
+  /** This came from the server, here or in another window. */
+  onServerEdit(update: Uint8Array): void
+  /** The stored document was deleted, here or in another window. */
+  onDeleted(): void
+  /** Nothing is lost if it cannot be stored here. */
+  isSafe(): boolean
+}
+
+type Kept =
+  { ok: true; kept: KeptDocument } | { ok: false; problem: OpenDocumentProblem }
 
 /**
  * Opens a stored project, stores every edit, and keeps all windows that have it
  * open the same.
- *
- * Each window stores what it gets from the others too. Otherwise its own edits
- * could be stored without the ones they build on, if the other window is closed
- * at the wrong moment, and Yjs would leave them out for ever. Yjs ignores what
- * is there twice.
  */
 export async function openDocument(
-  storage: ProjectStorage,
+  storage: BrowserStorage,
   id: ProjectId
 ): Promise<
   | { ok: true; session: DocumentSession }
   | { ok: false; problem: OpenDocumentProblem }
 > {
+  const result = await keepDocument(storage, id)
+  if (!result.ok) return result
+  const { kept } = result
+  const opened = openProject(kept.doc)
+  if (!opened.ok) {
+    await kept.close()
+    return opened
+  }
+  const { project } = opened
+  const { getSaveProblem, subscribe, save } = kept
+  return {
+    ok: true,
+    session: {
+      project,
+      getSaveProblem,
+      subscribe,
+      save,
+      async close() {
+        await save()
+        project.close()
+        await kept.close()
+      },
+    },
+  }
+}
+
+/**
+ * Each window stores what it gets from the others too. Otherwise its own edits
+ * could be stored without the ones they build on, if the other window is closed
+ * at the wrong moment, and Yjs would leave them out for ever. Yjs ignores what
+ * is there twice.
+ */
+export async function keepDocument(
+  storage: BrowserStorage,
+  id: ProjectId,
+  copy?: KeepOptions
+): Promise<Kept> {
   const { projects, documents } = storage
-  const release = await holdOpen(id)
+  const release = await holdOpen(id, copy?.scope)
   const doc = new Y.Doc()
-  const channel = new BroadcastChannel(`unitex-project-${id}`)
+  const channel = new BroadcastChannel(
+    `unitex-project-${copy ? `${copy.scope}-` : ""}${id}`
+  )
 
   const listeners = new Set<() => void>()
   let saveProblem: SaveProblem | null = null
@@ -71,6 +153,19 @@ export async function openDocument(
   let timer: ReturnType<typeof setTimeout> | undefined
   let storedUpdates = 0
   let touchedAt = 0
+  let isForgotten = false
+  let isStopped = false
+  /** True while an edit from another window is applied. */
+  let isRelaying = false
+
+  /**
+   * What builds on edits that are not here yet, as one update or none. Yjs
+   * would keep it and add it together with whatever brings those edits. If the
+   * server does, it would seem to come from there, and would never be sent.
+   */
+  let waiting: Uint8Array | null = null
+  let searchTimer: ReturnType<typeof setTimeout> | undefined
+  let searchDelay = FIRST_SEARCH_MS
 
   const send = (message: Message) => channel.postMessage(message)
   const hello = (isAnswer = false) =>
@@ -78,15 +173,97 @@ export async function openDocument(
 
   // From before the load, so that no edit falls between the two.
   channel.onmessage = ({ data }: MessageEvent<Message>) => {
-    if (data.type === "update") return Y.applyUpdate(doc, data.update, channel)
-    send({ type: "update", update: Y.encodeStateAsUpdate(doc, data.vector) })
+    if (data.type === "update") {
+      if (isForgotten) return
+      const rest = add(
+        data.update,
+        data.isFromServer && copy ? copy.server : channel
+      )
+      if (!rest) return
+      // The window that it comes from may be gone before it is complete.
+      unsaved.push(rest)
+      return saveSoon()
+    }
+    if (data.type === "deleting") return forget()
+    if (data.type === "deleted") return copy?.onDeleted()
+    // It has repairs that are not for others, and nothing else of its own.
+    if (isForgotten || copy?.isReadOnly()) return
+    send({
+      type: "update",
+      update: Y.encodeStateAsUpdate(doc, data.vector),
+      isFromServer: false,
+    })
     if (!data.isAnswer) hello(true)
+  }
+
+  /** Adds what comes from other windows. Returns what has to wait. */
+  function add(update: Uint8Array, origin: object): Uint8Array | null {
+    isRelaying = true
+    try {
+      Y.applyUpdate(doc, update, origin)
+    } finally {
+      isRelaying = false
+    }
+    return holdBack()
+  }
+
+  /** Takes out of Yjs what it could not add yet. */
+  function holdBack(): Uint8Array | null {
+    const { pendingStructs, pendingDs } = doc.store
+    doc.store.pendingStructs = null
+    doc.store.pendingDs = null
+    const rest = [pendingStructs?.update, pendingDs]
+      .filter((update) => !!update)
+      .map((update) => Y.convertUpdateFormatV2ToV1(update!))
+    if (rest.length === 0) return null
+    setWaiting(Y.mergeUpdates(waiting ? [waiting, ...rest] : rest))
+    searchTimer ??= setTimeout(() => void search(), searchDelay)
+    return Y.mergeUpdates(rest)
+  }
+
+  function setWaiting(next: Uint8Array | null) {
+    const isNew = !next !== !waiting
+    waiting = next
+    if (isNew) copy?.onWaiting()
+  }
+
+  /** Always as edits of a window, so they count as unsent. */
+  function addWaiting() {
+    if (!waiting || isForgotten || isStopped) return
+    const update = waiting
+    waiting = null
+    add(update, channel)
+    // Now that it is clear whether anything still waits.
+    if (!waiting) copy?.onWaiting()
+  }
+  // Not at once, because the editor may be in the middle of a change.
+  const onChanged = () => waiting && queueMicrotask(addWaiting)
+
+  /** The other window has what is missing, or it has stored it and is gone. */
+  async function search() {
+    searchTimer = undefined
+    if (!waiting) return void (searchDelay = FIRST_SEARCH_MS)
+    hello()
+    searchDelay = Math.min(2 * searchDelay, MAX_SEARCH_MS)
+    searchTimer = setTimeout(() => void search(), searchDelay)
+    await quietly(async () => {
+      const { updates } = await documents.load(id)
+      if (!waiting || isForgotten || isStopped) return
+      if (updates.length > 0) add(Y.mergeUpdates(updates), channel)
+    })
   }
 
   function setSaveProblem(problem: SaveProblem | null) {
     if (problem === saveProblem) return
     saveProblem = problem
     for (const listener of [...listeners]) listener()
+  }
+
+  function forget() {
+    isForgotten = true
+    unsaved = []
+    waiting = null
+    setSaveProblem(null)
   }
 
   const saveSoon = (delay = SAVE_DELAY) => {
@@ -107,6 +284,7 @@ export async function openDocument(
       try {
         await documents.append(id, update)
       } catch (error) {
+        if (isForgotten) return
         console.warn("Edits could not be stored:", error)
         setSaveProblem(isFull(error) ? "full" : "failed")
         return saveSoon(RETRY_DELAY)
@@ -121,9 +299,12 @@ export async function openDocument(
   async function compact() {
     storedUpdates = 0
     const { updates, cursor } = await documents.load(id)
-    // Another window may have stored something that has not got here yet.
-    for (const update of updates) Y.applyUpdate(doc, update, documents)
-    await documents.compact(id, cursor, Y.encodeStateAsUpdate(doc))
+    // Not from `doc`, which can have what is not meant to be stored.
+    const stored = new Y.Doc()
+    for (const update of updates) Y.applyUpdate(stored, update)
+    if (isForgotten) return
+    await documents.compact(id, cursor, Y.encodeStateAsUpdate(stored))
+    stored.destroy()
   }
 
   async function touch() {
@@ -134,8 +315,14 @@ export async function openDocument(
 
   /** `documents` is the origin of what is stored already. */
   const onUpdate = (update: Uint8Array, origin: unknown) => {
-    if (origin === documents) return
-    if (origin !== channel) send({ type: "update", update })
+    if (origin === documents || isForgotten) return
+    const isFromServer = copy !== undefined && origin === copy.server
+    // The editor can repair it at once, and that is an edit of this window.
+    const isRelayed = isRelaying && (isFromServer || origin === channel)
+    if (!isFromServer && !isRelayed && copy?.isReadOnly()) return
+    if (!isRelayed) send({ type: "update", update, isFromServer })
+    if (isFromServer) copy.onServerEdit(update)
+    else copy?.onEdit(update)
     unsaved.push(update)
     saveSoon()
   }
@@ -151,14 +338,23 @@ export async function openDocument(
   }
   const onBeforeUnload = (event: BeforeUnloadEvent) => {
     onLeave()
-    if (saveProblem) event.preventDefault()
+    if (saveProblem && !copy?.isSafe()) event.preventDefault()
   }
   // Messages do not reach a page that the browser keeps for the Back button.
   const onShow = ({ persisted }: PageTransitionEvent) => persisted && hello()
 
+  // Not only when the next edit fails to be stored.
+  const stopLooking = storage.onLost?.(() => {
+    if (!isForgotten) setSaveProblem("failed")
+  })
+
   function stop() {
+    isStopped = true
     clearTimeout(timer)
+    clearTimeout(searchTimer)
+    stopLooking?.()
     doc.off("update", onUpdate)
+    doc.off("afterAllTransactions", onChanged)
     removeEventListener("pagehide", onLeave)
     removeEventListener("pageshow", onShow)
     removeEventListener("beforeunload", onBeforeUnload)
@@ -167,32 +363,36 @@ export async function openDocument(
     doc.destroy()
     release()
   }
-  const fail = (problem: OpenDocumentProblem) => {
-    stop()
-    return { ok: false, problem } as const
-  }
 
   doc.on("update", onUpdate)
-  let project: Project
+  doc.on("afterAllTransactions", onChanged)
   try {
     const [record, stored] = await Promise.all([
       projects.get(id),
       documents.load(id),
     ])
-    if (!record) return fail({ type: "not-found" })
+    if (!record && !copy) {
+      stop()
+      return { ok: false, problem: { type: "not-found" } }
+    }
     try {
       doc.transact(() => {
         for (const update of stored.updates) Y.applyUpdate(doc, update)
       }, documents)
+      holdBack()
     } catch {
-      return fail({ type: "damaged" })
+      stop()
+      return { ok: false, problem: { type: "damaged" } }
     }
-    const opened = openProject(doc)
-    if (!opened.ok) return fail(opened.problem)
-    project = opened.project
     storedUpdates = stored.updates.length
   } catch (error) {
-    return fail({ type: "storage", error })
+    // The server has it as well.
+    if (!copy) {
+      stop()
+      return { ok: false, problem: { type: "storage", error } }
+    }
+    console.warn("The offline copy could not be read:", error)
+    saveProblem = "failed"
   }
 
   addEventListener("pagehide", onLeave)
@@ -201,8 +401,8 @@ export async function openDocument(
   document.addEventListener("visibilitychange", onHidden)
   hello()
 
-  const session: DocumentSession = {
-    project,
+  const kept: KeptDocument = {
+    doc,
     getSaveProblem: () => saveProblem,
     subscribe(listener) {
       listeners.add(listener)
@@ -212,13 +412,27 @@ export async function openDocument(
       await save()
       return unsaved.length === 0
     },
+    share() {
+      if (isForgotten) return
+      const update = Y.encodeStateAsUpdate(doc)
+      unsaved.push(update)
+      send({ type: "update", update, isFromServer: false })
+      saveSoon()
+    },
+    isWaiting: () => waiting !== null,
+    async deleteStored(work) {
+      forget()
+      send({ type: "deleting" })
+      await work()
+      send({ type: "deleted" })
+      copy?.onDeleted()
+    },
     async close() {
       await save()
-      project.close()
       stop()
     },
   }
-  return { ok: true, session }
+  return { ok: true, kept }
 }
 
 const isFull = (error: unknown) =>

@@ -80,6 +80,8 @@ export interface CompileSession extends Store<CompileState> {
   /** What the project needs. Null if nothing valid says so. */
   target(): Target | null
   setOverride(override: EngineRef | null): void
+  /** Looks again for binary files that were missing. */
+  lookForFiles(): void
   /** Builds now, also after a failure. */
   build(): void
   /**
@@ -292,6 +294,11 @@ export function createCompileSession({
     setOverride(next) {
       override = next
       chooseAgain()
+    },
+
+    lookForFiles() {
+      const { fileProblems } = store.getState()
+      if (reading || fileProblems.length > 0) void follow()
     },
 
     build() {

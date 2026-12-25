@@ -6,6 +6,7 @@ import {
   parseProjectPath,
   storeImported,
   type BlobProblem,
+  type BlobStore,
   type Bytes,
   type ContentHash,
   type ImportResult,
@@ -26,7 +27,7 @@ import { newProject, type Language } from "./templates.ts"
 import { packZip, unpackZip } from "./zip.ts"
 
 /** Tells other windows, and lists in this one, that the projects changed. */
-const listChanged = () => {
+export const listChanged = () => {
   const channel = new BroadcastChannel("unitex-projects")
   channel.postMessage(null)
   channel.close()
@@ -52,19 +53,25 @@ async function store(
   name: string,
   content: NewProject
 ): Promise<ProjectId> {
-  const created = createProject(content)
-  if (!created.ok) {
-    throw new Error(`Refused a new project: ${JSON.stringify(created.problem)}`)
-  }
-  const { project } = created
   const id = crypto.randomUUID() as ProjectId
-  await documents.append(id, Y.encodeStateAsUpdate(project.doc))
-  project.doc.destroy()
+  await documents.append(id, documentOf(content))
   const now = Date.now()
   const record = { id, name: cleanName(name), createdAt: now, updatedAt: now }
   await projects.put(record)
   listChanged()
   return id
+}
+
+/** The whole document of a new project, as one update. */
+export function documentOf(content: NewProject): Bytes {
+  const created = createProject(content)
+  if (!created.ok) {
+    throw new Error(`Refused a new project: ${JSON.stringify(created.problem)}`)
+  }
+  const { doc } = created.project
+  const update = Y.encodeStateAsUpdate(doc)
+  doc.destroy()
+  return new Uint8Array(update)
 }
 
 /** What a project can be called. The storage takes 1 to 200 characters. */
@@ -78,26 +85,36 @@ export const cleanName = (name: string) =>
 export type ImportSource =
   { kind: "zip"; file: File } | { kind: "folder"; files: readonly File[] }
 
-export type ImportOutcome =
-  | {
-      ok: true
-      id: ProjectId
-      name: string
-      skipped: SkippedFile[]
-      keptAsBinary: KeptAsBinary[]
-    }
-  | {
-      ok: false
-      problem:
-        | Extract<ImportResult, { ok: false }>["problem"]
-        /** Nothing in it that could be built. */
-        | "no-document"
-    }
+interface ImportRefusal {
+  ok: false
+  problem:
+    | Extract<ImportResult, { ok: false }>["problem"]
+    /** Nothing in it that could be built. */
+    | "no-document"
+}
+interface Imported {
+  ok: true
+  name: string
+  skipped: SkippedFile[]
+  keptAsBinary: KeptAsBinary[]
+}
+export type ImportOutcome = (Imported & { id: ProjectId }) | ImportRefusal
 
 export async function importProject(
   storage: ProjectStorage,
   source: ImportSource
 ): Promise<ImportOutcome> {
+  const read = await readImport(source, storage.blobs)
+  if (!read.ok) return read
+  const { content, ...imported } = read
+  return { ...imported, id: await store(storage, read.name, content) }
+}
+
+/** What the project is going to be. Its binary files are in `blobs` then. */
+export async function readImport(
+  source: ImportSource,
+  blobs: BlobStore
+): Promise<(Imported & { content: NewProject }) | ImportRefusal> {
   const { name, result } =
     source.kind === "zip"
       ? await readZip(source.file)
@@ -105,10 +122,10 @@ export async function importProject(
   if (!result.ok) return result
   const guess = guessMain(result.files)
   if (!guess) return { ok: false, problem: "no-document" }
-  const files = await storeImported(result.files, storage.blobs)
-  const id = await store(storage, name, { ...guess, files })
+  const files = await storeImported(result.files, blobs)
   const { skipped, keptAsBinary } = result
-  return { ok: true, id, name: cleanName(name), skipped, keptAsBinary }
+  const content = { ...guess, files }
+  return { ok: true, name: cleanName(name), content, skipped, keptAsBinary }
 }
 
 async function readZip(file: File) {
@@ -179,7 +196,8 @@ export async function exportStoredProject(
   return result
 }
 
-async function openStored(id: ProjectId, { documents }: ProjectStorage) {
+/** Null if the document is damaged, or not here. */
+export async function openStored(id: ProjectId, { documents }: ProjectStorage) {
   const { updates } = await documents.load(id)
   const opened = openStoredProject(updates)
   return opened.ok ? opened.project : null
@@ -219,16 +237,20 @@ const RECENT = 60 * 60 * 1000
 /** Deletes the binary files that no project has any more. */
 export async function deleteUnusedFiles(
   storage: ProjectStorage,
-  now = Date.now()
+  now = Date.now(),
+  /** These too if they are recent, because their project was deleted. */
+  deleted: ReadonlySet<ContentHash> = new Set()
 ): Promise<void> {
   const { projects, documents, blobs } = storage
   const unused = new Set<ContentHash>()
   for await (const { hash, storedAt } of blobs.list()) {
-    if (now - storedAt > RECENT) unused.add(hash)
+    if (now - storedAt > RECENT || deleted.has(hash)) unused.add(hash)
   }
   if (unused.size === 0) return
   for (const { id } of await projects.list()) {
-    const states = [(await documents.load(id)).updates]
+    const { updates } = await documents.load(id)
+    // Projects on a server are listed here before anyone opens them.
+    const states = updates.length > 0 ? [updates] : []
     for (const version of await documents.listVersions(id)) {
       const state = await documents.loadVersion(id, version.id)
       if (state) states.push([state])

@@ -129,13 +129,13 @@ Two paths that differ only in upper and lower case clash, because Windows and ma
 | Local project | On desktop SQLite in the app's data folder, in a browser IndexedDB | Not needed |
 | Server project | Postgres, with an offline copy on each device | Needed |
 
-The web app works as plain files, without a server, and then keeps its projects in the browser. It says so on its start screen, because browsers can clear their storage. With a server, one list shows the projects of both places, and new ones go to the server unless someone chooses otherwise. This storage, `@unitex/workspace/indexeddb`, later also holds the offline copies of server projects.
+The web app works as plain files, without a server, and then keeps its projects in the browser. It says so on its start screen, because browsers can clear their storage. With a server, one list shows the projects of both places, and new ones go to the server unless someone chooses otherwise. Both kinds use the same storage, `@unitex/workspace/indexeddb`, in separate databases.
 
-The web app finds out by itself whether a server is behind it, by asking for `/api/version`. An answer that is no version means plain files. If a server is down or speaks another API version, the start screen says so and the projects in the browser still open. `connectToServer` in `@unitex/workspace/server` does this, and knows who is signed in.
+The web app finds out by itself whether a server is behind it, by asking for `/api/version`. Plain files answer that there is no such file, or with the app's own page. Any other answer that is no version can come from a proxy or a network that wants a sign-in first, so the app takes the server for unreachable and asks again later. It does the same if someone was signed in here before, because their offline copies must not disappear. If a server is down or speaks another API version, the start screen says so and the projects in the browser still open. `connectToServer` in `@unitex/workspace/server` does this, and knows who is signed in.
 
 Two windows with the same project send each other every edit through a `BroadcastChannel`. Each window saves its own edits, a fifth of a second after typing, and at once when the page is hidden. If saving fails, a bar says why and offers a download, the text stays in the window, and the app tries again. A window holds a lock on its open project, so no other window can delete it.
 
-Open tabs, carets, panel sizes, the theme and the chosen engine are kept per device in `localStorage` and never synced.
+Open tabs, carets, panel sizes, the theme and the chosen engine are kept per device in `localStorage` and never synced. What belongs to a project of a server, such as its open tabs, is kept in its offline copy instead, so that signing out deletes it too.
 
 The desktop app can hold local projects next to projects from several servers. Each server has its own storage on the device, apart from local projects, so a server cannot read or replace a project from elsewhere, and signing out deletes one storage.
 
@@ -146,6 +146,8 @@ Every storage adapter implements the same three interfaces: a list of projects, 
 ### Editing together
 
 `apps/server/src/sync` keeps the documents of projects that someone has open, and speaks the protocol of `@hocuspocus/provider`, which the clients use. The address, the close codes and what a client has to know are in `packages/server-api/src/sync.ts`.
+
+This section is about the server. [Offline copies](#offline-copies) is about the browser.
 
 Hocuspocus's own server is not used. It acknowledges an edit once it is in memory, and stores it later. It also applies edits to the one document that all connections share, and Yjs cannot take back one that turns out to be damaged halfway.
 
@@ -175,6 +177,25 @@ Yjs makes a piece whenever someone starts to type at another place. Pieces decid
 
 An edit that is damaged, too expensive, writes the schema version or has kinds of content that the project model never uses is refused, and its connection closed. The server then loads the document again, which the others do not notice.
 
+### Offline copies
+
+`openServerDocument` in `packages/workspace/src/server` opens a project on a server. It gives the window the same as for a project in the browser, and the facts about the connection.
+
+- **One database for each server and account** holds that account's list of projects, and the text and files of those it has opened here. A project opens from there at once, and the server sends what is new. One that was never opened on this device needs a connection.
+- **What is unsent** is everything the server is not known to have. For the text, the copy has a list of the Yjs edits that the server has. It only ever grows, by two facts: the server sent an edit, or it acknowledged all that was waiting. Windows add to the same list, so an old window cannot undo what another one knows. For files, it is the hashes that the server said it has. A file counts as unsent while that is not known. The app still knows all this after a restart. The list of projects marks those with unsent changes, and sends them without opening them.
+- **Each window has its own connection.** The server ties a caret to its connection, and a browser may freeze the window that others would depend on. Windows also send each other their edits, so they stay the same offline, and one can send what another could not. If such an edit builds on one that is not here yet, Yjs would hold it back, and add it as soon as anyone brings the missing one. If the server did, the edit would seem to come from there and would never be sent. So it waits outside of Yjs, counts as unsent, and is only ever added as an edit of a window.
+- **When to connect** is decided in `link.ts`. After a loss, the client waits for a random time of up to 5 seconds, then longer each time, up to 30, so that not everyone returns in the same second. Being online again, waking up and coming back to the window make it try at once. The server pings every 10 seconds. After 25 seconds without anything from it, the client gives the connection up and starts a new one. It waits longer for the first content, which can be one large message.
+- **Before each connection** the client asks who is signed in. Only the account of the copy may send its edits.
+- **Files** are uploaded and downloaded by hash. All windows together upload two at a time. Until a file has arrived, the preview says that it is missing. It builds again when the file is there.
+- **People who only read** get an editor that takes no input. What the editor repairs by itself stays in their window. If someone loses the right to edit, what they had not sent stays in their copy. The app offers to download it, and sends it if they may edit again.
+- **Losing access** or the project deletes the copy. If it has unsent changes, it stays until the person has downloaded or deleted them.
+
+Signing out deletes the account's database, and closes its projects in all windows. If something is unsent, the app first asks, and offers a download. For that it asks all windows of the server, which first store what is open in them and then answer. Each holds a lock, so the app knows whose answer is missing, and waits up to 3 seconds. A window that the browser has put to sleep does not answer. If the session ends by itself, projects with unsent changes stay until that person signs in again, and all others are deleted.
+
+One function, `sweep` in `account-copies.ts`, deletes these databases. It looks again just before it deletes, because it may have waited for a window to close, and the person may have signed in again. From the moment someone signs out until all is deleted, no window can open their database, also if they sign in again. A window that hears of it too late deletes what it has created. Other accounts never see what stays, or its names. The sign-in page only says that something is waiting.
+
+The app itself opens offline through a service worker, `apps/web/vite/service-worker.js`. It keeps the code of the app, about 10 MB, and each engine and font once it was used. A page still comes from the network if that answers within 4 seconds, so a new version arrives as before. The worker keeps nothing that is not what it asked for, such as the sign-in page of a network in place of a script. Each version of the app has a cache of its own. A new one waits until no window runs the old one, because the server has only the new files. An installation that breaks off deletes what it had. TeX Live packages are not kept, so a LaTeX project that needs more than Texyon contains cannot build offline after a restart.
+
 ### Project folder on desktop
 
 The app writes ordinary files to a folder so that local compilers can read them. In the first version this is one-way.
@@ -185,7 +206,9 @@ Paths come from collaborators, so the app rejects any path that would land outsi
 
 ### Sharing a local project
 
-The user picks a server and signs in, and the app uploads the project. By default it uploads a fresh copy of the current text. Old versions may contain things the user deleted on purpose, so including history is a separate choice.
+The user picks a server and signs in, and the app uploads the project. It uploads a fresh copy of the current text, because old versions may contain things the user deleted on purpose. Including history can become a separate choice.
+
+The files go first and the text last, so nobody ever opens half of a project. If something fails, the app deletes what it created on the server. The original always stays. Once the copy is complete, the app asks whether to delete it. Importing to the server and creating a project there work the same way.
 
 ## Compiler API
 
@@ -534,7 +557,7 @@ The default install is a Docker Compose file with two containers: our server and
 
 - **Compile worker:** an optional third container for LaTeX and Typst CLI builds.
 - **Sign-in:** email and password, plus OIDC.
-- **HTTPS:** needed except on localhost, because browsers offer the hashing we use for files only there.
+- **HTTPS:** needed except on localhost, because browsers offer the hashing we use for files and the service worker only there.
 - **Packages and fonts:** the app contains the text and maths fonts that Typst needs, 17 files of 9.6 MB. They are those of the Typst 0.15.1 command line, except New Computer Modern Regular, which is an older version because the newer one is under the GPL. Fonts for Chinese, Japanese and Korean are extra. A project can bring its own fonts: the browser finds every `.ttf`, `.otf`, `.ttc` and `.otc` file in it, and the Typst command line does the same with `--font-path` set to the project's folder. The server fetches and caches Texyon's files and Typst's packages and fonts, so browsers never contact another site. A full mirror of Texyon's files is about 1.9 GB.
 - **No required cloud services.**
 
@@ -622,6 +645,7 @@ Project files come from other people, and TeX is a programming language.
 - **Other sites cannot act for someone.** The server refuses requests that change something unless they come from its own pages. This includes opening a WebSocket, because browsers let any site do that.
 - **The token of an invitation** is after the `#` of its link, so it is in no log and no referrer. The app takes it out of the address at once and keeps it only in memory. It sends it in the body of a request.
 - **After signing in** people go to a project or to the list. The address of the sign-in page can only name a project by its ID, not an address, so no link can lead them to another site.
+- **Offline copies are not encrypted.** The app keeps accounts apart, but someone who can use the same browser profile can read the files on its disk. Signing out deletes them.
 - **What the sign-in provider answers** comes back in the address, where anyone can write. The app only looks up the code in its own texts.
 - **Nobody can appear as someone else.** The server puts the account's name on each caret, and a connection can move only its own.
 - **A collaborator cannot break a project** by sending damaged edits, or by raising its schema version so that no app opens it. They can still delete its content, like every editor, or use up its limits, so that others have to continue in a copy. [Editing together](#editing-together) has the limits.

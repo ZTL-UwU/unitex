@@ -169,7 +169,7 @@ Result: several people edit one project on a server installed with two container
 **B4. Package proxy.** Caches Texyon's bundle (1.93 GB, read in ranges) and Typst packages, from fixed addresses only.
 *Done when:* a browser with no other internet access builds a sample that needs an extra package in each language.
 
-**B5. Offline copy and reconnect.** Local copy per server and project, removed at sign-out. It also opens projects on the server: `openServerProject` in `apps/web` is where, and `NewProjectDialog` then asks for the language of those too.
+**B5. Offline copy and reconnect.** Local copy per server and project, removed at sign-out. It also opens projects on the server.
 *Done when:* two clients that edit offline converge after reconnecting.
 
 **B6 and B7. Collaboration screens.** Sign-in, project list, sharing and roles; then cursors, who is online, and offline or syncing status.

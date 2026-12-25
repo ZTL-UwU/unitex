@@ -87,7 +87,7 @@ export const english = {
   fileMissingDetail: "Delete it and add it again.",
   image: (name: string) => `Image ${name}`,
   download: "Download",
-  fileDeleted: (name: string) => `${name} was deleted in another window`,
+  fileDeleted: (name: string) => `${name} was deleted`,
   fileDeletedDetail: "Its text is still here. Closing it deletes the text.",
   addAgain: "Add it again",
   closeWithoutKeeping: "Close",
@@ -181,6 +181,76 @@ export const english = {
   reconnecting: "Reconnecting",
   reconnectingDetail:
     "Your changes are saved on this device. They sync when the server answers.",
+  viewOffline: "You see the project as it was last on this device.",
+  unstoredDetail:
+    "The browser does not store your changes. Keep this window open until they are sent, or download the project.",
+  onlyInWindow:
+    "Your last changes are only in this window. You can only read this project now, so they are not sent. Download the project to keep them.",
+  notTakenOffline:
+    "Your last changes are only on this device. You can only read this project now, so they are not sent.",
+  sending: "Sending changes",
+  sendingDetail:
+    "Your latest changes are saved on this device, and not on the server yet.",
+  readOnly: "Read only",
+  readOnlyDetail:
+    "You can read this project. To change it, ask one of its owners.",
+
+  // A project on the server
+  needsConnection: "This project needs a connection",
+  needsConnectionDetail:
+    "It was never open on this device. After the first time, it also opens offline.",
+  notFilled: "This project has no files yet",
+  notFilledDetail: "Choose what to write it in.",
+  notFilledWait: "Someone who can edit it has to open it first.",
+  start: "Start",
+  lostAccess: "You have no access to this project any more",
+  lostAccessDetail:
+    "It was deleted, or you were removed from it. Ask one of its owners for an invitation.",
+  lostUnsent:
+    "Some of your changes did not reach the server. They are still here. Download them if you want to keep them.",
+  deleteCopy: "Delete from this device",
+  notTaken: "Your last changes are not in the project",
+  notTakenDetail:
+    "You can only read it now, so others do not see them. Download your version, or discard it to see the project as it is.",
+  downloadMine: "Download my version",
+  discard: "Discard my changes",
+  discardTitle: "Discard your changes?",
+  discardDetail: "What the server does not have yet is lost.",
+  syncEnded: {
+    refused: "The server does not take your changes",
+    "too-large": "This project is too large for the server",
+  },
+  syncEndedDetail: {
+    refused: (isStored: boolean) =>
+      `They are ${isStored ? "saved on this device" : "only in this window"}. Download the project to be safe, then try again.`,
+    "too-large": (isStored: boolean) =>
+      `Your changes are ${isStored ? "saved on this device" : "only in this window"}, and others do not see them. Delete some text, then try again.`,
+  },
+  notUploaded: (paths: readonly string[]) =>
+    paths.length === 1
+      ? `${paths[0]} was not uploaded`
+      : `${paths.length} files were not uploaded`,
+  notArrived: (paths: readonly string[]) =>
+    paths.length === 1
+      ? `${paths[0]} is not here yet`
+      : `${paths.length} files are not here yet`,
+  /** `isOnline`: whoever reads this. */
+  notArrivedDetail: (isOnline: boolean) =>
+    isOnline
+      ? "The person who added it may be offline. The preview shows it as soon as it arrives."
+      : "It was never on this device. The preview shows it once you are back online.",
+  notArrivedHere: (isOnline: boolean) =>
+    isOnline
+      ? "The person who added it may be offline. It shows as soon as it arrives."
+      : "It was never on this device. It shows once you are back online.",
+
+  // Signing out while something is unsent
+  unsentTitle: "Some changes are not on the server yet",
+  unsentDetail:
+    "Signing out deletes them from this device. They are in these projects:",
+  signOutAnyway: "Sign out anyway",
+  unsentWaiting:
+    "Some changes on this device are not on the server yet. They are sent when the person who made them signs in again.",
 
   // Projects
   projects: "Projects",
@@ -211,7 +281,21 @@ export const english = {
   inThisBrowser: "In this browser",
   onTheServer: "On the server",
   localProjectsDetail:
-    "Projects marked “In this browser” are stored only here. Clearing this site’s data deletes them, so download a copy of what you want to keep.",
+    "Projects marked “In this browser” are stored only here. Clearing this site’s data deletes them, so copy them to the server or download them.",
+  notHere: "Needs a connection",
+  notSent: "Changes not sent yet",
+  onlyHere: "Changes only on this device",
+  noAccess: "No access any more",
+  copyToServer: "Copy to the server",
+  copying: "Copying",
+  incompleteServerCopy: (name: string) =>
+    `${name} is on the server now, but not all of its files`,
+  copyFailed: "The project was not copied",
+  copiedToServer: (name: string) => `${name} is on the server now`,
+  copiedToServerDetail:
+    "The one in this browser is still there. Changes in one do not show up in the other.",
+  deleteOriginal: "Delete the one in this browser",
+  keepBoth: "Keep both",
   signedOutDetail: (hasLocal: boolean) =>
     `Sign in to see your projects on the server.${hasLocal ? " Those below are stored only in this browser, and clearing its site data deletes them." : ""}`,
   noAccountYet:
@@ -290,9 +374,6 @@ export const english = {
   serverProjectNotFound: "You cannot open this project",
   serverProjectNotFoundDetail: (address: string) =>
     `It was deleted, or you have no access to it as ${address}. Ask one of its owners for an invitation.`,
-  serverProjectNotReady: "This project cannot be opened yet",
-  serverProjectNotReadyDetail: (canShare: boolean) =>
-    `Editing projects on the server is still being built.${canShare ? " You can already share this one." : ""}`,
 
   // The server
   connecting: "Asking the server",
@@ -305,6 +386,8 @@ export const english = {
   serverOutdated: "The server is older than this app",
   serverOutdatedDetail:
     "Whoever runs it has to update it before you can sign in. Projects in this browser still work.",
+  serverUnreachableHere:
+    "Check your connection. Projects that were open on this device still work, and your changes are sent later.",
   serverProjectsFailed: "Your projects on the server could not be loaded",
 
   // Why the server refused, in place of its own words
@@ -473,7 +556,11 @@ export const english = {
 
   // Saving
   notSaved: "Your latest changes are not saved",
+  /** Everything so far has reached the server. */
+  notSavedHere: "This device does not store the project",
   notSavedDetail: {
+    "on-server":
+      "Your changes are on the server. Without a connection, what you type is lost when this window closes.",
     full: "There is no space left for this site. Free some space, or download the project now. Closing this window loses the changes.",
     failed:
       "The browser does not store them. Download the project now. Closing this window loses the changes.",

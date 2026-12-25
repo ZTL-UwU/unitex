@@ -1,4 +1,5 @@
 import {
+  accountSchema,
   checkServer,
   createClient,
   type Account,
@@ -12,26 +13,68 @@ import { createStore, type Store } from "../store.ts"
 
 export type SignInOptions = AnswerOf<Routes["getSignInOptions"]>
 
+/**
+ * `account` is who was signed in when the server last said so. Their offline
+ * copies open while there is no answer. Only `ready` knows that it is so now.
+ */
 export type ServerState =
-  | { status: "checking" }
-  /** The app is served as plain files, so there is nothing to sign in to. */
-  | { status: "none" }
-  | { status: "unreachable" }
+  | { status: "checking"; account: Account | null }
+  /**
+   * The app is served as plain files, so there is nothing to sign in to. Only
+   * if that is certain, because it hides the offline copies.
+   */
+  | { status: "none"; account: null }
+  | { status: "unreachable"; account: Account | null }
   /** The two speak no common API version. `part` is what needs an update. */
-  | { status: "outdated"; part: "app" | "server" }
+  | { status: "outdated"; part: "app" | "server"; account: Account | null }
   | { status: "ready"; account: Account | null; options: SignInOptions }
 
 export interface ServerConnection extends Store<ServerState> {
   readonly client: Client
+  /** Such as `https://unitex.example`. */
+  readonly origin: string
   /** Asks again who is signed in, or whether the server is back. */
   refresh(): Promise<void>
-  /** Call it after signing in or out. Other windows then look too. */
+  /** Call it after signing in. Other windows then look too. */
   accountChanged(): Promise<void>
+  /** Call it after signing out. Holds in all windows at once. */
+  signedOut(): void
   close(): void
 }
 
 /** After this, a server that says nothing counts as unreachable. */
-const PATIENCE_MS = 10_000
+export const PATIENCE_MS = 10_000
+
+const FIRST_WAIT_MS = 5000
+const LONGEST_WAIT_MS = 60_000
+
+/** A server of plain files can answer with the app's own page. */
+const isAppPage = (text: string) =>
+  text.includes('name="application-name" content="unitex"')
+
+const ACCOUNT_KEY = "unitex-account"
+
+/** Who used this browser last. It is no secret that would let anyone in. */
+function readAccount(origin: string): Account | null {
+  try {
+    const known: unknown = JSON.parse(
+      localStorage.getItem(`${ACCOUNT_KEY} ${origin}`) ?? "null"
+    )
+    return accountSchema.safeParse(known).data ?? null
+  } catch {
+    return null
+  }
+}
+
+function writeAccount(origin: string, account: Account | null): void {
+  const key = `${ACCOUNT_KEY} ${origin}`
+  try {
+    if (account) localStorage.setItem(key, JSON.stringify(account))
+    else localStorage.removeItem(key)
+  } catch {
+    // Then nothing opens without a connection.
+  }
+}
 
 /**
  * Finds out whether a unitex server is behind this app, and who is signed in.
@@ -41,10 +84,16 @@ export function connectToServer({
   origin = "",
   fetch: send = (url, init) => fetch(url, init),
 }: { origin?: string; fetch?: Fetch } = {}): ServerConnection {
+  const home = origin || location.origin
   const store = createStore<{ server: ServerState }>({
-    server: { status: "checking" },
+    server: { status: "checking", account: readAccount(home) },
   })
   const getState = () => store.getState().server
+  const setState = (server: ServerState) => {
+    if (JSON.stringify(server) === JSON.stringify(getState())) return
+    if (server.status === "ready") writeAccount(home, server.account)
+    store.set({ server })
+  }
 
   const client = createClient({
     origin,
@@ -60,29 +109,40 @@ export function connectToServer({
 
   /** Whether there is a server, or null if there is one that we understand. */
   const findServer = async (): Promise<ServerState | null> => {
-    let answered = false
+    let isPlain = false
+    // Also one that this window forgot, or did not know yet.
+    const account = getState().account ?? readAccount(home)
     try {
       const agreement = await checkServer({
         origin,
         fetch: async (url, init) => {
-          const response = await within(PATIENCE_MS, send(url, init))
-          // Such an answer comes from a proxy whose server is down.
-          answered = response.status < 500
-          return response
+          const [{ ok, status }, bytes] = await within(
+            PATIENCE_MS,
+            send(url, init).then(
+              async (response) =>
+                [response, await response.arrayBuffer()] as const
+            )
+          )
+          const text = new TextDecoder().decode(bytes)
+          // Anything else can come from a proxy whose server is down, or from
+          // a network that wants people to sign in first.
+          isPlain = status === 404 || (status === 200 && isAppPage(text))
+          const json = async (): Promise<unknown> => JSON.parse(text)
+          return { ok, status, json, arrayBuffer: async () => bytes }
         },
       })
       return agreement.ok
         ? null
-        : { status: "outdated", part: agreement.outdated }
+        : { status: "outdated", part: agreement.outdated, account }
     } catch {
-      // An answer that is not a version comes from a server of plain files.
-      return { status: answered ? "none" : "unreachable" }
+      return isPlain && !account
+        ? { status: "none", account: null }
+        : { status: "unreachable", account }
     }
   }
 
   const look = async (): Promise<ServerState> => {
     const before = getState()
-    if (before.status === "none") return before
     if (before.status !== "ready") {
       const other = await findServer()
       if (other) return other
@@ -96,45 +156,76 @@ export function connectToServer({
     } catch (error) {
       console.warn("The server did not say who is signed in:", error)
       // Whatever needs the server will say that it cannot be reached.
-      return before.status === "ready" ? before : { status: "unreachable" }
+      return before.status === "ready"
+        ? before
+        : { status: "unreachable", account: before.account }
     }
   }
 
   let latest = 0
+  /** While the server cannot be reached, it is asked again and again. */
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let failures = 0
   const refresh = async () => {
+    clearTimeout(timer)
     const number = ++latest
     const next = await look()
     // A later one may know more, such as that someone has just signed in.
     if (number !== latest) return
-    if (JSON.stringify(next) !== JSON.stringify(getState())) {
-      store.set({ server: next })
+    if (next.status === "ready" && next.account?.id !== readAccount(home)?.id) {
+      // Such as after coming back from a sign-in provider. A page of someone
+      // else must not go on with this browser's new cookie.
+      channel.postMessage("changed")
     }
+    setState(next)
+    if (next.status === "unreachable") {
+      const wait = Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 1.5 ** failures++)
+      timer = setTimeout(() => void refresh(), wait * (0.5 + Math.random()))
+    } else failures = 0
+  }
+
+  const forget = () => {
+    latest++
+    const state = getState()
+    if (state.status !== "none") setState({ ...state, account: null })
+    writeAccount(home, null)
   }
 
   const channel = new BroadcastChannel("unitex-account")
   const onFocus = () => void refresh()
-  channel.onmessage = onFocus
+  channel.onmessage = ({ data }: MessageEvent<"changed" | "signed-out">) => {
+    if (data === "signed-out") forget()
+    void refresh()
+  }
   addEventListener("focus", onFocus)
+  addEventListener("online", onFocus)
   void refresh()
 
   return {
     client,
+    origin: home,
     getState,
     subscribe: store.subscribe,
     refresh,
     accountChanged() {
-      channel.postMessage(null)
+      channel.postMessage("changed")
       return refresh()
+    },
+    signedOut() {
+      channel.postMessage("signed-out")
+      forget()
     },
     close() {
       latest = Infinity
+      clearTimeout(timer)
       channel.close()
       removeEventListener("focus", onFocus)
+      removeEventListener("online", onFocus)
     },
   }
 }
 
-function within<T>(ms: number, work: Promise<T>): Promise<T> {
+export function within<T>(ms: number, work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout>
   const tooLate = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`No answer in ${ms} ms`)), ms)

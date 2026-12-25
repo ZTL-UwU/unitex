@@ -1,5 +1,5 @@
 import type { Fetch } from "@unitex/server-api"
-import { expect, test, vi } from "vitest"
+import { beforeEach, expect, test, vi } from "vitest"
 
 import { connectToServer } from "../src/server/connection.ts"
 
@@ -10,6 +10,8 @@ const account = {
   isAdmin: false,
 }
 const options = { signUp: "invitation", oidc: null }
+
+beforeEach(() => localStorage.clear())
 
 const json = (body: unknown, status = 200) => Response.json(body, { status })
 const version = (min: number, max: number) =>
@@ -33,27 +35,35 @@ async function stateWith(answers: Record<string, () => Response>) {
   return connection.getState()
 }
 
+const notFound = () => new Response("Not found", { status: 404 })
+const ourPage = () =>
+  new Response('<meta name="application-name" content="unitex" />')
+/** What a network answers to everything until someone signs in to it. */
+const portal = () => new Response("<h1>Welcome to the hotel</h1>")
+
 test.each([
-  ["a page in place of a version", () => new Response("<!doctype html>")],
-  ["no such file", () => new Response("Not found", { status: 404 })],
+  ["the app's page in place of a version", ourPage],
+  ["no such file", notFound],
 ])("plain files are no server: %s", async (_, answer) => {
   expect(await stateWith({ "/api/version": answer })).toEqual({
     status: "none",
+    account: null,
   })
 })
 
 test("tells a server that is down from none", async () => {
-  expect(await stateWith({})).toEqual({ status: "unreachable" })
+  const unreachable = { status: "unreachable", account: null }
+  expect(await stateWith({})).toEqual(unreachable)
   const badGateway = () => new Response("Bad gateway", { status: 502 })
-  expect(await stateWith({ "/api/version": badGateway })).toEqual({
-    status: "unreachable",
-  })
+  expect(await stateWith({ "/api/version": badGateway })).toEqual(unreachable)
+  expect(await stateWith({ "/api/version": portal })).toEqual(unreachable)
 })
 
 test("says which side needs an update", async () => {
   expect(await stateWith({ "/api/version": () => version(2, 3) })).toEqual({
     status: "outdated",
     part: "app",
+    account: null,
   })
 })
 
@@ -89,4 +99,99 @@ test("notices when the server comes back and when the session ends", async () =>
     expect(connection.getState()).toMatchObject({ account: null })
   )
   connection.close()
+})
+
+test("remembers who was signed in for when there is no connection", async () => {
+  const answers = {
+    "/api/version": () => version(1, 1),
+    "/api/v1/sign-in/options": () => json(options),
+    "/api/v1/session": () => json({ account }),
+  }
+  expect(await stateWith(answers)).toMatchObject({ status: "ready", account })
+  expect(await stateWith({})).toEqual({ status: "unreachable", account })
+
+  // Whatever answers in its place does not hide what is here.
+  for (const answer of [portal, notFound, ourPage]) {
+    expect(await stateWith({ "/api/version": answer })).toEqual({
+      status: "unreachable",
+      account,
+    })
+  }
+
+  // Until the server says that they are not.
+  const signedOut = { "/api/v1/session": () => json({ account: null }) }
+  await stateWith({ ...answers, ...signedOut })
+  expect(await stateWith({})).toEqual({ status: "unreachable", account: null })
+})
+
+test("does not wait for an answer that never ends", async () => {
+  vi.useFakeTimers()
+  try {
+    const endless = () => new Response(new ReadableStream())
+    const connection = connectToServer({
+      fetch: serverWith({ "/api/version": endless }),
+    })
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect(connection.getState().status).toBe("unreachable")
+    connection.close()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test("asks again after a moment without anyone doing something", async () => {
+  vi.useFakeTimers()
+  try {
+    const answers: Record<string, () => Response> = { "/api/version": portal }
+    const connection = connectToServer({ fetch: serverWith(answers) })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(connection.getState().status).toBe("unreachable")
+    answers["/api/version"] = () => version(1, 1)
+    answers["/api/v1/sign-in/options"] = () => json(options)
+    answers["/api/v1/session"] = () => json({ account })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(connection.getState()).toMatchObject({ status: "ready", account })
+    connection.close()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test("other windows hear of another account, however it signed in", async () => {
+  const others = { ...account, id: crypto.randomUUID(), name: "Ben" }
+  let current = account
+  const fetch = serverWith({
+    "/api/version": () => version(1, 1),
+    "/api/v1/sign-in/options": () => json(options),
+    "/api/v1/session": () => json({ account: current }),
+  })
+  const there = connectToServer({ fetch })
+  await vi.waitFor(() =>
+    expect(there.getState()).toMatchObject({ status: "ready", account })
+  )
+  // Back from a sign-in provider, the page starts anew.
+  current = others
+  const here = connectToServer({ fetch })
+  await vi.waitFor(() => expect(there.getState().account).toEqual(others))
+  here.close()
+  there.close()
+})
+
+test("signing out holds in other windows at once", async () => {
+  const fetch = serverWith({
+    "/api/version": () => version(1, 1),
+    "/api/v1/sign-in/options": () => json(options),
+    "/api/v1/session": () => json({ account }),
+  })
+  const [here, there] = [connectToServer({ fetch }), connectToServer({ fetch })]
+  await vi.waitFor(() => {
+    expect(here.getState().account).toEqual(account)
+    expect(there.getState().account).toEqual(account)
+  })
+  const seen: unknown[] = []
+  there.subscribe(() => seen.push(there.getState().account))
+  here.signedOut()
+  await vi.waitFor(() => expect(seen[0]).toBeNull())
+  here.close()
+  there.close()
 })

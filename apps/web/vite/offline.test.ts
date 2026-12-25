@@ -1,0 +1,203 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { expect, test, vi } from "vitest"
+
+import { offline } from "./offline.ts"
+
+const ourPage = readFileSync(join(import.meta.dirname, "../index.html"), "utf8")
+const script = "/assets/app-1.js"
+const engine = "/assets/engine-1.wasm"
+
+/** The service worker that a build with these files gets. */
+function workerOf(page: string, files: string[]): string {
+  const { generateBundle } = offline()
+  if (typeof generateBundle !== "object") throw new Error("No such hook")
+  const bundle = Object.fromEntries(
+    files.map((path) => [path.slice(1), { type: "asset", source: "" }])
+  )
+  const emitFile = vi.fn()
+  ;(generateBundle.handler as (...args: unknown[]) => void).call(
+    { emitFile },
+    {},
+    { ...bundle, "index.html": { type: "asset", source: page } }
+  )
+  return (emitFile.mock.calls[0]![0] as { source: string }).source
+}
+
+/** The parts of the Cache API that the service worker uses. */
+function fakeCaches() {
+  type Key = string | { url: string }
+  const all = new Map<string, Map<string, Response>>()
+  const state = { isFull: false }
+  const urlOf = (key: Key) =>
+    new URL(typeof key === "string" ? key : key.url, "https://unitex.example")
+      .href
+  const open = (name: string) => {
+    const entries = all.get(name) ?? new Map<string, Response>()
+    all.set(name, entries)
+    return {
+      match: async (key: Key) => entries.get(urlOf(key))?.clone(),
+      put: async (key: Key, answer: Response) => {
+        if (state.isFull) throw new DOMException("No", "QuotaExceededError")
+        entries.set(urlOf(key), answer)
+      },
+      keys: async () => [...entries.keys()].map((url) => ({ url })),
+    }
+  }
+  return {
+    state,
+    open: async (name: string) => open(name),
+    keys: async () => [...all.keys()],
+    delete: async (name: string) => all.delete(name),
+    match: async (key: Key) => {
+      for (const name of all.keys()) {
+        const found = await open(name).match(key)
+        if (found) return found
+      }
+      return undefined
+    },
+  }
+}
+
+type Fetch = (path: string) => Response
+
+const types: Record<string, string> = {
+  js: "text/javascript",
+  wasm: "application/wasm",
+  html: "text/html",
+}
+const answer = (path: string, body: string) =>
+  new Response(body, {
+    headers: { "content-type": types[path.split(".").at(-1)!]! },
+  })
+/** What a network answers to everything until someone signs in to it. */
+const portal: Fetch = () => answer("sign-in.html", "<h1>Welcome</h1>")
+
+/** Runs a service worker in a browser with these caches. */
+function run(source: string, caches: object, network: { fetch: Fetch }) {
+  const listeners = new Map<string, (event: object) => void>()
+  const self = {
+    location: { origin: "https://unitex.example" },
+    clients: { claim: async () => {} },
+    skipWaiting: vi.fn(),
+    addEventListener: (type: string, listener: (event: object) => void) =>
+      listeners.set(type, listener),
+  }
+  const fetch = async (request: string | { url: string }) =>
+    network.fetch(
+      new URL(
+        typeof request === "string" ? request : request.url,
+        self.location.origin
+      ).pathname
+    )
+  // It is a script and no module.
+
+  new Function("self", "caches", "fetch", source)(self, caches, fetch)
+  const send = async (type: string, event: object = {}) => {
+    const work: Promise<unknown>[] = []
+    let response: Promise<Response> | undefined
+    listeners.get(type)!({
+      ...event,
+      waitUntil: (promise: Promise<unknown>) => work.push(promise),
+      respondWith: (promise: Promise<Response>) => (response = promise),
+    })
+    const answered = await response
+    await Promise.all(work)
+    return answered
+  }
+  return {
+    self,
+    install: () => send("install"),
+    activate: () => send("activate"),
+    get: async (path: string, mode = "cors") => {
+      const url = `https://unitex.example${path}`
+      const answered = await send("fetch", {
+        request: { url, mode, method: "GET" },
+      })
+      return answered!.text()
+    },
+  }
+}
+
+const serve =
+  (page: string): Fetch =>
+  (path) =>
+    path === "/index.html" ? answer(path, page) : answer(path, `of ${path}`)
+
+test("keeps no page of a network in place of a file or of the app", async () => {
+  const caches = fakeCaches()
+  const source = workerOf(ourPage, [script, engine])
+  await expect(
+    run(source, caches, { fetch: portal }).install()
+  ).rejects.toThrow()
+  const onlyPage: Fetch = (path) =>
+    path === "/index.html" ? portal(path) : serve(ourPage)(path)
+  await expect(
+    run(source, caches, { fetch: onlyPage }).install()
+  ).rejects.toThrow()
+
+  // What broke off leaves nothing behind.
+  expect(await caches.keys()).toEqual([])
+
+  const network = { fetch: serve(ourPage) }
+  const worker = run(source, caches, network)
+  await worker.install()
+  await worker.activate()
+  network.fetch = portal
+  expect(await worker.get(engine)).toContain("Welcome")
+  network.fetch = serve(ourPage)
+  expect(await worker.get(engine)).toBe(`of ${engine}`)
+  network.fetch = () => new Response("Down", { status: 502 })
+  expect(await worker.get(engine)).toBe(`of ${engine}`)
+  expect(await worker.get("/projects/1", "navigate")).toBe(ourPage)
+})
+
+test("a new version leaves the files of the old one until it takes over", async () => {
+  const caches = fakeCaches()
+  const network = { fetch: serve(ourPage) }
+  const old = run(workerOf(ourPage, [script, engine]), caches, network)
+  await old.install()
+  await old.activate()
+  await old.get(engine)
+
+  // Only the page and one script are new, and the server has nothing else.
+  const newPage = ourPage.replace("</head>", "<!-- new --></head>")
+  const newScript = "/assets/app-2.js"
+  network.fetch = (path) =>
+    path === script
+      ? new Response("Not found", { status: 404 })
+      : serve(newPage)(path)
+  const next = run(workerOf(newPage, [newScript, engine]), caches, network)
+  await next.install()
+  expect(next.self.skipWaiting).not.toHaveBeenCalled()
+  expect(await old.get(script)).toBe(`of ${script}`)
+
+  await next.activate()
+  network.fetch = () => new Response("Down", { status: 502 })
+  expect(await next.get("/", "navigate")).toBe(newPage)
+  expect(await next.get(engine)).toBe(`of ${engine}`)
+  expect(await caches.match(script)).toBeUndefined()
+})
+
+test("the files of the old version go even if there is no space", async () => {
+  const caches = fakeCaches()
+  const network = { fetch: serve(ourPage) }
+  const old = run(workerOf(ourPage, [script, engine]), caches, network)
+  await old.install()
+  await old.activate()
+  await old.get(engine)
+  const newPage = ourPage.replace("</head>", "<!-- new --></head>")
+  network.fetch = serve(newPage)
+  const next = run(workerOf(newPage, [script, engine]), caches, network)
+  await next.install()
+  caches.state.isFull = true
+  await next.activate()
+  expect(await caches.keys()).toHaveLength(1)
+  network.fetch = () => new Response("Down", { status: 502 })
+  expect(await next.get("/", "navigate")).toBe(newPage)
+})
+
+test("a build with another page is another version", () => {
+  const other = ourPage.replace("</head>", "<!-- other --></head>")
+  expect(workerOf(other, [script])).not.toBe(workerOf(ourPage, [script]))
+})

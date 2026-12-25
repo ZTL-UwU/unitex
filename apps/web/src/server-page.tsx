@@ -25,7 +25,9 @@ export function useServerProblem() {
   if (state.status === "unreachable") {
     return {
       title: text.serverUnreachable,
-      detail: text.serverUnreachableDetail,
+      detail: state.account
+        ? text.serverUnreachableHere
+        : text.serverUnreachableDetail,
       action: (
         <Button
           size="sm"

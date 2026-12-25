@@ -64,6 +64,8 @@ export interface OpenFiles extends Store<OpenFilesState> {
   setExpandedFolders(folders: ReadonlySet<string>): void
   setDiagnostics(diagnostics: readonly Diagnostic[]): void
   setCanShowInPreview(can: boolean): void
+  /** The person may not type now. */
+  setReadOnly(readOnly: boolean): void
   dispose(): void
 }
 
@@ -88,6 +90,7 @@ export function openFiles({
   const undoManagers = new Map<Y.Text, Y.UndoManager>()
   let diagnostics: readonly Diagnostic[] = []
   let canShowInPreview = false
+  let readOnly = false
   let loading: Promise<void> | null = null
   /** What to do once the editor is there. */
   let waiting: ((editor: ProjectEditor) => void) | null = null
@@ -277,7 +280,7 @@ export function openFiles({
       })
       if (isDisposed) return editor.dispose()
       store.set({ editor })
-      editor.updateSettings({ canShowInPreview })
+      editor.updateSettings({ canShowInPreview, readOnly })
       editor.setDiagnostics(diagnostics)
       showActive()
       waiting?.(editor)
@@ -337,6 +340,11 @@ export function openFiles({
       if (can === canShowInPreview) return
       canShowInPreview = can
       store.getState().editor?.updateSettings({ canShowInPreview: can })
+    },
+    setReadOnly(next) {
+      if (next === readOnly) return
+      readOnly = next
+      store.getState().editor?.updateSettings({ readOnly: next })
     },
     dispose() {
       isDisposed = true

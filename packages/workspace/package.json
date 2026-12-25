@@ -10,13 +10,15 @@
     "./indexeddb": "./src/indexeddb.ts",
     "./policy": "./src/policy.ts",
     "./window": "./src/window/project-window.tsx",
-    "./server": "./src/server/index.ts"
+    "./server": "./src/server/index.ts",
+    "./sync-socket": "./src/server/sync-socket.ts"
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts",
     "check": "bun check --no-script"
   },
   "dependencies": {
+    "@hocuspocus/provider": "catalog:",
     "@unitex/app-ui": "workspace:*",
     "@unitex/compiler-api": "workspace:*",
     "@unitex/editor": "workspace:*",
@@ -36,6 +38,7 @@
   "devDependencies": {
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "fflate": "catalog:"
+    "fflate": "catalog:",
+    "lib0": "catalog:"
   }
 }

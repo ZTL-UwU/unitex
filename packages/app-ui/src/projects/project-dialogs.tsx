@@ -75,18 +75,15 @@ export function NewProjectDialog({
           <FieldDescription>{text.whereDetail[place]}</FieldDescription>
         </Field>
       )}
-      {/* On the server, a project has no files until its content syncs. */}
-      {place === "browser" && (
-        <Field>
-          <FieldTitle id="new-project-language">{text.language}</FieldTitle>
-          <Segmented
-            aria-labelledby="new-project-language"
-            segments={languages}
-            value={language}
-            onChange={setLanguage}
-          />
-        </Field>
-      )}
+      <Field>
+        <FieldTitle id="new-project-language">{text.language}</FieldTitle>
+        <Segmented
+          aria-labelledby="new-project-language"
+          segments={languages}
+          value={language}
+          onChange={setLanguage}
+        />
+      </Field>
     </TextDialog>
   )
 }
