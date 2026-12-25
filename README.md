@@ -31,30 +31,16 @@ cd unitex
 cp .env.example .env
 ```
 
-Open `.env` and set `UNITEX_URL`, `UNITEX_SECRET` and `POSTGRES_PASSWORD`:
-
-```sh
-openssl rand -hex 32   # for UNITEX_SECRET
-openssl rand -hex 24   # for POSTGRES_PASSWORD
-```
-
-For a local test without a reverse proxy, set `UNITEX_URL=http://localhost:3000`. On a public server, use `https://...` behind a reverse proxy and set `UNITEX_TRUSTED_PROXIES`.
-
-Start the server and Postgres:
+Set `UNITEX_URL`, `UNITEX_SECRET` (`openssl rand -hex 32`), and `POSTGRES_PASSWORD` (`openssl rand -hex 24`) in `.env`, then start the containers. To try it on your own computer, use `http://localhost:3000` as `UNITEX_URL`.
 
 ```sh
 docker compose up -d --build
 docker compose logs server
 ```
 
-The log prints a setup code when there is no account yet. Open `UNITEX_URL` (or `http://127.0.0.1:3000` locally) and create the first account with that code. It becomes the administrator.
+Open `UNITEX_URL` and create the first account using the setup code printed in the server log.
 
-To upgrade later, pull the new revision and rebuild. Database and uploaded files stay in named Docker volumes.
-
-```sh
-git pull
-docker compose up -d --build
-```
+See the [self-hosting guide](docs/SELF_HOSTING.md) for reverse proxies (Caddy and nginx), accounts and OpenID Connect, S3 file storage, backups, upgrades, and troubleshooting.
 
 ## License
 

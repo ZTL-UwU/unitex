@@ -19,3 +19,5 @@ apps/server/data
 .idea
 docs
 e2e
+backups
+backup.sh

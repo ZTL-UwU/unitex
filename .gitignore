@@ -23,3 +23,7 @@ apps/server/data/
 .vscode/*
 !.vscode/extensions.json
 *.sw?
+
+# Of a server that runs from this checkout, see docs/SELF_HOSTING.md
+/backups
+/backup.sh
