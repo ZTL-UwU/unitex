@@ -13,6 +13,8 @@ export interface FileCommands {
   onDownloadProject: () => void
   onSettings?: () => void
   onAllProjects: () => void
+  /** Shows the folder that the project is written to. */
+  onOpenFolder?: () => void
 }
 
 /** What every page has in its top bar. */
@@ -20,6 +22,8 @@ export interface AppCommands {
   theme: Theme
   onThemeChange: (theme: Theme) => void
   onAbout: () => void
+  /** What is only for this person on this computer. */
+  onComputerSettings?: () => void
 }
 
 /** A command, a switch, or a choice between a few things. */
@@ -66,18 +70,24 @@ export function useMenus({
     onSelect === undefined
       ? []
       : [{ type: "command", label, onSelect } as const]
-  const files = file && [
-    [
-      ...command(text.newFile, file.onNewFile),
-      ...command(text.addFiles, file.onAddFiles),
-    ],
-    [
-      ...command(text.downloadPdf, file.onDownloadPdf),
-      ...command(text.downloadProject, file.onDownloadProject),
-    ],
-    command(text.projectSettings, file.onSettings),
-    command(text.allProjects, file.onAllProjects),
-  ]
+  const files = file
+    ? [
+        [
+          ...command(text.newFile, file.onNewFile),
+          ...command(text.addFiles, file.onAddFiles),
+        ],
+        [
+          ...command(text.downloadPdf, file.onDownloadPdf),
+          ...command(text.downloadProject, file.onDownloadProject),
+        ],
+        command(text.openFolder, file.onOpenFolder),
+        [
+          ...command(text.projectSettings, file.onSettings),
+          ...command(text.computerSettings, app.onComputerSettings),
+        ],
+        command(text.allProjects, file.onAllProjects),
+      ]
+    : [command(text.computerSettings, app.onComputerSettings)]
 
   const views: readonly FrameView[] =
     frame?.size === "narrow"
@@ -123,14 +133,10 @@ export function useMenus({
     onChoose: (value) => app.onThemeChange(value as Theme),
   }
 
+  const fileGroups = files.filter((group) => group.length > 0)
   return [
-    ...(files
-      ? [
-          {
-            label: text.fileMenu,
-            groups: files.filter((group) => group.length > 0),
-          },
-        ]
+    ...(fileGroups.length > 0
+      ? [{ label: text.fileMenu, groups: fileGroups }]
       : []),
     { label: text.view, groups: [...panels, [theme]] },
     { label: text.help, groups: [command(text.about, app.onAbout)] },

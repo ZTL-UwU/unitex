@@ -93,6 +93,8 @@ export interface ToolchainDriverOptions {
   outputFolder: string
   /** More folders to look for programs in, before those of `PATH`. */
   programFolders?: string[]
+  /** Other folders with files of a project. No program is started from them. */
+  forbiddenFolders?: readonly string[]
   limits?: Partial<BuildLimits>
 }
 
@@ -182,9 +184,11 @@ interface Tools {
 async function probe(
   options: ToolchainDriverOptions
 ): Promise<{ info: EngineInfo; tools: Tools | null }> {
-  const { manifest } = options
+  const { manifest, forbiddenFolders = [] } = options
   const forbidden = await Promise.all(
-    [options.folder.root, options.outputFolder].map(realPath)
+    [options.folder.root, options.outputFolder, ...forbiddenFolders].map(
+      realPath
+    )
   )
   const names = [manifest.build[0]!, manifest.probe[0]!]
   const folders = await programFolders(

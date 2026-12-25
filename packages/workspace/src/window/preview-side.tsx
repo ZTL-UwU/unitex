@@ -2,6 +2,7 @@ import {
   CannotBuild,
   EngineFailed,
   FirstPreview,
+  NoCompiler,
   NoEngine,
   NoExactEngine,
   NoPreviewYet,
@@ -12,6 +13,7 @@ import {
   SomethingMissing,
   targetName,
   type MessageLayout,
+  type System,
 } from "@unitex/app-ui"
 import {
   PreviewControls,
@@ -38,6 +40,9 @@ interface Props {
   onChooseEngine: (key: string | null) => void
   /** Without it, the person may not change the settings. */
   onSettings?: () => void
+  /** Of the computer whose compilers can be used. A browser has none. */
+  system?: System
+  onComputerSettings?: () => void
   /** Files that the server does not have yet, so nobody else does. */
   notArrived: readonly string[]
   isOnline: boolean
@@ -135,7 +140,24 @@ function NoEngineHere({
   engines,
   compile,
   onChooseEngine,
+  system,
+  onComputerSettings,
 }: Props & { choice: NonNullable<CompileState["choice"]> }) {
+  if (
+    choice.problem === "none" &&
+    target?.language === "latex" &&
+    system &&
+    onComputerSettings
+  ) {
+    return (
+      <NoCompiler
+        system={system}
+        isBroken={choice.unavailable.some(({ reason }) => reason !== "missing")}
+        onRetry={() => compile.build()}
+        onSettings={onComputerSettings}
+      />
+    )
+  }
   const [other] = choice.alternatives
   const missing = choice.unavailable.flatMap(({ missing }) => missing)
   if (choice.problem === "none" && missing.length > 0) {

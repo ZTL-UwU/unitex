@@ -115,6 +115,9 @@ test("says that saving fails, tries again, and loses nothing", async () => {
   const append = vi
     .spyOn(storage.documents, "append")
     .mockRejectedValueOnce(new DOMException("Full", "QuotaExceededError"))
+    .mockRejectedValueOnce(
+      Object.assign(new Error("limit"), { name: "StorageError" })
+    )
     .mockRejectedValueOnce(new Error("Something else"))
   const heard = vi.fn()
   session.subscribe(heard)
@@ -122,13 +125,15 @@ test("says that saving fails, tries again, and loses nothing", async () => {
   await vi.waitFor(() => expect(session.getSaveProblem()).toBe("full"))
   mainText(session.project).insert(9, " two")
   expect(await session.save()).toBe(false)
+  expect(session.getSaveProblem()).toBe("too-large")
+  expect(await session.save()).toBe(false)
   expect(session.getSaveProblem()).toBe("failed")
   // By itself, after some seconds.
   await vi.waitFor(() => expect(session.getSaveProblem()).toBe(null), {
     timeout: 5000,
   })
-  expect(heard).toHaveBeenCalledTimes(3)
-  expect(append).toHaveBeenCalledTimes(3)
+  expect(heard).toHaveBeenCalledTimes(4)
+  expect(append).toHaveBeenCalledTimes(4)
   await session.close()
   expect(await storedText(storage, id)).toBe("Hello one two")
 }, 10_000)

@@ -7,6 +7,10 @@ import {
   ProjectWindow,
   type ProjectWindowProps,
 } from "../window/project-window.tsx"
+export type {
+  ComputerParts,
+  OpenOnComputer,
+} from "../window/project-window.tsx"
 import type { ShellMenu } from "./shell-menu.tsx"
 
 /**
@@ -25,6 +29,7 @@ export function OpenedProject({
   | "accountMenu"
   | "report"
   | "onCloseReport"
+  | "computer"
 > & {
   menu: ShellMenu
 }) {

@@ -1,3 +1,5 @@
+import type { SkipReason } from "@unitex/project-folder"
+
 /** What the main process shows. The page's text is in `packages/app-ui`. */
 export const text = {
   about: "About unitex",
@@ -16,4 +18,36 @@ export const text = {
     `${address}\n\nIf you open it, links to ${site} will open without asking from now on.`,
   open: "Open",
   cancel: "Cancel",
+  pickFolder: "Choose a folder for the project",
+  useFolder: "Use this folder",
+  mixFolder: "This folder already has files in it",
+  mixFolderDetail: (folder: string) =>
+    `${folder}\n\nThe project's files are written next to them. A file that is there under the same name stays as it is until you decide about it.`,
+  /** The page chooses the name, so it must not look like more of our text. */
+  shellEscape: (project: string) => {
+    const name = project.replace(/[\p{C}\p{Z}“”"]+/gu, " ").trim()
+    const start = Array.from(name).slice(0, 60).join("")
+    return `Let “${start}${start === name ? "" : "…"}” run programs?`
+  },
+  shellEscapeDetail:
+    "When this project is built, its document can then do everything on this computer that you can: read, change, delete and send your files. This also holds for whatever anyone adds to the project later.\n\nSome LaTeX packages need it, such as minted. Allow it only if you trust everyone who can edit the project. It applies to this project on this computer, and you can take it back in the settings.",
+  allow: "Allow",
+  setAside: "Start without your projects?",
+  setAsideDetail:
+    "The damaged file is not deleted. It gets another name in the same folder, and the app starts with an empty list.",
+  setAsideConfirm: "Start without them",
+  texyon: "Download Texyon?",
+  texyonDetail: (host: string) =>
+    `Texyon builds LaTeX inside the app, so you need no LaTeX on this computer. Line and page breaks can differ from TeX Live's.\n\nIt is a program by other people, with another licence than unitex, and not part of it. It is downloaded from ${host}.`,
+  texyonDownload: "Download",
+  notNow: "Not now",
+  /** Below a file in the list of problems. */
+  skipped: {
+    "acts-by-itself":
+      "Compilers on this computer do not get this file, because programs run or read files with such names without being asked.",
+    "misread-name":
+      "Compilers on this computer do not get this file, because programs would misread its name.",
+    clash:
+      "Compilers on this computer do not get this file, because another one has the same name on some computers.",
+  } satisfies Record<SkipReason, string>,
 }

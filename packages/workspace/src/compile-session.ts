@@ -70,6 +70,8 @@ export interface CompileSessionOptions {
   engines: readonly AvailableEngine[]
   /** This person's choice of engine for the preview. */
   override: EngineRef | null
+  /** This person lets the document run programs, on this computer. */
+  shellEscape: boolean
   onPageClick: (location: PageLocation) => void
   onOpenLink: (url: string) => void
 }
@@ -80,6 +82,9 @@ export interface CompileSession extends Store<CompileState> {
   /** What the project needs. Null if nothing valid says so. */
   target(): Target | null
   setOverride(override: EngineRef | null): void
+  setShellEscape(isAllowed: boolean): void
+  /** Asks every engine again, also those that worked. */
+  lookForEngines(): void
   /** Looks again for binary files that were missing. */
   lookForFiles(): void
   /** Builds now, also after a failure. */
@@ -100,17 +105,18 @@ export interface CompileSession extends Store<CompileState> {
 
 /**
  * The first build downloads the engine, and packages one by one, which takes a
- * minute on a slow connection. Nobody has to wait for an endless loop: the next
- * edit stops it.
+ * minute on a slow connection. An endless loop in the document takes all of it,
+ * unless pages were shown before: then the next edit stops it.
  */
-const liveOptions = { shellEscape: false, clean: false, timeoutMs: 180_000 }
-const finalOptions = { ...liveOptions, timeoutMs: 300_000 }
+const LIVE_MS = 180_000
+const FINAL_MS = 300_000
 
 export function createCompileSession({
   project,
   blobs,
   engines,
   override,
+  shellEscape,
   onPageClick,
   onOpenLink,
 }: CompileSessionOptions): CompileSession {
@@ -257,7 +263,7 @@ export function createCompileSession({
       engine,
       alternatives,
       project,
-      build: liveOptions,
+      build: { shellEscape, clean: false, timeoutMs: LIVE_MS },
       mode: "auto",
     })
     live.setView(view)
@@ -296,6 +302,19 @@ export function createCompileSession({
       chooseAgain()
     },
 
+    setShellEscape(isAllowed) {
+      if (isAllowed === shellEscape) return
+      shellEscape = isAllowed
+      // A scheduler keeps the options that it started with.
+      stopLive()
+      chooseAgain()
+    },
+
+    lookForEngines() {
+      probes.clear()
+      chooseAgain()
+    },
+
     lookForFiles() {
       const { fileProblems } = store.getState()
       if (reading || fileProblems.length > 0) void follow()
@@ -322,7 +341,7 @@ export function createCompileSession({
         engine,
         alternatives: [],
         project: result.snapshot,
-        build: finalOptions,
+        build: { shellEscape, clean: false, timeoutMs: FINAL_MS },
         mode: "manual",
         cache,
       })

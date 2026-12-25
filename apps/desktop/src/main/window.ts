@@ -1,9 +1,11 @@
-import { join } from "node:path"
+import { stat } from "node:fs/promises"
+import { extname, join } from "node:path"
 import {
   app,
   BrowserWindow,
   dialog,
   nativeTheme,
+  shell,
   type BrowserWindowConstructorOptions,
 } from "electron"
 
@@ -95,7 +97,8 @@ export function openWindow(): BrowserWindow {
     console.error("The page's process ended:", reason)
     // It may never have been shown.
     window.show()
-    const choice = dialog.showMessageBoxSync(window, {
+    // Not the kind that waits: its builds have to end meanwhile.
+    const answer = dialog.showMessageBox(window, {
       type: "error",
       message: text.crashed,
       detail: text.crashedDetail,
@@ -103,38 +106,117 @@ export function openWindow(): BrowserWindow {
       defaultId: 0,
       cancelId: 0,
     })
-    // It may stop again each time, so there has to be a way out.
-    if (choice === 1) app.quit()
-    else webContents.reload()
+    void answer.then(({ response }) => {
+      // It may stop again each time, so there has to be a way out.
+      if (response === 1) app.quit()
+      else if (!window.isDestroyed()) webContents.reload()
+    })
   })
 
   void window.loadURL(pageUrl)
   return window
 }
 
+/** One question at a time, so a script in the page cannot pile them up. */
+let isAsking = false
+
 /**
- * Asks before a link opens in the browser. This is the system's own dialog, so
- * no script in the page can answer it.
+ * For questions whose answer the page must not give by itself. The dialogs of
+ * the system are out of reach for its scripts. Null if there is no window, if
+ * it closes, or if another question is open.
  */
-export async function askToOpen(
-  window: BrowserWindow,
-  address: string,
-  site: string
-): Promise<boolean> {
+async function askPerson<T>(
+  window: BrowserWindow | null,
+  ask: (window: BrowserWindow, signal: AbortSignal) => Promise<T>
+): Promise<T | null> {
+  if (!window || isAsking) return null
+  isAsking = true
   // Or the question would wait forever for a window that is gone.
   const closed = new AbortController()
   const onClosed = () => closed.abort()
   window.once("closed", onClosed)
-  const { response } = await dialog.showMessageBox(window, {
-    type: "question",
+  try {
+    return await ask(window, closed.signal)
+  } finally {
+    isAsking = false
+    window.off("closed", onClosed)
+  }
+}
+
+/** True only if the person chose `confirm`. Enter and Escape do not. */
+export async function askToConfirm(
+  window: BrowserWindow | null,
+  question: {
+    message: string
+    detail: string
+    confirm: string
+    cancel?: string
+    isDangerous?: boolean
+  }
+): Promise<boolean> {
+  const { message, detail, confirm, cancel, isDangerous } = question
+  const result = await askPerson(window, (window, signal) =>
+    dialog.showMessageBox(window, {
+      type: isDangerous ? "warning" : "question",
+      message,
+      detail,
+      buttons: [cancel ?? text.cancel, confirm],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      signal,
+    })
+  )
+  return result?.response === 1
+}
+
+export const askToOpen = (
+  window: BrowserWindow | null,
+  address: string,
+  site: string
+) =>
+  askToConfirm(window, {
     message: text.openLink,
     detail: text.openLinkDetail(shorten(address, site), site),
-    buttons: [text.cancel, text.open],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-    signal: closed.signal,
+    confirm: text.open,
   })
-  window.off("closed", onClosed)
-  return response === 1
+
+let lastShown = 0
+/** One window a second, so a script in the page cannot fill the screen. */
+function mayShow(): boolean {
+  const now = Date.now()
+  if (now - lastShown < 1000) return false
+  lastShown = now
+  return true
+}
+
+export function showFile(file: string): void {
+  if (mayShow()) shell.showItemInFolder(file)
+}
+
+/** Never starts what is at that path now, such as a program with its name. */
+export async function showFolder(folder: string): Promise<void> {
+  if (!mayShow()) return
+  if (!(await stat(folder)).isDirectory()) throw new Error("Not a folder")
+  // On a Mac, programs are folders whose names have an ending.
+  if (process.platform === "darwin" && extname(folder)) {
+    return shell.showItemInFolder(folder)
+  }
+  const problem = await shell.openPath(folder)
+  if (problem) throw new Error(problem)
+}
+
+export async function pickFolder(
+  window: BrowserWindow | null,
+  before: string | undefined
+): Promise<string | null> {
+  const result = await askPerson(window, (window) =>
+    dialog.showOpenDialog(window, {
+      title: text.pickFolder,
+      buttonLabel: text.useFolder,
+      defaultPath: before ?? app.getPath("documents"),
+      properties: ["openDirectory", "createDirectory"],
+    })
+  )
+  return result?.filePaths[0] ?? null
 }

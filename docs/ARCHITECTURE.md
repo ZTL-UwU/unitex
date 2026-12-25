@@ -209,7 +209,7 @@ The app itself opens offline through a service worker, `apps/web/vite/service-wo
 
 ### Project folder on desktop
 
-The app writes ordinary files to a folder so that local compilers and other programs can read them. In the first version this is one-way. `packages/project-folder` does it, for Node only.
+The app writes ordinary files to a folder so that local compilers and other programs can read them. There are two such folders: one that the person can pick for a project, and one in the app's data [for its builds](#compilers-of-the-computer). In the first version this is one-way. `packages/project-folder` does it, for Node only.
 
 ```ts
 const opened = await openProjectFolder({ folder, project: id, records })
@@ -238,6 +238,8 @@ await opened.folder.check() // what others have changed
 A collaborator controls only names and contents, and can make neither links nor changes at a certain moment. The table is about other programs. One that runs as the same person could write anywhere by itself.
 
 **What can still be lost.** New files and deletions have no gap. When the app replaces a file, there are two system calls between the last look and the rename, about 10 microseconds. A program that puts its own new file there by renaming at that moment loses it. A program that writes into the old file does not, because the app looks at it again afterwards and puts it back. If a program keeps the old file open and writes much later, it writes into a file that no longer has a name. Disks without hard links, such as exFAT, have the 10 microseconds for new files too, and changes to the old file in them are lost.
+
+**What the person sees.** The page follows the project and has the picked folder written half a second after an edit, and at once when the window closes. The folder only gets what the app has stored, so that a project that opens again is never older than its folder. The page has the folder checked when the project opens and when the window gets the focus. Files that differ are listed in one dialog, and stay as they are until the person decides for each whether the project's version or the one in the folder stays. An answer counts only for the version that was shown. If the folder is gone, belongs to another project or cannot be written, a bar says so, and nothing is created elsewhere. The settings on this computer list the files that are not written.
 
 A build reads the files while it runs. So the [compiler runner](#running-local-compilers) tells the folder what to hold, waits until that is written, and expects no change until it asks for the next one. This is all that it knows about the folder:
 
@@ -437,7 +439,7 @@ We ship presets for latexmk, Tectonic and the Typst CLI.
 const driver = createToolchainDriver({ manifest, folder, outputFolder });
 ```
 
-- **Finding programs:** in the folders of `PATH`, but never in the project, the output folder or the current folder. On macOS also where a terminal would look, because an app started from the Dock gets a short `PATH`. On Windows only `.exe` and `.com`, because batch files need `cmd.exe`, which reads commands out of arguments.
+- **Finding programs:** in the folders of `PATH`, but never in the project, the output folder or the current folder. The desktop app also leaves out the folders of all projects. On macOS also where a terminal would look, because an app started from the Dock gets a short `PATH`. On Windows only `.exe` and `.com`, because batch files need `cmd.exe`, which reads commands out of arguments.
 - **Arguments:** each placeholder is filled in once and stays one argument, whatever characters it has. A file name that would be read as an option is reported as a problem of the document.
 - **Environment:** a short list of variables is passed on, in `environment.ts`. It has the person's own folders, language and time zone. Secrets and variables that change how a compiler works stay out. Only Typst gets proxy settings, for its packages.
 - **latexmk** gets our configuration, which makes it start its tools without a shell. The probe checks that this works with the installed version, and otherwise the toolchain cannot be used. Versions from 4.75 on were tried. The person's own `.latexmkrc` is not read.
@@ -449,6 +451,16 @@ const driver = createToolchainDriver({ manifest, folder, outputFolder });
 - **SyncTeX:** the preview carries the data and the session's `previewFiles` the paths, for `readSynctex`.
 
 Only Linux with TeX Live was tested so far.
+
+#### Compilers of the computer
+
+The desktop's main process runs them, and the page has a `CompilerDriver` for each that sends the calls of its sessions through `callCompiler`. `connect-page.ts` answers them. The sessions end when the page does.
+
+- **Builds never use the folder that the person picked.** Each project has one in the app's data, `builds/<project>`, with `files` and `output`. So files that others changed there neither stop a build nor get into it, and saving never waits for a build. What a build changed in `files` is put back before the next one.
+- **Finding them:** the main process has the descriptions, and tells the page only their IDs, names and languages. A `.json` file in `compilers` in the app's data adds one, or replaces the preset with the same `id`. A description that cannot be used is shown with the reason.
+- **If there is none** for the project's language, the preview says what to install on this system, with a link. The settings show each compiler with its version, or why it cannot be used.
+- **Shell escape** needs a yes in both places. The page puts it into the build options, so the caches stay apart, and the main process turns it off unless the person approved it. Taking the approval back stops the project's builds at once.
+- **SyncTeX** is read in the page, with `@unitex/compiler-node/synctex`.
 
 ## Interface
 
@@ -498,7 +510,7 @@ This creates a new `<name>` folder. The parent folder must not contain a `packag
 - **Focus:** after a command from a menu, the focus goes back to the editor or to where it was, so that typing goes on. `useFocusReturn` in `menu-bar.tsx` does this.
 - **Title bar:** in Electron the top bar can be the title bar. It keeps clear of the window's buttons through the `titlebar-area-*` variables of Window Controls Overlay.
 - **Pages around it:** `/` is the list of projects, also for people who are not signed in. `/sign-in`, `/sign-up` and `/invite` are forms. A project on the server is at `/server/projects/<id>`, and one in the browser at `/projects/<id>`, so that a link says which of the two it means. Pages that need the server stay empty until it says who is signed in, so nobody sees a form that is not for them.
-- **Text:** all text is in `packages/app-ui/src/text.ts`, as one object that a translation can replace.
+- **Text:** all text is in `packages/app-ui/src/text.ts`, as one object that a translation can replace. What only the settings and notices of the desktop app say is in `computer/text.ts` beside it, so that the web app does not load it.
 - **Sample page:** `/sample.html` of the development server shows the layout and every state with made-up data. The production build does not contain it.
 
 ### Screens and what is behind them
@@ -520,11 +532,14 @@ A shell passes a storage, a list of engines and what its menus do to `ProjectWin
 
 - **Origin:** the page is at `app://unitex`, a scheme of our own. IndexedDB and `localStorage` belong to that address, so it must never change, or people lose their projects. Links that open the app from elsewhere need another scheme.
 - **Files:** the main process lists the files of the build when it starts, and serves only those. It sends the page's policy, and the narrower ones for the scripts of Typst and Tinymist, as the server does.
-- **Network:** the page cannot reach one. Its policy stops requests, but not WebRTC. So its session also has a proxy that cannot exist, and WebRTC may not go around that. Servers will need an exception in both, `connect-src` and `proxyBypassRules`. Downloads in the main process have a session of their own, `downloads`. Chromium itself would download a dictionary for its spell checker, so that has no language.
+- **Network:** the page cannot reach one. Its policy stops requests, but not WebRTC. So its session also has a proxy that cannot exist, and WebRTC may not go around that. Servers will need an exception in both, `connect-src` and `proxyBypassRules`. Downloads in the main process have a session of their own, `downloads`. Chromium itself would download a dictionary for the spell checker of each session, so none has a language.
 - **Typst packages** and the Chinese, Japanese and Korean font need a download in the main process, which does not exist yet. The one of TexLab shows how.
 - **Page code** runs in Chromium's sandbox, without Node, and gets only the functions in `preload.ts`. The app never leaves its page, opens no second window and allows only two permissions: writing to the clipboard and keeping storage when the disk is nearly full.
-- **Links** come from other people's documents. Before an `http:` or `https:` link opens in the browser, the main process asks in a dialog of the system, once for each origin. It shows the address that opens, with other alphabets in host names as `xn--` and without the middle if it is long. A yes is kept in `sites.json` in the app's data folder, where the page cannot reach it. `mailto:` opens without asking, with only the people, the subject and the text. Everything else does nothing, and so do links with a user name or more than 2,000 characters. One link is handled at a time, and others are dropped meanwhile.
+- **Links** come from other people's documents. Before an `http:` or `https:` link opens in the browser, the main process asks in a dialog of the system, once for each origin. It shows the address that opens, with other alphabets in host names as `xn--` and without the middle if it is long. A yes is kept in `sites.json` in the app's data folder, where the page cannot reach it. `mailto:` opens without asking, with only the people, the subject and the text. Nothing else opens, and neither do links with a user name or more than 2,000 characters. One link is handled at a time, and others are dropped meanwhile.
 - **What is left for a script in the page:** it can read and change the projects stored there. It can send data out only in the address of a link, to a site that the person allowed, now or before. It can also fill in a mail, which the person would have to send, replace what is in the clipboard, and open the system's dialog for saving a file. It can have TexLab downloaded, and ask it about any text.
+- **Links that do not open** are named in a bar, with the reason. The settings on this computer list the sites that open without asking, and can forget each.
+- **What the main process keeps** in the app's data: `choices.json` with the folder and the approval of shell escape for each project, `sites.json`, `texyon.json`, the descriptions in `compilers`, and the builds. None of it is synced, and the page reaches it only through requests.
+- **What a script in the page can do with that:** it can build with a compiler from the list, with programs if the person approved shell escape for that project. It can also read and replace files in the folder that the person picked, also those that were there before, if it guesses their names. That is what the page does for the person. A folder inside the app's own data cannot be picked, because a file there could describe a compiler. It cannot approve anything, name a folder, or name a program.
 - **Closing:** the page stores the last edits when its window closes, the app quits or the system stops it. If they could not be stored, the app asks before it closes. If the page's process crashes, the edits of the last fraction of a second can be lost, and the app offers to reload or quit.
 - **Window:** Electron remembers its size and place, except the place on Wayland, which does not tell. The window appears once the page is drawn, so it does not flash. The system's buttons lie over the top bar.
 - **Shortcuts:** the menu leaves out Ctrl+M and Ctrl+W, which people use in the editor.
@@ -541,11 +556,13 @@ Before the first list, open or edit, the desktop app checks each D1 project and 
 
 A damaged, conflicting or oversized project stays in IndexedDB. The app logs its ID and the reason, opens the other projects and retries on the next start. It retains shared files while any project is pending. SQLite remembers deletions during this time so a retry cannot bring back a deleted project. Only a complete takeover sets the flag to skip IndexedDB on later starts. A failure of the database itself stops all access. Server accounts keep their own IndexedDB databases, including unsent edits.
 
+If the database cannot be read, the projects page says why, whether anything is lost and what to do, and shows no list. `newer` asks for an update of the app. `damaged` can show the file in its folder, or rename it and start without projects after a dialog of the system. The file is never deleted. In an open project, a full disk or an edit that is too large shows the bar that offers a download.
+
 ### Messages
 
 The page and the main process talk through the messages in `src/messages.ts`, each with a zod schema. There are requests, which get an answer, and events from the main process. Whoever receives a message checks it. The main process answers only the main frame of our own page. If something fails, the page learns that it did, and the log says why.
 
-A script that got into the page can send every message too. So a request says what the person wants, such as "open this project", and never gives a power, such as "write this file". The main process decides about paths and programs.
+A script that got into the page can send every message too. So a request says what the person wants, such as "open this project", and never gives a power, such as "write this file". The main process decides about paths and programs. It names projects and compilers by ID. Folders and approvals come only from its own dialogs, so a script can ask for one but not answer.
 
 To add one, declare it in `messages.ts`. The compiler then asks for a line in `preload.ts` and for the answer in `main/main.ts`. A compiler session is one request that carries the calls and one event that carries what comes back, both with the ids they have already. Electron keeps the order, and moves binary data at about 600 MB a second in both directions: 3 ms for 1 MB, 17 ms for 10 MB.
 
@@ -685,11 +702,11 @@ A native one would also read the disk itself, and its released programs contain 
 - **Packages of the project:** it offers only commands of packages that the text loads. So the text gets one line in front, which loads the packages of the whole project. Positions are moved by that line.
 - **Programs:** its `PATH` has only a folder that does not exist. Building, chktex, formatting and the search for a TeX distribution are off in its settings, and we never send the requests for them.
 - **Versions** 5.21 up to, but not including, 6. Older ones do not work with such an address. Before you take a newer one, read what it does without a folder, and run the tests with `UNITEX_TEXLAB=<program>`.
-- **Which one:** the one that the app downloaded, or else one in the folders of `PATH`.
+- **Which one:** the one that the app downloaded, or else one in the folders of `PATH`. Never one in a folder that a project is written to. A downloaded one is used from the next question on, and one installed by other means once the project is opened again.
 - **Messages:** only the methods in `language-server.ts` are sent. Every request from the server is refused, and its other messages are ignored. A message has at most 32 MiB and an answer 10 seconds.
 - **When it fails:** it starts again after 1, 5 and 30 seconds, and then stays off until the project is opened again. The editor does not wait for it and shows no message.
 - **When it ends:** with the project, the page or the app, with everything that it started. It has the same guard process as a build.
-- **Download:** `texlab-download.ts` has the version, and the size and checksum for each platform. It fetches the official release from GitHub over HTTPS, in a session of its own, and only when the page asks. Nothing is written before the checksum is right. The program is at `texlab/<version>/` in the app's data folder.
+- **Download:** `texlab-download.ts` has the version, and the size and checksum for each platform. It fetches the official release from GitHub over HTTPS, in a session of its own, and only when the page asks. The settings on this computer say what TexLab is, its licence, its size and where it comes from, next to the button. The download goes on when they are closed, and can be cancelled there. Nothing is written before the checksum is right. The program is at `texlab/<version>/` in the app's data folder.
 
 Its warnings, "Go to Definition" and formatting are not used. Only Linux was tried. The archives for the other platforms were downloaded and unpacked, but not started.
 
@@ -796,7 +813,7 @@ Project files come from other people, and TeX is a programming language.
 - **No shell.** Commands are argument lists, and latexmk starts its tools without a shell. A version of latexmk where that does not work is refused.
 - **Nothing a collaborator adds is written outside the project folder,** through links or otherwise, and files that programs run by themselves are not written at all. See [Project folder on desktop](#project-folder-on-desktop).
 - **latexmk runs with `-norc`,** because a project's `.latexmkrc` is executable Perl.
-- **Shell escape is off.** Each person approves it per project, on their own machine. After that, a document can do whatever the person can, and a program it starts can outlive the build.
+- **Shell escape is off.** Each person approves it per project, on their own machine, in a dialog of the system. After that, a document can do whatever the person can, and a program it starts can outlive the build.
 - **A document can read every file that the person can read,** and put it into the PDF. TeX has no reliable setting against this, so it also holds without shell escape. Whoever then shares the PDF shares the file. Typst reads only the project folder and packages.
 - **A LaTeX document can write** only to the project folder and the output folder. The person's own TeX folder is only read. This needs latexmk with our configuration.
 - **Biber before 2.22 and LuaTeX before 1.17** are refused, unless shell escape is approved.
@@ -830,6 +847,8 @@ The check follows installed production dependencies and reads package metadata a
 Vite records modules, assets and static imports for each shell and its workers in `dist.licences.json` beside the build. The desktop app has two builds, `dist/page` and `dist/main`, each with such a file. Neither may contain Texyon. The check scans sources and output bytes for GPL, LGPL and AGPL markers. Only lazy web files from the Texyon driver and engine may contain them. The test TeX bundle and PDF.js's GPL Liberation fonts must never ship. Keep the editor, Typst font and Texyon notices with their packages. Review embedded code when updating binaries. A scan cannot identify unmarked code.
 
 Electron itself is MIT. Its download contains `LICENSES.chromium.html`, which installers must keep, and FFmpeg as a separate library, `libffmpeg`, under the LGPL 2.1.
+
+The desktop app can ask whether to download Texyon. It says that Texyon has another licence, but not which, because the licence check refuses its name in everything we ship. Before the download exists, the check needs a reviewed exception for that text. A no is kept, and the settings can ask again. The address is `texyonSource` in `apps/desktop/src/main/texyon.ts`. It is empty until we decide where the download comes from, and then nothing in the app mentions Texyon. The download itself is not written.
 
 This structure is not legal advice. Whether shipping Texyon with the app puts the combination under the AGPL needs a lawyer's answer before a commercial launch or before bundling it in the desktop installer.
 

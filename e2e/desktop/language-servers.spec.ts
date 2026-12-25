@@ -79,10 +79,10 @@ test("a slow TexLab does not hold up our own list", async ({ start }) => {
   rmSync(programs, { recursive: true })
 })
 
-test("writing goes on when TexLab is killed", async ({ start }) => {
+test("writing goes on when TexLab is killed", async ({ data, start }) => {
   test.skip(process.platform === "win32", "It starts no script as a program")
   const programs = standIn()
-  const { app, page, data } = await start({ programs })
+  const { app, page } = await start({ programs })
   const pids = () =>
     Array.from(
       readFileSync(join(data, "texlab/run/notes"), "utf8").matchAll(

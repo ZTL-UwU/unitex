@@ -25,15 +25,17 @@ import {
   baseName,
   type AppCommands,
   type Person,
+  type System,
 } from "@unitex/app-ui"
 import type { Diagnostic } from "@unitex/compiler-api"
 import { usePreviewValue } from "@unitex/preview"
-import type { FileId, ProjectId } from "@unitex/project-model"
+import type { FileId, ProjectId, ProjectStorage } from "@unitex/project-model"
 import { can } from "@unitex/server-api"
 import { TriangleAlertIcon } from "lucide-react"
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -44,7 +46,7 @@ import {
 import type { AvailableEngine } from "../compile-session.ts"
 import { fileNameOf, saveFile } from "../device-files.ts"
 import { readLayout, writeLayout } from "../device-state.ts"
-import type { SaveProblem } from "../document-session.ts"
+import type { DocumentSession, SaveProblem } from "../document-session.ts"
 import type { OpenFiles } from "../open-files.ts"
 import { exportProject, onProjectsChanged } from "../projects.ts"
 import type { ServerHome, ServerSync } from "../server/server-document.ts"
@@ -74,13 +76,35 @@ import {
 import { isDocument, useFileActions, type Report } from "./use-file-actions.tsx"
 import { usePdf } from "./use-pdf.tsx"
 
+/** The open project, for what a computer does with it. */
+export interface OpenOnComputer {
+  document: DocumentSession
+  storage: ProjectStorage
+  focusEditor: () => void
+}
+
+/** What only a computer can do with a project, and a browser cannot. */
+export interface ComputerParts {
+  system: System
+  /** The person lets the document run programs. */
+  shellEscape: boolean
+  /** Shows the folder that the project is written to, if there is one. */
+  onOpenFolder?: () => void
+  /** What there is to say about that folder. */
+  notice: ReactNode
+  /** Hears of the project once it is open. Returns how to stop. Keep the same. */
+  follow: (it: OpenOnComputer) => () => void
+  /** Counts how often the person asked to look for compilers again. */
+  compilerChecks: number
+}
+
 export interface ProjectWindowProps {
   /** The storage of this browser, or a server. Keep the same one. */
   home: ProjectHome
   id: ProjectId
   /** Of this machine. Keep the same list while the window is open. */
   engines: readonly AvailableEngine[]
-  /** If this machine has one. Keep the same function. */
+  /** If this machine has one. */
   connectLatexServer?: ConnectLatexServer
   onAllProjects: () => void
   /** For the menus. */
@@ -90,6 +114,7 @@ export interface ProjectWindowProps {
   /** What went wrong in something that the shell added. */
   report?: Report | null
   onCloseReport?: () => void
+  computer?: ComputerParts
   /** Leaving now loses text while this is not null. */
   onSaveProblem?: (problem: SaveProblem | null) => void
 }
@@ -105,10 +130,16 @@ export function ProjectWindow(props: ProjectWindowProps) {
     ReturnType<typeof openWorkbench>
   > | null>(null)
 
+  const shellEscape = props.computer?.shellEscape ?? false
+  // Changing it does not open the project again: `OpenProject` passes it on.
+  const open = useEffectEvent(() =>
+    openWorkbench(home, id, engines, { connectLatexServer, shellEscape })
+  )
+
   useEffect(() => {
     let isGone = false
     let close = () => {}
-    openWorkbench(home, id, engines, connectLatexServer)
+    open()
       .catch((error: unknown) => {
         console.error("The project could not be opened:", error)
         return { ok: false, problem: { type: "storage", error } } as const
@@ -123,7 +154,7 @@ export function ProjectWindow(props: ProjectWindowProps) {
       close()
       setOpened(null)
     }
-  }, [home, id, engines, connectLatexServer, round])
+  }, [home, id, engines, round])
 
   if (!opened) return <OpeningProject />
   if (!opened.ok) {
@@ -259,6 +290,7 @@ function OpenProject({
   report: shellReport,
   onCloseReport,
   onSaveProblem,
+  computer,
   isReadOnly = false,
   connection,
   onShare,
@@ -312,6 +344,22 @@ function OpenProject({
   })
 
   useBuildShortcut(() => compile.build())
+
+  const { shellEscape = false, follow } = computer ?? {}
+  useEffect(() => compile.setShellEscape(shellEscape), [compile, shellEscape])
+  useEffect(
+    () =>
+      follow?.({
+        document: session,
+        storage,
+        focusEditor: () => focusUnlessTouch(files),
+      }),
+    [follow, session, storage, files]
+  )
+  const { compilerChecks = 0 } = computer ?? {}
+  useEffect(() => {
+    if (compilerChecks > 0) compile.lookForEngines()
+  }, [compile, compilerChecks])
 
   const chooseEngine = (key: string | null) => {
     const engine = key === null ? null : refOfKey(key)
@@ -396,6 +444,7 @@ function OpenProject({
                   target={targetName(target)}
                   onChoose={chooseEngine}
                   onSettings={showSettings}
+                  onComputerSettings={app.onComputerSettings}
                 />
               )
             }
@@ -407,6 +456,7 @@ function OpenProject({
               onDownloadPdf: canDownloadPdf ? pdf.download : null,
               onDownloadProject: () => void downloadProject(),
               onSettings: showSettings,
+              onOpenFolder: computer?.onOpenFolder,
               onAllProjects,
             }}
           />
@@ -421,6 +471,7 @@ function OpenProject({
               />
             )}
             {notice?.(() => void downloadProject())}
+            {computer?.notice}
             {pdf.notice}
             {report && (
               <ReportBar report={report} onClose={() => setReport(null)} />
@@ -518,6 +569,8 @@ function OpenProject({
               target={target}
               onChooseEngine={chooseEngine}
               onSettings={showSettings}
+              system={computer?.system}
+              onComputerSettings={app.onComputerSettings}
               notArrived={notArrived}
               isOnline={isOnline}
               onDownload={pdf.download}

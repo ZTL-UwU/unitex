@@ -73,7 +73,11 @@ export function Message({
         </div>
         {more && (
           <div className="col-start-2 row-start-2 flex flex-col gap-2">
-            {detail && <AlertDescription>{detail}</AlertDescription>}
+            {detail && (
+              <AlertDescription className="wrap-anywhere">
+                {detail}
+              </AlertDescription>
+            )}
             {children}
             {buttons}
           </div>

@@ -11,6 +11,7 @@ export function storageWorker(folder: string) {
   })
   const pending: ((reply: StorageReply) => void)[] = []
   let stopped = false
+  let isClosing = false
   worker.on("message", (reply: StorageReply) => pending.shift()!(reply))
   worker.on("error", (error) => console.error("Storage worker failed", error))
   worker.on("exit", () => {
@@ -20,6 +21,7 @@ export function storageWorker(folder: string) {
   /** Stores what was asked for until now, then ends the worker. */
   const close = () =>
     new Promise<void>((done) => {
+      isClosing = true
       if (stopped) return done()
       worker.once("exit", () => done())
       worker.postMessage(null)
@@ -32,5 +34,7 @@ export function storageWorker(folder: string) {
       worker.postMessage(request)
       pending.push(resolve)
     })
-  return { ask, close }
+  /** It ended by itself. */
+  const hasDied = () => stopped && !isClosing
+  return { ask, close, hasDied }
 }

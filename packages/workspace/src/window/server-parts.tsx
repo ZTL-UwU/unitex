@@ -9,6 +9,7 @@ import {
   OpeningProject,
   PageProblem,
   SyncEnded,
+  storageProblemOf,
   useText,
   whyRefused,
   type Connection,
@@ -91,6 +92,9 @@ export function ProblemPage({
   return (
     <CannotOpen
       problem={kind}
+      storageProblem={
+        problem.type === "storage" ? storageProblemOf(problem.error) : undefined
+      }
       onAllProjects={onAllProjects}
       onReload={
         kind === "newer" || kind === "storage"

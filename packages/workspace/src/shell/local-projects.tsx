@@ -1,10 +1,12 @@
 import {
   ConfirmDialog,
+  storageProblemOf,
   TextDialog,
   useDialog,
   useText,
   whyNotStored,
   type ListedProject,
+  type StorageProblem,
 } from "@unitex/app-ui"
 import type { ProjectId, ProjectStorage } from "@unitex/project-model"
 import { useCallback, useEffect, useState } from "react"
@@ -38,27 +40,27 @@ export function useLocalProjects(
   const text = useText()
   /** Null while they load. */
   const [projects, setProjects] = useState<StoredProject[] | null>(null)
-  const [hasFailed, setFailed] = useState(false)
+  const [problem, setProblem] = useState<StorageProblem | null>(null)
   const renaming = useDialog<StoredProject>()
   const deleting = useDialog<StoredProject>()
 
   const reload = useCallback(() => {
     storage.projects.list().then(
-      (records) =>
+      (records) => {
+        setProblem(null)
         setProjects(
           records.map(({ id, name, updatedAt }) => ({
             id,
             name,
             changedAt: new Date(updatedAt),
           }))
-        ),
+        )
+      },
       (error: unknown) => {
         console.error(error)
-        setFailed(true)
-        onReport({
-          title: text.storageFailed,
-          detail: text.storageFailedDetail,
-        })
+        const problem = storageProblemOf(error)
+        setProblem(problem)
+        onReport(text.storageProblem[problem])
       }
     )
   }, [storage, onReport, text])
@@ -106,8 +108,8 @@ export function useLocalProjects(
 
   return {
     projects,
-    /** The storage could not be read. It was reported. */
-    hasFailed,
+    /** Why the list could not be read the last time. It was reported. */
+    problem,
     reload,
     askName: renaming.show,
     askToDelete: deleting.show,

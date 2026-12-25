@@ -7,7 +7,12 @@ import {
 } from "./run-command.ts"
 import { frame, messageReader } from "./message-reader.ts"
 
-export { buildEnvironment, findProgram, programFolders } from "./environment.ts"
+export {
+  buildEnvironment,
+  findProgram,
+  programFolders,
+  realPath,
+} from "./environment.ts"
 
 /**
  * All that we ask of a language server, besides starting it. Others can build,

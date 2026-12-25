@@ -1,10 +1,8 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
-import { dirname } from "node:path"
 import { z } from "zod"
 
+import type { LinkRefusal } from "../messages.ts"
+import { jsonFile } from "./json-file.ts"
 import { parseLink } from "./link.ts"
-
-const sitesSchema = z.array(z.string())
 
 /**
  * Opens links outside the app. For a website it asks the person first, once
@@ -17,52 +15,50 @@ export function createLinkOpener({
   file,
   ask,
   open,
+  refused,
 }: {
   file: string
   ask: (address: string, site: string) => Promise<boolean>
   open: (address: string) => Promise<void>
-}): (url: string) => Promise<void> {
-  const sites = new Set(readSites(file))
+  /** Tells the person that nothing opens, and why. */
+  refused: (refusal: LinkRefusal) => void
+}) {
+  const sites = jsonFile(file, z.array(z.string()), [])
   let isBusy = false
 
-  return async (url) => {
+  async function openLink(url: string): Promise<void> {
     if (isBusy) return
+    const refuse = (reason: LinkRefusal["reason"]) =>
+      refused({ reason, address: url.slice(0, 100) })
     const link = parseLink(url)
-    if (!link) return console.warn("Refused to open", url.slice(0, 200))
+    if (link.kind === "refused") return refuse(link.reason)
     isBusy = true
     try {
-      if (link.kind === "website" && !sites.has(link.site)) {
+      if (link.kind === "website" && !sites.get().includes(link.site)) {
         if (!(await ask(link.address, link.site))) return
-        sites.add(link.site)
-        saveSites(file, [...sites])
+        try {
+          sites.set([...sites.get(), link.site])
+        } catch (error) {
+          // Asking again does no harm.
+          console.warn("Could not remember a site:", error)
+        }
       }
       await open(link.address)
     } catch (error) {
       console.warn("Could not open a link:", error)
+      refuse("failed")
     } finally {
       // A double click is one link.
       setTimeout(() => (isBusy = false), 500)
     }
   }
-}
 
-function readSites(file: string): string[] {
-  try {
-    return sitesSchema.parse(JSON.parse(readFileSync(file, "utf8")))
-  } catch (error) {
-    // Asking again does no harm.
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn(error)
-    return []
-  }
-}
-
-function saveSites(file: string, sites: string[]): void {
-  try {
-    mkdirSync(dirname(file), { recursive: true })
-    // The app may end in between.
-    writeFileSync(`${file}.new`, JSON.stringify(sites))
-    renameSync(`${file}.new`, file)
-  } catch (error) {
-    console.warn("Could not remember a site:", error)
+  return {
+    openLink,
+    /** Those that open without asking. */
+    sites: () => sites.get().toSorted(),
+    /** Rejects if that could not be stored. */
+    forget: (site: string) =>
+      sites.set(sites.get().filter((known) => known !== site)),
   }
 }

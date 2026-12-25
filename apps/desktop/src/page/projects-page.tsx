@@ -2,6 +2,7 @@ import {
   ImportReport,
   Message,
   NewProjectDialog,
+  ProjectsNotRead,
   ProjectsScreen,
   TopBar,
   useDialog,
@@ -25,14 +26,20 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { TriangleAlertIcon } from "lucide-react"
 import { useMemo, useState } from "react"
 
+import type { Input } from "../messages.ts"
+import { useComputerSettings, useRefusedLink } from "./computer-settings.tsx"
+import { desktop } from "./desktop.ts"
 import { useDesktopMenu } from "./menu.ts"
 import { storage } from "./storage.ts"
 
 export function ProjectsPage() {
   const text = useText()
   const navigate = useNavigate()
-  const { app, dialog } = useDesktopMenu()
-  const [report, setReport] = useState<ListReport | null>(null)
+  const settings = useComputerSettings()
+  const { app, dialog } = useDesktopMenu(settings.show)
+  const refused = useRefusedLink()
+  const [ownReport, setReport] = useState<ListReport | null>(null)
+  const report = refused.report ?? ownReport
   const [isImporting, setImporting] = useState(false)
   const newProject = useDialog<true>()
   const imported = useDialog<Extract<ImportOutcome, { ok: true }>>()
@@ -76,6 +83,29 @@ export function ProjectsPage() {
     }
   }
 
+  if (local.problem && !projects) {
+    const repair = (how: Input<"repairStorage">) => () =>
+      void desktop.repairStorage(how).then(
+        // The storage of this page remembers that it failed.
+        (isRepaired) => isRepaired && location.reload(),
+        console.error
+      )
+    const isDamaged = local.problem === "damaged"
+    return (
+      <div className="flex h-full flex-col">
+        <TopBar app={app} />
+        <ProjectsNotRead
+          problem={local.problem}
+          onRetry={repair("reopen")}
+          onShowFile={isDamaged ? repair("show") : undefined}
+          onStartWithout={isDamaged ? repair("setAside") : undefined}
+        />
+        {dialog}
+        {settings.dialog()}
+      </div>
+    )
+  }
+
   return (
     <div className="flex h-full flex-col">
       <TopBar app={app} />
@@ -89,7 +119,9 @@ export function ProjectsPage() {
               icon={<TriangleAlertIcon className="text-warning!" />}
               title={report.title}
               detail={report.detail}
-              onClose={() => setReport(null)}
+              onClose={() =>
+                refused.report ? refused.close() : setReport(null)
+              }
             />
           )
         }
@@ -109,6 +141,7 @@ export function ProjectsPage() {
         onDelete={(project) => local.askToDelete(project as StoredProject)}
       />
       {dialog}
+      {settings.dialog()}
       {local.dialogs}
       <NewProjectDialog
         open={newProject.open}

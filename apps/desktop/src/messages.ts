@@ -1,9 +1,16 @@
 import {
+  sessionRequestSchema,
+  sessionResponseSchema,
+} from "@unitex/compiler-api"
+import {
   bytesSchema,
   contentHashSchema,
+  fileChangeSchema,
   projectIdSchema,
+  projectPathSchema,
   projectRecordSchema,
   savedVersionSchema,
+  snapshotFileSchema,
   versionIdSchema,
 } from "@unitex/project-model"
 import { z } from "zod"
@@ -90,6 +97,116 @@ const storageOutput = z.union([
 export type StorageRequest = z.output<typeof storageInput>
 export type StorageReply = z.output<typeof storageOutput>
 
+/** The compilers of this computer. The page picks from them by ID. */
+const compilersSchema = z.object({
+  system: z.enum(["linux", "macos", "windows"]),
+  compilers: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      language: z.enum(["latex", "typst"]),
+      /** It tells where in the PDF each line is. */
+      hasSynctex: z.boolean(),
+    })
+  ),
+  /** Descriptions in the app's folder that cannot be used. */
+  problems: z.array(z.object({ file: z.string(), reason: z.string() })),
+})
+export type Compilers = z.output<typeof compilersSchema>
+
+/** Why a folder cannot be used: `FolderProblem` of the project folder. */
+export const folderProblemSchema = z.enum([
+  ...["missing", "not-a-folder", "not-allowed", "read-only", "full"],
+  ...["in-use", "name-too-long", "swapped", "disk", "unsuitable", "taken"],
+  ...["busy", "other-folder", "records", "closed"],
+] as const)
+export type FolderProblem = z.output<typeof folderProblemSchema>
+
+/** What a person chose for a project on this computer. It is never synced. */
+const choicesSchema = z.object({
+  /** Where the project is also written to. */
+  folder: z.string().nullable(),
+  /** The document may run programs. */
+  shellEscape: z.boolean(),
+  /** Why the last choice did not work. */
+  problem: folderProblemSchema.optional(),
+})
+export type Choices = z.output<typeof choicesSchema>
+
+const unavailable = z.array(projectPathSchema)
+const folderInput = z.discriminatedUnion("op", [
+  /** `startOver`: also if it is not the folder that it was. */
+  z.strictObject({ op: z.literal("open"), project, startOver: z.boolean() }),
+  z.strictObject({
+    op: z.literal("write"),
+    project,
+    files: z.array(snapshotFileSchema),
+    unavailable,
+  }),
+  z.strictObject({
+    op: z.literal("apply"),
+    project,
+    changes: z.array(fileChangeSchema),
+    unavailable,
+  }),
+  z.strictObject({ op: z.literal("check"), project }),
+  z.strictObject({ op: z.literal("read"), project, path: projectPathSchema }),
+  z.strictObject({
+    op: z.literal("settle"),
+    project,
+    path: projectPathSchema,
+    found: hash.nullable(),
+  }),
+])
+export type FolderRequest = z.output<typeof folderInput>
+
+const conflictSchema = z.object({
+  path: projectPathSchema,
+  kind: z.enum(["changed", "deleted", "foreign", "blocked"]),
+  found: hash.nullable(),
+  deleting: z.boolean(),
+})
+export type Conflict = z.output<typeof conflictSchema>
+const folderOutput = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(false), problem: folderProblemSchema }),
+  z.object({
+    ok: z.literal(true),
+    conflicts: z.array(conflictSchema).optional(),
+    skipped: z
+      .array(
+        z.object({
+          path: projectPathSchema,
+          reason: z.enum(["acts-by-itself", "misread-name", "clash"]),
+        })
+      )
+      .optional(),
+    failed: z
+      .array(
+        z.object({ path: projectPathSchema, problem: folderProblemSchema })
+      )
+      .optional(),
+    /** For `read`. Null if there is no file that could be read. */
+    version: z.object({ bytes: bytesSchema, hash }).nullable().optional(),
+    /** For `read`. There is one, but no project takes it. */
+    isTooLarge: z.boolean().optional(),
+  }),
+])
+export type FolderReply = z.output<typeof folderOutput>
+
+const linkRefusalSchema = z.object({
+  reason: z.enum(["too-long", "kind", "deceiving", "failed"]),
+  /** Its start, for showing. */
+  address: z.string().max(100),
+})
+export type LinkRefusal = z.output<typeof linkRefusalSchema>
+
+/**
+ * - `hidden`: there is no place to download it from.
+ * - `open`: the person was not asked yet, or closed the question.
+ */
+const texyonSchema = z.enum(["hidden", "open", "refused", "agreed"])
+export type TexyonState = z.output<typeof texyonSchema>
+
 /**
  * Everything that the page and the main process say to each other. To add a
  * message, declare it here. The compiler then asks for its line in
@@ -112,6 +229,54 @@ export const requests = {
     input: z.enum(["light", "dark", "system"]),
     output: z.undefined(),
   },
+  /**
+   * For when the projects cannot be read:
+   *
+   * - `reopen`: tries again.
+   * - `show`: shows their file in its folder.
+   * - `setAside`: asks, then renames the file and starts without projects.
+   *
+   * True if the page should read them again.
+   */
+  repairStorage: {
+    input: z.enum(["reopen", "show", "setAside"]),
+    output: z.boolean(),
+  },
+  getCompilers: { input: z.undefined(), output: compilersSchema },
+  /** A call of a compiler session. `compilerSaid` brings what comes back. */
+  callCompiler: {
+    input: z.strictObject({ project, call: sessionRequestSchema }),
+    output: z.undefined(),
+  },
+  /**
+   * What applies to a project on this computer. The main process asks the
+   * person in a dialog of the system, for the folder and before it allows
+   * programs. Without `ask`, it only tells.
+   */
+  choices: {
+    input: z.strictObject({
+      project,
+      ask: z
+        .enum([
+          ...["chooseFolder", "leaveFolder", "showFolder"],
+          ...["allowShellEscape", "forbidShellEscape"],
+        ] as const)
+        .optional(),
+    }),
+    output: choicesSchema,
+  },
+  /** The folder that the person chose for the project. */
+  folder: { input: folderInput, output: folderOutput },
+  /** The sites whose links open without asking, after `forget` is left out. */
+  getSites: {
+    input: z.strictObject({ forget: z.string().optional() }),
+    output: z.array(z.string()),
+  },
+  /** With `offer`, asks the person whether to download it. */
+  texyon: {
+    input: z.strictObject({ offer: z.boolean() }),
+    output: texyonSchema,
+  },
   ...texlabRequests,
 }
 
@@ -119,6 +284,8 @@ export const requests = {
 export const events = {
   /** Someone chose "About unitex" in the menu. */
   aboutChosen: z.undefined(),
+  compilerSaid: sessionResponseSchema,
+  linkRefused: linkRefusalSchema,
 }
 
 type Requests = typeof requests

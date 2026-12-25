@@ -19,6 +19,13 @@ import {
   type StorageReply,
 } from "./messages.ts"
 
+/** Its message is one of `StorageProblem` in `packages/app-ui`. */
+function storageError(why: string) {
+  const error = new Error(why)
+  error.name = "StorageError"
+  return error
+}
+
 type Value = Extract<StorageReply, { value: unknown }>["value"]
 type Data = Extract<StorageRequest, { op: "append" }>["data"]
 
@@ -42,9 +49,7 @@ export function desktopStorage(
     if ("error" in reply) {
       if (reply.error === "full")
         throw new DOMException("full", "QuotaExceededError")
-      const error = new Error(reply.error)
-      error.name = "StorageError"
-      throw error
+      throw storageError(reply.error)
     }
     return reply.value
   }
@@ -86,7 +91,7 @@ export function desktopStorage(
 
   /** Hands everything over before it waits, because the page may be closing. */
   async function append(project: ProjectId, bytes: Uint8Array) {
-    if (bytes.length > transferLimit) throw new Error("limit")
+    if (bytes.length > transferLimit) throw storageError("limit")
     const copy = new Uint8Array(bytes)
     if (copy.length <= chunkSize) {
       await ask({ op: "append", project, data: copy })
@@ -111,7 +116,7 @@ export function desktopStorage(
     return result
   }
   function write(bytes: Uint8Array, request: (data: Data) => StorageRequest) {
-    if (bytes.length > transferLimit) throw new Error("limit")
+    if (bytes.length > transferLimit) throw storageError("limit")
     const copy = new Uint8Array(bytes)
     return run(async () => ask(request(await send(copy))))
   }
@@ -196,7 +201,7 @@ export function desktopStorage(
         await run(async () => {
           const parts = [header, ...states, ...updates]
           if (parts.reduce((n, b) => n + b.length + 4, 0) > transferLimit)
-            throw new Error("limit")
+            throw storageError("limit")
           return ask({ op: "import", record, data: await send(pack(parts)) })
         })
       )

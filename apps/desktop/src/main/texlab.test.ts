@@ -5,6 +5,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -227,9 +228,27 @@ test("takes questions only with a text and a place", () => {
   }
 })
 
+test("starts none from a folder of a project", async () => {
+  const [ours, paper, link] = ["ours", "paper", "link"].map((name) =>
+    join(folder, name)
+  ) as [string, string, string]
+  const name = process.platform === "win32" ? "texlab.exe" : "texlab"
+  mkdirSync(join(paper, "bin"), { recursive: true })
+  writeFileSync(join(paper, "bin", name), "", { mode: 0o755 })
+  symlinkSync(paper, link, "junction")
+  for (const listed of [paper, link]) {
+    vi.stubEnv("PATH", join(listed, "bin"))
+    expect(await findTexlab(ours, [])).toMatchObject({ origin: "installed" })
+    for (const picked of [paper, link]) {
+      const found = await findTexlab(ours, [picked])
+      expect(found?.program ?? "").not.toContain(folder)
+    }
+  }
+})
+
 /** Set `UNITEX_TEXLAB` to one that is not in `PATH`. */
 const real =
-  process.env.UNITEX_TEXLAB ?? (await findTexlab("/none"))?.program ?? null
+  process.env.UNITEX_TEXLAB ?? (await findTexlab("/none", []))?.program ?? null
 
 describe.skipIf(!real)("the real TexLab", () => {
   const open = () => {

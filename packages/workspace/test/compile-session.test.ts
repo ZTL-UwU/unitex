@@ -49,6 +49,7 @@ function open(drivers: Partial<Record<AvailableEngine["place"], FakeDriver>>) {
       place: place as AvailableEngine["place"],
     })),
     override: null,
+    shellEscape: false,
     onPageClick: () => {},
     onOpenLink: () => {},
   })
@@ -83,6 +84,21 @@ test("makes the PDF that people keep with the exact engine", async () => {
     expect(callsOf(drivers.local, "close")).toHaveLength(1)
   )
   expect(callsOf(drivers.browser, "close")).toHaveLength(0)
+})
+
+test("starts again with other options when programs may run, and once", async () => {
+  const driver = exact()
+  open({ local: driver })
+  await isBuilt()
+  session.setShellEscape(false)
+  session.setShellEscape(true)
+  await vi.waitFor(() => expect(callsOf(driver, "open")).toHaveLength(2))
+  await isBuilt()
+  expect(callsOf(driver, "close")).toHaveLength(1)
+  expect(callsOf(driver, "open")).toMatchObject([
+    { options: { shellEscape: false } },
+    { options: { shellEscape: true } },
+  ])
 })
 
 test("makes the PDF with the preview's engine if that is the same", async () => {

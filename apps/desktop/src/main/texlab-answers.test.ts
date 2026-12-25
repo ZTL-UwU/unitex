@@ -20,7 +20,7 @@ test.skipIf(!texlabRelease)(
         )
     )
     fetch.mockRejectedValueOnce(new Error("No network"))
-    const answers = answerTexlab()
+    const answers = answerTexlab(() => [])
     const download = () => answers.downloadTexlab(undefined, null as never)
     const first = download()
     const joined = download()

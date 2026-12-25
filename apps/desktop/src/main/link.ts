@@ -11,30 +11,37 @@ export type Link =
     }
   | { kind: "mail"; address: string }
 
+/** Why a link does not open. `kind`: only websites and mail do. */
+export type Refused = {
+  kind: "refused"
+  reason: "too-long" | "kind" | "deceiving"
+}
+const refused = (reason: Refused["reason"]): Refused => ({
+  kind: "refused",
+  reason,
+})
+
 /** Windows opens little more. Links in a paper are far shorter. */
 const longest = 2000
 
-/** What a link would open, or null if it may not. */
-export function parseLink(text: string): Link | null {
-  if (text.length > longest) return null
+/** What a link would open, or why it may not. */
+export function parseLink(text: string): Link | Refused {
+  if (text.length > longest) return refused("too-long")
   const url = URL.parse(text)
-  if (!url) return null
-  const link =
+  if (!url) return refused("kind")
+  // Such as https://bank.example@evil.example, which is made to deceive.
+  const isWebsite = url.protocol === "https:" || url.protocol === "http:"
+  if (isWebsite && (url.username || url.password)) return refused("deceiving")
+  const link: Link | null =
     url.protocol === "mailto:"
       ? parseMail(url)
-      : url.protocol === "https:" || url.protocol === "http:"
-        ? parseWebsite(url)
+      : isWebsite
+        ? { kind: "website", address: url.href, site: url.origin }
         : null
   // Then nothing in it can turn the text around or look like another letter:
   // `URL` escapes those, and writes other alphabets in host names as `xn--`.
-  const isPlain = link && /^[\x21-\x7e]+$/.test(link.address)
-  return isPlain && link.address.length <= longest ? link : null
-}
-
-function parseWebsite(url: URL): Link | null {
-  // Such as https://bank.example@evil.example, which is made to deceive.
-  if (url.username || url.password) return null
-  return { kind: "website", address: url.href, site: url.origin }
+  if (!link || !/^[\x21-\x7e]+$/.test(link.address)) return refused("kind")
+  return link.address.length <= longest ? link : refused("too-long")
 }
 
 /**

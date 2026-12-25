@@ -27,6 +27,7 @@
     "@types/spdx-expression-parse": "catalog:",
     "@unitex/compiler-texyon": "workspace:*",
     "@unitex/compiler-typst": "workspace:*",
+    "@unitex/desktop": "workspace:*",
     "@unitex/language-typst": "workspace:*",
     "@unitex/workspace": "workspace:*",
     "@vitest/browser-playwright": "catalog:",

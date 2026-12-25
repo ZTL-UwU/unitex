@@ -1,4 +1,5 @@
 import type {
+  ComputerCompiler,
   Connection,
   EngineOption,
   Person,
@@ -158,6 +159,27 @@ export const missingSeveral: MissingItem[] = [
 ]
 export const missingToolchain: MissingItem[] = [
   { kind: "toolchain", name: "TeX Live 2026" },
+]
+
+export const computerCompilers: ComputerCompiler[] = [
+  {
+    id: "latexmk",
+    name: "latexmk",
+    language: "latex",
+    state: { is: "missing", programs: ["latexmk", "pdflatex"] },
+  },
+  {
+    id: "tectonic",
+    name: "Tectonic",
+    language: "latex",
+    state: { is: "broken", detail: "tectonic: Ended with 127" },
+  },
+  {
+    id: "typst",
+    name: "Typst",
+    language: "typst",
+    state: { is: "found", version: "0.15.1" },
+  },
 ]
 
 export const connections: Connection[] = ["offline", "reconnecting"]

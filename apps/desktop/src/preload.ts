@@ -21,6 +21,13 @@ const bridge: Bridge = {
   getVersion: () => ask("getVersion"),
   setTheme: (theme) => ask("setTheme", theme),
   storage: (input) => ask("storage", input),
+  repairStorage: (how) => ask("repairStorage", how),
+  getCompilers: () => ask("getCompilers"),
+  callCompiler: (call) => ask("callCompiler", call),
+  choices: (input) => ask("choices", input),
+  folder: (input) => ask("folder", input),
+  getSites: (input) => ask("getSites", input),
+  texyon: (input) => ask("texyon", input),
   completeLatex: (question) => ask("completeLatex", question),
   explainLatex: (question) => ask("explainLatex", question),
   closeLatex: (project) => ask("closeLatex", project),
@@ -28,5 +35,7 @@ const bridge: Bridge = {
   downloadTexlab: () => ask("downloadTexlab"),
   cancelTexlabDownload: () => ask("cancelTexlabDownload"),
   onAboutChosen: (listener) => listen("aboutChosen", listener),
+  onCompilerSaid: (listener) => listen("compilerSaid", listener),
+  onLinkRefused: (listener) => listen("linkRefused", listener),
 }
 contextBridge.exposeInMainWorld("unitexDesktop", bridge)

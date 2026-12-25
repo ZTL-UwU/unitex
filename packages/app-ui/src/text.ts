@@ -3,6 +3,8 @@ import type { PathProblem } from "@unitex/project-model"
 import type { ErrorCode, Role } from "@unitex/server-api"
 import { createContext, useContext } from "react"
 
+import type { System } from "./computer/types.ts"
+import type { StorageProblem } from "./storage-problem.ts"
 import { timeAgo } from "./time-ago.ts"
 
 /** Such as "Ann, Ben and 3 others". */
@@ -176,6 +178,28 @@ export const english = {
     timeout: "The engine took too long.",
     memory: "The engine ran out of memory.",
   },
+
+  // Compilers on this computer
+  noCompiler: "No LaTeX compiler on this computer",
+  brokenCompiler: "The LaTeX compiler on this computer does not work",
+  brokenCompilerDetail: "The settings show what it says.",
+  /** What to install, for someone who never did. */
+  installLatex: {
+    linux:
+      "Install TeX Live with your system’s package manager: texlive-full on Ubuntu and Debian, texlive-scheme-full on Fedora, or texlive-meta on Arch.",
+    macos: "Install MacTeX. It has everything that LaTeX needs on a Mac.",
+    windows: "Install TeX Live. It has everything that LaTeX needs on Windows.",
+  } satisfies Record<System, string>,
+  installLatexLink: {
+    linux: "About TeX Live",
+    macos: "Get MacTeX",
+    windows: "Get TeX Live",
+  } satisfies Record<System, string>,
+  showCompilers: "Show compilers",
+
+  // Both are also in the menus
+  computerSettings: "Settings on this computer",
+  openFolder: "Open folder",
 
   // People
   people: (count: number) =>
@@ -355,6 +379,8 @@ export const english = {
   incompleteCopyDetail: "The content of these files is missing or damaged:",
   somethingFailed: "That did not work",
   notStored: "The browser could not store it.",
+  notStoredLimit:
+    "It is more than the app can store at once, which is 512 MiB.",
   notStoredFull:
     "There is no space left. Free some on this device, or delete a project.",
 
@@ -367,9 +393,34 @@ export const english = {
   projectDamagedDetail: "What is stored of it cannot be read.",
   projectNewer: "This project needs a newer version of the app",
   projectNewerDetail: "Reload the page to get it.",
-  storageFailed: "The browser does not give access to its storage",
-  storageFailedDetail:
-    "Projects are stored in the browser. Allow this site to store data, then reload.",
+  /** What is stored could not be read. */
+  storageProblem: {
+    newer: {
+      title: "Your projects need a newer version of the app",
+      detail: "Nothing is lost. Reload the page to get it.",
+    },
+    damaged: {
+      title: "What is stored of your projects is damaged",
+      detail: "The app changes nothing in it.",
+    },
+    full: {
+      title: "There is no space left to open your projects",
+      detail: "Nothing is lost. Free some space on this device, then reload.",
+    },
+    limit: {
+      title: "This is more than the app can read at once",
+      detail: "Nothing is lost. A project can take up to 512 MiB.",
+    },
+    failed: {
+      title: "The browser does not give access to its storage",
+      detail:
+        "Projects are stored in the browser. Allow this site to store data, then reload.",
+    },
+  } satisfies Record<StorageProblem, { title: string; detail: string }>,
+  showFile: "Show the file",
+  startWithout: "Start without them",
+  startWithoutDetail:
+    "You can also start without your projects. Then this file is kept under another name.",
   insecurePage: "Open this page over HTTPS or on localhost",
   insecurePageDetail:
     "Browsers do not offer what the app needs over plain HTTP.",
@@ -571,6 +622,8 @@ export const english = {
     full: "There is no space left for this site. Free some space, or download the project now. Closing this window loses the changes.",
     failed:
       "The browser does not store them. Download the project now. Closing this window loses the changes.",
+    "too-large":
+      "They are more than the app can store at once, which is 512 MiB. Download the project now. Closing this window loses the changes.",
   },
   leaveUnsaved: "Leave and lose changes?",
   leaveUnsavedDetail:
@@ -671,9 +724,28 @@ export const englishOnDesktop: Text = {
   projectNotFound: "This project is not on this computer",
   projectNotFoundDetail: "It was deleted, or it is on another computer.",
   projectNewerDetail: "Update the app to open it.",
-  storageFailed: "The app cannot read its projects",
-  storageFailedDetail:
-    "Restart the app. If that does not help, check that the disk is not full.",
+  storageProblem: {
+    ...english.storageProblem,
+    newer: {
+      title: english.storageProblem.newer.title,
+      detail:
+        "A newer version has changed how they are stored. Nothing is lost. Update the app to open them.",
+    },
+    damaged: {
+      title: "The file with your projects is damaged",
+      detail:
+        "The app changes nothing in it. If you have a backup of this file, put it in its place and try again.",
+    },
+    full: {
+      title: english.storageProblem.full.title,
+      detail: "Nothing is lost. Free some space on the disk, then try again.",
+    },
+    failed: {
+      title: "The app cannot read its projects",
+      detail:
+        "Nothing was deleted. Try again. If that does not help, restart the app.",
+    },
+  },
   crashedDetail: "Text you typed before is saved. Reload the window to go on.",
 }
 

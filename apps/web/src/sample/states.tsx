@@ -1,18 +1,22 @@
 import {
   type BuildStage,
   type BuildTrouble,
+  ComputerSettingsDialog,
   type Connection,
   EmptyProject,
   EngineFailed,
   FirstPreview,
   foldersOf,
   type FrameView,
+  NoCompiler,
   NoExactEngine,
   NothingToPreview,
   OldPreview,
   type ProjectFile,
   SomethingMissing,
   type EngineOption,
+  type TexlabState,
+  type TexyonState,
 } from "@unitex/app-ui"
 import type { Diagnostic } from "@unitex/compiler-api"
 import type { ReactNode } from "react"
@@ -21,6 +25,41 @@ import * as data from "./data.ts"
 import type { SampleOptions } from "./preview.ts"
 
 const ignore = () => {}
+
+/** Nothing offers Texyon in the desktop app yet, so it is only seen here. */
+const SampleSettings = ({
+  texyon,
+  download = null,
+}: {
+  texyon: TexyonState
+  download?: TexlabState["download"]
+}) => (
+  <ComputerSettingsDialog
+    open
+    problem={null}
+    project={{
+      folder: "/home/ann/Documents/tidal-mixing",
+      skipped: [{ path: ".envrc", reason: "acts-by-itself" }],
+      shellEscape: false,
+      onChooseFolder: ignore,
+      onOpenFolder: ignore,
+      onLeaveFolder: ignore,
+      onShellEscape: ignore,
+    }}
+    system="linux"
+    compilers={data.computerCompilers}
+    descriptions={[]}
+    sites={["https://ctan.org"]}
+    texlab={{ is: "missing", download }}
+    texyon={texyon}
+    onCheckCompilers={ignore}
+    onForgetSite={ignore}
+    onDownloadTexlab={ignore}
+    onCancelTexlab={ignore}
+    onDownloadTexyon={ignore}
+    onClose={ignore}
+  />
+)
 
 /** What the sample window shows. Everything has a default in `window.tsx`. */
 export interface SampleState {
@@ -44,6 +83,7 @@ export interface SampleState {
   /** Takes the place of the pages. */
   previewMessage?: ReactNode
   editorMessage?: ReactNode
+  dialog?: ReactNode
   /** Shows two versions of a file in place of the editor. */
   diff?: boolean
   view?: FrameView
@@ -177,6 +217,27 @@ export const states = {
     preview: { kind: "pdf", broken: true },
   },
   diff: { title: "Two versions of a file", diff: true },
+  "no-compiler": {
+    title: "Desktop: no LaTeX compiler",
+    trouble: "missing",
+    problems: [],
+    previewMessage: (
+      <NoCompiler
+        system="macos"
+        isBroken={false}
+        onRetry={ignore}
+        onSettings={ignore}
+      />
+    ),
+  },
+  "computer-settings": {
+    title: "Desktop: settings on this computer",
+    dialog: <SampleSettings texyon="open" download="running" />,
+  },
+  "texyon-refused": {
+    title: "Desktop: Texyon was not wanted",
+    dialog: <SampleSettings texyon="refused" download="offline" />,
+  },
   "desktop-title-bar": {
     title: "Title bar on the desktop",
     titleBar: { start: "78px", end: "0px" },

@@ -186,6 +186,7 @@ export function SampleWindow({
           </PreviewPanel>
         }
       />
+      {state.dialog}
     </div>
   )
 }

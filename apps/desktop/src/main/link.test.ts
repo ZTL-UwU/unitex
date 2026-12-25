@@ -2,7 +2,10 @@ import { expect, test } from "vitest"
 
 import { parseLink, shorten } from "./link.ts"
 
-const address = (text: string) => parseLink(text)?.address ?? null
+const address = (text: string) => {
+  const link = parseLink(text)
+  return link.kind === "refused" ? link.reason : link.address
+}
 
 test("takes websites, and shows the address that opens", () => {
   expect(parseLink("https://typst.app:443/docs?a=b#c")).toEqual({
@@ -32,13 +35,10 @@ test("refuses everything else", () => {
     "data:text/html,hi",
     "app://unitex/",
     "ssh://example.com",
-    "https://bank.example@evil.example/",
-    "https://:x@evil.example/",
     "https://a.\u202Eexample/",
     "https://",
     "typst.app",
     "",
-    `https://example.com/${"a".repeat(2000)}`,
     "mailto:",
     "mailto:?subject=Hi",
     "mailto:nobody",
@@ -46,9 +46,21 @@ test("refuses everything else", () => {
     "mailto:a@example.com%0D%0ABcc:b@example.com",
     "mailto:'a@example.com",
     "mailto:a@example.com?body=%",
+  ]) {
+    expect(address(text), text).toBe("kind")
+  }
+  for (const text of [
+    "https://bank.example@evil.example/",
+    "https://:x@evil.example/",
+  ]) {
+    expect(address(text), text).toBe("deceiving")
+  }
+  for (const text of [
+    `https://example.com/${"a".repeat(2000)}`,
+    // Escaping makes it longer.
     `mailto:a@example.com?body=${"'".repeat(1000)}`,
   ]) {
-    expect(parseLink(text), text).toBeNull()
+    expect(address(text)).toBe("too-long")
   }
 })
 

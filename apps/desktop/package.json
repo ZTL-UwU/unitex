@@ -7,19 +7,24 @@
   "description": "Electron shell",
   "type": "module",
   "main": "dist/main/main.cjs",
+  "exports": {
+    "./stand-in": "./test/manifest.ts"
+  },
   "scripts": {
     "dev": "node dev.ts",
     "build": "vite build && vite build --config vite.main.config.ts",
     "start": "electron .",
-    "check": "bun check --no-script && bun check --no-script -p src/page"
+    "check": "bun check --no-script && bun check --no-script -p src/page && bun check --no-script -p test"
   },
   "dependencies": {
     "@tanstack/react-router": "catalog:",
     "@unitex/app-ui": "workspace:*",
+    "@unitex/compiler-api": "workspace:*",
     "@unitex/compiler-node": "workspace:*",
     "@unitex/compiler-typst": "workspace:*",
     "@unitex/language-latex": "workspace:*",
     "@unitex/language-typst": "workspace:*",
+    "@unitex/project-folder": "workspace:*",
     "@unitex/project-model": "workspace:*",
     "@unitex/ui": "workspace:*",
     "@unitex/workspace": "workspace:*",

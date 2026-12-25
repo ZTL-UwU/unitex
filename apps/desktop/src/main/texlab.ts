@@ -5,6 +5,7 @@ import {
   findProgram,
   LanguageServer,
   programFolders,
+  realPath,
   type LanguageServerOptions,
 } from "@unitex/compiler-node/language-server"
 import type { ProjectId } from "@unitex/project-model"
@@ -28,14 +29,19 @@ export interface TexlabOptions {
   limits?: LanguageServerOptions["limits"]
 }
 
-/** The one we downloaded comes first, because the person asked for it. */
+/**
+ * The one we downloaded comes first, because the person asked for it. Leaves out
+ * any in `projectFolders`.
+ */
 export async function findTexlab(
-  folder: string
+  folder: string,
+  projectFolders: readonly string[]
 ): Promise<{ program: string; origin: "downloaded" | "installed" } | null> {
-  const downloaded = await findProgram(texlabProgram(folder), [], [])
+  const forbidden = await Promise.all(projectFolders.map(realPath))
+  const downloaded = await findProgram(texlabProgram(folder), [], forbidden)
   if (downloaded) return { program: downloaded, origin: "downloaded" }
-  const folders = await programFolders([], [])
-  const installed = await findProgram("texlab", folders, [])
+  const folders = await programFolders([], forbidden)
+  const installed = await findProgram("texlab", folders, forbidden)
   return installed ? { program: installed, origin: "installed" } : null
 }
 

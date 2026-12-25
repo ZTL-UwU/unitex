@@ -7,12 +7,18 @@ import type { Answers } from "./messages.ts"
 import { downloadTexlab, texlabRelease } from "./texlab-download.ts"
 import { createTexlab, findTexlab } from "./texlab.ts"
 
-/** Answers the page's messages about TexLab. Call it once the app is ready. */
-export function answerTexlab(): Pick<Answers, keyof typeof texlabRequests> {
+/**
+ * Answers the page's messages about TexLab. Call it once the app is ready. No
+ * program is started from `projectFolders`, which collaborators write to.
+ */
+export function answerTexlab(
+  projectFolders: () => string[]
+): Pick<Answers, keyof typeof texlabRequests> {
   const folder = join(app.getPath("userData"), "texlab")
+  const find = () => findTexlab(folder, projectFolders())
   const texlab = createTexlab({
     folder,
-    find: async () => (await findTexlab(folder))?.program ?? null,
+    find: async () => (await find())?.program ?? null,
   })
   app.on("will-quit", () => texlab.close())
   // The page cannot say that the project is closed when it is gone itself.
@@ -30,8 +36,7 @@ export function answerTexlab(): Pick<Answers, keyof typeof texlabRequests> {
     explainLatex: texlab.explain,
     closeLatex: (project) => void texlab.close(project),
     findTexlab: async () =>
-      (await findTexlab(folder))?.origin ??
-      (texlabRelease ? "missing" : "unsupported"),
+      (await find())?.origin ?? (texlabRelease ? "missing" : "unsupported"),
     async downloadTexlab() {
       if (!texlabRelease) return "failed"
       // One that was just cancelled takes a moment to end.

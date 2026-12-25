@@ -1,3 +1,4 @@
+import { storageProblemOf } from "@unitex/app-ui"
 import {
   openProject,
   type OpenProblem,
@@ -9,8 +10,11 @@ import * as Y from "yjs"
 import type { BrowserStorage } from "./indexeddb.ts"
 import { holdOpen } from "./project-lock.ts"
 
-/** Why edits are not stored. `full`: there is no space left. */
-export type SaveProblem = "full" | "failed"
+/**
+ * Why edits are not stored. `full`: there is no space left. `too-large`: they
+ * are more than the storage takes at once.
+ */
+export type SaveProblem = "full" | "failed" | "too-large"
 
 export type OpenDocumentProblem =
   /** No project with this ID here. */
@@ -286,7 +290,7 @@ export async function keepDocument(
       } catch (error) {
         if (isForgotten) return
         console.warn("Edits could not be stored:", error)
-        setSaveProblem(isFull(error) ? "full" : "failed")
+        setSaveProblem(saveProblemOf(error))
         return saveSoon(RETRY_DELAY)
       }
       unsaved = unsaved.slice(1)
@@ -435,8 +439,11 @@ export async function keepDocument(
   return { ok: true, kept }
 }
 
-const isFull = (error: unknown) =>
-  error instanceof DOMException && error.name === "QuotaExceededError"
+function saveProblemOf(error: unknown): SaveProblem {
+  const problem = storageProblemOf(error)
+  if (problem === "limit") return "too-large"
+  return problem === "full" ? "full" : "failed"
+}
 
 /** For work that the next attempt makes up for. */
 async function quietly(work: () => Promise<void>) {

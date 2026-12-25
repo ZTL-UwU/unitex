@@ -149,11 +149,11 @@ test("offers to reload or quit when the page's process ends", async ({
     app.evaluate(async ({ BrowserWindow, dialog }, answer) => {
       const { webContents } = BrowserWindow.getAllWindows()[0]!
       const asked = new Promise<void>((done) => {
-        dialog.showMessageBoxSync = (...options: unknown[]) => {
+        dialog.showMessageBox = (async (...options: unknown[]) => {
           const { buttons } = options.at(-1) as { buttons: string[] }
           done()
-          return buttons.indexOf(answer)
-        }
+          return { response: buttons.indexOf(answer), checkboxChecked: false }
+        }) as typeof dialog.showMessageBox
       })
       process.kill(webContents.getOSProcessId(), "SIGKILL")
       await asked

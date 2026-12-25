@@ -68,7 +68,10 @@ export async function openWorkbench(
   home: ProjectHome,
   id: ProjectId,
   engines: readonly AvailableEngine[],
-  connectLatexServer?: ConnectLatexServer
+  {
+    connectLatexServer,
+    shellEscape = false,
+  }: { connectLatexServer?: ConnectLatexServer; shellEscape?: boolean } = {}
 ): Promise<
   | { ok: true; workbench: Workbench }
   | { ok: false; problem: ServerDocumentProblem }
@@ -86,6 +89,7 @@ export async function openWorkbench(
     blobs: storage.blobs,
     engines,
     override: memory.state.engine,
+    shellEscape,
     onPageClick: (location) => void jumpToSource(location),
     onOpenLink: (url) => window.open(url, "_blank", "noopener,noreferrer"),
   })

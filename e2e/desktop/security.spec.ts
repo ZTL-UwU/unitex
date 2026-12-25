@@ -24,16 +24,11 @@ test("gives the page a few functions and nothing of Node", async ({
   ).toEqual({
     node: [],
     bridge: [
-      "getVersion",
-      "setTheme",
-      "storage",
-      "completeLatex",
-      "explainLatex",
-      "closeLatex",
-      "findTexlab",
-      "downloadTexlab",
-      "cancelTexlabDownload",
-      "onAboutChosen",
+      ...["getVersion", "setTheme", "storage", "repairStorage"],
+      ...["getCompilers", "callCompiler", "choices", "folder", "getSites"],
+      ...["texyon", "completeLatex", "explainLatex", "closeLatex"],
+      ...["findTexlab", "downloadTexlab", "cancelTexlabDownload"],
+      ...["onAboutChosen", "onCompilerSaid", "onLinkRefused"],
     ],
   })
   const isUnsafe = await app.evaluate(({ app }) =>

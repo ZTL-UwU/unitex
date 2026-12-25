@@ -46,6 +46,7 @@ export function EnginePicker({
   target,
   onChoose,
   onSettings,
+  onComputerSettings,
 }: {
   engines: readonly EngineOption[]
   /** The engine in use. Null if none can build the project. */
@@ -57,6 +58,8 @@ export function EnginePicker({
   onChoose: (id: string | null) => void
   /** Opens what the project needs, which is the same for everyone. */
   onSettings?: () => void
+  /** Opens what is on this computer. */
+  onComputerSettings?: () => void
 }) {
   const text = useText()
   const active = engines.find((engine) => engine.id === activeId)
@@ -114,13 +117,16 @@ export function EnginePicker({
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
+        {(onSettings || onComputerSettings) && <DropdownMenuSeparator />}
         {onSettings && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={onSettings}>
-              {text.projectSettings}
-            </DropdownMenuItem>
-          </>
+          <DropdownMenuItem onClick={onSettings}>
+            {text.projectSettings}
+          </DropdownMenuItem>
+        )}
+        {onComputerSettings && (
+          <DropdownMenuItem onClick={onComputerSettings}>
+            {text.computerSettings}
+          </DropdownMenuItem>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

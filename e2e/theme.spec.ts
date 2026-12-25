@@ -55,6 +55,9 @@ const states = [
   "incomplete",
   "diff",
   "colours",
+  "no-compiler",
+  "computer-settings",
+  "texyon-refused",
 ]
 /** contrast.test.ts checks the colours, so these only stand for all of them. */
 const darkStates = ["main", "document-errors", "crowded", "colours"]

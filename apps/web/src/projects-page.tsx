@@ -60,7 +60,7 @@ export function ProjectsPage() {
   const here = useLocalProjects(storage, setReport)
   // Without the browser's storage, there are still those on the server.
   const local =
-    here.hasFailed && state.status === "ready" ? noProjects : here.projects
+    here.problem && state.status === "ready" ? noProjects : here.projects
   const { account } = state
   const remote = useServerProjects(state)
   const isPatient = usePatience()

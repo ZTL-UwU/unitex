@@ -11,6 +11,7 @@ vi.mock("electron", () => ({
 }))
 
 const setTheme = vi.fn<Answers["setTheme"]>()
+const choices = vi.fn<Answers["choices"]>()
 const ours = { senderFrame: { parent: null, origin: "app://unitex" } }
 const ask = (name: string, event: unknown, value?: unknown) =>
   handlers.get(name)!(event, value)
@@ -23,6 +24,7 @@ beforeEach(() => {
     getVersion: () => "1.2.3",
     setTheme,
     storage: vi.fn(),
+    choices,
   } as unknown as Answers)
 })
 
@@ -48,6 +50,26 @@ test("refuses other pages, frames and input that does not fit", async () => {
     await expect(ask("setTheme", ours, value)).rejects.toThrow("Refused")
   }
   expect(setTheme).not.toHaveBeenCalled()
+})
+
+test("a page cannot send a path or a program with what it asks for", async () => {
+  const project = crypto.randomUUID()
+  for (const more of [{ folder: "/home" }, { shellEscape: true }]) {
+    const value = { project, ask: "chooseFolder", ...more }
+    await expect(ask("choices", ours, value)).rejects.toThrow("Refused")
+  }
+  const open = {
+    ...{ type: "open", id: 1, session: 2, driver: "latexmk" },
+    project: { requirement: null, files: [] },
+    options: { shellEscape: true, clean: false, timeoutMs: 1 },
+    build: ["sh"],
+  }
+  for (const call of [open, { type: "probe", id: 1, driver: 1 }]) {
+    await expect(ask("callCompiler", ours, { project, call })).rejects.toThrow(
+      "Refused"
+    )
+  }
+  expect(choices).not.toHaveBeenCalled()
 })
 
 test("does not tell the page why something failed", async () => {

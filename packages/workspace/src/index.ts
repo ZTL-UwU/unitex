@@ -3,11 +3,12 @@
  * projects and stays small. `@unitex/workspace/window` is the window of an open
  * project, with the editor, the compilers and the preview.
  */
+export { addFilesTo } from "./add-files.ts"
 export type { AvailableEngine } from "./compile-session.ts"
 export { fileNameOf, pickFiles, saveFile } from "./device-files.ts"
 export { forgetProjectState } from "./device-state.ts"
-export type { SaveProblem } from "./document-session.ts"
+export type { DocumentSession, SaveProblem } from "./document-session.ts"
 export { lazyDriver } from "./lazy-driver.ts"
 export * from "./projects.ts"
-export { useStore } from "./store.ts"
+export { createStore, useStore, type Store } from "./store.ts"
 export type { Language } from "./templates.ts"

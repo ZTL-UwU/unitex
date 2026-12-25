@@ -187,7 +187,10 @@ test("ends with everything it started", async () => {
   expect(await ask("child")).toBe("child")
   const running = pids()
   expect(running.filter(isRunning)).toHaveLength(2)
-  const answer = server.request("textDocument/completion", {})
+  // It does not answer this, however fast it is.
+  const textDocument = { uri: "untitled:a", text: "deaf" }
+  server.notify("textDocument/didOpen", { textDocument })
+  const answer = server.request("textDocument/completion", { textDocument })
   await server.close()
   expect(running.filter(isRunning)).toEqual([])
   expect(await answer).toBeNull()

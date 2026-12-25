@@ -8,6 +8,8 @@ import {
   Trash2Icon,
 } from "lucide-react"
 
+import { PageMessage } from "../frame/page.tsx"
+import type { StorageProblem } from "../storage-problem.ts"
 import { useText } from "../text.ts"
 import { Message } from "./message.tsx"
 
@@ -23,10 +25,13 @@ export type OpenProblemKind =
 /** Takes the place of a project, or of the whole app. */
 export function CannotOpen({
   problem,
+  storageProblem = "failed",
   onAllProjects,
   onReload,
 }: {
   problem: OpenProblemKind
+  /** What `storage` is about. */
+  storageProblem?: StorageProblem
   onAllProjects?: () => void
   onReload?: () => void
 }) {
@@ -35,7 +40,10 @@ export function CannotOpen({
     "not-found": [text.projectNotFound, text.projectNotFoundDetail],
     damaged: [text.projectDamaged, text.projectDamagedDetail],
     newer: [text.projectNewer, text.projectNewerDetail],
-    storage: [text.storageFailed, text.storageFailedDetail],
+    storage: [
+      text.storageProblem[storageProblem].title,
+      text.storageProblem[storageProblem].detail,
+    ],
     insecure: [text.insecurePage, text.insecurePageDetail],
     address: [text.notFound, undefined],
     crashed: [text.crashed, text.crashedDetail],
@@ -69,6 +77,48 @@ export function CannotOpen({
   )
 }
 
+/** In place of the list of projects, which would look empty without them. */
+export function ProjectsNotRead({
+  problem,
+  onRetry,
+  onShowFile,
+  onStartWithout,
+}: {
+  problem: StorageProblem
+  onRetry: () => void
+  /** Of the file that they are stored in. */
+  onShowFile?: () => void
+  /** Asks first, and deletes nothing. */
+  onStartWithout?: () => void
+}) {
+  const text = useText()
+  const { title, detail } = text.storageProblem[problem]
+  return (
+    <PageMessage
+      icon={<CircleAlertIcon />}
+      title={title}
+      detail={onStartWithout ? `${detail} ${text.startWithoutDetail}` : detail}
+      actions={
+        <>
+          <Button size="sm" onClick={onRetry}>
+            {text.tryAgain}
+          </Button>
+          {onShowFile && (
+            <Button size="sm" variant="outline" onClick={onShowFile}>
+              {text.showFile}
+            </Button>
+          )}
+          {onStartWithout && (
+            <Button size="sm" variant="outline" onClick={onStartWithout}>
+              {text.startWithout}
+            </Button>
+          )}
+        </>
+      }
+    />
+  )
+}
+
 export function OpeningProject() {
   const text = useText()
   return (
@@ -89,7 +139,7 @@ export function NotSaved({
   onDownload,
   onRetry,
 }: {
-  reason: "full" | "failed" | "on-server"
+  reason: "full" | "failed" | "too-large" | "on-server"
   onDownload: () => void
   onRetry: () => void
 }) {

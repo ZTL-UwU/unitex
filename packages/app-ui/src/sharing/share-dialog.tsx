@@ -4,7 +4,6 @@ import {
   roleSchema,
   type Role,
 } from "@unitex/server-api"
-import { Alert, AlertDescription } from "@unitex/ui/components/alert"
 import { Badge } from "@unitex/ui/components/badge"
 import { Checkbox } from "@unitex/ui/components/checkbox"
 import {
@@ -29,16 +28,10 @@ import {
   ItemMedia,
 } from "@unitex/ui/components/item"
 import { cn } from "@unitex/ui/lib/utils"
-import { TriangleAlertIcon, XIcon } from "lucide-react"
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react"
+import { XIcon } from "lucide-react"
+import { useId, useState, type RefObject } from "react"
 
+import { Problem, Section, useFocusIfLost } from "../dialogs/dialog-parts.tsx"
 import { ConfirmDialog } from "../dialogs/confirm-dialog.tsx"
 import { useDialog } from "../dialogs/use-dialog.ts"
 import { IconButton } from "../icon-button.tsx"
@@ -64,58 +57,6 @@ export interface Sharing {
   members: readonly ProjectMember[]
   /** Empty for those who may not see them. */
   invitations: readonly OpenInvitation[]
-}
-
-/** For a title that takes the focus when the row that had it is gone. */
-function useFocusIfLost(open: boolean, ...lists: (readonly unknown[])[]) {
-  const title = useRef<HTMLHeadingElement>(null)
-  const count = lists.map(({ length }) => length).join()
-  useEffect(() => {
-    if (open && document.activeElement === document.body) title.current?.focus()
-  }, [open, count])
-  return title
-}
-
-/** A part of a dialog. */
-function Section({
-  title,
-  isTitleHidden = false,
-  children,
-  ref,
-}: {
-  title: string
-  /** If the title of the dialog says it already. */
-  isTitleHidden?: boolean
-  children: ReactNode
-  ref?: React.Ref<HTMLHeadingElement>
-}) {
-  const id = useId()
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h3
-        ref={ref}
-        id={id}
-        tabIndex={-1}
-        className={isTitleHidden ? "sr-only" : "font-medium outline-none"}
-      >
-        {title}
-      </h3>
-      {children}
-    </section>
-  )
-}
-
-function Problem({ children }: { children: string | null }) {
-  return (
-    <div role="alert" className="empty:hidden">
-      {children && (
-        <Alert role="presentation">
-          <TriangleAlertIcon className="text-warning!" />
-          <AlertDescription>{children}</AlertDescription>
-        </Alert>
-      )}
-    </div>
-  )
 }
 
 /** Who has access to a project. Owners can change it. */

@@ -230,7 +230,8 @@ Result: an app that works without an account and uses the compilers on your comp
 **D6. SyncTeX reader.** Jumps in both directions without needing the `synctex` command.
 *Done when:* results match `synctex` on the sample projects.
 
-**D7. Desktop screens.** Local projects, toolchain setup, missing-tool help, outside-change prompt, shell-escape approval, Texyon download consent, and Typst packages and the Chinese, Japanese and Korean font, which the main process has to download. Also a way to see and forget the sites whose links open without asking, which D1 keeps in `sites.json`. And a way to get TexLab, with its licence (GPL 3.0) and size (10 MB): `findTexlab`, `downloadTexlab` and `cancelTexlabDownload` are there.
+**D7. Desktop screens.** Built: local compilers, toolchain setup, missing-tool help, project folder with the outside-change prompt, shell-escape approval, storage errors, refused links and the sites that open without asking, and the download of TexLab. See [Compilers of the computer](ARCHITECTURE.md#compilers-of-the-computer). Texyon has its consent, but no download, because its source is undecided. Also open: Typst packages and the Chinese, Japanese and Korean font, which the main process has to download.
+*Done when:* a project builds with a compiler of the computer, and the main paths of each screen have a test.
 
 **D8. Several servers and sharing.** Connect to several servers, handle incompatible versions, upload a local project with history as a separate choice.
 *Done when:* a default upload contains none of the text deleted earlier.

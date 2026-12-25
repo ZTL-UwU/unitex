@@ -15,8 +15,6 @@ import {
 interface Running {
   app: ElectronApplication
   page: Page
-  /** The app's data folder. */
-  data: string
 }
 
 interface StartOptions {
@@ -26,18 +24,25 @@ interface StartOptions {
 
 /**
  * Starts the last `bun run build` of the desktop app, each time on the same data
- * folder. The app keeps its page from any network. What Chromium asks for by
- * itself goes to a proxy that answers nothing, and then the test fails.
+ * folder, which is `data`. The app keeps its page from any network. What
+ * Chromium asks for by itself goes to a proxy that answers nothing, and then the
+ * test fails.
  */
 export const test = base.extend<{
+  /** The app's data folder. */
+  data: string
   start: (options?: StartOptions) => Promise<Running>
 }>({
   // Playwright wants to see which other fixtures it uses.
-  start: async ({}, use) => {
+  data: async ({}, use) => {
+    const data = await mkdtemp(join(tmpdir(), "unitex-desktop-"))
+    await use(data)
+    await rm(data, { recursive: true, force: true, maxRetries: 5 })
+  },
+  start: async ({ data }, use) => {
     const outside: string[] = []
     const proxy = await listen((request) => outside.push(request))
     const { port } = proxy.address() as AddressInfo
-    const data = await mkdtemp(join(tmpdir(), "unitex-desktop-"))
     const running: ElectronApplication[] = []
 
     await use(async ({ programs } = {}) => {
@@ -59,17 +64,47 @@ export const test = base.extend<{
         ],
       })
       running.push(app)
-      return { app, page: await app.firstWindow(), data }
+      return { app, page: await app.firstWindow() }
     })
 
     for (const app of running) await app.close().catch(() => {})
     proxy.close()
-    await rm(data, { recursive: true, force: true, maxRetries: 5 })
     expect(outside, "requests to a network").toEqual([])
   },
 })
 
 export { expect }
+
+/** In place of the system's dialogs, which a test cannot click. */
+export function answerDialogs(
+  app: ElectronApplication,
+  answers: {
+    /** Presses the button with this name, or else the first one. */
+    button?: string
+    folder?: string
+    /** How long the person takes, in which more questions can come. */
+    afterMs?: number
+  }
+) {
+  return app.evaluate(({ dialog }, { button, folder, afterMs }) => {
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      const question = args.at(-1) as { message: string; buttons: string[] }
+      ;((globalThis as { asked?: string[] }).asked ??= []).push(
+        question.message
+      )
+      if (afterMs) await new Promise((done) => setTimeout(done, afterMs))
+      const response = Math.max(0, question.buttons.indexOf(button ?? ""))
+      return { response, checkboxChecked: false }
+    }) as typeof dialog.showMessageBox
+    dialog.showOpenDialog = (async () => ({
+      canceled: !folder,
+      filePaths: folder ? [folder] : [],
+    })) as typeof dialog.showOpenDialog
+  }, answers)
+}
+/** What the app asked in dialogs since `answerDialogs`. */
+export const askedIn = (app: ElectronApplication) =>
+  app.evaluate(() => (globalThis as { asked?: string[] }).asked ?? [])
 
 function listen(onRequest: (request: string) => void): Promise<Server> {
   const server = createServer((socket) => {
