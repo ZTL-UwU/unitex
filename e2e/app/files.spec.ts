@@ -155,6 +155,14 @@ test("builds from another main file", async ({ page }) => {
   await fromMenu(page, "File", "Project settings")
   const settings = page.getByRole("dialog", { name: "Project settings" })
   await settings.getByRole("combobox", { name: "Main file" }).click()
+  // A list without groups has the space of our menus around its items.
+  const first = page.getByRole("option").first()
+  expect(
+    await first.evaluate((item: HTMLElement) => [
+      item.offsetLeft,
+      item.offsetTop,
+    ])
+  ).toEqual([4, 4])
   await page.getByRole("option", { name: "main.tex" }).click()
   await settings.getByRole("combobox", { name: "Compiler" }).click()
   await page.getByRole("option", { name: "LuaLaTeX" }).click()
