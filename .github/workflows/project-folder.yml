@@ -1,0 +1,40 @@
+name: Project folder
+
+# Links, names and locks differ on each system. `ci.yml` covers Linux. A minute
+# on macOS costs as much as ten, so this only runs when it can find something.
+on:
+  pull_request:
+    paths:
+      - packages/project-folder/**
+      - .github/workflows/project-folder.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: project-folder-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: bun ci
+      - run: bun run vitest run --project @unitex/project-folder --disable-console-intercept --testTimeout=30000
+        env:
+          UNITEX_FOLDER_RACE_SECONDS: 10
+          UNITEX_FOLDER_SEEDS: 1-40

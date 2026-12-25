@@ -239,6 +239,16 @@
         "@types/react-dom": "catalog:",
       },
     },
+    "packages/project-folder": {
+      "name": "@unitex/project-folder",
+      "version": "0.0.0",
+      "dependencies": {
+        "@unitex/project-model": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/node": "catalog:",
+      },
+    },
     "packages/project-model": {
       "name": "@unitex/project-model",
       "version": "0.0.0",
@@ -783,6 +793,8 @@
     "@unitex/monaco-yjs": ["@unitex/monaco-yjs@workspace:packages/monaco-yjs"],
 
     "@unitex/preview": ["@unitex/preview@workspace:packages/preview"],
+
+    "@unitex/project-folder": ["@unitex/project-folder@workspace:packages/project-folder"],
 
     "@unitex/project-model": ["@unitex/project-model@workspace:packages/project-model"],
 

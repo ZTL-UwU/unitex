@@ -1,0 +1,21 @@
+{
+  "name": "@unitex/project-folder",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Writes a project into a folder on disk",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "vite build --ssr src/index.ts",
+    "check": "bun check --no-script"
+  },
+  "dependencies": {
+    "@unitex/project-model": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
+  }
+}

@@ -48,6 +48,7 @@ packages/
   language-latex     completes and explains LaTeX and BibTeX
   server-api         routes, roles and client of the server's API
   monaco-yjs         Yjs binding for Monaco
+  project-folder     writes a project into a folder on disk; used by desktop and compile-worker
   project-model      project format, file tree, storage interface
   compiler-api       interfaces, engine selection, scheduling
   compiler-typst     typst.ts driver
@@ -119,6 +120,8 @@ One function, `parseProjectPath`, checks every path, wherever it comes from. Pat
 - a leading `-`, which a compiler would read as an option
 - `.git`, because files in it can run commands, also with invisible characters inside that old macOS disks ignore
 - names over 255 bytes and paths over 512 bytes
+
+A [project folder](#project-folder-on-desktop) refuses more names, because other programs see them there.
 
 Two paths that differ only in upper and lower case clash, because Windows and macOS treat them as one file.
 
@@ -206,11 +209,35 @@ The app itself opens offline through a service worker, `apps/web/vite/service-wo
 
 ### Project folder on desktop
 
-The app writes ordinary files to a folder so that local compilers can read them. In the first version this is one-way.
+The app writes ordinary files to a folder so that local compilers and other programs can read them. In the first version this is one-way. `packages/project-folder` does it, for Node only.
 
-The app remembers what it last wrote to each file. If a file has changed since then, it stops updating that file and asks whether to import the outside version or replace it. It never overwrites outside changes silently.
+```ts
+const opened = await openProjectFolder({ folder, project: id, records })
+if (!opened.ok) return opened.problem // "missing", "taken", "busy", …
+await opened.folder.write(snapshot.files, { unavailable }) // the whole project
+await opened.folder.apply(changes) // or what changed since
+await opened.folder.check() // what others have changed
+```
 
-Paths come from collaborators, so the app rejects any path that would land outside the project folder, including through symbolic links.
+- **Whole files.** A file gets its content under a temporary name and is then renamed, so a compiler sees the old or the new one. Files that stay the same are not touched. Nothing is ever executable.
+- **What was written** is recorded with its hash in SQLite in the app's data (`records`), before and after each write. A record in the folder could be forged by whoever the folder comes from, and would travel with a copy. After a crash the app knows its own files again and deletes its temporary ones. A write or deletion that fails leaves the record as it was. `records: null` is for a folder that is thrown away, as on a build worker.
+- **One writer.** The lock is one of SQLite's, so it ends with its process. A folder belongs to one project, and projects cannot be inside each other's folders. Apps with separate data, such as two installations, do not see each other's locks and treat each other's files as someone else's.
+- **Conflicts.** A file that was changed, deleted or replaced, or was there before with another content, is left alone and reported with the hash of what is there. `settle(path, hash)` allows replacing or deleting exactly that version. To take it over, `read` it, store it in the project, `settle`, and `write`. `release` leaves a file to the person that the project has deleted. A file that was there before with the project's content is updated, but never deleted without `settle`. The same goes for an empty folder that the app did not make itself.
+- **No watching.** `fs.watch` misses changes on network disks and some systems. `write` looks at each file that it changes, and again at those that had a conflict or failed. `check` looks at all of them, and is meant for when the window gets the focus and before a build. With 500 files it takes about 15 ms.
+- **Not written, but reported:** names that start with `.` or `-`, `latexmkrc`, `texmf.cnf`, `desktop.ini`, `HEAD`, and types that Windows runs or loads, such as `.exe`, `.bat`, `.dll`, `.lnk` and `.url`. Other programs act on such files without being asked. `src/names.ts` has the list and the reasons, and a few more for Windows. Of two files whose paths cannot exist together everywhere, such as `a.tex` and `A.tex`, only the first is written. The home folder and those around it are refused as project folders, because a project could put files there that the system runs.
+
+**Links.** Paths come from collaborators, and the folder can come from anywhere, so a link in it is never followed, also not to read. A link that another program puts there during a write does not lead out either:
+
+| System | How a folder stays the same one |
+|---|---|
+| Linux | It is opened, and everything in it is reached through `/proc/self/fd/<n>`. |
+| macOS | Through `/.vol/<device>/<inode>`. |
+| Windows | A file in it is open meanwhile, so Windows renames none of the folders around it. Windows deletes that file by itself. |
+| macOS on disks without `/.vol`, such as exFAT, and Linux without `/proc` | Each folder on the path is compared right before every step. A program that exchanges folders at that moment could still lead a step elsewhere. |
+
+A collaborator controls only names and contents, and can make neither links nor changes at a certain moment. The table is about other programs. One that runs as the same person could write anywhere by itself.
+
+**What can still be lost.** New files and deletions have no gap. When the app replaces a file, there are two system calls between the last look and the rename, about 10 microseconds. A program that puts its own new file there by renaming at that moment loses it. A program that writes into the old file does not, because the app looks at it again afterwards and puts it back. If a program keeps the old file open and writes much later, it writes into a file that no longer has a name. Disks without hard links, such as exFAT, have the 10 microseconds for new files too, and changes to the old file in them are lost.
 
 ### Sharing a local project
 
@@ -693,6 +720,7 @@ Project files come from other people, and TeX is a programming language.
 - **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is stored. Further ones get status 429. Eight files of 50 MiB at once brought the server from 170 MiB to about 800 MiB with a disk, and to between 840 and 920 MiB with S3.
 - **Commands are never synced.** Custom toolchains live only on the user's machine.
 - **No shell.** Commands are argument lists. File paths cannot contain `` ` `` or `$`.
+- **Nothing a collaborator adds is written outside the project folder,** through links or otherwise, and files that programs run by themselves are not written at all. See [Project folder on desktop](#project-folder-on-desktop).
 - **latexmk runs with `-norc`,** because a project's `.latexmkrc` is executable Perl.
 - **Shell escape is off.** Each person approves it per project, on their own machine.
 - **The server's LaTeX worker** has no internet access and no app secrets, and has time and memory limits. It never gets the Docker socket, which would effectively give it control of the host.

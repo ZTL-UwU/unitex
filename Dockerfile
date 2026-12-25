@@ -20,6 +20,7 @@ COPY packages/language-latex/package.json ./packages/language-latex/
 COPY packages/language-typst/package.json ./packages/language-typst/
 COPY packages/monaco-yjs/package.json ./packages/monaco-yjs/
 COPY packages/preview/package.json ./packages/preview/
+COPY packages/project-folder/package.json ./packages/project-folder/
 COPY packages/project-model/package.json ./packages/project-model/
 COPY packages/server-api/package.json ./packages/server-api/
 COPY packages/ui/package.json ./packages/ui/

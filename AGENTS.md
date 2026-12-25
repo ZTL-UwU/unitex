@@ -41,6 +41,7 @@ packages/editor           Monaco setup and language features
 packages/language-latex   completes and explains LaTeX and BibTeX
 packages/server-api       routes, roles and client of the server's API
 packages/monaco-yjs       Yjs binding for Monaco
+packages/project-folder   writes a project into a folder on disk, only for Node
 packages/project-model    project format, file tree, storage interface
 packages/compiler-api     interfaces, engine selection, scheduling
 packages/compiler-typst   typst.ts driver
@@ -60,6 +61,7 @@ tooling                   lint rules, licence checks and notices for both apps
 - **TypeScript:** extend `tsconfig.browser.json` for browser code, or `tsconfig.base.json` otherwise, which has no DOM or Node types. Relative imports include the extension: `./file.ts`.
 - **Unit tests** sit beside the code as `*.test.ts`, or in the package's `test/`. A package that needs a real browser adds its own `vitest.config.ts`.
 - **Server tests** use PGlite, a Postgres inside the test process. Set `UNITEX_TEST_DATABASE_URL` to run them on a real server, as CI does. Only that shows races.
+- **Tests of `packages/project-folder`** also run on Windows and macOS, for pull requests that change it. Set `UNITEX_FOLDER_RACE_SECONDS` and `UNITEX_FOLDER_SEEDS` for longer races and more random runs.
 - **Server routes** are declared in `packages/server-api/src/routes.ts`, each with who may call it. `apps/server/test/permissions.test.ts` needs a line for every route.
 - **End-to-end tests** import `test` from `e2e/fixtures.ts`, which fails a test on any request to another origin. Those in `e2e/desktop` start the desktop app instead, with `test` from `e2e/desktop/desktop.ts`. They open no window on Linux.
 - **Messages between the desktop page and its main process** are declared in `apps/desktop/src/messages.ts`.
