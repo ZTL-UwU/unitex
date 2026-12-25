@@ -81,9 +81,13 @@ export async function goTo(page: Page, text: string) {
   await editor(page).getByRole("textbox", { name: "Find" }).fill(text)
   await page.keyboard.press("Enter")
   await page.keyboard.press("Escape")
-  // Monaco notices a moment later that the search lost the focus. Until then,
-  // Enter would open it again.
-  await page.waitForTimeout(100)
+  // Monaco notices in a timer that the search lost the focus. Until then, Enter
+  // would go to the next match. The page's own timers run after that one, however
+  // slow the computer is.
+  await expect(
+    editor(page).locator(".native-edit-context, textarea").first()
+  ).toBeFocused()
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 50)))
   await page.keyboard.press("End")
 }
 

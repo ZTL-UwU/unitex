@@ -587,13 +587,18 @@ test.describe("language services", () => {
   test("goes on after a service has failed", async ({ page, openSample }) => {
     await openSample("main")
     await expect(editorText(page)).toContainText("Methods")
-    const warning = page.waitForEvent("console", {
-      predicate: (message) => message.text().includes("service failed"),
-    })
+    const warnings: string[] = []
+    page.on("console", (message) => warnings.push(message.text()))
     await typeLine(page, "\\zzfail")
     await page.keyboard.press("Escape")
-    await editorText(page).getByText("\\zzfail").first().hover()
-    await warning
+    // The editor can miss a pointer that arrives while it still draws the line.
+    await expect(async () => {
+      await page.mouse.move(0, 0)
+      await editorText(page).getByText("\\zzfail").first().hover()
+      await expect
+        .poll(() => warnings.join(), { timeout: 2000 })
+        .toContain("service failed")
+    }).toPass()
     await page.keyboard.type(" \\zz")
     await expect(suggestions(page)).toHaveCount(3)
   })

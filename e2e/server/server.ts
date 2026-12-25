@@ -9,6 +9,7 @@ import { PGlite } from "@electric-sql/pglite"
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket"
 
 import { expect, test as base } from "../fixtures.ts"
+import { keepQueriesWhole } from "./whole-queries.ts"
 
 const main = resolve(import.meta.dirname, "../../apps/server/dist/main.js")
 
@@ -30,7 +31,7 @@ export async function startUnitexServer(
   await access(main).catch(() => {
     throw new Error("Run `bun run build` first")
   })
-  const db = await PGlite.create()
+  const db = keepQueriesWhole(await PGlite.create())
   const database = new PGLiteSocketServer({
     db,
     host: "127.0.0.1",
