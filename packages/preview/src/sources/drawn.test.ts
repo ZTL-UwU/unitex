@@ -150,8 +150,8 @@ async function compare(sample: Sample, isEdited = false) {
   for (const page of ours.pages.keys()) {
     const [a, b] = [await pixels(ours, page), await pixels(theirs, page)]
     expect([a.width, a.height]).toEqual([b.width, b.height])
-    expect(strays(a, b)).toEqual([])
-    expect(strays(b, a)).toEqual([])
+    expect(strays(a, b).slice(0, 9)).toEqual([])
+    expect(strays(b, a).slice(0, 9)).toEqual([])
     for (const word of wordsOf(sample, pages[page]!)) {
       const [mine, other] = [middleOf(a, word), middleOf(b, word)]
       if (!mine || !other) continue

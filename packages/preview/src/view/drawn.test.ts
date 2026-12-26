@@ -2,6 +2,7 @@ import type { PageBox, PageLocation, Preview } from "@unitex/compiler-api"
 import { Jumps, lineRows } from "@unitex/compiler-api/display-list/driver"
 import { readDisplayList } from "@unitex/compiler-api/display-list"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
+import { userEvent } from "vitest/browser"
 
 import { fetchSample } from "../sources/drawn-samples.ts"
 import type { Sample } from "../../samples/drawn/load.ts"
@@ -57,17 +58,16 @@ async function open(name: string): Promise<Sample> {
 }
 
 /** What the browser puts into the clipboard for what is selected. */
-function copied(): string {
-  const clipboardData = new DataTransfer()
-  const event = new ClipboardEvent("copy", {
-    clipboardData,
-    bubbles: true,
-    cancelable: true,
-  })
-  getSelection()!.anchorNode!.parentElement!.dispatchEvent(event)
-  return event.defaultPrevented
-    ? clipboardData.getData("text/plain")
-    : getSelection()!.toString()
+async function copied(): Promise<string> {
+  let text = ""
+  const listen = (event: ClipboardEvent) => {
+    const isOurs = event.defaultPrevented
+    text = isOurs ? event.clipboardData!.getData("text/plain") : "the usual"
+  }
+  document.addEventListener("copy", listen, { once: true })
+  box.querySelector<HTMLElement>(".preview-pages")!.focus()
+  await userEvent.keyboard("{ControlOrMeta>}c{/ControlOrMeta}")
+  return text
 }
 
 function select(from: HTMLElement, to: HTMLElement): void {
@@ -106,7 +106,7 @@ describe("text", () => {
     await open("text")
     const rows = rowsOn(0)
     select(rows[0]!, rows.at(-1)!)
-    const text = copied()
+    const text = await copied()
     for (const word of [
       "difficult waterfalls",
       "sufficiently",

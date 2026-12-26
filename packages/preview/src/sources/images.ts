@@ -136,7 +136,7 @@ async function decode(
   const image = type === "png" ? readPng(data) : readJpeg(data)
   if (!image || image.width * image.height > maxPixels) return null
   // The type is ours, so whatever the bytes are, they are only a picture.
-  const blob = new Blob(image.parts, { type: mime[type] })
+  const blob = new Blob([image.data], { type: mime[type] })
   // On the page, an image can have other proportions than in the file.
   const [width, height] =
     proportion > 1 ? [size, size / proportion] : [size * proportion, size]
@@ -155,7 +155,7 @@ async function decode(
 interface ImageFile {
   width: number
   height: number
-  parts: Uint8Array<ArrayBuffer>[]
+  data: Bytes
 }
 type Bytes = Uint8Array<ArrayBuffer>
 
@@ -166,9 +166,7 @@ function readPng(data: Bytes): ImageFile | null {
   if (data.length < 24) return null
   const view = viewOf(data)
   const [width, height] = [view.getUint32(16), view.getUint32(20)]
-  return view.getUint32(0) === 0x89504e47
-    ? { width, height, parts: [data] }
-    : null
+  return view.getUint32(0) === 0x89504e47 ? { width, height, data } : null
 }
 
 /**
@@ -178,7 +176,14 @@ function readPng(data: Bytes): ImageFile | null {
 export function readJpeg(data: Bytes): ImageFile | null {
   const view = viewOf(data)
   if (data.length < 4 || view.getUint16(0) !== 0xffd8) return null
-  const parts = [data.subarray(0, 2)]
+  // In one piece: Firefox does not show an image from a blob of several.
+  const kept = new Uint8Array(data.length)
+  let size = 0
+  const keep = (part: Bytes) => {
+    kept.set(part, size)
+    size += part.length
+  }
+  keep(data.subarray(0, 2))
   for (let at = 2; at + 9 < data.length;) {
     const marker = view.getUint16(at)
     // Any number of 0xff may come before a marker.
@@ -194,9 +199,10 @@ export function readJpeg(data: Bytes): ImageFile | null {
       ![0xffc4, 0xffc8, 0xffcc].includes(marker)
     if (isFrame) {
       const [height, width] = [view.getUint16(at + 5), view.getUint16(at + 7)]
-      return { width, height, parts: [...parts, data.subarray(at)] }
+      keep(data.subarray(at))
+      return { width, height, data: kept.subarray(0, size) }
     }
-    if (marker !== 0xffe1) parts.push(data.subarray(at, end))
+    if (marker !== 0xffe1) keep(data.subarray(at, end))
     at = end
   }
   return null
