@@ -274,8 +274,8 @@ test("goes from a page to the text, and from the text to the page", async ({
       .getByRole("button", { name: /^Zoom: / })
       .textContent())!.replace("%", "")
   )
-  // The fake prints line 15 at this height, in points.
-  const y = 72 + 14.5 * 14
+  // The fake prints line 17 at this height, in points.
+  const y = 72 + 16.5 * 14
   const box = (await sheet(page, 1).boundingBox())!
   await page.mouse.click(box.x + 100, box.y + (y / 842) * box.height)
   await expect(editor(page).locator(".unitex-jump")).toBeVisible()

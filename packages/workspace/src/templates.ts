@@ -24,9 +24,11 @@ const references = `@book{knuth1984,
 }
 `
 
-const latex = (title: string) => String.raw`\documentclass{article}
+const latex = (title: string) => String.raw`\documentclass[11pt]{article}
 
 \usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
 \usepackage{hyperref}
 
 \title{${title}}
@@ -39,10 +41,8 @@ const latex = (title: string) => String.raw`\documentclass{article}
 
 \section{Introduction}
 
-Start writing here. A blank line starts a new paragraph.
-
-% To cite a source with BibTeX, uncomment the next line and the two at the end.
-% See \cite{knuth1984}.
+Start writing here. A blank line starts a new paragraph. Cite a source with
+\cite{knuth1984}, and add others in \texttt{references.bib}.
 
 \section{Results}
 \label{sec:results}
@@ -58,8 +58,8 @@ Equation~\ref{eq:sum} has a number, so that you can refer to it:
   \item Another one
 \end{itemize}
 
-% \bibliographystyle{plain}
-% \bibliography{references}
+\bibliographystyle{plain}
+\bibliography{references}
 
 \end{document}
 `

@@ -71,6 +71,7 @@ test("builds the new article with LuaLaTeX without changing settings", async ({
   await expect(drawing(page)).toBeVisible({ timeout: 60_000 })
   await isBuilt(page, { timeout: 60_000 })
   await expect(page.getByText("No problems")).toBeVisible()
+  await expect(sheet(page, 1)).toContainText("Donald E. Knuth")
 })
 
 test("types, finds an error, jumps and exports with the new engine", async ({
