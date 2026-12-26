@@ -100,7 +100,7 @@ While scrolling that fast, no page of the first document was blank at any time, 
 
 ### Driver
 
-`packages/compiler-rtex`. In the app it is an experiment that people turn on in the menu *Engine*, each on their own device. A LuaLaTeX project then uses it by itself, because it is the exact engine for that. Others can choose it, and get an approximate preview.
+`packages/compiler-rtex`. In the app it is an experiment that people turn on in the menu *Engine*, each on their own device. While it is off, a project that remembers the engine uses another one. A LuaLaTeX project then uses it by itself, because it is the exact engine for that. Others can choose it, and get an approximate preview.
 
 **Two workers** run the same script. One has the session: the core and the live engine. The other makes the full runs. They pass each other the files that changed.
 
@@ -111,9 +111,9 @@ While scrolling that fast, no page of the first document was blank at any time, 
 **What holds a document.** Everyone who can edit a project writes programs that run here, because LuaTeX runs Lua.
 
 - **Network and files:** the engine has no network and sees only the project, TeX Live and what it wrote itself. The policy of the workers lets them read only the app's assets and the TeX Live files. The hash of every file is checked before use.
-- **Amounts:** `limits.ts` limits the memory of an engine, the files it writes, what it prints and the snapshots.
-- **Time:** the engine asks its host now and then whether to go on. That ends most endless loops. For the rest, each worker gives a sign of life, and one that is silent for a quarter of the time that a build may take is replaced. If that was the live engine, the session is over and the app opens a new one.
-- **On disk:** files that do not fit into memory and snapshots go into a folder of the session in the browser's private file system. It is deleted when the session closes, and when the app starts next if the browser ended first. Signing out closes the sessions.
+- **Amounts:** `limits.ts` limits the memory of an engine, the files it writes, what it prints and sends, the snapshots, and what we read from its PDF. A write that does not fit ends the engine.
+- **Time:** the engine asks its host now and then whether to go on. That ends most endless loops. For the rest, each worker gives a sign of life, and one that is silent for a quarter of the time that a build may take is replaced. If that was the live engine, the session is over and the app opens a new one. A run that only gets ready stops after 30 seconds until its pages are needed, and the live engine has a sixth of the time to read the preamble at first. Time in which the computer slept does not count.
+- **On disk:** files that do not fit into memory and snapshots go into a folder of the session in the browser's private file system. They take at most three quarters of the space that is left, so that projects can still be saved, and what does not fit stays in memory. The folder is deleted when the session closes, and when the app starts next if the browser ended first. Signing out closes the sessions.
 
 **What does not work yet:**
 
