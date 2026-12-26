@@ -1,5 +1,7 @@
+import type { ProjectPath } from "@unitex/project-model"
 import { expect, test } from "vitest"
 
+import { guessMain } from "../src/guess-main.ts"
 import { latexHints, latexmkEngine } from "../src/latex-engine.ts"
 
 test.each([
@@ -19,6 +21,8 @@ test.each([
   "\\documentclass{article}",
   "\\usepackage{fontspec, unicode-math}",
   "\\usepackage{iftex}\n\\ifPDFTeX \\pdfoutput=1\\else Unicode\\fi",
+  "\\ifPDFTeX\\ifdef{\\a}{b}{c}\\pdfoutput=1\\fi",
+  "\\ifPDFTeX\\ifx\\a\\b\\else\\fi\\pdfoutput=1\\fi",
   "% \\RequirePDFTeX",
   "\\begin{document}\n\\verb|\\pdfoutput=1|",
   "\\RequireLuaTeX",
@@ -57,6 +61,9 @@ test.each([
   "\\newif\\ifdraft\n\\pdfoutput=1",
   "\\iffalse text\\fi\\pdfoutput1",
   "\\pdfoutput=1\\ifthenelse{a}{b}{c}",
+  "\\iftoggle{draft}{a}{b}\\pdfoutput=1",
+  "\\ifmine{a}{b}\\pdfoutput=1",
+  "\\ifXeTeX\\ifdef{\\a}{b}{c}\\else\\fi\\pdfoutput=1",
   "\\pdfinfo{",
   "\\pdfminorversion=5",
   "\\input{glyphtounicode}\\pdfgentounicode=1",
@@ -105,3 +112,18 @@ test("distinguishes import hints from actual requirements", () => {
     needsOther: false,
   })
 })
+
+test("handles five megabytes of repeated commands", () => {
+  for (const part of [
+    "\\ifx",
+    "\\ifx\\fi",
+    "\\usepackage[",
+    "\\documentclass[",
+    "\\pdfoutput ",
+  ]) {
+    const text = part.repeat((5 * 1024 * 1024) / part.length)
+    expect(latexHints(text).needsOther).toBe(false)
+    const path = "main.tex" as ProjectPath
+    expect(guessMain([{ kind: "text", path, text }])).toBeDefined()
+  }
+}, 15000)

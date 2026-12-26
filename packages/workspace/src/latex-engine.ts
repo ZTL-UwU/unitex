@@ -33,24 +33,36 @@ export function latexmkEngine(text: string): LatexEngine | undefined {
         : undefined
 }
 
-// Ignore engine-specific alternatives. A declaration introduces a switch,
-// and ifthenelse takes arguments instead of ending at a matching fi.
+// Ignore engine-specific alternatives, from each \if to its \fi. Without a \fi
+// it is a command with arguments, such as \ifthenelse, and hides nothing.
 function unconditional(text: string) {
-  const tokens = /\\(?:newif\s*\\if[a-zA-Z@]+|if(?!thenelse\b)[a-zA-Z@]*|fi\b)/g
-  const parts: string[] = []
-  let depth = 0
-  let start = 0
+  const tokens = /\\(?:newif\s*\\if[a-zA-Z@]+|if[a-zA-Z@]*|fi(?![a-zA-Z@]))/g
+  const open: number[] = []
+  const hidden: { from: number; to: number }[] = []
   for (const match of text.matchAll(tokens)) {
     if (match[0].startsWith("\\newif")) continue
-    if (match[0] === "\\fi") {
-      if (depth && --depth === 0) start = match.index + match[0].length
-    } else if (depth++ === 0) {
-      parts.push(text.slice(start, match.index))
+    if (match[0] !== "\\fi") {
+      if (!argumentTests.test(match[0])) open.push(match.index)
+      continue
     }
+    const from = open.pop()
+    if (from === undefined) continue
+    while (hidden.length && hidden.at(-1)!.from > from) hidden.pop()
+    hidden.push({ from, to: match.index + match[0].length })
   }
-  if (!depth) parts.push(text.slice(start))
-  return parts.join("\n")
+  let start = 0
+  const parts: string[] = []
+  for (const { from, to } of hidden) {
+    parts.push(text.slice(start, from))
+    start = to
+  }
+  return [...parts, text.slice(start)].join("\n")
 }
+
+// Those of ifthen and etoolbox that are common in preambles. Inside a real
+// conditional they would otherwise take its \fi.
+const argumentTests =
+  /^\\if(?:thenelse|toggle|bool|boolexpr|def|undef|cs(?:def|undef|empty|void)|defempty|defvoid|str(?:equal|empty)|blank|num(?:comp|equal|greater|less)|dimcomp)$/
 
 const oldPackages = new Set([
   "inputenc",
