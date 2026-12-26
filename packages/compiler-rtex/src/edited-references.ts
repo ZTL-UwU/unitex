@@ -1,8 +1,54 @@
-/** Commands for BibTeX and MakeIndex with their arguments. */
+/** Commands for BibTeX and MakeIndex, without their arguments. */
 const commands =
-  /\\(?:[A-Za-z]*(?:[Cc]ite|index)[A-Za-z]*|bibliography(?:style)?|addbibresource)\*?(?:\s*\[[^\]]{0,500}\])*(?:\s*\{(?:[^{}]|\{[^{}]{0,200}\}){0,1000}\})?/g
+  /\\(?:[A-Za-z]*(?:[Cc]ite|index)[A-Za-z]*|bibliography[A-Za-z]*|addbibresource)\*?/g
 
-const find = (text: string) => text.match(commands)?.join("\n")
+const [backslash, open, close, openOption, closeOption] = [92, 123, 125, 91, 93]
+const isSpace = (code: number) => code === 32 || (code >= 9 && code <= 13)
+
+/**
+ * The end of a group that starts at `at`. If nothing closes it, that is the end of
+ * the text, as for TeX. So nothing is read twice, however the text looks.
+ */
+function groupEnd(text: string, at: number) {
+  const isOption = text.charCodeAt(at) === openOption
+  let depth = 0
+  for (let i = at + 1; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code === backslash) i++
+    else if (code === open) depth++
+    else if (code === closeOption && isOption && depth === 0) return i + 1
+    else if (code === close && depth-- === 0) return isOption ? i : i + 1
+  }
+  return text.length
+}
+
+/** The next command with all of its arguments, as in `\cites[1]{a}[2]{b}`. */
+function next(text: string, from: number) {
+  commands.lastIndex = from
+  const found = commands.exec(text)
+  if (!found) return null
+  let end = commands.lastIndex
+  let hasArgument = false
+  for (;;) {
+    let at = end
+    // After the first argument, it may be the text that goes on.
+    while (!hasArgument && isSpace(text.charCodeAt(at))) at++
+    const code = text.charCodeAt(at)
+    if (code !== open && code !== openOption) break
+    hasArgument ||= code === open
+    end = groupEnd(text, at)
+  }
+  return { command: text.slice(found.index, end), end }
+}
+
+function isSameReferences(before: string, after: string) {
+  for (let [a, b] = [0, 0]; ;) {
+    const [old, now] = [next(before, a), next(after, b)]
+    if (old?.command !== now?.command) return false
+    if (!old || !now) return true
+    ;[a, b] = [old.end, now.end]
+  }
+}
 
 /** How far two texts are the same, up to `most`. By blocks, which is faster. */
 function common(most: number, isSame: (at: number, length: number) => boolean) {
@@ -32,10 +78,11 @@ export function hasNewReferences(before: string, after: string): boolean {
       part(after, after.length - back, length)
     )
   })
-  const from = Math.max(0, before.lastIndexOf("\n\n", start))
+  // Both texts have all of what comes before `start`.
+  const from = Math.max(0, before.lastIndexOf("\n\n", start - 2))
   const cut = (text: string) => {
     const to = text.indexOf("\n\n", text.length - end)
     return text.slice(from, to < 0 ? undefined : to)
   }
-  return find(cut(before)) !== find(cut(after))
+  return !isSameReferences(cut(before), cut(after))
 }
