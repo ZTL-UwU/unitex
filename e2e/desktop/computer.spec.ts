@@ -101,6 +101,30 @@ test("builds with a compiler of this computer, and stops with the page", async (
   await expect.poll(() => isRunning(reloaded)).toBe(false)
 })
 
+test("offers project settings with only pdfLaTeX installed", async ({
+  data,
+  start,
+}) => {
+  await addCompiler(data, {
+    ...standIn(process.execPath, "latexmk"),
+    engineArgs: { pdflatex: [] },
+  })
+  const { page } = await start()
+  await fillNewProject(page, "Paper", "LaTeX")
+  await expect(drawing(page)).toBeVisible()
+  const notice = page
+    .getByRole("status")
+    .filter({ hasText: "No exact engine for LuaLaTeX" })
+  await notice.getByRole("button", { name: "Project settings" }).click()
+  const dialog = page.getByRole("dialog", { name: "Project settings" })
+  const compiler = dialog.getByRole("combobox", { name: "Compiler" })
+  await expect(compiler).toContainText("LuaLaTeX")
+  await compiler.click()
+  await page.getByRole("option", { name: "pdfLaTeX" }).click()
+  await dialog.getByRole("button", { name: "Save" }).click()
+  await expect(notice).toHaveCount(0)
+})
+
 test("a build ends when the page crashes, before anyone answers", async ({
   data,
   start,

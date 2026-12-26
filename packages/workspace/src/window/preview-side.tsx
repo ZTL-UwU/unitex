@@ -3,6 +3,7 @@ import {
   CannotBuild,
   EngineFailed,
   FirstPreview,
+  LuaPreview,
   NoCompiler,
   NoEngine,
   NoExactEngine,
@@ -62,9 +63,23 @@ export function PreviewSide(props: Props) {
   const failed = usePreviewValue(preview, (state) => state.failed)
   const incomplete = usePreviewValue(preview, (state) => state.incomplete)
   const [isApproximateSeen, setApproximateSeen] = useState(false)
-
+  const [hasSeenLua, setSeenLua] = useState(false)
   const instead = whatInstead(state, hasPages, props)
   const notice = (): ReactNode => {
+    // An incompatible preamble can prevent even the first page.
+    if (
+      state.luaMismatch &&
+      !hasSeenLua &&
+      !state.live?.failure &&
+      (!instead || state.live?.result?.ok === false)
+    ) {
+      return (
+        <LuaPreview
+          onSettings={props.onSettings}
+          onClose={() => setSeenLua(true)}
+        />
+      )
+    }
     if (instead) return null
     const failure = engineFailure(state, props, "bar")
     if (failure) return failure
@@ -84,11 +99,22 @@ export function PreviewSide(props: Props) {
     }
     const engine = choice?.chosen
     const hasExact = choice?.alternatives.some(({ mismatch }) => !mismatch)
-    if (engine?.mismatch && !hasExact && props.target && !isApproximateSeen) {
+    if (
+      !state.luaMismatch &&
+      engine?.mismatch &&
+      !hasExact &&
+      props.target &&
+      !isApproximateSeen
+    ) {
       return (
         <NoExactEngine
           target={targetName(props.target)}
           engine={offerOption(engine, props.engines).name}
+          onSettings={
+            engine.place === "local" && engine.mismatch === "engine"
+              ? props.onSettings
+              : undefined
+          }
           onClose={() => setApproximateSeen(true)}
         />
       )

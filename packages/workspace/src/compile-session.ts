@@ -34,6 +34,7 @@ import {
   type Target,
 } from "@unitex/project-model"
 
+import { latexHints } from "./latex-engine.ts"
 import { createStore, type Store } from "./store.ts"
 
 /** An engine that this machine or its server has. */
@@ -47,6 +48,8 @@ export interface AvailableEngine {
 }
 
 export interface CompileState {
+  /** The chosen preview uses LuaLaTeX for a document written for another engine. */
+  luaMismatch: boolean
   /** Why the project itself cannot be built, whatever the engine. */
   problem: "meta" | "target" | "main" | null
   /** For the live preview. Null while the engines are being asked. */
@@ -129,6 +132,7 @@ export function createCompileSession({
   onOpenLink,
 }: CompileSessionOptions): CompileSession {
   const store = createStore<CompileState>({
+    luaMismatch: false,
     problem: null,
     choice: null,
     finalChoice: null,
@@ -212,13 +216,18 @@ export function createCompileSession({
       stopLive()
       snapshot = null
       mustChoose = true
-      return set({ problem: result.problem, live: null })
+      return set({ problem: result.problem, luaMismatch: false, live: null })
     }
     const now = result.snapshot
     const isSame =
       before && sameRequirement(before.requirement, now.requirement)
     snapshot = now
-    if (isSame && !mustChoose) return live?.edit(diffSnapshots(before, now))
+    if (isSame && !mustChoose) {
+      const { choice, luaMismatch } = store.getState()
+      const differs = luaDiffers(choice?.chosen, now)
+      if (differs !== luaMismatch) set({ luaMismatch: differs })
+      return live?.edit(diffSnapshots(before, now))
+    }
     if (store.getState().problem) set({ problem: null })
     mustChoose = false
     await choose(now)
@@ -274,10 +283,11 @@ export function createCompileSession({
     const { chosen: engine, alternatives } = choice
     if (!engine) {
       stopLive()
-      return set({ choice, finalChoice, live: null })
+      return set({ choice, finalChoice, luaMismatch: false, live: null })
     }
+    const luaMismatch = luaDiffers(engine, project)
     if (live) {
-      set({ choice, finalChoice })
+      set({ choice, finalChoice, luaMismatch })
       return live.restart({ engine, alternatives, project })
     }
     live = createScheduler({
@@ -292,7 +302,7 @@ export function createCompileSession({
     scheduler.subscribe(() => {
       if (scheduler === live) set({ live: scheduler.getState() })
     })
-    set({ choice, finalChoice, live: scheduler.getState() })
+    set({ choice, finalChoice, luaMismatch, live: scheduler.getState() })
     attachViewer()
     if (isStopped) live.cancel()
     isStopped = false
@@ -419,3 +429,18 @@ const sameProblems = (a: readonly BlobProblem[], b: readonly BlobProblem[]) =>
       file === other.file && problem === other.problem && path === other.path
     )
   })
+
+function luaDiffers(
+  engine: EngineOffer | null | undefined,
+  { requirement, files }: ProjectSnapshot
+) {
+  if (
+    engine?.place !== "browser" ||
+    engine.driver.id !== "rtex" ||
+    requirement.language !== "latex"
+  )
+    return false
+  if (requirement.engine !== "lualatex") return true
+  const main = files.find(({ path }) => path === requirement.main)?.content
+  return main?.kind === "text" && latexHints(main.text).needsOther
+}

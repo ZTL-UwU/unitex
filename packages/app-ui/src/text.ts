@@ -714,6 +714,8 @@ export const english = {
   },
   missingKind: { package: "Package", font: "Font", toolchain: "Program" },
   checkAgain: "Check again",
+  luaPreview:
+    "This preview uses LuaLaTeX and may differ from the final document.",
   noExactEngine: (target: string) => `No exact engine for ${target}`,
   noExactEngineDetail: (engine: string) =>
     `${engine} shows an approximate preview. Line and page breaks can differ.`,
