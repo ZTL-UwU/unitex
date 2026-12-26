@@ -21,7 +21,7 @@ Looked at: rtex 0.0.11, 9 December 2026.
 
 - **Only LuaLaTeX is exact.** XeLaTeX and pdfLaTeX projects become approximate. Texyon is built on XeTeX, so today XeLaTeX is the exact one. Documents with `xeCJK` need changes, or a real XeLaTeX.
 - **Some edits wait for the background run:** table of contents, bibliography, `multicols`, `tcolorbox`, and paragraphs beside a `wrapfigure`. A changed preamble restarts the engine.
-- **rtex is young.** It began in October 2026, has one main author, and says that its interfaces may change before 0.1. We pin a commit and carry our own patches.
+- **rtex is young.** It began in October 2026, has one main author, and says that its interfaces may change before 0.1. We pin a commit of [our own fork](https://github.com/ZTL-UwU/realtime-tex/tree/unitex), which carries our changes.
 - **We host the TeX Live files.** They come from Texyon's site today.
 
 Biber is a Perl program and stays unavailable in the browser, as now.
@@ -54,7 +54,7 @@ A bundle of our own with TeX Live 2026, the LuaLaTeX format made by our WebAssem
 
 ### Licences
 
-The engine gets a package and worker of its own, so its GPL code stays apart from ours. Whoever serves it must offer its source and our patches. The rules in `tooling/` for Texyon change to match. This is our reading, not a lawyer's.
+The engine gets a package and worker of its own, so its GPL code stays apart from ours. Whoever serves it must offer its source with our changes. The rules in `tooling/` for Texyon change to match. This is our reading, not a lawyer's.
 
 ## Trials
 
@@ -81,7 +81,7 @@ They run one after the other, and each ends with a report in `docs/spikes/`. For
 | R11 | Comparison with native LuaLaTeX and Texyon | Neon | high | R5 to R8 |
 | R12 | Switch over and remove Texyon | Opus | high | R9 to R11 |
 
-**R4.** *Done when:* CI builds the same engine from the pinned sources and patches. Done: [tooling/rtex](../tooling/rtex/README.md) builds the engine, the core and their source archive in pinned containers, and the workflow *Engine* compares them with the checksums in the repository. The engine writes the three documents of S2 with the same bytes as the one of R1. R6 takes the package from the release that the workflow publishes.
+**R4.** *Done when:* CI builds the same engine from the pinned sources. Done: [tooling/rtex](../tooling/rtex/README.md) builds the engine, the core and their source archive in pinned containers, and the workflow *Engine* compares them with the checksums in the repository. The engine writes the three documents of S2 with the same bytes as the one of R1. R6 takes the package from the release that the workflow publishes.
 
 **R5.** [Bundle and server route](spikes/R5-texlive.md). *Done when:* the sample projects build with only our server reachable.
 

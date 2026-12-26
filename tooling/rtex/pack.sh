@@ -23,7 +23,7 @@ cd /work/package
 cp /work/out/host.mjs /work/out/host.wasm /work/out/core.wasm /work/out/hash.wasm .
 mkdir tex
 cp -R /work/rtex/tex/*.lua /work/rtex/tex/latex tex/
-cp /recipe/luatex.patch /recipe/rtex.patch .
+cp /recipe/luatex.patch .
 sed "s/VERSION/$VERSION/g; s/RTEX_COMMIT/$RTEX_COMMIT/; s/TEXLIVE/$TEXLIVE/" /recipe/package.md >README.md
 node /recipe/notices.mjs
 cat >package.json <<JSON
