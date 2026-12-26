@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the LaTeX engine for browsers from pinned sources: LuaHBTeX of TeX Live
-# 2026 and the core of realtime-tex, both with our patches. The same sources give
-# the same bytes on every computer. README.md says more.
+# 2026 with our patch, and the core of realtime-tex from our fork. The same sources
+# give the same bytes on every computer. README.md says more.
 #
 #     sh tooling/rtex/build.sh <empty folder outside the repository>
 #
@@ -12,15 +12,16 @@ set -eu
 export LC_ALL=C TZ=UTC GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 umask 022
 
-version=0.0.11-unitex.1
+version=0.0.11-unitex.2
 texlive="texlive-20260301-source.tar.xz"
 texlive_url=https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/$texlive
 # From the .sha512 file beside it, whose signature by TeX Live was checked.
 texlive_sha512=c2ea189fee82475e3013e5e6d7bdbbeef80fe33d3636b99b35bf7c8d0ff06b48dcc54d12f4c3959a0fc9e24b80f9c4878a417d4b55ef4880ff238aefbcf189a3
-rtex_url=https://github.com/HenryXiaoYang/realtime-tex
-rtex_commit=5837ebc0f656d0d3e9530d8e1e4e35d6bf4800c7
+# Our fork. Its branch and tag are only for people: the commit is what counts.
+rtex_url=https://github.com/ZTL-UwU/realtime-tex
+rtex_commit=5dc905909532cf22749f3546df62fa53bb3c6504
 # Of the archive that git makes from that commit.
-rtex_sha256=38fe520963bb4a11e699fc32b56ae21cf1f2411f46f810341b4df05f31543fa7
+rtex_sha256=1a1dbdca1a193206460f29fb4685a1ab1045ed14fba6b929180d51a3c317fee6
 rust_version=1.94.1
 rust_std_url=https://static.rust-lang.org/dist/rust-std-$rust_version-wasm32-wasip1.tar.xz
 rust_std_sha256=3d5073709bca32de85852e52c24e85e93574af59ddcc7fc7c56132de6c07a3cf
@@ -94,7 +95,6 @@ else
 fi
 echo "$rtex_sha256  $work/sources/realtime-tex.tar" | sha256sum --check --quiet
 tar -xf "$work/sources/realtime-tex.tar" -C "$work/rtex" --strip-components=1 --no-same-owner
-patch --silent --strip=1 --directory="$work/rtex" <"$recipe/rtex.patch"
 within "$rust" bridge $id-core sh /recipe/core.sh fetch
 
 # The two do not need each other.

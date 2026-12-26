@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds core.wasm, realtime-tex with rtex.patch, and lists its crates.
+# Builds core.wasm, the core of realtime-tex, and lists its crates.
 # Runs in the container with Rust: `core.sh fetch` downloads the crates, whose
 # checksums are in Cargo.lock, and `core.sh build` needs no network. See build.sh.
 set -eu

@@ -157,11 +157,11 @@ ${read(`${texlive}/texk/dvipng/dvipng-src/COPYING.LESSER`)}`,
   ]),
   [
     "realtime-tex",
-    "Changed by unitex on 2026-12-25: see rtex.patch.",
+    "Changed by unitex on 2026-12-25: see https://github.com/ZTL-UwU/realtime-tex.",
     read("/work/rtex/LICENSE"),
   ],
   [
-    "unitex: both patches, tick.c and hash.wasm",
+    "unitex: luatex.patch, tick.c and hash.wasm",
     "luatex.patch is under the GPL 2 or later, like LuaTeX. The rest:",
     read("/recipe/licences/unitex.txt"),
   ],
