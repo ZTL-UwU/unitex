@@ -14,6 +14,8 @@ export default defineProject({
     testTimeout: 120_000,
     // An engine takes a few hundred MB, and most of the time.
     maxConcurrency: 3,
+    // After the tests of all others, which would run out of time beside it.
+    sequence: { groupOrder: 1 },
     browser: {
       enabled: true,
       headless: true,
