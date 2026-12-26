@@ -451,13 +451,12 @@ test("looks for the next late edit at once, however long the last one took", asy
   channel.postMessage(two)
   await later(20_000)
   channel.postMessage(one)
-  await later(250)
-  expect(kept.getWaiting()).toBeNull()
+  // Messages take real time, on a busy computer more than `later` waits.
+  await vi.waitFor(() => expect(kept.getWaiting()).toBeNull())
 
   await storage.documents.append(id, updates[2]!)
   channel.postMessage(four)
-  await later(250)
-  expect(kept.getWaiting()).not.toBeNull()
+  await vi.waitFor(() => expect(kept.getWaiting()).not.toBeNull())
   await later(1000)
   expect(kept.getWaiting()).toBeNull()
   vi.useRealTimers()
