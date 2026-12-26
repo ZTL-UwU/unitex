@@ -1,0 +1,1 @@
+cd ~/.cache/unitex-scratch/rtex-core; export CARGO_TARGET_DIR=$PWD/target; cargo test -p rtex-core --no-run --release --target wasm32-wasip1 > ../wasm-build.log 2>&1; grep -E "^error" -A9 ../wasm-build.log | head -40; tail -n1 ../wasm-build.log | cut -c1-200

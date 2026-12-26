@@ -1,0 +1,10 @@
+first layout 24076 ms, 454 pages, 2151 of 2467 units may go live
+settled 106011 ms, passes [[17886,556,36989105,0],[19639,594,44655545,0],[20369,598,44703244,0],[19286,664,44750078,0],[19739,592,44749872,0]]
+0 s, missed 0
+not shown: 0; the core's part of an edit null / null / null ms
+why not live {}
+passes, busy ms 19639 / 20369 / 20369 longest slice 594 / 664 / 664 MB back 45 / 45 / 45
+layouts: took in the core 198 / 303 / 303 bytes 18564506 / 21725233 / 21725233
+slow turns of the core 425 / 4273 / 4273 13 [[4273,3],[1124,3],[1074,3],[1040,4],[995,4],[967,4],[425,3],[394,3],[303,2],[243,2],[198,2],[141,0]]
+core {"core":997392384,"heaps":[161087488],"live":[[6,1017,"ended"],[7,912,"ended"],[3,920,"waits"]],"sync":156.708740234375,"install":10.18310546875,"spawnLive":[]} passes {"heaps":[134217728]}
+engine [[1483,"Starting",null],[1483,"Ready",null],[25401,"Restarting","server closed the response channel"],[26368,"Starting",null],[26368,"Ready",null]] 

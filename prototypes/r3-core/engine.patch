@@ -1,0 +1,208 @@
+diff -ru
+--- a/texk/web2c/luatexdir/lua/ltexlib.c	2025-03-20 03:47:33.000000000 -0700
++++ b/texk/web2c/luatexdir/lua/ltexlib.c	2026-12-25 15:20:47.646288501 -0700
+@@ -3198,6 +3198,15 @@
+     return 0;
+ }
+ 
++extern int host_wait;
++
++static int tex_host_wait(lua_State * L)
++{
++    (void) L;
++    host_wait = 1;
++    return 0;
++}
++
+ static int tex_run_end(lua_State * L)
+ {
+     (void) L;
+@@ -3700,6 +3709,7 @@
+     /* test */
+     { "runtoks", runtoks },
+     { "quittoks", quittoks },
++    { "host_wait", tex_host_wait },
+     { "forcehmode", forcehmode },
+     { "getmodevalues", tex_getmodevalues },
+     /* private */
+diff -ru
+--- a/texk/web2c/luatexdir/lua/luastuff.c	2025-12-13 00:45:01.000000000 -0800
++++ b/texk/web2c/luatexdir/lua/luastuff.c	2026-12-25 15:42:42.963634894 -0700
+@@ -278,6 +278,15 @@
+     return lua_gettop(L) - n;
+ }
+ 
++extern void host_check(void);
++
++static void host_hook(lua_State * L, lua_Debug * ar)
++{
++    (void) L;
++    (void) ar;
++    host_check();
++}
++
+ void luainterpreter(void)
+ {
+     lua_State *L;
+@@ -394,6 +403,7 @@
+     lua_createtable(L, 0, 0);
+     lua_setglobal(L, "texconfig");
+     Luas = L;
++    lua_sethook(L, host_hook, LUA_MASKCOUNT, 1000000);
+ }
+ 
+ int hide_lua_table(lua_State * L, const char *name)
+diff -ru
+--- a/texk/web2c/luatexdir/tex/expand.c	2024-02-29 14:21:37.000000000 -0800
++++ b/texk/web2c/luatexdir/tex/expand.c	2026-12-25 15:42:53.967216600 -0700
+@@ -61,6 +61,9 @@
+ 
+ int is_in_csname = 0;
+ 
++extern int host_budget;
++extern void host_check(void);
++
+ void expand(void)
+ {
+     /*tex token that is being ``expanded after'' */
+@@ -77,6 +80,8 @@
+     halfword backup_backup;
+     /*tex temporary storage of |scanner_status| */
+     int save_scanner_status;
++    if (--host_budget < 0)
++        host_check();
+     incr(expand_depth_count);
+     if (expand_depth_count >= expand_depth)
+         overflow("expansion depth", (unsigned) expand_depth);
+diff -ru
+--- a/texk/web2c/luatexdir/tex/mainbody.c	2024-02-29 14:21:37.000000000 -0800
++++ b/texk/web2c/luatexdir/tex/mainbody.c	2026-12-25 15:22:54.854060011 -0700
+@@ -513,6 +513,53 @@
+ }
+ 
+ 
++extern int host_wait;
++extern void main_control_go_on(void);
++
++static void finish_body(void)
++{
++    flush_node(text_dir_ptr);
++    /*tex Prepare for death. */
++    final_cleanup();
++    close_files_and_terminate();
++    do_final_end();
++}
++
++/*tex Goes on after a wait. Returns 1 if it waits again, and else it exits. */
++#ifdef __EMSCRIPTEN__
++__attribute__((used, visibility("default")))
++#endif
++int host_go_on(void)
++{
++    host_wait = 0;
++    main_control_go_on();
++    if (host_wait)
++        return 1;
++    finish_body();
++    return 0;
++}
++
++#ifdef __EMSCRIPTEN__
++__attribute__((used, visibility("default")))
++#endif
++int host_waits(void)
++{
++    return host_wait;
++}
++
++/*tex Forgets what was read ahead of open files, which may have changed. */
++#ifdef __EMSCRIPTEN__
++__attribute__((used, visibility("default")))
++#endif
++void host_sync_files(void)
++{
++    int k;
++    for (k = 1; k <= in_open; k++) {
++        if (input_file[k] != NULL)
++            fseek(input_file[k], ftell(input_file[k]), SEEK_SET);
++    }
++}
++
+ void main_body(void)
+ {
+     static char pdftex_map[] = "pdftex.map";
+@@ -588,10 +635,9 @@
+     synctexinitcommand();
+     /*tex Come to life. */
+     main_control();
+-    flush_node(text_dir_ptr);
+-    /*tex Prepare for death. */
+-    final_cleanup();
+-    close_files_and_terminate();
++    if (host_wait)
++        return;
++    finish_body();
+   FINAL_END:
+     do_final_end();
+ }
+diff -ru
+--- a/texk/web2c/luatexdir/tex/maincontrol.c	2025-06-26 03:52:56.000000000 -0700
++++ b/texk/web2c/luatexdir/tex/maincontrol.c	2026-12-25 15:43:25.387310684 -0700
+@@ -998,6 +998,27 @@
+ 
+ */
+ 
++int host_wait = 0;
++
++/*tex
++    Every so many commands and expansions, and from Lua too, the host learns that
++    the engine still works. It can end the engine there, or ask for a pause, which
++    comes as soon as the main loop is between two commands.
++*/
++
++int host_budget = 1000;
++
++extern int host_tick(void);
++
++void host_check(void)
++{
++    host_budget = 1000;
++    if (host_tick() && !host_wait)
++        host_wait = 2;
++}
++
++void main_control_go_on(void);
++
+ void main_control(void)
+ {
+     main_control_state = goto_next;
+@@ -1005,6 +1026,16 @@
+     if (equiv(every_job_loc) != null) {
+         begin_token_list(equiv(every_job_loc), every_job_text);
+     }
++    main_control_go_on();
++}
++
++/*tex
++    The loop itself. With |host_wait| set, it returns between two commands. All
++    of its state is global then, so calling it again goes on with the next one.
++*/
++
++void main_control_go_on(void)
++{
+     while (1) {
+         if (main_control_state == goto_skip_token) {
+             main_control_state = goto_next;
+@@ -1026,7 +1057,11 @@
+         }
+         /*tex run the command */
+         (jump_table[(abs(mode) + cur_cmd)])();
+-        if (main_control_state == goto_return) {
++        if (--host_budget < 0)
++            host_check();
++        if (main_control_state == goto_return)
++            host_wait = 0;
++        if (main_control_state == goto_return || host_wait) {
+             return;
+         }
+     }

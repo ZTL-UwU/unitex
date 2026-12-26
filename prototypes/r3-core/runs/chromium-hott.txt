@@ -1,0 +1,28 @@
+console first 23616, settled 104645, 454 pages, 2151 of 2467 units 
+console place 1, 105 s, 0 edits; not shown: 0; the core's part of an edit null / null / null ms
+console place 2, 322 s, 63 edits; all              n= 63  live  70%  all 5 / 21577 / 30622      live 4 / 19 / 36
+console place 3, 483 s, 126 edits; all              n=126  live  80%  all 4 / 21577 / 30622      live 4 / 19 / 36
+console place 4, 607 s, 187 edits; all              n=187  live  84%  all 4 / 21337 / 30622      live 4 / 23 / 36
+console place 5, 722 s, 248 edits; all              n=248  live  88%  all 4 / 21096 / 30622      live 4 / 20 / 61
+console place 6, 799 s, 311 edits; all              n=311  live  89%  all 4 / 20805 / 30622      live 4 / 17 / 61
+console place 7, 836 s, 372 edits; all              n=372  live  91%  all 4 / 20661 / 30622      live 3 / 15 / 61
+console place 8, 947 s, 433 edits; all              n=433  live  92%  all 4 / 20539 / 30622      live 4 / 14 / 61
+console place 9, 1119 s, 494 edits; all              n=494  live  89%  all 4 / 20374 / 30622      live 3 / 14 / 61
+chromium 161.0.8219.4 hott: 454 pages, loaded 565 ms, first layout 23616, settled 104645; 1240 s, missed 0; largest process 3205 MB, median of the second half 2599 MB, all 3275 MB; load 2.23 2.33 1.92 2.82 5.70 5.06 4.33 4.25 4.58 4.58 3.20 1.91 1.63 1.39 1.18 1.48 1.18 1.15 1.19 1.15 1.05 1.23 1.08 1.27
+all              n=555  live  82%  all 4 / 20374 / 30622      live 3 / 14 / 61
+shift-add        n=  9  live  56%  all 36 / 20539 / 20539     live 9 / 36 / 36
+shift-remove     n=  9  live  89%  all 6 / 18266 / 18266      live 3 / 25 / 25
+type             n=243  live  89%  all 4 / 20273 / 21698      live 3 / 12 / 61
+delete           n=108  live  89%  all 3 / 19429 / 20615      live 3 / 5 / 13
+line-add         n= 27  live  48%  all 14010 / 24270 / 30622  live 9 / 21 / 21
+line-remove      n= 27  live  70%  all 9 / 21288 / 23898      live 3 / 35 / 35
+math             n=126  live  76%  all 5 / 18450 / 19775      live 4 / 15 / 25
+preamble         n=  6  live   0%  all 20625 / 26495 / 26495  live null / null / null
+early            n=185  live  70%  all 5 / 20152 / 24270      live 4 / 10 / 35
+middle           n=185  live  79%  all 3 / 21096 / 30622      live 3 / 13 / 36
+late             n=185  live  96%  all 3 / 32 / 20805         live 3 / 16 / 61
+first at a place n=  9  live  78%  all 16 / 20635 / 20635     live 9 / 36 / 36
+not shown: 0; the core's part of an edit 0 / 0 / 57 ms
+passes busy 17996 / 23155 / 30256, longest slice 564 / 748 / 828, layout events in the core 76 / 255 / 399, slow turns 179
+stats [{"core":1028259840,"heaps":[193331200],"live":[[6,1344,"ended"],[4,1275,"ended"],[2,1643,"ended"],[2,1455,"ended"],[4,1396,"ended"],[2,1449,"ended"],[2,1882,"ended"],[2,1360,"ended"],[2,1308,"ended"],[2,1298,"ended"],[2,2095,"ended"],[2,1272,"ended"],[2,1235,"ended"],[2,1204,"ended"],[2,1962,"waits"]],"sync":1253.69873046875,"install":87.50048828125,"spawnLive":[]},{"heaps":[134217728]}]
+engine [[741420,"Restarting","server closed the response channel"],[742702,"Starting",null],[742702,"Ready",null],[744273,"Starting",null],[744273,"Ready",null],[762625,"Restarting","server closed the response channel"],[763931,"Starting",null],[763931,"Ready",null]]

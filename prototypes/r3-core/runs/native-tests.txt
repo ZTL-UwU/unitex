@@ -1,0 +1,280 @@
+test background::auxfiles::aux_tests::labels_and_bibcites ... ok
+test background::tests::index_commands_follow_imakeidx ... ok
+test background::tests::body_snapshot_keeps_line_numbers ... ok
+test background::tests::snapshot_copies_nested_folders ... ok
+test background::tests::signature_ignores_the_pass_directory ... ok
+test background::tests::snapshot_keeps_input_pdfs_and_drops_built_ones ... ok
+test background::tests::snapshot_copies_other_documents_aux_only ... ok
+test background::tests::snapshot_links_instead_of_copying ... ok
+test document::align::tests::a_deleted_paragraph_is_unmatched ... ok
+test document::align::tests::a_moved_paragraph_matches_once ... ok
+test document::align::tests::a_changed_paragraph_is_unmatched ... ok
+test document::align::tests::an_inserted_paragraph_shifts_the_rest ... ok
+test document::align::tests::duplicates_match_in_order ... ok
+test document::align::tests::identical_texts_match_one_to_one ... ok
+test document::align::tests::spans_of_another_kind_never_match ... ok
+test document::tests::a_brace_the_scan_cannot_close_ends_at_a_blank_line ... ok
+test document::align::tests::packed_directions_match_the_full_table_over_word_boundaries ... ok
+test document::tests::an_end_typed_far_below_its_begin_closes_it ... ok
+test document::tests::an_environment_stored_in_an_argument_is_not_open ... ok
+test document::tests::an_input_name_with_a_dot_gets_the_tex_extension ... ok
+test document::tests::body_setup_statements_come_from_files_the_body_reads ... ok
+test document::tests::compact_heading_boundaries_survive_incremental_edits ... ok
+test document::tests::crlf_files_segment_like_lf_files ... ok
+test document::tests::diff_edit_is_minimal_and_on_char_boundaries ... ok
+test document::tests::document_markers_in_verbatim_comments_and_verb_are_text ... ok
+test document::tests::edit_inside_paragraph_keeps_ids ... ok
+test document::tests::heading_and_environment_splits ... ok
+test document::tests::inline_picture_stays_in_its_paragraph ... ok
+test document::tests::input_scanning_and_expansion ... ok
+test document::tests::preamble_edit_flagged ... ok
+test document::tests::run_in_heading_keeps_the_paragraph_that_sets_its_title ... ok
+test document::tests::segments_kinds ... ok
+test document::tests::split_and_merge ... ok
+test document::tests::an_environment_being_typed_leaves_the_spans_after_it_alone ... ok
+test eligibility::tests::a_changed_definition_next_to_text ... ok
+test eligibility::tests::balance ... ok
+test eligibility::tests::comments_stripped ... ok
+test eligibility::tests::counters_and_package_macros ... ok
+test eligibility::tests::disallowed ... ok
+test eligibility::tests::display_math_and_refs ... ok
+test eligibility::tests::environments ... ok
+test eligibility::tests::everypar_patterns ... ok
+test eligibility::tests::heading_macros_and_old_font_switches ... ok
+test eligibility::tests::headings ... ok
+test eligibility::tests::ieeetran_lists ... ok
+test eligibility::tests::math_owner_attribute_is_a_literal_opt_in ... ok
+test eligibility::tests::math_vocabulary ... ok
+test eligibility::tests::permissive_keeps_structural_reasons ... ok
+test eligibility::tests::pictures_and_setup_prefix ... ok
+test eligibility::tests::plain_and_fonts_ok ... ok
+test eligibility::tests::preamble_policy ... ok
+test eligibility::tests::run_in_headings_from_the_capture ... ok
+test eligibility::tests::setup_spans ... ok
+test eligibility::tests::the_standalone_class_keeps_every_unit_in_the_full_compile ... ok
+test eligibility::tests::title_block_and_symbols ... ok
+test eligibility::tests::trusted ... ok
+test eligibility::tests::user_environments ... ok
+test engine::tests::startup_errors_quote_the_first_tex_error ... ok
+test ffi::tests::config_json_reads_restore_layout ... ok
+test ffi::tests::invalid_math_owner_attribute_is_not_truncated_or_ignored ... ok
+test layout::install::install_tests::a_box_split_over_pages_keeps_its_span ... ok
+test layout::install::install_tests::a_unit_on_a_placeholder_span_is_not_merged_into_its_neighbour ... ok
+test layout::install::install_tests::same_line_spans_require_a_unique_shape_match ... ok
+test layout::install::install_tests::unchanged_pages_keep_their_list ... ok
+test layout::query::placement_tests::a_paragraph_crossing_a_column_break_gets_one_fragment_per_column ... ok
+test layout::query::placement_tests::a_placement_off_its_page_is_rejected ... ok
+test paths::tests::canonical_paths_have_no_verbatim_prefix ... ok
+test paths::tests::folder_of_a_project_file ... ok
+test paths::tests::keys_outside_the_project ... ok
+test paths::tests::verbatim_prefixes_are_stripped_on_windows ... ok
+test piccache::tests::cache_roundtrip ... ok
+test piccache::tests::cacheability_rules ... ok
+test piccache::tests::counters_links_and_double_inputs_are_not_cached ... ok
+test piccache::tests::prelude_order_and_multiline_statements ... ok
+test piccache::tests::scan_and_hash ... ok
+test piccache::tests::the_body_skip_must_stop_at_the_pictures_end ... ok
+test piccache::tests::the_body_starts_at_the_begin_document_tex_reads ... ok
+test background::tests::biber_runs_again_only_when_what_it_reads_changed ... ok
+test restore::identity::tests::identities_round_trip_through_json ... ok
+test restore::identity::tests::support_hash_changes_with_a_file ... ok
+test restore::identity::tests::tex_identity_detects_a_changed_file ... ok
+test restore::identity::tests::tex_identity_without_lualatex_never_holds ... ok
+test restore::identity::tests::walk_does_not_follow_directory_cycles ... ok
+test restore::identity::tests::walk_past_the_cap_is_incomplete ... ok
+test restore::identity::tests::walk_sees_a_changed_file ... ok
+test restore::identity::tests::walk_skips_hidden_build_and_tracked ... ok
+test restore::spans::tests::a_changed_paragraph_is_a_placeholder_and_a_change ... ok
+test restore::spans::tests::a_deleted_paragraph_flags_the_one_after_it ... ok
+test restore::spans::tests::a_new_file_is_a_change ... ok
+test restore::spans::tests::a_removed_file_gives_placeholders_only ... ok
+test restore::spans::tests::unchanged_texts_keep_every_unit ... ok
+test restore::tests::a_failed_save_releases_partial_files_and_preserves_the_pointer ... ok
+test restore::tests::a_save_into_an_unusable_folder_fails_cleanly ... ok
+test restore::tests::a_second_save_replaces_the_first ... ok
+test restore::tests::an_interrupted_save_keeps_the_previous_one ... ok
+test restore::tests::external_text_is_omitted_and_the_remaining_snapshot_is_incomplete ... ok
+test restore::tests::save_writes_a_complete_directory_and_the_pointer ... ok
+test restore::tests::the_preamble_key_follows_its_inputs ... ok
+test restore::identity::tests::collect_finds_the_engine_format_and_databases ... ok
+test session::diag::tests::file_line_errors_with_and_without_a_drive ... ok
+test session::diag::tests::latex_errors_keep_their_continuation_lines ... ok
+test session::install_race::a_revision_counts_once_its_text_is_in ... ok
+test session::install_race::a_quarantine_holds_until_the_clean_layout_is_in ... ok
+test session::install_race::requests_that_cross_a_swap_keep_their_own_contexts ... ok
+test session::live::tests::expiry_rules ... ok
+test session::live::tests::one_retry_on_the_clean_layout_from_before_the_crash ... ok
+test session::live::tests::quarantine_lifts_when_edited_after_a_clean_pass ... ok
+test session::live::tests::warmup_failure_lasts_until_the_preamble_changes ... ok
+test texlive::tests::a_process_started_at_the_same_moment_does_not_hold_a_pipe ... ok
+test transport::tests::direct_reader_splits_frames_and_reports_the_end_once ... ok
+test document::tests::windowed_resegmentation_matches_full_pass ... ok
+test session::install_race::typing_during_installs_ends_where_typing_between_them_does ... ok
+test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.65s
+test text_right_after_the_list_of_a_run_in_heading_is_live ... ok
+test a_run_in_heading_does_not_take_the_text_after_its_theorem ... ok
+test run_in_headings_go_live_with_the_paragraph_that_sets_their_title ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.62s
+test a_subfile_is_read_from_the_copy_and_its_units_have_source_spans ... ok
+test a_main_file_in_a_subfolder_reads_paths_relative_to_its_own_folder ... ok
+test biber_runs_again_for_a_changed_database_and_not_for_an_edit ... ok
+test a_citation_the_database_lacks_does_not_cost_extra_passes ... ok
+test glossaries_first_use_does_not_leak_between_live_compiles ... ok
+test an_entry_cited_only_by_another_entry_is_resolved ... ok
+test imakeidx_options_reach_the_index_program ... ok
+test biblatex_citations_are_live_in_a_session_opened_without_a_build ... ok
+test makeindex_runs_between_passes ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.25s
+test float_package_floats_capture_without_errors ... ok
+test group_started_paragraphs_and_tabularx_have_rows_and_outer_fonts ... ok
+test paragraphs_in_a_group_begun_above_them_have_its_font_and_color ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.85s
+test a_live_compile_reads_an_overwritten_figure_file ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.51s
+test a_tie_in_a_citation_label_is_live ... ok
+test a_control_symbol_in_a_citation_label_is_live ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+test lines_keep_the_colour_in_force_across_groups_and_pages ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+test converged_layout_equals_fresh_instrumented_run ... ok
+test a_run_an_edit_overtakes_ends_early_and_references_settle_afterwards ... ok
+test mixed_document_converges_through_biber_and_degrades_literal_pages ... ok
+test capture_package_does_not_change_output ... FAILED
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.03s
+test cjk_and_mixed_paragraphs_keep_their_line_ends ... ok
+test cjk_verbatim_material_keeps_its_lines ... ok
+test a_ctex_chapter_after_a_blank_page_has_its_own_rows ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test a_half_typed_command_does_not_end_the_server ... ok
+test a_half_typed_command_does_not_end_the_server_with_a_line_filter ... ok
+test leaked_definitions_are_reported ... ok
+test errors_do_not_poison_the_server ... ok
+test a_large_result_is_drained_while_the_host_is_not_reading ... ok
+test math_alphabets_return_with_the_normal_math_version ... ok
+test math_alphabets_after_a_footnote_and_bold_math ... ok
+test paragraph_result_is_independent_of_request_order ... ok
+test server_exits_when_the_host_dies_during_the_preamble ... ok
+test watchdog_kills_a_runaway_paragraph ... ok
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.65s
+test export_reports_errors_honestly ... ok
+test export_equals_clean_build_after_edits ... FAILED
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.72s
+test floats_get_the_class_float_environment ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+test the_paragraph_after_a_run_in_heading_goes_live ... ok
+test run_in_headings_go_live_with_the_paragraph_that_sets_their_title ... ok
+test floats_get_the_class_float_box ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.90s
+test image_items_are_keyed_by_their_rule_index ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+test an_internal_error_falls_back_at_once_without_killing_the_engine ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.64s
+test a_new_paragraph_beside_a_figure_waits ... ok
+test a_citation_keeps_the_color_of_its_link ... ok
+test a_natbib_citation_is_live_with_babel_and_hyperref ... ok
+test a_shape_set_in_the_source_is_not_kept ... ok
+test a_unit_that_sets_its_text_aside_waits_for_a_pass ... ok
+test an_edit_waits_for_a_pass_when_the_live_engine_does_not_start ... ok
+test an_edit_during_the_probe_of_its_unit_is_not_lost ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.90s
+test cjk_text_owners ... ok
+test owners_and_empty_fields_preserve_output ... ok
+test live_edit_and_export_keep_owners ... ok
+test unset_matches_baseline_display_lists ... ok
+test unicode_math_owners_and_empty_fields_preserve_output ... ok
+test unicode_empty_degrees_match_real_degree_boxes_and_preserve_output ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.39s
+test chapters_around_the_main_matter_of_a_book ... ok
+test chapters_around_the_main_matter_of_an_amsbook ... ok
+test chapters_around_the_main_matter_of_koma_and_memoir ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.36s
+test a_document_shows_and_exports_its_pages_without_biber ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.10s
+test a_footnote_mark_changed_by_the_title_reaches_the_live_engine ... ok
+test a_float_in_an_environment_waits_for_the_pass ... ok
+test caption_names_changed_in_the_body_reach_the_live_engine ... ok
+test paragraphs_in_a_display_are_rows ... ok
+test footnotes_in_environments_are_not_their_rows ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.64s
+test an_environment_being_typed_keeps_the_units_after_it ... ok
+test a_taller_unit_with_as_many_rows_asks_for_a_pass ... ok
+test a_blank_line_after_an_environment_reaches_the_pages ... ok
+test blank_lines_that_are_printed_are_a_change ... ok
+test more_blank_lines_between_paragraphs_change_nothing ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.21s
+test live_editing_works_with_spaces_unicode_and_crlf ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+test an_edited_picture_before_a_cached_one ... ok
+test a_new_block_environment_borrows_a_context ... ok
+test edited_sentence_keeps_its_plot_from_the_cache ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+test a_document_with_errors_is_saved ... ok
+test a_changed_figure_pdf_flags_everything ... ok
+test a_failed_save_does_not_stop_the_session ... ok
+test a_failing_first_pass_keeps_the_restored_layout ... ok
+test a_failed_pass_keeps_the_previous_save ... ok
+test a_paragraph_changed_on_disk_restores_the_rest ... ok
+test an_edit_before_the_restore_lands_is_not_compiled_on_saved_rows ... ok
+test every_layout_with_pages_is_saved ... ok
+test an_unpublished_layout_pdf_is_not_saved ... ok
+test exporting_and_running_latexmk_preserve_fresh_context ... ok
+test publishing_a_layout_never_writes_through_a_link ... ok
+test biblatex_server_starts_with_the_saved_bbl ... ok
+test restore_is_refused_for_another_project_or_main ... ok
+test restore_layout_off_neither_loads_nor_saves ... ok
+test the_restored_pdf_is_valid_and_survives ... ok
+test same_text_reopens_restored_and_exact ... ok
+test what_makes_a_normal_start ... ok
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.39s
+test a_fresh_paragraph_after_a_heading_is_placed_below_it ... ok
+test a_fresh_paragraph_without_rows_after_a_fresh_one_keeps_the_engine_alive ... ok
+test a_missing_package_does_not_restart_the_engine_in_a_loop ... ok
+test a_crashing_warm_up_does_not_restart_the_engine_in_a_loop ... ok
+test a_probe_on_a_text_with_a_tex_error_compares_the_rows ... ok
+test a_leaking_title_page_does_not_restart_the_engine_in_a_loop ... ok
+test an_edit_under_a_run_in_heading_goes_live_with_the_title ... ok
+test an_equation_before_a_heading_on_the_next_line_takes_the_fast_path ... ok
+test an_equation_before_a_heading_on_the_same_line_takes_the_fast_path ... ok
+test an_itemize_before_a_heading_on_the_same_line_takes_the_fast_path ... ok
+test body_setup_statements_reach_the_server ... ok
+test bad_edit_ranges_and_outside_paths_are_errors ... ok
+test count_registers_named_like_counters_are_replayed ... ok
+test boundary_change_and_preamble_change ... ok
+test definitions_next_to_text_reach_the_server ... ok
+test fast_path_edit_produces_paragraph_update_with_fragments ... ok
+test float_ending_an_input_file_is_live ... ok
+test counter_changes_schedule_a_pass ... ok
+test ineligible_edit_goes_to_background_and_reconverges ... ok
+test multi_paragraph_span_is_one_live_unit ... ok
+test input_files_are_tracked ... ok
+test probe_mode_verifies_and_demotes ... ok
+test set_document_applies_only_what_differs ... ok
+test stale_results_are_discarded ... ok
+test title_block_is_live ... ok
+test user_environments_are_live ... ok
+test a_pass_past_its_time_limit_fails_and_the_next_one_runs ... ok
+test start_background_paused_holds_the_first_pass ... ok
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 45.49s
+test text_after_selectlanguage_is_live_in_that_language ... ok
+test a_character_active_in_the_preamble_is_live ... ok
+test a_document_with_active_characters_is_live ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+test text_after_a_float_in_its_paragraph_goes_to_the_full_compile ... ok
+test a_float_inside_a_paragraph_is_not_live ... ok
+test a_paragraph_that_leaves_its_file_is_not_live ... ok
+test unclosed_math_does_not_join_the_next_paragraph ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.44s
+test standby_pass_matches_fresh_pass ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.30s
+test boxes_built_outside_a_replaced_output_are_no_rows ... ok
+test every_unit_of_a_two_column_document_has_its_lines_as_rows ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+test over_budget_units_fall_back_to_background ... ok
+test every_unit_kind_takes_the_fast_path ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.12s
+test newtxmath_glyphs_name_the_real_fonts ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.74s
+test paragraphs_beside_a_wrapped_figure_are_live ... ok
+test a_listing_with_broken_lines_is_live ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.79s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

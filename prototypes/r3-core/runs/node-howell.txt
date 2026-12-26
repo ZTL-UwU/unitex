@@ -1,0 +1,36 @@
+first layout 25865 ms, 172 pages, 703 of 710 units may go live
+settled 74290 ms, passes [[23850,654,19282733,0],[24301,651,20382517,0],[24650,663,20382517,0]]
+place 1, 74 s, 0 edits; not shown: 0; the core's part of an edit null / null / null ms
+place 2, 149 s, 63 edits; all              n= 63  live  97%  all 5 / 7 / 24205          live 5 / 6 / 10
+place 3, 224 s, 126 edits; all              n=126  live  97%  all 5 / 10 / 24578         live 5 / 9 / 22
+place 4, 323 s, 187 edits; all              n=187  live  97%  all 5 / 10 / 24578         live 5 / 9 / 27
+place 5, 424 s, 248 edits; all              n=248  live  98%  all 5 / 10 / 24578         live 5 / 9 / 27
+place 6, 496 s, 311 edits; all              n=311  live  97%  all 5 / 10 / 24578         live 5 / 9 / 27
+place 7, 567 s, 372 edits; all              n=372  live  98%  all 5 / 9 / 24578          live 5 / 9 / 27
+place 8, 662 s, 433 edits; all              n=433  live  98%  all 4 / 9 / 24578          live 4 / 8 / 27
+place 9, 737 s, 494 edits; all              n=494  live  98%  all 4 / 9 / 24578          live 4 / 8 / 27
+742 s, missed 0
+all              n=555  live  98%  all 4 / 14 / 24578         live 4 / 14 / 27
+shift-add        n=  9  live  56%  all 10 / 24520 / 24520     live 6 / 10 / 10
+shift-remove     n=  9  live 100%  all 4 / 9 / 9              live 4 / 9 / 9
+type             n=243  live 100%  all 4 / 14 / 27            live 4 / 14 / 27
+delete           n=108  live 100%  all 4 / 14 / 15            live 4 / 14 / 15
+line-add         n= 27  live  96%  all 7 / 15 / 24408         live 6 / 15 / 15
+line-remove      n= 27  live  96%  all 5 / 14 / 22261         live 5 / 9 / 14
+math             n=126  live 100%  all 4 / 9 / 27             live 4 / 9 / 27
+preamble         n=  6  live   0%  all 12755 / 24578 / 24578  live null / null / null
+early            n=185  live  97%  all 5 / 15 / 24578         live 4 / 14 / 27
+middle           n=185  live  99%  all 4 / 6 / 24205          live 4 / 6 / 10
+late             n=185  live  98%  all 5 / 9 / 24520          live 5 / 9 / 27
+first at a place n=  9  live 100%  all 5 / 22 / 22            live 5 / 22 / 22
+not shown: 0; the core's part of an edit 0 / 0 / 11 ms
+why not live {
+ "preamble: preamble changed": 6,
+ "fast: ": 5,
+ "fast: unverified: the placement would fall off its page": 1
+}
+passes, busy ms 24019 / 25632 / 26082 longest slice 655 / 674 / 676 MB back 20 / 20 / 20
+layouts: took in the core 40 / 79 / 101 bytes 3648022 / 6390358 / 6390753
+slow turns of the core 89 / 1365 / 1457 83 [[1457,4],[1448,4],[1400,4],[1388,4],[1365,4],[1326,4],[1322,4],[1117,4],[620,3],[532,3],[463,3],[458,3]]
+core {"core":200212480,"heaps":[193331200],"live":[[6,1147,"ended"],[5,1649,"ended"],[5,1415,"ended"],[5,1726,"ended"],[8,1373,"ended"],[5,2270,"ended"],[6,1337,"ended"],[5,2584,"waits"]],"sync":311.20751953125,"install":21.592041015625,"spawnLive":[]} passes {"heaps":[134217728]}
+engine [[88398,"Starting",null],[88398,"Ready",null],[101543,"Starting",null],[101543,"Ready",null],[162844,"Starting",null],[162844,"Ready",null],[175144,"Starting",null],[175144,"Ready",null],[437669,"Starting",null],[437669,"Ready",null],[450560,"Starting",null],[450560,"Ready",null]] 

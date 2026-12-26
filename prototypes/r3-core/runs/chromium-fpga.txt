@@ -1,0 +1,28 @@
+console first 17277, settled 46234, 255 pages, 926 of 934 units 
+console place 1, 46 s, 0 edits; not shown: 0; the core's part of an edit null / null / null ms
+console place 2, 90 s, 63 edits; all              n= 63  live  97%  all 11 / 32 / 13770        live 11 / 23 / 125
+console place 3, 140 s, 126 edits; all              n=126  live  97%  all 5 / 25 / 13890         live 5 / 17 / 125
+console place 4, 199 s, 187 edits; all              n=187  live  97%  all 5 / 23 / 14054         live 5 / 16 / 125
+console place 5, 264 s, 248 edits; all              n=248  live  98%  all 5 / 19 / 14054         live 5 / 16 / 125
+console place 6, 308 s, 311 edits; all              n=311  live  97%  all 5 / 18 / 14242         live 5 / 15 / 125
+console place 7, 350 s, 372 edits; all              n=372  live  98%  all 5 / 17 / 14242         live 5 / 15 / 125
+console place 8, 407 s, 433 edits; all              n=433  live  98%  all 5 / 16 / 14242         live 5 / 13 / 125
+console place 9, 464 s, 494 edits; all              n=494  live  98%  all 5 / 16 / 14242         live 5 / 13 / 125
+chromium 161.0.8219.4 fpga: 255 pages, loaded 430 ms, first layout 17277, settled 46234; 440 s, missed 0; largest process 2083 MB, all 2155 MB; load 3.17 3.32 2.72 2.91 2.66 2.69 2.40 2.49 2.59
+all              n=555  live  98%  all 5 / 16 / 14242         live 5 / 13 / 125
+shift-add        n=  9  live  56%  all 10 / 14054 / 14054     live 6 / 10 / 10
+shift-remove     n=  9  live 100%  all 5 / 16 / 16            live 5 / 16 / 16
+type             n=243  live 100%  all 5 / 11 / 18            live 5 / 11 / 18
+delete           n=108  live 100%  all 5 / 11 / 12            live 5 / 11 / 12
+line-add         n= 27  live  96%  all 7 / 125 / 8632         live 7 / 55 / 125
+line-remove      n= 27  live 100%  all 4 / 11 / 20            live 4 / 11 / 20
+math             n=126  live 100%  all 7 / 18 / 32            live 7 / 18 / 32
+preamble         n=  6  live   0%  all 9832 / 14242 / 14242   live null / null / null
+early            n=185  live  98%  all 5 / 9 / 13890          live 5 / 9 / 18
+middle           n=185  live  98%  all 7 / 19 / 13770         live 7 / 17 / 125
+late             n=185  live  98%  all 4 / 10 / 14242         live 4 / 9 / 55
+first at a place n=  9  live 100%  all 7 / 55 / 55            live 7 / 55 / 55
+not shown: 0; the core's part of an edit 0 / 0 / 16 ms
+passes busy 13773 / 14575 / 14729, longest slice 533 / 626 / 748, layout events in the core 90 / 150 / 188, slow turns 104
+stats [{"core":366477312,"heaps":[193331200],"live":[[5,1888,"ended"],[4,2216,"ended"],[2,1474,"ended"],[2,1689,"ended"],[2,1469,"ended"],[2,2258,"ended"],[2,1419,"ended"],[2,2739,"waits"]],"sync":560.49951171875,"install":20.199462890625,"spawnLive":[]},{"heaps":[134217728]}]
+engine [[104367,"Starting",null],[104367,"Ready",null],[114582,"Starting",null],[114582,"Ready",null],[278329,"Starting",null],[278329,"Ready",null],[281457,"Starting",null],[281457,"Ready",null]]

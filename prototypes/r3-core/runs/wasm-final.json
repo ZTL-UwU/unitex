@@ -1,0 +1,1901 @@
+[
+ {
+  "suite": "rtex_core",
+  "name": "background::tests::index_commands_follow_imakeidx",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "background::tests::body_snapshot_keeps_line_numbers",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "background::auxfiles::aux_tests::labels_and_bibcites",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "background::tests::signature_ignores_the_pass_directory",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "background::tests::snapshot_copies_nested_folders",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "background::tests::snapshot_copies_other_documents_aux_only",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "background::tests::snapshot_links_instead_of_copying",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "background::tests::snapshot_keeps_input_pdfs_and_drops_built_ones",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::align::tests::a_changed_paragraph_is_unmatched",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::align::tests::a_deleted_paragraph_is_unmatched",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::align::tests::an_inserted_paragraph_shifts_the_rest",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::align::tests::a_moved_paragraph_matches_once",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::align::tests::duplicates_match_in_order",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::align::tests::identical_texts_match_one_to_one",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::align::tests::spans_of_another_kind_never_match",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::align::tests::packed_directions_match_the_full_table_over_word_boundaries",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::a_brace_the_scan_cannot_close_ends_at_a_blank_line",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::an_end_typed_far_below_its_begin_closes_it",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::an_environment_stored_in_an_argument_is_not_open",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::an_environment_being_typed_leaves_the_spans_after_it_alone",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::an_input_name_with_a_dot_gets_the_tex_extension",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::compact_heading_boundaries_survive_incremental_edits",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::body_setup_statements_come_from_files_the_body_reads",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::crlf_files_segment_like_lf_files",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::diff_edit_is_minimal_and_on_char_boundaries",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::document_markers_in_verbatim_comments_and_verb_are_text",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::edit_inside_paragraph_keeps_ids",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::heading_and_environment_splits",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::input_scanning_and_expansion",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::inline_picture_stays_in_its_paragraph",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::preamble_edit_flagged",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::run_in_heading_keeps_the_paragraph_that_sets_its_title",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::split_and_merge",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::segments_kinds",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::a_changed_definition_next_to_text",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::balance",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::comments_stripped",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::counters_and_package_macros",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::disallowed",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::display_math_and_refs",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::environments",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::everypar_patterns",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::headings",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::heading_macros_and_old_font_switches",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::ieeetran_lists",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::math_owner_attribute_is_a_literal_opt_in",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "document::tests::windowed_resegmentation_matches_full_pass",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.9
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::math_vocabulary",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::permissive_keeps_structural_reasons",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::plain_and_fonts_ok",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::pictures_and_setup_prefix",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::preamble_policy",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::run_in_headings_from_the_capture",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::the_standalone_class_keeps_every_unit_in_the_full_compile",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::setup_spans",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::title_block_and_symbols",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::trusted",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "eligibility::tests::user_environments",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "engine::tests::startup_errors_quote_the_first_tex_error",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "ffi::tests::config_json_reads_restore_layout",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "ffi::tests::invalid_math_owner_attribute_is_not_truncated_or_ignored",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "layout::install::install_tests::a_box_split_over_pages_keeps_its_span",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "layout::install::install_tests::a_unit_on_a_placeholder_span_is_not_merged_into_its_neighbour",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "layout::install::install_tests::same_line_spans_require_a_unique_shape_match",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "layout::query::placement_tests::a_paragraph_crossing_a_column_break_gets_one_fragment_per_column",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "layout::install::install_tests::unchanged_pages_keep_their_list",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "layout::query::placement_tests::a_placement_off_its_page_is_rejected",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "paths::tests::canonical_paths_have_no_verbatim_prefix",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "paths::tests::folder_of_a_project_file",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "paths::tests::keys_outside_the_project",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "paths::tests::verbatim_prefixes_are_stripped_on_windows",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "piccache::tests::cache_roundtrip",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "piccache::tests::cacheability_rules",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "piccache::tests::counters_links_and_double_inputs_are_not_cached",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "piccache::tests::prelude_order_and_multiline_statements",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "piccache::tests::scan_and_hash",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "piccache::tests::the_body_skip_must_stop_at_the_pictures_end",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "piccache::tests::the_body_starts_at_the_begin_document_tex_reads",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::identity::tests::identities_round_trip_through_json",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::identity::tests::support_hash_changes_with_a_file",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::identity::tests::collect_finds_the_engine_format_and_databases",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.3
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::identity::tests::tex_identity_detects_a_changed_file",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::identity::tests::tex_identity_without_lualatex_never_holds",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::identity::tests::walk_past_the_cap_is_incomplete",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::identity::tests::walk_sees_a_changed_file",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::identity::tests::walk_skips_hidden_build_and_tracked",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::spans::tests::a_changed_paragraph_is_a_placeholder_and_a_change",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::spans::tests::a_deleted_paragraph_flags_the_one_after_it",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::spans::tests::a_new_file_is_a_change",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::spans::tests::a_removed_file_gives_placeholders_only",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::spans::tests::unchanged_texts_keep_every_unit",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::tests::a_failed_save_releases_partial_files_and_preserves_the_pointer",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::tests::a_save_into_an_unusable_folder_fails_cleanly",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::tests::a_second_save_replaces_the_first",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::tests::an_interrupted_save_keeps_the_previous_one",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::tests::external_text_is_omitted_and_the_remaining_snapshot_is_incomplete",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::tests::save_writes_a_complete_directory_and_the_pointer",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "restore::tests::the_preamble_key_follows_its_inputs",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "session::diag::tests::file_line_errors_with_and_without_a_drive",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "session::live::tests::expiry_rules",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "session::diag::tests::latex_errors_keep_their_continuation_lines",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "session::live::tests::one_retry_on_the_clean_layout_from_before_the_crash",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "session::live::tests::quarantine_lifts_when_edited_after_a_clean_pass",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "rtex_core",
+  "name": "session::live::tests::warmup_failure_lasts_until_the_preamble_changes",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.2
+ },
+ {
+  "suite": "ams",
+  "name": "a_run_in_heading_does_not_take_the_text_after_its_theorem",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.7
+ },
+ {
+  "suite": "ams",
+  "name": "text_right_after_the_list_of_a_run_in_heading_is_live",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.6
+ },
+ {
+  "suite": "ams",
+  "name": "run_in_headings_go_live_with_the_paragraph_that_sets_their_title",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4.4
+ },
+ {
+  "suite": "bibliography",
+  "name": "a_subfile_is_read_from_the_copy_and_its_units_have_source_spans",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.8
+ },
+ {
+  "suite": "bibliography",
+  "name": "biber_runs_again_for_a_changed_database_and_not_for_an_edit",
+  "ok": true,
+  "code": 0,
+  "skip": true,
+  "s": 0.2
+ },
+ {
+  "suite": "bibliography",
+  "name": "a_main_file_in_a_subfolder_reads_paths_relative_to_its_own_folder",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 3
+ },
+ {
+  "suite": "bibliography",
+  "name": "glossaries_first_use_does_not_leak_between_live_compiles",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.8
+ },
+ {
+  "suite": "bibliography",
+  "name": "a_citation_the_database_lacks_does_not_cost_extra_passes",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 7.6
+ },
+ {
+  "suite": "bibliography",
+  "name": "imakeidx_options_reach_the_index_program",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.9
+ },
+ {
+  "suite": "bibliography",
+  "name": "makeindex_runs_between_passes",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.8
+ },
+ {
+  "suite": "bibliography",
+  "name": "an_entry_cited_only_by_another_entry_is_resolved",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 6.5
+ },
+ {
+  "suite": "bibliography",
+  "name": "biblatex_citations_are_live_in_a_session_opened_without_a_build",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 6.3
+ },
+ {
+  "suite": "capture_groups",
+  "name": "float_package_floats_capture_without_errors",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.9
+ },
+ {
+  "suite": "capture_groups",
+  "name": "group_started_paragraphs_and_tabularx_have_rows_and_outer_fonts",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.9
+ },
+ {
+  "suite": "capture_groups",
+  "name": "paragraphs_in_a_group_begun_above_them_have_its_font_and_color",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.7
+ },
+ {
+  "suite": "citations",
+  "name": "a_control_symbol_in_a_citation_label_is_live",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.4
+ },
+ {
+  "suite": "citations",
+  "name": "a_tie_in_a_citation_label_is_live",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.5
+ },
+ {
+  "suite": "colors",
+  "name": "lines_keep_the_colour_in_force_across_groups_and_pages",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.9
+ },
+ {
+  "suite": "changed_images",
+  "name": "a_live_compile_reads_an_overwritten_figure_file",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.7
+ },
+ {
+  "suite": "convergence",
+  "name": "mixed_document_converges_through_biber_and_degrades_literal_pages",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 8.6
+ },
+ {
+  "suite": "ctex",
+  "name": "a_ctex_chapter_after_a_blank_page_has_its_own_rows",
+  "ok": true,
+  "code": 0,
+  "skip": true,
+  "s": 0.2
+ },
+ {
+  "suite": "ctex",
+  "name": "cjk_and_mixed_paragraphs_keep_their_line_ends",
+  "ok": true,
+  "code": 0,
+  "skip": true,
+  "s": 0.2
+ },
+ {
+  "suite": "ctex",
+  "name": "cjk_verbatim_material_keeps_its_lines",
+  "ok": true,
+  "code": 0,
+  "skip": true,
+  "s": 0.2
+ },
+ {
+  "suite": "engine_robustness",
+  "name": "a_half_typed_command_does_not_end_the_server",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.9
+ },
+ {
+  "suite": "convergence",
+  "name": "converged_layout_equals_fresh_instrumented_run",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 11.9
+ },
+ {
+  "suite": "convergence",
+  "name": "capture_package_does_not_change_output",
+  "ok": false,
+  "code": 101,
+  "skip": false,
+  "s": 12.7,
+  "text": "\nrunning 1 test\ntest capture_package_does_not_change_output ... \nthread 'main' (1) panicked at crates/rtex-core/tests/convergence.rs:332:5:\nmixed fixture cites, biber must run\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\nRuntimeError: unreachable\n"
+ },
+ {
+  "suite": "engine_robustness",
+  "name": "a_half_typed_command_does_not_end_the_server_with_a_line_filter",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.9
+ },
+ {
+  "suite": "engine_robustness",
+  "name": "errors_do_not_poison_the_server",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 3
+ },
+ {
+  "suite": "engine_robustness",
+  "name": "leaked_definitions_are_reported",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.9
+ },
+ {
+  "suite": "engine_robustness",
+  "name": "a_large_result_is_drained_while_the_host_is_not_reading",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4.9
+ },
+ {
+  "suite": "engine_robustness",
+  "name": "math_alphabets_after_a_footnote_and_bold_math",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.7
+ },
+ {
+  "suite": "engine_robustness",
+  "name": "math_alphabets_return_with_the_normal_math_version",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.6
+ },
+ {
+  "suite": "engine_robustness",
+  "name": "paragraph_result_is_independent_of_request_order",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.9
+ },
+ {
+  "suite": "engine_robustness",
+  "name": "watchdog_kills_a_runaway_paragraph",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4.9
+ },
+ {
+  "suite": "float_classes",
+  "name": "floats_get_the_class_float_environment",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.4
+ },
+ {
+  "suite": "ieeetran",
+  "name": "floats_get_the_class_float_box",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.5
+ },
+ {
+  "suite": "ieeetran",
+  "name": "run_in_headings_go_live_with_the_paragraph_that_sets_their_title",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.5
+ },
+ {
+  "suite": "ieeetran",
+  "name": "the_paragraph_after_a_run_in_heading_goes_live",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.5
+ },
+ {
+  "suite": "export",
+  "name": "export_reports_errors_honestly",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 8.9
+ },
+ {
+  "suite": "image_index",
+  "name": "image_items_are_keyed_by_their_rule_index",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 0.9
+ },
+ {
+  "suite": "live_results",
+  "name": "a_citation_keeps_the_color_of_its_link",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.4
+ },
+ {
+  "suite": "live_results",
+  "name": "a_natbib_citation_is_live_with_babel_and_hyperref",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.4
+ },
+ {
+  "suite": "export",
+  "name": "export_equals_clean_build_after_edits",
+  "ok": false,
+  "code": 101,
+  "skip": false,
+  "s": 16.9,
+  "text": "\nrunning 1 test\ntest export_equals_clean_build_after_edits ... \nthread 'main' (1) panicked at crates/rtex-core/tests/export.rs:81:5:\nassertion failed: converged\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\nRuntimeError: unreachable\n"
+ },
+ {
+  "suite": "live_results",
+  "name": "a_new_paragraph_beside_a_figure_waits",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.8
+ },
+ {
+  "suite": "live_results",
+  "name": "a_shape_set_in_the_source_is_not_kept",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.8
+ },
+ {
+  "suite": "live_results",
+  "name": "a_unit_that_sets_its_text_aside_waits_for_a_pass",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.8
+ },
+ {
+  "suite": "internal_error",
+  "name": "an_internal_error_falls_back_at_once_without_killing_the_engine",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 10
+ },
+ {
+  "suite": "math_owners",
+  "name": "cjk_text_owners",
+  "ok": true,
+  "code": 0,
+  "skip": true,
+  "s": 0.2
+ },
+ {
+  "suite": "live_results",
+  "name": "an_edit_waits_for_a_pass_when_the_live_engine_does_not_start",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.8
+ },
+ {
+  "suite": "live_results",
+  "name": "an_edit_during_the_probe_of_its_unit_is_not_lost",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 5.5
+ },
+ {
+  "suite": "math_owners",
+  "name": "owners_and_empty_fields_preserve_output",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.4
+ },
+ {
+  "suite": "math_owners",
+  "name": "live_edit_and_export_keep_owners",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 8.3
+ },
+ {
+  "suite": "math_owners",
+  "name": "unset_matches_baseline_display_lists",
+  "ok": true,
+  "code": 0,
+  "skip": true,
+  "s": 0.1
+ },
+ {
+  "suite": "math_owners",
+  "name": "unicode_math_owners_and_empty_fields_preserve_output",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4.9
+ },
+ {
+  "suite": "matter",
+  "name": "chapters_around_the_main_matter_of_a_book",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.5
+ },
+ {
+  "suite": "matter",
+  "name": "chapters_around_the_main_matter_of_an_amsbook",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.7
+ },
+ {
+  "suite": "page_material",
+  "name": "a_float_in_an_environment_waits_for_the_pass",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.4
+ },
+ {
+  "suite": "matter",
+  "name": "chapters_around_the_main_matter_of_koma_and_memoir",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 3.9
+ },
+ {
+  "suite": "page_material",
+  "name": "a_footnote_mark_changed_by_the_title_reaches_the_live_engine",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.3
+ },
+ {
+  "suite": "page_material",
+  "name": "footnotes_in_environments_are_not_their_rows",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.4
+ },
+ {
+  "suite": "page_material",
+  "name": "caption_names_changed_in_the_body_reach_the_live_engine",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.2
+ },
+ {
+  "suite": "page_material",
+  "name": "paragraphs_in_a_display_are_rows",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.4
+ },
+ {
+  "suite": "paragraph_breaks",
+  "name": "a_blank_line_after_an_environment_reaches_the_pages",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.5
+ },
+ {
+  "suite": "paragraph_breaks",
+  "name": "a_taller_unit_with_as_many_rows_asks_for_a_pass",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.6
+ },
+ {
+  "suite": "paragraph_breaks",
+  "name": "an_environment_being_typed_keeps_the_units_after_it",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.9
+ },
+ {
+  "suite": "math_owners",
+  "name": "unicode_empty_degrees_match_real_degree_boxes_and_preserve_output",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 17.8
+ },
+ {
+  "suite": "paragraph_breaks",
+  "name": "blank_lines_that_are_printed_are_a_change",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4
+ },
+ {
+  "suite": "paths",
+  "name": "live_editing_works_with_spaces_unicode_and_crlf",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2
+ },
+ {
+  "suite": "paragraph_breaks",
+  "name": "more_blank_lines_between_paragraphs_change_nothing",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 3.7
+ },
+ {
+  "suite": "piccache_live",
+  "name": "a_new_block_environment_borrows_a_context",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4.2
+ },
+ {
+  "suite": "piccache_live",
+  "name": "an_edited_picture_before_a_cached_one",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4.3
+ },
+ {
+  "suite": "piccache_live",
+  "name": "edited_sentence_keeps_its_plot_from_the_cache",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4.2
+ },
+ {
+  "suite": "restore",
+  "name": "a_document_with_errors_is_saved",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.5
+ },
+ {
+  "suite": "restore",
+  "name": "a_changed_figure_pdf_flags_everything",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 3.1
+ },
+ {
+  "suite": "restore",
+  "name": "a_failed_save_does_not_stop_the_session",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.6
+ },
+ {
+  "suite": "restore",
+  "name": "a_failed_pass_keeps_the_previous_save",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 5.5
+ },
+ {
+  "suite": "restore",
+  "name": "a_failing_first_pass_keeps_the_restored_layout",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 3.6
+ },
+ {
+  "suite": "restore",
+  "name": "a_paragraph_changed_on_disk_restores_the_rest",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 6.6
+ },
+ {
+  "suite": "restore",
+  "name": "an_unpublished_layout_pdf_is_not_saved",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 5.5
+ },
+ {
+  "suite": "restore",
+  "name": "an_edit_before_the_restore_lands_is_not_compiled_on_saved_rows",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 6.3
+ },
+ {
+  "suite": "restore",
+  "name": "every_layout_with_pages_is_saved",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.5
+ },
+ {
+  "suite": "restore",
+  "name": "exporting_and_running_latexmk_preserve_fresh_context",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 3.1
+ },
+ {
+  "suite": "restore",
+  "name": "publishing_a_layout_never_writes_through_a_link",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4.1
+ },
+ {
+  "suite": "restore",
+  "name": "restore_is_refused_for_another_project_or_main",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 6.1
+ },
+ {
+  "suite": "restore",
+  "name": "biblatex_server_starts_with_the_saved_bbl",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 12.9
+ },
+ {
+  "suite": "restore",
+  "name": "restore_layout_off_neither_loads_nor_saves",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 6.1
+ },
+ {
+  "suite": "restore",
+  "name": "same_text_reopens_restored_and_exact",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 6.5
+ },
+ {
+  "suite": "restore",
+  "name": "the_restored_pdf_is_valid_and_survives",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4.6
+ },
+ {
+  "suite": "session",
+  "name": "a_fresh_paragraph_after_a_heading_is_placed_below_it",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.1
+ },
+ {
+  "suite": "session",
+  "name": "a_fresh_paragraph_without_rows_after_a_fresh_one_keeps_the_engine_alive",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.9
+ },
+ {
+  "suite": "restore",
+  "name": "what_makes_a_normal_start",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 16
+ },
+ {
+  "suite": "session",
+  "name": "a_crashing_warm_up_does_not_restart_the_engine_in_a_loop",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 20.2
+ },
+ {
+  "suite": "session",
+  "name": "a_missing_package_does_not_restart_the_engine_in_a_loop",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 12.6
+ },
+ {
+  "suite": "session",
+  "name": "a_leaking_title_page_does_not_restart_the_engine_in_a_loop",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 20.2
+ },
+ {
+  "suite": "convergence",
+  "name": "a_run_an_edit_overtakes_ends_early_and_references_settle_afterwards",
+  "ok": false,
+  "code": 101,
+  "skip": false,
+  "s": 120.2,
+  "text": "\nrunning 1 test\ntest a_run_an_edit_overtakes_ends_early_and_references_settle_afterwards ... \nthread 'main' (1) panicked at crates/rtex-core/tests/convergence.rs:240:13:\nno pass in pass-0\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\nRuntimeError: unreachable\n"
+ },
+ {
+  "suite": "session",
+  "name": "a_probe_on_a_text_with_a_tex_error_compares_the_rows",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.1
+ },
+ {
+  "suite": "session",
+  "name": "an_edit_under_a_run_in_heading_goes_live_with_the_title",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.1
+ },
+ {
+  "suite": "session",
+  "name": "an_equation_before_a_heading_on_the_next_line_takes_the_fast_path",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.3
+ },
+ {
+  "suite": "session",
+  "name": "an_equation_before_a_heading_on_the_same_line_takes_the_fast_path",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.2
+ },
+ {
+  "suite": "session",
+  "name": "an_itemize_before_a_heading_on_the_same_line_takes_the_fast_path",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.1
+ },
+ {
+  "suite": "session",
+  "name": "body_setup_statements_reach_the_server",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.1
+ },
+ {
+  "suite": "session",
+  "name": "bad_edit_ranges_and_outside_paths_are_errors",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4.7
+ },
+ {
+  "suite": "session",
+  "name": "count_registers_named_like_counters_are_replayed",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2
+ },
+ {
+  "suite": "session",
+  "name": "definitions_next_to_text_reach_the_server",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.7
+ },
+ {
+  "suite": "session",
+  "name": "boundary_change_and_preamble_change",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 9.3
+ },
+ {
+  "suite": "session",
+  "name": "float_ending_an_input_file_is_live",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.9
+ },
+ {
+  "suite": "session",
+  "name": "fast_path_edit_produces_paragraph_update_with_fragments",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4.7
+ },
+ {
+  "suite": "session",
+  "name": "counter_changes_schedule_a_pass",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 10.3
+ },
+ {
+  "suite": "session",
+  "name": "multi_paragraph_span_is_one_live_unit",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2
+ },
+ {
+  "suite": "session",
+  "name": "input_files_are_tracked",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4.6
+ },
+ {
+  "suite": "session",
+  "name": "ineligible_edit_goes_to_background_and_reconverges",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 6.3
+ },
+ {
+  "suite": "session",
+  "name": "probe_mode_verifies_and_demotes",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.6
+ },
+ {
+  "suite": "session",
+  "name": "set_document_applies_only_what_differs",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4.9
+ },
+ {
+  "suite": "session",
+  "name": "stale_results_are_discarded",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 5.3
+ },
+ {
+  "suite": "session",
+  "name": "title_block_is_live",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.5
+ },
+ {
+  "suite": "shorthands",
+  "name": "a_character_active_in_the_preamble_is_live",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.2
+ },
+ {
+  "suite": "session",
+  "name": "user_environments_are_live",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.1
+ },
+ {
+  "suite": "shorthands",
+  "name": "text_after_selectlanguage_is_live_in_that_language",
+  "ok": true,
+  "code": 0,
+  "skip": true,
+  "s": 0.2
+ },
+ {
+  "suite": "shorthands",
+  "name": "a_document_with_active_characters_is_live",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.3
+ },
+ {
+  "suite": "split_paragraphs",
+  "name": "a_float_inside_a_paragraph_is_not_live",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.3
+ },
+ {
+  "suite": "session",
+  "name": "a_pass_past_its_time_limit_fails_and_the_next_one_runs",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 36.2
+ },
+ {
+  "suite": "split_paragraphs",
+  "name": "a_paragraph_that_leaves_its_file_is_not_live",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.4
+ },
+ {
+  "suite": "split_paragraphs",
+  "name": "unclosed_math_does_not_join_the_next_paragraph",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.3
+ },
+ {
+  "suite": "split_paragraphs",
+  "name": "text_after_a_float_in_its_paragraph_goes_to_the_full_compile",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2
+ },
+ {
+  "suite": "twocolumn",
+  "name": "boxes_built_outside_a_replaced_output_are_no_rows",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1
+ },
+ {
+  "suite": "twocolumn",
+  "name": "every_unit_of_a_two_column_document_has_its_lines_as_rows",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1
+ },
+ {
+  "suite": "session",
+  "name": "start_background_paused_holds_the_first_pass",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 12.4
+ },
+ {
+  "suite": "standby",
+  "name": "standby_pass_matches_fresh_pass",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 4.6
+ },
+ {
+  "suite": "virtual_fonts",
+  "name": "newtxmath_glyphs_name_the_real_fonts",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 2.6
+ },
+ {
+  "suite": "wrapfig",
+  "name": "a_listing_with_broken_lines_is_live",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.4
+ },
+ {
+  "suite": "wrapfig",
+  "name": "paragraphs_beside_a_wrapped_figure_are_live",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 1.3
+ },
+ {
+  "suite": "units",
+  "name": "over_budget_units_fall_back_to_background",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 6
+ },
+ {
+  "suite": "units",
+  "name": "every_unit_kind_takes_the_fast_path",
+  "ok": true,
+  "code": 0,
+  "skip": false,
+  "s": 6.1
+ }
+]

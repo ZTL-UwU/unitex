@@ -1,0 +1,51 @@
+first layout 35925 ms, 454 pages, 2151 of 2467 units may go live
+settled 139368 ms, passes [[27312,622,36989105,0],[24710,769,44655545,0],[22365,753,44703244,0],[28766,672,44750078,0],[24014,690,44749872,0]]
+place 1, 139 s, 0 edits; not shown: 0; the core's part of an edit null / null / null ms
+place 2, 339 s, 63 edits; all              n= 63  live  70%  all 4 / 22348 / 23669      live 3 / 14 / 30
+place 3, 492 s, 126 edits; all              n=126  live  80%  all 3 / 22185 / 23669      live 3 / 12 / 30
+place 4, 629 s, 187 edits; all              n=187  live  84%  all 4 / 22107 / 23669      live 4 / 15 / 32
+place 5, 765 s, 248 edits; all              n=248  live  88%  all 4 / 21753 / 23669      live 3 / 14 / 51
+place 6, 855 s, 311 edits; all              n=311  live  89%  all 3 / 21640 / 24237      live 3 / 14 / 51
+place 7, 901 s, 372 edits; all              n=372  live  91%  all 3 / 21481 / 24237      live 3 / 14 / 51
+place 8, 1033 s, 433 edits; all              n=433  live  92%  all 3 / 21364 / 24237      live 3 / 13 / 51
+place 9, 1238 s, 494 edits; all              n=494  live  89%  all 3 / 21819 / 24237      live 3 / 13 / 51
+1371 s, missed 0
+all              n=555  live  82%  all 4 / 22392 / 24237      live 3 / 13 / 51
+shift-add        n=  9  live  56%  all 30 / 22191 / 22191     live 10 / 30 / 30
+shift-remove     n=  9  live  89%  all 5 / 22590 / 22590      live 4 / 10 / 10
+type             n=243  live  89%  all 3 / 22348 / 24165      live 3 / 13 / 51
+delete           n=108  live  89%  all 3 / 21384 / 23082      live 3 / 5 / 14
+line-add         n= 27  live  48%  all 14684 / 22665 / 22798  live 8 / 21 / 21
+line-remove      n= 27  live  70%  all 10 / 22458 / 22538     live 3 / 16 / 16
+math             n=126  live  76%  all 4 / 22273 / 22632      live 4 / 14 / 27
+preamble         n=  6  live   0%  all 20284 / 24237 / 24237  live null / null / null
+early            n=185  live  70%  all 5 / 23203 / 24165      live 4 / 10 / 20
+middle           n=185  live  79%  all 3 / 22189 / 23669      live 3 / 10 / 30
+late             n=185  live  96%  all 3 / 32 / 24237         live 3 / 14 / 51
+first at a place n=  9  live  78%  all 9 / 24165 / 24165      live 8 / 30 / 30
+not shown: 0; the core's part of an edit 0 / 0 / 53 ms
+why not live {
+ "fast: ": 13,
+ "background: unverified: no layout unit to compare with; NoContext; unverified: no layout unit to compare with; NoContext": 18,
+ "preamble: preamble changed": 6,
+ "fast: unverified: row 2 box/glue differs: fast (6647447,631503,846767 gs 0) capture (6662105,631503,846767 gs 0)": 2,
+ "background: UnbalancedMath; UnbalancedMath": 4,
+ "fast: unverified: row 5 box/glue differs: fast (30312207,505921,147830 gs 328.5544128417969) capture (30312207,505921,147830 gs 327.2513732910156)": 4,
+ "fast: unverified: row 2 box/glue differs: fast (30312207,561177,187298 gs 0.0690552368760109) capture (30312207,561177,187298 gs 0.23231321573257446)": 2,
+ "background: unverified: row 2 box/glue differs: fast (30312207,561177,187298 gs 0.0690552368760109) capture (30312207,561177,187298 gs 0.23231321573257446); unverified: row 2 box/glue differs: fast (30312207,561177,187298 gs 0.0690552368760109) capture (30312207,561177,187298 gs 0.23231321573257446)": 10,
+ "fast: unverified: row 5 box/glue differs: fast (23130914,655097,978625 gs 0) capture (23045204,655097,978625 gs 0)": 1,
+ "background: unverified: row 5 box/glue differs: fast (23130914,655097,978625 gs 0) capture (23045204,655097,978625 gs 0); unverified: row 5 box/glue differs: fast (23130914,655097,978625 gs 0) capture (23045204,655097,978625 gs 0)": 12,
+ "fast: unverified: row 5 glyph differs: fast Glyph { font: 122, char: 114, index: None, x: 15995875, y: 5930254, width: 279146, expansion: 0 } capture Glyph { font: 168, char: 114, index: None, x: 20723191, y: 11040279, width: 245188, expansion: 0 }": 1,
+ "background: unverified: row 5 glyph differs: fast Glyph { font: 122, char: 114, index: None, x: 15995875, y: 5930254, width: 279146, expansion: 0 } capture Glyph { font: 168, char: 114, index: None, x: 20723191, y: 11040279, width: 245188, expansion: 0 }; unverified: row 5 glyph differs: fast Glyph { font: 122, char: 114, index: None, x: 15995875, y: 5930254, width: 279146, expansion: 0 } capture Glyph { font: 168, char: 114, index: None, x: 20723191, y: 11040279, width: 245188, expansion: 0 }": 6,
+ "fast: unverified: row 5 glyph differs: fast Glyph { font: 122, char: 114, index: None, x: 15995875, y: 5930254, width: 279146, expansion: 0 } capture Glyph { font: 168, char: 114, index: None, x: 20723191, y: 11196255, width: 245188, expansion: 0 }": 2,
+ "fast: unverified: row 5 glyph differs: fast Glyph { font: 122, char: 114, index: None, x: 15995875, y: 5930254, width: 279146, expansion: 0 } capture Glyph { font: 168, char: 114, index: None, x: 20723191, y: 11358036, width: 245188, expansion: 0 }": 1,
+ "background: unverified: row 5 glyph differs: fast Glyph { font: 122, char: 114, index: None, x: 15995875, y: 5930254, width: 279146, expansion: 0 } capture Glyph { font: 168, char: 114, index: None, x: 20723191, y: 11358036, width: 245188, expansion: 0 }; unverified: row 5 glyph differs: fast Glyph { font: 122, char: 114, index: None, x: 15995875, y: 5930254, width: 279146, expansion: 0 } capture Glyph { font: 168, char: 114, index: None, x: 20723191, y: 11358036, width: 245188, expansion: 0 }": 6,
+ "fast: unverified: row 1 box/glue differs: fast (30312207,615554,275685 gs 0.13915646076202393) capture (30312207,599009,275685 gs 0.03361710160970688)": 1,
+ "background: unverified: row 1 box/glue differs: fast (30312207,615554,275685 gs 0.13915646076202393) capture (30312207,599009,275685 gs 0.03361710160970688); unverified: row 1 box/glue differs: fast (30312207,615554,275685 gs 0.13915646076202393) capture (30312207,599009,275685 gs 0.03361710160970688)": 12,
+ "fast: unverified: row 1 box/glue differs: fast (30312207,615554,275685 gs 0.2887769937515259) capture (30312207,599009,275685 gs 0.41333338618278503)": 1
+}
+passes, busy ms 20530 / 24014 / 28766 longest slice 601 / 753 / 769 MB back 45 / 45 / 45
+layouts: took in the core 72 / 255 / 376 bytes 6177756 / 21788095 / 21790473
+slow turns of the core 247 / 1697 / 5866 178 [[5866,3],[1813,3],[1799,3],[1764,3],[1731,3],[1729,3],[1729,3],[1721,3],[1697,3],[1697,3],[1696,3],[1696,3]]
+core {"core":1028259840,"heaps":[193331200],"live":[[9,1408,"ended"],[7,1262,"ended"],[3,1430,"ended"],[5,990,"ended"],[5,911,"ended"],[2,918,"ended"],[5,1199,"ended"],[5,949,"ended"],[6,934,"ended"],[2,925,"ended"],[5,1682,"ended"],[6,1021,"ended"],[4,930,"ended"],[2,939,"ended"],[5,1755,"waits"]],"sync":798.942626953125,"install":106.279541015625,"spawnLive":[]} passes {"heaps":[134217728]}
+engine [[474087,"Starting",null],[474087,"Ready",null],[778716,"Starting",null],[778716,"Ready",null],[788345,"Restarting","server closed the response channel"],[789325,"Starting",null],[789325,"Ready",null],[790628,"Starting",null],[790628,"Ready",null],[812986,"Restarting","server closed the response channel"],[814019,"Starting",null],[814019,"Ready",null]] 

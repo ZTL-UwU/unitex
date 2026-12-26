@@ -1,0 +1,10 @@
+first layout 23043 ms, 172 pages, 703 of 710 units may go live
+settled 64710 ms, passes [[21276,625,19282733,0],[21242,625,20382517,0],[20951,601,20382517,0]]
+0 s, missed 0
+not shown: 0; the core's part of an edit null / null / null ms
+why not live {}
+passes, busy ms 21242 / 21276 / 21276 longest slice 625 / 625 / 625 MB back 20 / 20 / 20
+layouts: took in the core 84 / 100 / 100 bytes 5905982 / 6386408 / 6386408
+slow turns of the core 87 / 1332 / 1332 10 [[1332,4],[936,4],[582,3],[108,3],[100,2],[87,0],[84,2],[80,3],[54,0],[32,0]]
+core {"core":199819264,"heaps":[193331200],"live":[[5,963,"ended"],[6,1305,"waits"]],"sync":122.922607421875,"install":1.943603515625,"spawnLive":[]} passes {"heaps":[134217728]}
+engine [[1191,"Starting",null],[1191,"Ready",null],[24592,"Ready","restarted with the bibliography of the latest layout"]] 
