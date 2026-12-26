@@ -1,0 +1,12 @@
+first 29.8 s, 255 pages
+settled 79.8 s
+  25.4 s from -1/undefined (14 kept, copies 15: 760 ms, 881 MB, engine up to 224 MB; file 841 MB; spill 64,63; put back in 0 ms)
+  24.6 s from 0/14 (14 kept, copies 15: 624 ms, 900 MB, engine up to 222 MB; file 888 MB; spill 95,95; put back in 140 ms) because of /w/build/bg/pass-N/main.aux
+  24.3 s from 0/14 (14 kept, copies 15: 634 ms, 892 MB, engine up to 222 MB; file 888 MB; spill 114,114; put back in 125 ms) because of /w/build/bg/pass-N/main.aux 1370
+bnn.tex 22%: shown 9 ms, settled 29.0 s
+  3.9 s from 11/14 (14 kept, copies 2: 94 ms, 119 MB, engine up to 219 MB; file 888 MB; spill 151,135; put back in 105 ms) because of /w/build/src-body-N/bnn.tex 7689; whole 23.3 s, 274 files, the same
+huffman_encoding.tex 53%: shown 33329 ms, settled 57.2 s
+  6.0 s from 10/14 (14 kept, copies 4: 194 ms, 222 MB, engine up to 222 MB; file 888 MB; spill 169,163; put back in 130 ms) because of /w/build/src-body-N/huffman_encoding.tex 34699; whole 25.6 s, 274 files, the same
+  23.6 s from 0/14 (14 kept, copies 14: 607 ms, 850 MB, engine up to 219 MB; file 888 MB; spill 169,133; put back in 132 ms) because of /w/build/bg/pass-N/main.aux 149010
+sorting.tex 52%: shown 23 ms, settled 32.0 s
+  8.3 s from 8/14 (14 kept, copies 5: 217 ms, 325 MB, engine up to 219 MB; file 888 MB; spill 169,137; put back in 119 ms) because of /w/build/src-body-N/sorting.tex 29692; whole 22.0 s, 274 files, the same

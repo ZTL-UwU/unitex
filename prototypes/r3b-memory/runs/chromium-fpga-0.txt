@@ -1,0 +1,7 @@
+console first 18643, settled 47522, 255 pages, 926 of 934 units 
+maps {"[anon:v8] rw-p":3,"[anon:v8] rwxp":13,"[anon:partition_alloc] rw-p":111,"[anon:v8-sandbox] rw-p":590,"chrome-headless-shell r--p":6}; 208 rw-p [anon:v8-sandbox]; 162 rw-p [anon:v8-sandbox]; 54 rw-p [anon:v8-sandbox]; 22 rw-p [anon:v8-sandbox]; 9 rw-p [anon:v8-sandbox]; 9 rw-p [anon:partition_alloc]; 9 rw-p [anon:partition_alloc]; 9 rw-p [anon:partition_alloc]; 8 rw-p [anon:partition_alloc]; 8 rw-p [anon:partition_alloc]; 8 rw-p [anon:partition_alloc]; 7 rw-p [anon:v8-sandbox]
+chromium 161.0.8219.4 fpga: 255 pages, stored 483 ms, loaded 90 ms, first layout 18643, settled 47522; 0 s, missed 0; largest process 750 MB, median of the second half 704 MB, all 828 MB; load 3.00
+not shown: 0; the core's part of an edit null / null / null ms
+passes busy 14283 / 16119 / 16119, longest slice 514 / 589 / 589, layout events in the core 5 / 10 / 10, slow turns 7
+stats [{"core":58720256,"heaps":[193331200],"live":[[75,1982,"ended"],[3,1611,"waits"]],"sync":28.699951171875,"install":6.300048828125,"spawnLive":[],"sizes":{"/w/build/bg/pass-0":10,"/w/build/bg":34,"/w/build/bg/restore":28},"held":18,"read":81,"spilled":82},{"heaps":[231997440],"sizes":{"/usr/share/texmf-dist/fonts":3,"/w/build/bg/pass-0":21,"/w/build/bg/restore":10},"held":14,"read":156,"spilled":82}]
+engine [[2323,"Starting",null],[2323,"Ready",null],[21288,"Ready","restarted with the bibliography of the latest layout"]]

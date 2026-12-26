@@ -1,0 +1,42 @@
+rss 1 258 501
+rss 2 300 594
+console core: may store 1049 MB, uses 210
+console passes: may store 1049 MB, uses 210
+rss 3 364 557
+rss 4 429 620
+rss 5 563 755
+rss 6 624 816
+rss 7 635 828
+rss 8 674 875
+rss 9 666 858
+rss 10 693 885
+rss 11 706 898
+rss 12 715 907
+rss 13 726 918
+rss 14 740 931
+rss 15 747 939
+rss 16 794 985
+rss 17 821 1013
+rss 18 822 1014
+rss 19 843 1034
+rss 20 738 929
+rss 21 726 916
+rss 22 730 920
+rss 23 743 932
+rss 24 728 918
+rss 25 739 929
+rss 26 753 944
+rss 27 753 943
+rss 28 761 951
+rss 29 774 964
+rss 30 795 985
+console first 28673, settled 28673, 255 pages, 926 of 934 units core: may store 1049 MB, uses 210passes: may store 1049 MB, uses 210
+rss 31 981 1175
+rss 32 932 1125
+rss 33 950 1145
+maps {"[heap] rw-p":9,"[anon:JSGigacage] rw-p":554,"[anon:WKFastMalloc] rw-p":295," rw-p":54,"libLLVM.so.20.1 r--p":7,"[anon:JSJITCode] rwxp":17,"libWPEWebKit-2.0.so.1.12.0 r--p":4}; 206 rw-p [anon:JSGigacage]; 161 rw-p [anon:JSGigacage]; 41 rw-p [anon:JSGigacage]; 24 rw-p ; 23 rw-p [anon:WKFastMalloc]; 21 rw-p [anon:WKFastMalloc]; 18 rw-p [anon:WKFastMalloc]; 16 rw-p [anon:WKFastMalloc]; 16 rw-p [anon:WKFastMalloc]; 16 rw-p [anon:WKFastMalloc]; 13 rw-p [anon:WKFastMalloc]; 12 rw-p [anon:JSGigacage]
+webkit 27.2 fpga: 255 pages, stored 1929 ms, loaded 156 ms, first layout 28673, settled 28673; 0 s, missed 0; largest process 981 MB, median of the second half 761 MB, all 1175 MB; load 10.59
+not shown: 0; the core's part of an edit null / null / null ms
+passes busy 24933 / 24933 / 24933, longest slice 678 / 678 / 678, layout events in the core 15 / 15 / 15, slow turns 5
+stats [{"core":44040192,"heaps":[193331200],"live":[[123,2791,"ended"],[11,1825,"waits"]],"sync":33,"install":2,"spawnLive":[],"sizes":{"/usr/share/texmf-dist/tex":7,"/w/build/bg/restore":11,"/var/lib/texmf/luatex-cache":3},"held":13,"read":67,"spilled":29},{"heaps":[231997440],"scratch":[37,37],"sizes":{"/w/project/images":9,"/w/build/src-body-0/images":9,"/w/build/bg/pass-1":4,"/w/build/bg/restore":10,"/w/build/src/images":9,"/w/build/src-body-1/images":9,"/var/lib/texmf/luatex-cache":1},"held":24,"read":101,"spilled":39}]
+engine [[4468,"Starting",null],[4468,"Ready",null],[33380,"Ready","restarted with the bibliography of the latest layout"]]

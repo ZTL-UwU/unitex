@@ -1,0 +1,5 @@
+// What the full-run worker allocates, garbage included: node prof.mjs <out>
+import inspector from "node:inspector"; import { workerData } from "node:worker_threads"; import fs from "node:fs"
+if (workerData.role === "passes") { const s = new inspector.Session(); s.connect(); s.post("HeapProfiler.startSampling", { samplingInterval: 65536, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true })
+  setTimeout(() => s.post("HeapProfiler.stopSampling", (e, { profile }) => { const m = new Map(); const walk = (n, from) => { const f = n.callFrame, name = (f.functionName || "(anon)") + " " + f.url.split("/").pop() + ":" + f.lineNumber, k = name + " < " + from; m.set(k, (m.get(k) ?? 0) + n.selfSize); for (const c of n.children) walk(c, name) }; walk(profile.head, ""); const all = [...m].sort((a, b) => b[1] - a[1]); console.log("MB", Math.round(all.reduce((a, x) => a + x[1], 0) / 1e6)); for (const [k, v] of all.slice(0, 25)) console.log((v / 1e6).toFixed(1), k) }), 45000) }
+await import(process.env.H4 + "/node-worker.mjs")

@@ -1,0 +1,22 @@
+first 17.5 s, 255 pages
+settled 46.1 s
+  15.0 s from -1/undefined (5 kept, copies 9: 502 ms, 591 MB, engine up to 223 MB; file 375 MB; put back in 0 ms)
+  13.7 s from 0/5 (4 kept, copies 8: 435 ms, 546 MB, engine up to 220 MB; file 376 MB; put back in 59 ms) because of /w/build/bg/pass-N/main.aux
+  14.2 s from 0/4 (5 kept, copies 8: 426 ms, 509 MB, engine up to 219 MB; file 381 MB; put back in 54 ms) because of /w/build/bg/pass-N/main.aux 1370
+bnn.tex 22%: shown 6 ms, settled 18.9 s
+  3.5 s from 3/5 (4 kept, copies 2: 159 ms, 168 MB, engine up to 219 MB; file 381 MB; put back in 68 ms) because of /w/build/src-body-N/bnn.tex 7689; whole 14.3 s, 274 files, the same
+huffman_encoding.tex 53%: shown 21730 ms, settled 35.4 s
+  6.3 s from 1/4 (4 kept, copies 3: 143 ms, 215 MB, engine up to 219 MB; file 381 MB; put back in 68 ms) because of /w/build/src-body-N/huffman_encoding.tex 34699; whole 14.3 s, 274 files, the same
+  13.5 s from 0/4 (4 kept, copies 8: 422 ms, 579 MB, engine up to 219 MB; file 381 MB; put back in 47 ms) because of /w/build/bg/pass-N/main.aux 149010
+sorting.tex 52%: shown 15 ms, settled 26.1 s
+  11.0 s from 1/4 (5 kept, copies 6: 301 ms, 353 MB, engine up to 219 MB; file 381 MB; put back in 58 ms) because of /w/build/src-body-N/sorting.tex 29692; whole 13.9 s, 274 files, the same
+sparse_matrix_vector.tex 48%: shown 8 ms, settled 25.9 s
+  10.9 s from 1/5 (4 kept, copies 6: 347 ms, 403 MB, engine up to 219 MB; file 381 MB; put back in 65 ms) because of /w/build/src-body-N/sparse_matrix_vector.tex 18565; whole 13.8 s, 274 files, the same
+fft.tex 35%: shown 6 ms, settled 34.4 s
+  15.0 s from 0/4 (4 kept, copies 10: 585 ms, 654 MB, engine up to 222 MB; file 381 MB; put back in 53 ms) because of /w/build/src-body-N/fft.tex 18865
+  17.4 s from 0/4 (4 kept, copies 10: 709 ms, 681 MB, engine up to 219 MB; file 381 MB; put back in 62 ms) because of /w/build/bg/pass-N/main.aux 72651
+fir.tex 50%: shown 7 ms, settled 17.5 s
+  16.3 s from 0/4 (4 kept, copies 10: 621 ms, 624 MB, engine up to 219 MB; file 381 MB; put back in 63 ms) because of /w/build/src-body-N/fir.tex 33267
+intro.tex 72%: shown 14969 ms, settled 29.6 s
+  13.8 s from 0/4 (4 kept, copies 8: 430 ms, 545 MB, engine up to 219 MB; file 381 MB; put back in 57 ms) because of /w/build/src-body-N/intro.tex 44457
+  14.5 s from 0/4 (4 kept, copies 8: 453 ms, 550 MB, engine up to 219 MB; file 381 MB; put back in 54 ms) because of /w/build/bg/pass-N/main.aux 26066

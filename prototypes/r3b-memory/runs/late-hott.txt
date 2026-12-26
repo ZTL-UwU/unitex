@@ -1,0 +1,20 @@
+first 34.5 s, 454 pages
+settled 167.2 s
+  26.5 s from -1/undefined (14 kept, copies 16: 1045 ms, 1406 MB, engine up to 259 MB; file 1267 MB; put back in 0 ms)
+  37.8 s from 0/14 (14 kept, copies 23: 1535 ms, 1918 MB, engine up to 293 MB; file 1276 MB; put back in 188 ms) because of /w/build/bg/pass-N/hott-flat.aux
+  29.6 s from 0/14 (14 kept, copies 18: 911 ms, 1558 MB, engine up to 293 MB; file 1330 MB; put back in 204 ms) because of /w/build/bg/pass-N/hott-flat.aux 39884
+  27.4 s from 0/14 (14 kept, copies 17: 839 ms, 1506 MB, engine up to 293 MB; file 1330 MB; put back in 150 ms) because of /w/build/bg/pass-N/preliminaries.aux 14594
+  6.3 s from 10/14 (14 kept, copies 3: 173 ms, 328 MB, engine up to 273 MB; file 1330 MB; put back in 94 ms) because of /w/build/bg/pass-N/hott-flat.brf 8871; whole 28.0 s, 519 files, the same
+reals.tex 43%: shown 25 ms, settled 34.2 s
+  9.1 s from 9/14 (14 kept, copies 5: 268 ms, 543 MB, engine up to 276 MB; file 1330 MB; put back in 103 ms) because of /w/build/src-body-N/reals.tex 81727; whole 22.5 s, 519 files, the same
+setmath.tex 47%: shown 15 ms, settled 34.2 s
+  9.5 s from 9/14 (14 kept, copies 6: 335 ms, 673 MB, engine up to 294 MB; file 1330 MB; put back in 115 ms) because of /w/build/src-body-N/setmath.tex 48787; whole 22.2 s, 519 files, the same
+categories.tex 43%: shown 4 ms, settled 45.3 s
+  14.6 s from 8/14 (14 kept, copies 9: 578 ms, 897 MB, engine up to 293 MB; file 1330 MB; put back in 126 ms) because of /w/build/src-body-N/categories.tex 46320; whole 27.9 s, 519 files, the same
+hits.tex 49%: shown 17 ms, settled 48.7 s
+  18.6 s from 5/14 (14 kept, copies 11: 679 ms, 1052 MB, engine up to 273 MB; file 1330 MB; put back in 250 ms) because of /w/build/src-body-N/hits.tex 66110; whole 27.2 s, 519 files, the same
+induction.tex 54%: shown 15 ms, settled 47.0 s
+  19.7 s from 4/14 (14 kept, copies 12: 687 ms, 1108 MB, engine up to 273 MB; file 1330 MB; put back in 280 ms) because of /w/build/src-body-N/induction.tex 50999; whole 25.1 s, 519 files, the same
+preliminaries.tex 52%: shown 42435 ms, settled 67.5 s
+  19.1 s from 2/14 (14 kept, copies 12: 503 ms, 1015 MB, engine up to 273 MB; file 1330 MB; put back in 199 ms) because of /w/build/src-body-N/preliminaries.tex 71920; whole 20.8 s, 519 files, the same
+  1.8 s from 13/14 (14 kept, copies 0: 0 ms, 0 MB, engine up to 0 MB; file 1330 MB; put back in 70 ms); whole 20.8 s, 519 files, the same

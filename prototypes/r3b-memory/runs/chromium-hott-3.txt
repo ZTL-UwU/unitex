@@ -1,0 +1,31 @@
+console core: may store 10985 MB, uses 247
+console passes: may store 10987 MB, uses 249
+console first 46272, settled 167041, 454 pages, 2151 of 2467 units core: may store 10985 MB, uses 247passes: may store 10987 MB, uses 249
+console place 1, 167 s, 0 edits; not shown: 0; the core's part of an edit null / null / null ms
+console place 2, 453 s, 63 edits; all              n= 63  live  70%  all 7 / 36683 / 44178      live 4 / 103 / 337
+console place 3, 721 s, 126 edits; all              n=126  live  80%  all 6 / 36563 / 45680      live 5 / 103 / 436
+console place 4, 885 s, 187 edits; all              n=187  live  84%  all 6 / 36545 / 45680      live 6 / 86 / 436
+console place 5, 1009 s, 248 edits; all              n=248  live  88%  all 6 / 36322 / 45680      live 5 / 72 / 436
+console place 6, 1118 s, 311 edits; all              n=311  live  89%  all 5 / 36082 / 45680      live 5 / 63 / 436
+console place 7, 1222 s, 372 edits; all              n=372  live  91%  all 5 / 35720 / 45680      live 5 / 69 / 436
+console place 8, 1419 s, 433 edits; all              n=433  live  92%  all 5 / 35480 / 45680      live 5 / 63 / 436
+console place 9, 1692 s, 494 edits; all              n=494  live  89%  all 5 / 36683 / 45680      live 5 / 59 / 436
+maps {"[anon:partition_alloc] rw-p":95,"[anon:v8-sandbox] rw-p":791,"[anon:v8] rw-p":11,"[anon:v8] rwxp":12,"chrome-headless-shell r--p":6}; 272 rw-p [anon:v8-sandbox]; 166 rw-p [anon:v8-sandbox]; 146 rw-p [anon:v8-sandbox]; 18 rw-p [anon:v8-sandbox]; 12 rw-p [anon:v8-sandbox]; 10 rw-p [anon:v8-sandbox]; 10 rw-p [anon:v8]; 9 rw-p [anon:v8-sandbox]; 8 rw-p [anon:partition_alloc]; 8 rw-p [anon:partition_alloc]; 6 rw-p [anon:v8-sandbox]; 6 rw-p [anon:partition_alloc]
+chromium 161.0.8219.4 hott: 454 pages, stored 757 ms, loaded 129 ms, first layout 46272, settled 167041; 2016 s, missed 0; largest process 1035 MB, median of the second half 938 MB, all 1110 MB; load 6.31 6.79 6.72 6.65 6.91 7.79 7.92 7.75 10.04 10.00 8.60 7.69 8.07 11.62 12.98 9.05 7.91 8.48 6.65 6.78 8.43 7.26 7.48 7.47 6.37 7.33 11.03 12.20 8.42 9.61 13.05 11.18 9.99 11.34 10.38 9.35 11.41 11.79
+all              n=555  live  82%  all 6 / 41276 / 45680      live 5 / 59 / 436
+shift-add        n=  9  live  56%  all 86 / 42079 / 42079     live 47 / 86 / 86
+shift-remove     n=  9  live  89%  all 33 / 38103 / 38103     live 4 / 94 / 94
+type             n=243  live  89%  all 5 / 41201 / 42725      live 4 / 23 / 436
+delete           n=108  live  89%  all 5 / 40356 / 41638      live 4 / 23 / 220
+line-add         n= 27  live  48%  all 24832 / 40842 / 41424  live 13 / 63 / 63
+line-remove      n= 27  live  70%  all 19 / 39132 / 40812     live 4 / 72 / 72
+math             n=126  live  76%  all 7 / 41447 / 42172      live 6 / 58 / 349
+preamble         n=  6  live   0%  all 36982 / 45680 / 45680  live null / null / null
+early            n=185  live  70%  all 7 / 42051 / 45680      live 6 / 54 / 436
+middle           n=185  live  79%  all 4 / 37265 / 44178      live 4 / 86 / 349
+late             n=185  live  96%  all 5 / 94 / 45251         live 5 / 33 / 139
+first at a place n=  9  live  78%  all 69 / 42725 / 42725     live 60 / 86 / 86
+not shown: 0; the core's part of an edit 0 / 1 / 94 ms
+passes busy 36763 / 41449 / 44352, longest slice 1165 / 1287 / 1319, layout events in the core 16 / 22 / 30, slow turns 163
+stats [{"core":154140672,"heaps":[193331200],"live":[[89,2464,"ended"],[11,3128,"ended"],[4,2593,"ended"],[3,2659,"ended"],[3,2118,"ended"],[3,2922,"ended"],[3,2466,"ended"],[3,2630,"ended"],[3,2196,"ended"],[3,4014,"ended"],[4,2573,"ended"],[3,2391,"ended"],[3,2121,"ended"],[3,3641,"waits"]],"sync":1846.9013671875,"install":483.2998046875,"spawnLive":[],"sizes":{"/w/build/bg/pass-0":27,"/w/build/bg":17,"/w/build/bg/restore":33},"held":15,"read":1206,"spilled":2012},{"heaps":[334102528],"scratch":[130,59],"sizes":{"/usr/share/texmf-dist/fonts":1,"/w/build/serve":1,"/w/build/bg/pass-0":31,"/w/build/bg/restore":22},"held":10,"read":2611,"spilled":3511}]
+engine [[1027125,"Restarting","server closed the response channel"],[1029591,"Starting",null],[1029591,"Ready",null],[1032104,"Starting",null],[1032104,"Ready",null],[1072787,"Restarting","server closed the response channel"],[1075410,"Starting",null],[1075410,"Ready",null]]

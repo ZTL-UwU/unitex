@@ -1,0 +1,31 @@
+console core: may store 10904 MB, uses 167
+console passes: may store 10906 MB, uses 169
+console first 21075, settled 53478, 255 pages, 926 of 934 units core: may store 10904 MB, uses 167passes: may store 10906 MB, uses 169
+console place 1, 53 s, 0 edits; not shown: 0; the core's part of an edit null / null / null ms
+console place 2, 126 s, 63 edits; all              n= 63  live  97%  all 12 / 108 / 23726       live 12 / 24 / 134
+console place 3, 183 s, 126 edits; all              n=126  live  97%  all 5 / 34 / 23726         live 5 / 17 / 134
+console place 4, 235 s, 187 edits; all              n=187  live  97%  all 5 / 24 / 23726         live 5 / 17 / 134
+console place 5, 287 s, 248 edits; all              n=248  live  98%  all 5 / 20 / 23726         live 5 / 17 / 134
+console place 6, 349 s, 311 edits; all              n=311  live  97%  all 5 / 20 / 23726         live 5 / 16 / 134
+console place 7, 396 s, 372 edits; all              n=372  live  98%  all 5 / 20 / 23726         live 5 / 16 / 134
+console place 8, 477 s, 433 edits; all              n=433  live  98%  all 5 / 17 / 23726         live 5 / 15 / 134
+console place 9, 544 s, 494 edits; all              n=494  live  98%  all 5 / 20 / 23726         live 5 / 15 / 134
+maps {"[anon:v8] rw-p":8,"[anon:partition_alloc] rw-p":97,"[anon:v8-sandbox] rw-p":626,"[anon:v8] rwxp":14,"chrome-headless-shell r--p":6}; 208 rw-p [anon:v8-sandbox]; 170 rw-p [anon:v8-sandbox]; 61 rw-p [anon:v8-sandbox]; 16 rw-p [anon:v8-sandbox]; 13 rw-p [anon:v8-sandbox]; 10 rw-p [anon:v8-sandbox]; 10 rw-p [anon:v8-sandbox]; 10 rw-p [anon:v8-sandbox]; 9 rw-p [anon:partition_alloc]; 9 rw-p [anon:partition_alloc]; 8 rw-p [anon:partition_alloc]; 8 rw-p [anon:partition_alloc]
+chromium 161.0.8219.4 fpga: 255 pages, stored 386 ms, loaded 75 ms, first layout 21075, settled 53478; 515 s, missed 0; largest process 771 MB, median of the second half 731 MB, all 847 MB; load 3.88 4.66 5.82 4.14 3.07 3.99 3.37 4.02 5.04 5.74 6.93
+all              n=555  live  98%  all 5 / 20 / 23726         live 5 / 15 / 134
+shift-add        n=  9  live  56%  all 11 / 14013 / 14013     live 6 / 11 / 11
+shift-remove     n=  9  live 100%  all 4 / 27 / 27            live 4 / 27 / 27
+type             n=243  live 100%  all 5 / 12 / 34            live 5 / 12 / 34
+delete           n=108  live 100%  all 5 / 11 / 14            live 5 / 11 / 14
+line-add         n= 27  live  96%  all 7 / 134 / 7927         live 7 / 57 / 134
+line-remove      n= 27  live 100%  all 5 / 12 / 21            live 5 / 12 / 21
+math             n=126  live 100%  all 9 / 21 / 108           live 9 / 21 / 108
+preamble         n=  6  live   0%  all 15966 / 23726 / 23726  live null / null / null
+early            n=185  live  98%  all 6 / 12 / 17219         live 6 / 12 / 27
+middle           n=185  live  98%  all 8 / 24 / 23726         live 8 / 20 / 134
+late             n=185  live  98%  all 4 / 10 / 18982         live 4 / 10 / 57
+first at a place n=  9  live 100%  all 8 / 57 / 57            live 8 / 57 / 57
+not shown: 0; the core's part of an edit 0 / 0 / 16 ms
+passes busy 16136 / 23143 / 23401, longest slice 581 / 662 / 907, layout events in the core 5 / 8 / 11, slow turns 87
+stats [{"core":65798144,"heaps":[193331200],"live":[[71,2476,"ended"],[8,2538,"ended"],[3,1862,"ended"],[2,2148,"ended"],[2,1642,"ended"],[2,2676,"ended"],[3,1708,"ended"],[2,3316,"waits"]],"sync":452.8017578125,"install":86.30029296875,"spawnLive":[],"sizes":{"/w/build/bg/pass-1":10,"/w/build/bg":34,"/w/build/bg/restore":28},"held":18,"read":514,"spilled":1129},{"heaps":[231997440],"scratch":[95,50],"sizes":{"/usr/share/texmf-dist/fonts":3,"/w/build/bg/pass-1":21,"/w/build/bg/restore":10},"held":14,"read":1757,"spilled":1258}]
+engine [[140087,"Starting",null],[140087,"Ready",null],[151251,"Starting",null],[151251,"Ready",null],[301474,"Starting",null],[301474,"Ready",null],[314783,"Starting",null],[314783,"Ready",null]]

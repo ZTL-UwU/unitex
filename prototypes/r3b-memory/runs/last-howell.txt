@@ -1,0 +1,9 @@
+first 42.3 s, 172 pages
+settled 118.5 s
+  39.1 s from -1/undefined (14 kept, copies 24: 960 ms, 1036 MB, engine up to 203 MB; file 746 MB; spill 64,61; put back in 0 ms)
+  38.4 s from 0/14 (14 kept, copies 24: 906 ms, 1067 MB, engine up to 202 MB; file 792 MB; spill 85,85; put back in 149 ms) because of /w/build/bg/pass-N/main.aux
+  37.3 s from 0/14 (14 kept, copies 23: 852 ms, 1079 MB, engine up to 205 MB; file 835 MB; spill 105,96; put back in 148 ms) because of /w/build/bg/pass-N/main.aux 7484
+ch_predictive_sampling.tex 59%: shown 14 ms, settled 41.1 s
+  3.8 s from 12/14 (14 kept, copies 3: 109 ms, 119 MB, engine up to 205 MB; file 835 MB; spill 138,127; put back in 127 ms) because of /w/build/src-body-N/ch_predictive_sampling.tex 28007; whole 36.1 s, 196 files, the same
+ch_calipso.tex 47%: shown 17 ms, settled 58.7 s
+  20.6 s from 6/14 (14 kept, copies 12: 471 ms, 589 MB, engine up to 202 MB; file 835 MB; spill 148,130; put back in 162 ms) because of /w/build/src-body-N/ch_calipso.tex 21110; whole 36.8 s, 196 files, the same

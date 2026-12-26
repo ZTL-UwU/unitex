@@ -1,0 +1,31 @@
+console core: may store 10737 MB, uses 166
+console passes: may store 10737 MB, uses 166
+console first 22590, settled 56691, 255 pages, 926 of 934 units core: may store 10737 MB, uses 166passes: may store 10737 MB, uses 166
+console place 1, 57 s, 0 edits; not shown: 0; the core's part of an edit null / null / null ms
+console place 2, 110 s, 63 edits; all              n= 63  live  97%  all 14 / 37 / 18688        live 13 / 19 / 163
+console place 3, 183 s, 126 edits; all              n=126  live  97%  all 7 / 19 / 26248         live 7 / 18 / 163
+console place 4, 242 s, 187 edits; all              n=187  live  97%  all 6 / 19 / 26248         live 6 / 18 / 163
+console place 5, 291 s, 248 edits; all              n=248  live  98%  all 6 / 19 / 26248         live 6 / 17 / 163
+console place 6, 357 s, 311 edits; all              n=311  live  97%  all 6 / 19 / 26248         live 6 / 17 / 163
+console place 7, 408 s, 372 edits; all              n=372  live  98%  all 6 / 18 / 26248         live 5 / 17 / 163
+console place 8, 494 s, 433 edits; all              n=433  live  98%  all 6 / 18 / 26248         live 6 / 17 / 163
+console place 9, 568 s, 494 edits; all              n=494  live  98%  all 6 / 18 / 26248         live 6 / 17 / 163
+maps {"[anon:js-gc-heap] rw-p":29,"[anon:js-executable-memory] rwxp":40,"[anon:jemalloc] rw-p":243,"[anon:wasm-reserved] rw-p":438,"libxul.so r--p":6}; 207 rw-p [anon:wasm-reserved]; 171 rw-p [anon:wasm-reserved]; 60 rw-p [anon:wasm-reserved]; 34 rwxp [anon:js-executable-memory]; 9 rw-p [anon:jemalloc]; 9 rw-p [anon:jemalloc]; 6 r--p $HOME/.cache/ms-playwright/firefox-1589/firefox/libxul.so; 5 rw-p [anon:jemalloc]; 5 rw-p [anon:jemalloc]
+firefox 162.0.1 fpga: 255 pages, stored 570 ms, loaded 183 ms, first layout 22590, settled 56691; 538 s, missed 0; largest process 773 MB, median of the second half 735 MB, all 1101 MB; load 2.23 3.73 4.77 5.60 3.97 2.90 3.75 3.34 3.86 5.19 5.52
+all              n=555  live  98%  all 6 / 18 / 26248         live 6 / 17 / 163
+shift-add        n=  9  live  56%  all 8 / 15062 / 15062      live 7 / 8 / 8
+shift-remove     n=  9  live 100%  all 4 / 31 / 31            live 4 / 31 / 31
+type             n=243  live 100%  all 5 / 13 / 70            live 5 / 13 / 70
+delete           n=108  live 100%  all 6 / 12 / 18            live 6 / 12 / 18
+line-add         n= 27  live  96%  all 9 / 163 / 8643         live 9 / 66 / 163
+line-remove      n= 27  live 100%  all 5 / 18 / 22            live 5 / 18 / 22
+math             n=126  live 100%  all 9 / 19 / 37            live 9 / 19 / 37
+preamble         n=  6  live   0%  all 13821 / 26248 / 26248  live null / null / null
+early            n=185  live  98%  all 6 / 14 / 26248         live 6 / 13 / 31
+middle           n=185  live  98%  all 9 / 22 / 18688         live 9 / 19 / 163
+late             n=185  live  98%  all 5 / 13 / 19907         live 5 / 11 / 66
+first at a place n=  9  live 100%  all 9 / 66 / 66            live 9 / 66 / 66
+not shown: 0; the core's part of an edit 0 / 1 / 20 ms
+passes busy 17895 / 25564 / 25618, longest slice 464 / 697 / 920, layout events in the core 6 / 9 / 10, slow turns 82
+stats [{"core":64290816,"heaps":[193331200],"live":[[50,1999,"ended"],[9,2239,"ended"],[3,1331,"ended"],[3,1726,"ended"],[3,1493,"ended"],[3,2499,"ended"],[4,1517,"ended"],[3,3034,"waits"]],"sync":359,"install":137,"spawnLive":[],"sizes":{"/w/build/bg/pass-1":10,"/w/build/bg":34,"/w/build/bg/restore":28},"held":18,"read":491,"spilled":1068},{"heaps":[231997440],"scratch":[103,50],"sizes":{"/usr/share/texmf-dist/fonts":3,"/w/build/bg/pass-1":21,"/w/build/bg/restore":10},"held":14,"read":1684,"spilled":1214}]
+engine [[124914,"Starting",null],[124914,"Ready",null],[138729,"Starting",null],[138729,"Ready",null],[306202,"Starting",null],[306202,"Ready",null],[320271,"Starting",null],[320271,"Ready",null]]

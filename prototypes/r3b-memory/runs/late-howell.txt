@@ -1,0 +1,15 @@
+first 35.8 s, 172 pages
+settled 111.0 s
+  33.7 s from -1/undefined (14 kept, copies 21: 914 ms, 965 MB, engine up to 200 MB; file 742 MB; put back in 0 ms)
+  41.6 s from 0/14 (14 kept, copies 25: 1151 ms, 1089 MB, engine up to 201 MB; file 808 MB; put back in 196 ms) because of /w/build/bg/pass-N/main.aux
+  33.0 s from 0/14 (14 kept, copies 20: 718 ms, 947 MB, engine up to 201 MB; file 822 MB; put back in 223 ms) because of /w/build/bg/pass-N/main.aux 7484
+ch_predictive_sampling.tex 59%: shown 13 ms, settled 33.9 s
+  2.9 s from 12/14 (14 kept, copies 2: 65 ms, 61 MB, engine up to 201 MB; file 822 MB; put back in 110 ms) because of /w/build/src-body-N/ch_predictive_sampling.tex 28007; whole 29.9 s, 196 files, the same
+ch_contact_implicit_control.tex 63%: shown 5 ms, settled 40.4 s
+  10.6 s from 9/14 (14 kept, copies 6: 208 ms, 300 MB, engine up to 201 MB; file 822 MB; put back in 145 ms) because of /w/build/src-body-N/ch_contact_implicit_control.tex 39984; whole 28.8 s, 196 files, the same
+ch_calipso.tex 47%: shown 7 ms, settled 43.5 s
+  16.2 s from 5/14 (14 kept, copies 10: 340 ms, 525 MB, engine up to 201 MB; file 822 MB; put back in 119 ms) because of /w/build/src-body-N/ch_calipso.tex 21110; whole 26.4 s, 196 files, the same
+ch_optimization_dynamics.tex 55%: shown 4 ms, settled 52.7 s
+  19.7 s from 5/14 (14 kept, copies 12: 468 ms, 618 MB, engine up to 201 MB; file 822 MB; put back in 119 ms) because of /w/build/src-body-N/ch_optimization_dynamics.tex 19185; whole 31.9 s, 196 files, the same
+ch_background.tex 56%: shown 12 ms, settled 33.9 s
+  32.7 s from 0/14 (14 kept, copies 20: 870 ms, 965 MB, engine up to 201 MB; file 822 MB; put back in 158 ms) because of /w/build/src-body-N/ch_background.tex 19424

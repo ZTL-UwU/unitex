@@ -1,0 +1,11 @@
+first 44.3 s, 454 pages
+settled 196.2 s
+  33.7 s from -1/undefined (14 kept, copies 21: 1196 ms, 1681 MB, engine up to 270 MB; file 1223 MB; spill 81,77; put back in 0 ms)
+  36.6 s from 0/14 (14 kept, copies 22: 1141 ms, 1914 MB, engine up to 276 MB; file 1343 MB; spill 124,120; put back in 106 ms) because of /w/build/bg/pass-N/hott-flat.aux
+  35.0 s from 0/14 (14 kept, copies 21: 1131 ms, 1877 MB, engine up to 276 MB; file 1343 MB; spill 142,118; put back in 151 ms) because of /w/build/bg/pass-N/hott-flat.aux 39884
+  36.0 s from 0/14 (14 kept, copies 22: 1251 ms, 1975 MB, engine up to 293 MB; file 1343 MB; spill 142,122; put back in 112 ms) because of /w/build/bg/pass-N/preliminaries.aux 14594
+  6.0 s from 11/14 (14 kept, copies 3: 198 ms, 374 MB, engine up to 293 MB; file 1384 MB; spill 183,172; put back in 108 ms) because of /w/build/bg/pass-N/hott-flat.brf 8871; whole 33.8 s, 519 files, the same
+reals.tex 43%: shown 32 ms, settled 51.0 s
+  12.5 s from 9/14 (14 kept, copies 8: 523 ms, 889 MB, engine up to 293 MB; file 1393 MB; spill 183,174; put back in 151 ms) because of /w/build/src-body-N/reals.tex 81727; whole 34.5 s, 519 files, the same
+categories.tex 43%: shown 56 ms, settled 51.7 s
+  15.1 s from 7/14 (14 kept, copies 9: 618 ms, 1004 MB, engine up to 294 MB; file 1411 MB; spill 201,174; put back in 350 ms) because of /w/build/src-body-N/categories.tex 46320; whole 32.9 s, 519 files, the same

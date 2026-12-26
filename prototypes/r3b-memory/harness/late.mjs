@@ -1,0 +1,14 @@
+// node late.mjs <doc> [edits per file]: one word at a time in every file of the benchmark, each waited for until the pages are settled.
+import { Worker, MessageChannel } from "node:worker_threads"; import fs from "node:fs"; import { Client, SITES, MAIN } from "./bench.js"
+const [doc, each = "1", only = ".", settle = ""] = process.argv.slice(2), W = import.meta.dirname + "/..", now = () => performance.now(), { port1, port2 } = new MessageChannel(), sec = (x) => (x / 1000).toFixed(1)
+const start = (role, port) => { const w = new Worker(import.meta.dirname + "/node-worker.mjs", { workerData: { role, port, doc, record: false, skip: [] }, transferList: [port] }); w.on("error", (e) => { console.error(role, e); process.exit(1) }); return w }
+const core = start("core", port1), passes = start("passes", port2), c = new Client((m) => core.postMessage(m), now); let ready = 0
+await new Promise((r) => { for (const w of [core, passes]) w.on("message", (m) => (m.ready && ++ready === 2 ? r() : c.on(m))) })
+const show = (p) => `${sec(p[0])} s from ${p[4][0]}/${p[4][1]} (${p[4][3]} kept, copies ${p[4][4].length}: ${p[4][4].reduce((a, s) => a + s[0], 0)} ms, ${p[4][4].reduce((a, s) => a + s[1], 0)} MB, engine up to ${Math.max(0, ...p[4][4].map((s) => s[2]))} MB; file ${p[4][5]} MB; spill ${p[4][7]}; put back in ${p[4][2]} ms)${p[4][6] ? " because of " + p[4][6].join(" ").slice(0, 100) : ""}${p[5] ? `; whole ${sec(p[5].whole)} s, ${p[5].files} files, ${p[5].bad.length ? "DIFFER " + JSON.stringify(p[5].bad) : "the same"}` : ""}`
+const t0 = now(); core.postMessage({ open: { main_file: MAIN[doc], fast_budget_ms: 50, debounce_ms: 300 } }); const first = await new Promise((r) => c.onLayout.push(r)); console.log(`first ${sec(now() - t0)} s, ${first.pages_total} pages`); await c.settle(300_000); console.log(`settled ${sec(now() - t0)} s`); for (const p of c.passes.splice(0)) console.log("  " + show(p))
+for (const p of Object.values(SITES[doc]).flat().reverse()) { if (!RegExp(only).test(p)) continue
+  const text = fs.readFileSync(`${W}/docs/${doc}/${p}`, "utf8"); c.files.set(p, text)
+  for (let i = 0; i < +each; i++) { const now_ = c.files.get(p), lines = [...now_.matchAll(/^[A-Z][a-z]+ [^\\%$\n]{60,}/gm)], m = lines[Math.floor((lines.length * (i + 0.5)) / +each)], at = m.index + m[0].indexOf(" ", 20), t = now()
+    await c.edit(p, at, at, i % 2 ? " word" : " and a few more words that take a line of their own, so that what follows moves down the page", {}); const shown = now() - t; core.postMessage({ layout: true }); c.converged = false; await c.settle(120_000); console.log(`${p} ${Math.round((100 * at) / now_.length)}%: shown ${Math.round(shown)} ms, settled ${sec(now() - t)} s`); for (const p of c.passes.splice(0)) console.log("  " + show(p)) }
+}
+if (c.logs.length) console.log(c.logs.join("").slice(0, 1500)); process.exit(0)

@@ -1,0 +1,62 @@
+rss 1 323 603
+console core: may store 1049 MB, uses 210
+console passes: may store 1049 MB, uses 210
+rss 2 400 598
+rss 3 536 731
+rss 4 659 856
+rss 5 728 925
+rss 6 748 942
+rss 7 801 995
+rss 8 832 1026
+rss 9 856 1049
+rss 10 904 1097
+rss 11 683 876
+rss 12 698 891
+rss 13 700 893
+rss 14 767 961
+rss 15 724 918
+rss 16 705 899
+rss 17 714 907
+rss 18 716 909
+rss 19 735 928
+rss 20 962 1158
+rss 21 938 1136
+rss 22 856 1051
+rss 23 853 1048
+rss 24 848 1044
+rss 25 863 1059
+rss 26 859 1055
+rss 27 879 1075
+rss 28 862 1057
+rss 29 881 1076
+rss 30 857 1052
+rss 31 859 1054
+rss 32 866 1061
+rss 33 859 1054
+rss 34 863 1060
+rss 35 866 1061
+rss 36 988 1186
+rss 37 894 1090
+rss 38 898 1094
+rss 39 895 1091
+rss 40 894 1090
+rss 41 898 1094
+rss 42 927 1123
+rss 43 894 1091
+rss 44 921 1117
+rss 45 904 1100
+rss 46 911 1107
+rss 47 912 1108
+rss 48 905 1101
+rss 49 916 1113
+rss 50 907 1104
+rss 51 909 1105
+rss 52 917 1115
+rss 53 929 1125
+console first 18405, settled 52445, 255 pages, 926 of 934 units core: may store 1049 MB, uses 210passes: may store 1049 MB, uses 210
+maps {"[heap] rw-p":9,"[anon:JSGigacage] rw-p":618,"[anon:WKFastMalloc] rw-p":273," rw-p":52,"libLLVM.so.20.1 r--p":7,"[anon:JSJITCode] rwxp":15,"libWPEWebKit-2.0.so.1.12.0 r--p":4}; 206 rw-p [anon:JSGigacage]; 164 rw-p [anon:JSGigacage]; 59 rw-p [anon:JSGigacage]; 33 rw-p [anon:JSGigacage]; 24 rw-p ; 16 rw-p [anon:WKFastMalloc]; 16 rw-p [anon:WKFastMalloc]; 14 rw-p [anon:WKFastMalloc]; 13 rw-p [anon:JSGigacage]; 11 rw-p [anon:WKFastMalloc]; 9 rw-p [heap]; 9 rw-p [anon:JSGigacage]
+webkit 27.2 fpga: 255 pages, stored 1226 ms, loaded 97 ms, first layout 18405, settled 52445; 0 s, missed 0; largest process 988 MB, median of the second half 898 MB, all 1186 MB; load 1.48
+not shown: 0; the core's part of an edit null / null / null ms
+passes busy 16160 / 17650 / 17650, longest slice 472 / 478 / 478, layout events in the core 6 / 11 / 11, slow turns 7
+stats [{"core":63963136,"heaps":[193331200],"live":[[85,1709,"ended"],[8,1264,"waits"]],"sync":41,"install":7,"spawnLive":[],"sizes":{"/w/build/bg/pass-0":10,"/w/build/bg":34,"/w/build/bg/restore":28},"held":18,"read":81,"spilled":82},{"heaps":[231997440],"sizes":{"/usr/share/texmf-dist/fonts":3,"/w/build/bg/pass-0":21,"/w/build/bg/restore":10},"held":14,"read":156,"spilled":75}]
+engine [[2726,"Starting",null],[2726,"Ready",null],[21462,"Ready","restarted with the bibliography of the latest layout"]]

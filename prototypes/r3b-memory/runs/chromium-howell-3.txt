@@ -1,0 +1,31 @@
+console core: may store 10949 MB, uses 212
+console passes: may store 10951 MB, uses 214
+console first 45940, settled 126215, 172 pages, 703 of 710 units core: may store 10949 MB, uses 212passes: may store 10951 MB, uses 214
+console place 1, 126 s, 0 edits; not shown: 0; the core's part of an edit null / null / null ms
+console place 2, 231 s, 63 edits; all              n= 63  live  97%  all 7 / 12 / 39835         live 7 / 10 / 16
+console place 3, 358 s, 126 edits; all              n=126  live  97%  all 8 / 123 / 43024        live 8 / 16 / 350
+console place 4, 488 s, 187 edits; all              n=187  live  97%  all 8 / 123 / 43024        live 7 / 16 / 350
+console place 5, 596 s, 248 edits; all              n=248  live  98%  all 8 / 23 / 43024         live 8 / 15 / 350
+console place 6, 696 s, 311 edits; all              n=311  live  97%  all 8 / 22 / 43024         live 7 / 14 / 350
+console place 7, 797 s, 372 edits; all              n=372  live  98%  all 7 / 16 / 43024         live 7 / 14 / 350
+console place 8, 959 s, 433 edits; all              n=433  live  98%  all 6 / 15 / 43024         live 6 / 13 / 350
+console place 9, 1077 s, 494 edits; all              n=494  live  98%  all 6 / 14 / 43024         live 6 / 13 / 350
+maps {"[anon:v8] rw-p":7,"[anon:v8-sandbox] rw-p":485,"[anon:partition_alloc] rw-p":88,"[anon:v8] rwxp":11,"chrome-headless-shell r--p":6}; 192 rw-p [anon:v8-sandbox]; 191 rw-p [anon:v8-sandbox]; 33 rw-p [anon:v8-sandbox]; 10 rw-p [anon:v8-sandbox]; 10 rw-p [anon:partition_alloc]; 8 rw-p [anon:partition_alloc]; 8 rw-p [anon:partition_alloc]; 8 rw-p [anon:partition_alloc]; 6 rw-p [anon:partition_alloc]; 6 r--p $HOME/.cache/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-linux64/chrome-headless-shell; 4 rw-p [anon:partition_alloc]
+chromium 161.0.8219.4 howell: 172 pages, stored 648 ms, loaded 119 ms, first layout 45940, settled 126215; 1089 s, missed 0; largest process 667 MB, median of the second half 606 MB, all 741 MB; load 9.24 12.93 9.81 8.57 8.08 7.11 7.14 8.70 7.24 6.79 7.99 6.27 7.52 11.04 12.29 8.47 10.53 9.86 11.64 10.06 12.18 9.81 9.28
+all              n=555  live  98%  all 6 / 30 / 43463         live 6 / 26 / 350
+shift-add        n=  9  live  56%  all 23 / 40674 / 40674     live 9 / 23 / 23
+shift-remove     n=  9  live 100%  all 6 / 14 / 14            live 6 / 14 / 14
+type             n=243  live 100%  all 6 / 27 / 350           live 6 / 27 / 350
+delete           n=108  live 100%  all 6 / 26 / 36            live 6 / 26 / 36
+line-add         n= 27  live  96%  all 10 / 30 / 43109        live 10 / 18 / 30
+line-remove      n= 27  live  96%  all 6 / 30 / 43463         live 6 / 12 / 30
+math             n=126  live 100%  all 6 / 16 / 251           live 6 / 16 / 251
+preamble         n=  6  live   0%  all 29984 / 43024 / 43024  live null / null / null
+early            n=185  live  97%  all 7 / 53 / 43463         live 6 / 33 / 350
+middle           n=185  live  99%  all 6 / 10 / 39835         live 6 / 10 / 16
+late             n=185  live  98%  all 7 / 15 / 41994         live 7 / 14 / 251
+first at a place n=  9  live 100%  all 8 / 350 / 350          live 8 / 350 / 350
+not shown: 0; the core's part of an edit 0 / 0 / 20 ms
+passes busy 40057 / 43553 / 43692, longest slice 945 / 1037 / 1110, layout events in the core 4 / 6 / 10, slow turns 87
+stats [{"core":35454976,"heaps":[231997440],"live":[[93,3037,"ended"],[10,3873,"ended"],[3,3231,"ended"],[3,3937,"ended"],[5,3326,"ended"],[4,4902,"ended"],[3,3201,"ended"],[3,5260,"waits"]],"sync":447.9013671875,"install":119.599853515625,"spawnLive":[],"sizes":{"/w/build/bg":34,"/w/build/bg/restore":24},"held":17,"read":430,"spilled":851},{"heaps":[231997440],"scratch":[81,62],"sizes":{"/w/project/ci_pc":5,"/w/project/dpo":2,"/w/build/src-body-0/ci_pc":5,"/w/build/src-body-0/dpo":2,"/w/build/bg/pass-1":22,"/w/build/bg/restore":7,"/w/build/src/ci_pc":5,"/w/build/src/dpo":2,"/w/build/src-body-1/ci_pc":5,"/w/build/src-body-1/dpo":2},"held":24,"read":3818,"spilled":825}]
+engine [[247771,"Starting",null],[247771,"Ready",null],[278179,"Starting",null],[278179,"Ready",null],[612257,"Starting",null],[612257,"Ready",null],[616463,"Starting",null],[616463,"Ready",null]]

@@ -1,0 +1,10 @@
+first 17.0 s, 255 pages
+settled 44.0 s
+  14.4 s from -1/undefined (9 kept, copies 9: 571 ms, 1018 MB, engine up to 327 MB; file 971 MB; put back in 0 ms)
+  13.0 s from 0/9 (8 kept, copies 7: 365 ms, 791 MB, engine up to 304 MB; file 971 MB; put back in 114 ms) because of /w/build/bg/pass-N/main.aux
+  13.3 s from 0/8 (9 kept, copies 8: 403 ms, 917 MB, engine up to 314 MB; file 971 MB; put back in 95 ms) because of /w/build/bg/pass-N/main.aux 1370
+huffman_encoding.tex 38%: shown 22 ms, settled 18.1 s
+  3.8 s from 6/9 (9 kept, copies 2: 106 ms, 181 MB, engine up to 310 MB; file 971 MB; put back in 97 ms) because of /w/build/src-body-N/huffman_encoding.tex 24968; whole 13.0 s, 274 files, the same
+huffman_encoding.tex 77%: shown 9 ms, settled 31.3 s
+  3.8 s from 7/9 (10 kept, copies 2: 104 ms, 179 MB, engine up to 310 MB; file 971 MB; put back in 105 ms) because of /w/build/src-body-N/huffman_encoding.tex 50548; whole 13.6 s, 274 files, the same
+  12.6 s from 0/10 (8 kept, copies 7: 359 ms, 827 MB, engine up to 310 MB; file 971 MB; put back in 86 ms) because of /w/build/bg/pass-N/main.aux 150453
