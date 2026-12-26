@@ -1,6 +1,6 @@
 /**
  * Runs the engine without TeX Live: a page with a rule, a pause between two
- * commands, and a second run in the same memory. Proves that it was put
+ * commands, and questions to the host during a long loop. Proves that it was put
  * together well. What it does with documents is tested elsewhere.
  */
 import assert from "node:assert/strict"
@@ -20,7 +20,7 @@ const page = String.raw`
 \directlua{tex.enableprimitives("", tex.extraprimitives())}
 \outputmode=1
 \directlua{texio.write_nl("MARK before" .. string.char(10)) tex.host_wait()}
-\directlua{texio.write_nl("MARK after" .. string.char(10))}
+\directlua{for i = 1, 3000000 do end texio.write_nl("MARK after" .. string.char(10))}
 \shipout\hbox{\vrule width 10pt height 20pt}
 \end
 `
@@ -60,6 +60,7 @@ function run() {
     assert.equal(error.status, 0, text())
   }
   assert.match(text(), /MARK after/)
+  assert.ok(ticks > 0, "LuaTeX asks its host now and then")
   assert.equal(typeof engine.startAgain, "function")
   const pdf = engine.FS.readFile("/page.pdf")
   assert.equal(new TextDecoder().decode(pdf.subarray(0, 5)), "%PDF-")
