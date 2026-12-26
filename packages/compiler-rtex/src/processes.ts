@@ -10,7 +10,8 @@ import {
 export interface Passes {
   start(id: number, spec: ProcessSpec): void
   go(id: number): void
-  limit(id: number, ms: number): void
+  /** The core begins to wait for it. */
+  limit(id: number): void
   kill(id: number): void
 }
 
@@ -169,7 +170,7 @@ export class Processes {
     host_limit: (id: number, ms: number) => {
       const process = this.#all.get(id)
       if (process instanceof Engine) process.latest = performance.now() + ms
-      else if (process?.state === "running") this.#passes.limit(id, ms)
+      else if (process?.state === "running") this.#passes.limit(id)
     },
     /** The length of the next answer, -1 at the end, -2 if it takes too long. */
     host_frame: (id: number, ms: number): number => {

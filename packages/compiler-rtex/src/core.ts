@@ -98,6 +98,12 @@ interface Exports {
 export const projectFolder = "/w/project"
 export const buildFolder = "/w/build"
 
+/**
+ * A day. The session limits every run, because the core does not know when one is
+ * paused, and could not say why it stopped one.
+ */
+const never = 24 * 60 * 60_000
+
 /** realtime-tex: it decides what to typeset again, and where that belongs. */
 export class Core {
   readonly #exports: Exports
@@ -129,12 +135,12 @@ export class Core {
     this.#exports._initialize?.()
   }
 
-  open(main: string, passTimeoutMs: number) {
+  open(main: string) {
     const config = {
       project_root: projectFolder,
       build_dir: buildFolder,
       main_file: main,
-      pass_timeout_ms: passTimeoutMs,
+      pass_timeout_ms: never,
       // Nothing stays in the build folder after a session.
       restore_layout: false,
     }

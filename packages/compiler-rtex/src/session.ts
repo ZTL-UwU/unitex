@@ -406,12 +406,11 @@ export class RtexSession {
     this.#expectsLayout = true
   }
 
-  /** How long a run can take, so that this compile ends in time. */
-  limit(ms: number): number {
-    const { startedAt } = this.#compile ?? this.#export ?? {}
-    if (startedAt === undefined) return ms
-    const left = startedAt + this.#timeoutMs * share - performance.now()
-    return Math.max(1000, Math.min(ms, left))
+  /** How long a run can take in ms, so that this compile ends in time. */
+  limit(): number {
+    const now = performance.now()
+    const { startedAt = now } = this.#compile ?? this.#export ?? {}
+    return Math.max(1000, startedAt + this.#timeoutMs * share - now)
   }
 
   #stop() {
@@ -507,7 +506,7 @@ export class RtexSession {
       this.#background = [says("error", text.noMainFile(this.#main))]
       return
     }
-    core.open(this.#main, Math.round(this.#timeoutMs * share))
+    core.open(this.#main)
     this.#isOpen = true
     this.#expectsLayout = true
   }

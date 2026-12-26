@@ -241,6 +241,21 @@ describe("documents that never end or take too much", () => {
     expect(after.last).toEqual(done(true))
   })
 
+  test.concurrent("a pause does not count", async ({ open }) => {
+    // Takes 3 seconds.
+    const slow =
+      "\\AtEndDocument{\\directlua{start = os.clock()}\\loop\\ifnum\\directlua{tex.print(os.clock() - start < 3 and 1 or 0)}=1 \\repeat}"
+    const bench = await open({ "main.tex": good }, { timeoutMs: 20_000 })
+    await bench.compile()
+    setTimeout(() => bench.session.cancel(), 2500)
+    const { last } = await bench.compile({ "main.tex": article("Text", slow) })
+    expect(last.type).toBe("cancelled")
+    await new Promise((resolve) => setTimeout(resolve, 20_000))
+    const after = await bench.compile()
+    expect(after.messages).toEqual([])
+    expect(after.last).toMatchObject({ type: "done", ok: true })
+  })
+
   test.concurrent("one in a paragraph ends the session", async ({ open }) => {
     const bench = await open({ "main.tex": good }, { timeoutMs: 40_000 })
     await bench.compile()
@@ -252,8 +267,9 @@ describe("documents that never end or take too much", () => {
   test.concurrent(
     "one that wants all the memory ends the engine",
     async ({ open }) => {
+      // Quick, so that no limit of time comes first: `rep` copies byte by byte.
       const lua =
-        "\\directlua{local t = {} while true do t[\\string#t + 1] = string.rep('x', 1e6) .. \\string#t end}"
+        "\\directlua{local t, x = {}, string.rep('x', 1e6) while true do t[\\string#t + 1] = x .. \\string#t end}"
       const bench = await open({ "main.tex": article(lua) })
       const { last, messages } = await bench.compile()
       expect(last).toEqual(done(false))
