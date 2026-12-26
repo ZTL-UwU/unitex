@@ -40,7 +40,8 @@ function scoreOf(path: ProjectPath, text: string): number | null {
     if (!/^[^%\n]*\\documentclass\b/m.test(text)) return -100
     if (/^[^%\n]*\\begin\s*\{document\}/m.test(text)) score += 20
     // The subfiles package gives chapters a class too.
-    if (/\\documentclass\s*(\[[^\]]*\])?\s*\{subfiles\}/.test(text)) score -= 15
+    if (/\\documentclass\s*(?:\[[^\]]*\]\s*)?\{subfiles\}/.test(text))
+      score -= 15
   }
   if (/(^|\/)main\.\w+$/i.test(path)) score += 10
   // In the root folder rather than in one for templates or examples.

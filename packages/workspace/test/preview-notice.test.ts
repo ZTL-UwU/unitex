@@ -8,7 +8,7 @@ test("a viewer can dismiss the notice but cannot change the project", async () =
   const root = createRoot(container)
   const onClose = vi.fn()
   try {
-    root.render(createElement(LuaPreview, { onClose }))
+    root.render(createElement(LuaPreview, { onClose, needsOther: false }))
     await vi.waitFor(() => expect(container.textContent).toContain("LuaLaTeX"))
     const buttons = container.querySelectorAll("button")
     expect(buttons).toHaveLength(1)

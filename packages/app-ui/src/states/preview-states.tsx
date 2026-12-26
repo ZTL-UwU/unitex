@@ -307,9 +307,11 @@ export function SomethingMissing({
 
 /** The live preview differs even when another engine can make the final PDF. */
 export function LuaPreview({
+  needsOther,
   onSettings,
   onClose,
 }: {
+  needsOther: boolean
   onSettings?: () => void
   onClose: () => void
 }) {
@@ -318,7 +320,7 @@ export function LuaPreview({
     <Message
       layout="bar"
       icon={<EqualApproximatelyIcon className="text-approximate!" />}
-      title={text.luaPreview}
+      title={needsOther ? text.luaRequirement : text.luaPreview}
       actions={
         onSettings && (
           <Button size="xs" variant="outline" onClick={onSettings}>

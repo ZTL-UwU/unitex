@@ -188,7 +188,7 @@ test("offers project settings once when the preview uses a different engine", as
   await turnOn(page)
   const notice = page
     .getByRole("status")
-    .filter({ hasText: "This preview uses LuaLaTeX" })
+    .filter({ hasText: "Preview made with LuaLaTeX" })
   await expect(choice(page, "Automatic")).toBeChecked()
   await expect(notice).toHaveCount(0)
   await choice(page, "realtime-tex").click()
@@ -197,6 +197,14 @@ test("offers project settings once when the preview uses a different engine", as
   await notice.getByRole("button", { name: "Project settings" }).click()
   await expect(compiler).toContainText("XeLaTeX")
   await page.keyboard.press("Escape")
+  await replaceAll(page, threePages.replace("First", "\\input{missing}"))
+  await expect(problemCount(page, /error/)).toBeVisible()
+  await expect(
+    page.getByText("This preview is from before the error", { exact: false })
+  ).toBeVisible()
+  await expect(notice).toHaveCount(0)
+  await replaceAll(page, threePages)
+  await expect(notice).toBeVisible()
   await notice.getByRole("button", { name: "Close" }).click()
   await replaceAll(page, threePages.replace("First", "Changed"))
   await isBuilt(page, { timeout: 30_000 })

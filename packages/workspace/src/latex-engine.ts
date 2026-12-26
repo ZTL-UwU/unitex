@@ -1,16 +1,67 @@
 import type { LatexEngine } from "@unitex/project-model"
 
+function supported(name?: string): LatexEngine | undefined {
+  return name === "pdflatex" || name === "xelatex" || name === "lualatex"
+    ? name
+    : undefined
+}
+
 /** Read literal assignments only. Never run an imported latexmkrc. */
 export function latexmkEngine(text: string): LatexEngine | undefined {
-  const modes: Record<string, LatexEngine> = {
-    "1": "pdflatex",
-    "4": "lualatex",
-    "5": "xelatex",
-  } as const
-  const assignment = /^[ \t]*\$pdf_mode\s*=\s*([145])\s*;/gm
-  const mode = [...text.matchAll(assignment)].at(-1)?.[1]
-  return mode ? modes[mode] : undefined
+  let mode: string | undefined
+  let program: LatexEngine | undefined = "pdflatex"
+  for (const line of text.split("\n")) {
+    for (const statement of line.split("#", 1)[0]!.split(";")) {
+      const assignment = /^\$(pdf_mode|pdflatex)\s*=([\s\S]*)$/.exec(
+        statement.trim()
+      )
+      if (!assignment) continue
+      const value = assignment[2]!.trim()
+      if (assignment[1] === "pdf_mode") {
+        mode = /^(["']?)([145])\1$/.exec(value)?.[2]
+      } else {
+        program = supported(/^(["'])(\w+)(?:\s[^"'$]*)?\1$/.exec(value)?.[2])
+      }
+    }
+  }
+  return mode === "1"
+    ? program
+    : mode === "4"
+      ? "lualatex"
+      : mode === "5"
+        ? "xelatex"
+        : undefined
 }
+
+// Ignore engine-specific alternatives. A declaration introduces a switch,
+// and ifthenelse takes arguments instead of ending at a matching fi.
+function unconditional(text: string) {
+  const tokens = /\\(?:newif\s*\\if[a-zA-Z@]+|if(?!thenelse\b)[a-zA-Z@]*|fi\b)/g
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  for (const match of text.matchAll(tokens)) {
+    if (match[0].startsWith("\\newif")) continue
+    if (match[0] === "\\fi") {
+      if (depth && --depth === 0) start = match.index + match[0].length
+    } else if (depth++ === 0) {
+      parts.push(text.slice(start, match.index))
+    }
+  }
+  if (!depth) parts.push(text.slice(start))
+  return parts.join("\n")
+}
+
+const oldPackages = new Set([
+  "inputenc",
+  "fontenc",
+  "times",
+  "mathptmx",
+  "helvet",
+  "courier",
+  "txfonts",
+  "pxfonts",
+])
 
 /** Only the main file. Stop before examples in the body of the document. */
 export function latexHints(text: string) {
@@ -20,47 +71,51 @@ export function latexHints(text: string) {
     /^[ \t]*%[ \t]*![ \t]*TeX[ \t]+(?:TS-)?program[ \t]*=[ \t]*(\w+)/im
       .exec(header)?.[1]
       ?.toLowerCase()
-  const requested = (["pdflatex", "xelatex", "lualatex"] as const).find(
-    (engine) => engine === magic
-  )
+  const requested = supported(magic)
   const preamble = header.replace(/(?<!\\)%[^\n]*/g, "")
+  const plain = unconditional(preamble)
   const packages =
-    /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/g
-  const names = [...preamble.matchAll(packages)].flatMap(([, list]) =>
-    list!.split(",").map((name) => name.trim())
-  )
-  // A conditional with a portable alternative is not a requirement.
+    /\\(?:usepackage|RequirePackage)\s*(?:\[([^\]\\]*)\]\s*)?\{([^}\\]*)\}/g
+  const names: string[] = []
+  let pdfDriver = false
+  for (const [, options, list] of plain.matchAll(packages)) {
+    for (const name of list!.split(",")) names.push(name.trim())
+    if (options?.split(",").some((option) => option.trim() === "pdftex"))
+      pdfDriver = true
+  }
+  const cls =
+    /\\documentclass\s*(?:\[[^\]\\]*\]\s*)?\{(\w+)\}/.exec(plain)?.[1] ?? ""
+  const check =
+    /\\if(PDFTeX|XeTeX)\b[^\\]*\\else\s*\\(?:PackageError|errmessage|ClassError)\b/.exec(
+      preamble
+    )?.[1]
   const pdf =
-    /\\RequirePDFTeX\b/.test(preamble) ||
-    /\\ifPDFTeX\b[^\\]*\\else\s*\\(?:PackageError|errmessage|ClassError)\b/.test(
-      preamble
-    ) ||
-    (!/\\if\w+/.test(preamble) && /\\pdfoutput\s*=?\s*[01]/.test(preamble))
+    pdfDriver ||
+    check === "PDFTeX" ||
+    /\\(?:RequirePDFTeX\b|pdfinfo\s*\{|pdf(?:output|minorversion|gentounicode)\s*(?:=\s*)?\d)/.test(
+      plain
+    )
   const xe =
-    /\\RequireXeTeX\b/.test(preamble) ||
-    /\\ifXeTeX\b[^\\]*\\else\s*\\(?:PackageError|errmessage|ClassError)\b/.test(
-      preamble
-    ) ||
+    check === "XeTeX" ||
+    /\\RequireXeTeX\b/.test(plain) ||
     names.some((name) => ["xeCJK", "mathspec", "xltxtra"].includes(name))
+  // A supported magic comment has already been applied on import. The saved
+  // target wins after a change. Other engines cannot be stored as targets.
   const other =
     /^(?:u?platex|latex)$/.test(magic ?? "") ||
-    /\\(?:Requireu?pTeX|documentclass\s*(?:\[[^\]]*\])?\s*\{u?j(?:article|book|report)\})/.test(
-      preamble
-    )
-  const inferred = pdf
-    ? "pdflatex"
-    : xe
-      ? "xelatex"
-      : names.some((name) => /^lua|^emoji$/.test(name))
-        ? "lualatex"
-        : names.some((name) => ["fontspec", "unicode-math"].includes(name)) ||
-            /\\documentclass\s*(\[[^\]]*\])?\s*\{ctex\w+\}/.test(preamble)
-          ? "xelatex"
-          : undefined
-  return {
-    requested,
-    inferred,
-    needsOther:
-      pdf || xe || other || requested === "pdflatex" || requested === "xelatex",
-  } as const
+    /\\Requireu?pTeX\b/.test(plain) ||
+    /^u?j(?:article|book|report)$/.test(cls)
+  let inferred: LatexEngine | undefined
+  if (pdf) inferred = "pdflatex"
+  else if (xe) inferred = "xelatex"
+  else if (names.some((name) => /^lua|^emoji$/.test(name)))
+    inferred = "lualatex"
+  else if (
+    names.some((name) => ["fontspec", "unicode-math", "ctex"].includes(name)) ||
+    cls.startsWith("ctex")
+  )
+    inferred = "xelatex"
+  else if (cls === "IEEEtran" || names.some((name) => oldPackages.has(name)))
+    inferred = "pdflatex"
+  return { requested, inferred, needsOther: pdf || xe || other }
 }

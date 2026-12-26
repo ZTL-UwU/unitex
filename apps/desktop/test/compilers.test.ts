@@ -1,3 +1,4 @@
+import { latexmkPreset } from "@unitex/compiler-node"
 import {
   existsSync,
   mkdirSync,
@@ -360,6 +361,28 @@ test.each(["lualatex", "pdflatex", "xelatex"])(
       expect(Object.keys(manifest.engineArgs!)).toEqual([engine])
     } finally {
       vi.unstubAllEnvs()
+    }
+  }
+)
+
+test.skipIf(process.platform !== "linux")(
+  "the compiler host probes latexmk with only LuaLaTeX installed",
+  async () => {
+    const dir = mkdtempSync(join(cache, "unitex-lua-"))
+    try {
+      for (const name of ["latexmk", "lualatex"])
+        await writeFile(join(dir, name), "#!/bin/sh\necho 'TeX Live 2026'\n", {
+          mode: 0o755,
+        })
+      vi.stubEnv("PATH", dir)
+      const { driverOf, compilers } = connect([latexmkPreset])
+      const info = await driverOf(newId(), compilers[0]!).probe()
+      expect(info.provides).toEqual([
+        { language: "latex", engine: "lualatex", texlive: "2026" },
+      ])
+    } finally {
+      vi.unstubAllEnvs()
+      await rm(dir, { recursive: true })
     }
   }
 )
