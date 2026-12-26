@@ -1,3 +1,6 @@
+The reader of Type 1 fonts is adapted from the VS Code extension of realtime-tex
+(https://github.com/HenryXiaoYang/realtime-tex-vsc-plugin):
+
 MIT License
 
 Copyright (c) 2026 Henry Yang

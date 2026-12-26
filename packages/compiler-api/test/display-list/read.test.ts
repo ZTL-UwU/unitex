@@ -59,6 +59,26 @@ test("leaves out fonts that no glyph has, as virtual fonts", () => {
   expect([...fontsOf(everything).keys()]).toEqual(["a.otf#1", "tfm:cmr10"])
 })
 
+test("fonts without a name show nothing, or need the PDF", () => {
+  const nameless = font({ size: 0, filename: "", name: "" })
+  const withFont = (id: number) =>
+    readDisplayList(
+      writeDisplayList(
+        page({
+          fonts: new Map([
+            [1, font()],
+            [id, nameless],
+          ]),
+          lines: [line([write("a", 0, 0), write("b", 9, 0, { id })], 50)],
+        })
+      )
+    )
+  // TeX's \nullfont.
+  expect(withFont(0).lines[0]!.items).toEqual([write("a", 0, 0)])
+  expect(isDrawable(withFont(0))).toBe(true)
+  expect(isDrawable(withFont(2))).toBe(false)
+})
+
 describe("a list that is not well formed is refused", () => {
   const good = writeDisplayList(everything)
   const change = (make: (view: DataView, bytes: Uint8Array) => void) => {

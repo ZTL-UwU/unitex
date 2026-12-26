@@ -110,7 +110,12 @@ export class DrawnSource extends PagesSource {
       )
     )
     const canvas = await this.background(known, request, isOld)
-    if (!canvas || isOld()) return null
+    if (!canvas) return null
+    if (isOld()) {
+      // At once, and not when the browser gets to it.
+      canvas.width = 0
+      return null
+    }
 
     const { scale, area } = request
     const context = canvas.getContext("2d")!

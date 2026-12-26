@@ -32,7 +32,22 @@ export function readDisplayList(bytes: Uint8Array): DisplayList {
   return new Reader(bytes).read()
 }
 
+/**
+ * Nothing shows a character of TeX's `\nullfont`, which is font 0. What another
+ * font without a name looks like, only the PDF says.
+ */
+function dropFont(items: Item[], font: number): void {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!
+    if (item.type !== "glyphs" || item.font !== font) continue
+    if (font === 0) items.splice(i, 1)
+    else items[i] = { type: "unknown", what: "font" }
+  }
+}
+
 const malformed = (what: string) => new TypeError(`Malformed list: ${what}`)
+
+type OpenLine = { -readonly [K in keyof Line]: Line[K] } & { items: Item[] }
 
 class Reader {
   private readonly bytes: Uint8Array
@@ -60,10 +75,12 @@ class Reader {
     const images = new Map<number, { file: string; page: number }>()
     const flags: string[] = []
     const other: Item[] = []
-    const lines: Line[] = []
-    let line: { -readonly [K in keyof Line]: Line[K] } | null = null
+    const lines: OpenLine[] = []
+    let line: OpenLine | null = null
     let items = other
     const used = new Set<number>()
+    /** Fonts of which the engine knows nothing. */
+    const nameless = new Set<number>()
     /** Matrices that are open outside the lines. */
     let open = 0
 
@@ -88,7 +105,9 @@ class Reader {
         }
         case tags.font: {
           const id = this.uint()
-          fonts.set(id, this.font())
+          const font = this.font()
+          if (font) fonts.set(id, font)
+          else nameless.add(id)
           break
         }
         case tags.flag:
@@ -185,7 +204,11 @@ class Reader {
     if (line) throw malformed("a line without an end")
     if (!size || size.width < 0 || size.height < 0) throw malformed("no size")
     for (const id of used) {
-      if (!fonts.has(id)) throw malformed("a font is missing")
+      if (fonts.has(id)) continue
+      if (!nameless.has(id)) throw malformed("a font is missing")
+      for (const items of [other, ...lines.map(({ items }) => items)]) {
+        dropFont(items, id)
+      }
     }
     // TeX makes virtual fonts from the glyphs of others, which we get instead.
     for (const id of fonts.keys()) if (!used.has(id)) fonts.delete(id)
@@ -243,15 +266,18 @@ class Reader {
     return make({ x, y, width, height })
   }
 
-  private font(): ListFont {
+  /** Null for a font without a name and a size. */
+  private font(): ListFont | null {
     const size = this.int()
-    if (size <= 0 || size > maxFontSize) throw malformed("the size of a font")
     this.skip(2)
     const subfont = this.short()
     const [slant, extend, squeeze] = [this.int(), this.int(), this.int()]
     this.skip(4)
     const filename = this.text()
     this.text()
+    const name = this.text()
+    if (size === 0 && !filename && !name) return null
+    if (size <= 0 || size > maxFontSize) throw malformed("the size of a font")
     return {
       size,
       subfont,
@@ -259,7 +285,7 @@ class Reader {
       extend,
       squeeze,
       filename,
-      name: this.text(),
+      name,
     }
   }
 
