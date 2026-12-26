@@ -198,8 +198,8 @@ export class Store {
             ino: nextIno++,
             content: new Content(null, found.read),
             size: found.size,
-            // Any time will do, but it has to stay the same.
-            mtime: 17e11,
+            // Match tooling/texlive/engine.mjs so luaotfload accepts the font caches.
+            mtime: 1_772_323_200_000,
             stamp: 0,
             links: 1,
             from: at,
