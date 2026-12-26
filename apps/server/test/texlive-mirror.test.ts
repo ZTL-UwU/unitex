@@ -12,6 +12,7 @@ import { expect, test } from "vitest"
 
 import { MAX_BYTES } from "../src/packages/download.ts"
 import { createTexliveMirror } from "../src/packages/texlive.ts"
+import { startFakeS3Server } from "./fake-s3.ts"
 import { startServer } from "./server.ts"
 
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
@@ -49,7 +50,7 @@ async function fixture() {
     cacheFolder,
     version,
     maxBytes: MAX_BYTES,
-    url:
+    from:
       "http://127.0.0.1:" +
       (upstream.address() as AddressInfo).port +
       "/bundle",
@@ -113,7 +114,7 @@ test("failed, redirected, oversized, stalled and corrupt downloads are retried",
     [429, (res) => res.writeHead(429).end()],
     [
       503,
-      (res) => res.writeHead(302, { location: source.url + "/other" }).end(),
+      (res) => res.writeHead(302, { location: source.from + "/other" }).end(),
     ],
     [
       503,
@@ -155,4 +156,42 @@ test("the least recently used object goes first", async ({
     data.ids[2],
     data.ids[1],
   ])
+})
+
+test("a private bucket works like a web address, with signed requests", async ({
+  onTestFinished,
+}) => {
+  const data = await fixture()
+  onTestFinished(data.close)
+  const s3 = await startFakeS3Server(["tex"])
+  onTestFinished(() => s3.close())
+  for (const [id, bytes] of data.files) {
+    s3.buckets.get("tex")!.set("bundle/" + id, {
+      bytes,
+      lastModified: new Date(),
+    })
+  }
+  const from = {
+    endpoint: s3.url,
+    bucket: "tex",
+    prefix: "bundle",
+    region: s3.region,
+    accessKeyId: s3.accessKeyId,
+    secretAccessKey: s3.secretAccessKey,
+  }
+  const id = data.ids[0]!
+  const denied = await createTexliveMirror({
+    ...data.source,
+    from: { ...from, secretAccessKey: "wrong" },
+  })(id)
+  expect((denied as Response).status).toBe(503)
+
+  const get = createTexliveMirror({ ...data.source, from })
+  const found = await get(id)
+  if (found instanceof Response) throw new Error("Not found")
+  expect(Buffer.from(await new Response(found.body).bytes())).toEqual(
+    data.files.get(id)
+  )
+  expect(((await get("f".repeat(64))) as Response).status).toBe(404)
+  expect(data.requests).toEqual([])
 })

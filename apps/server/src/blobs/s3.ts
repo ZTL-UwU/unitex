@@ -40,13 +40,7 @@ const BYTES_PER_EXTRA_SECOND = 100_000
 export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
   const { baseUrl, bucket, prefix, forcePathStyle } = validateOptions(options)
 
-  const client = new AwsClient({
-    accessKeyId: options.accessKeyId,
-    secretAccessKey: options.secretAccessKey,
-    region: options.region,
-    service: "s3",
-    retries: 0,
-  })
+  const client = createClient(options)
 
   const objectKey = (hash: ContentHash) => `${prefix}${hash}`
 
@@ -265,6 +259,28 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
     },
   }
 }
+
+/**
+ * Signs requests for single files, for whoever has limits of their own for the
+ * download. The access key only needs to read objects.
+ */
+export function createS3Reader(options: S3BlobStoreOptions) {
+  const { baseUrl, bucket, prefix, forcePathStyle } = validateOptions(options)
+  const client = createClient(options)
+  return (hash: string): Promise<Request> =>
+    client.sign(buildUrl(baseUrl, bucket, forcePathStyle, prefix + hash).href, {
+      headers: { "X-Amz-Content-Sha256": EMPTY_SHA256 },
+    })
+}
+
+const createClient = (options: S3BlobStoreOptions) =>
+  new AwsClient({
+    accessKeyId: options.accessKeyId,
+    secretAccessKey: options.secretAccessKey,
+    region: options.region,
+    service: "s3",
+    retries: 0,
+  })
 
 /**
  * What `fetch` does, but without its three copies of the body. Eight uploads of

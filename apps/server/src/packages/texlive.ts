@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { gunzipSync } from "node:zlib"
 
+import { createS3Reader } from "../blobs/index.ts"
 import type { Config } from "../config.ts"
 import { errorResponse } from "../http.ts"
 import { limitLog } from "../package-routes.ts"
@@ -20,11 +21,13 @@ const hashPattern = /^[0-9a-f]{64}$/
 
 /** Only objects named by the pinned release can cost an upstream request. */
 export function createTexliveMirror(
-  { url, version, cacheFolder, maxBytes }: Source,
+  { from, version, cacheFolder, maxBytes }: Source,
   timeouts: Timeouts = { startMs: 30_000, stallMs: 30_000, totalMs: 300_000 }
 ) {
   const download = createDownloader(timeouts)
-  const cache = createFileCache(cacheFolder, maxBytes, limitLog(console.warn))
+  const log = limitLog(console.warn)
+  const cache = createFileCache(cacheFolder, maxBytes, log)
+  const sign = typeof from === "string" ? null : createS3Reader(from)
   const pending = new Map<string, Promise<ObjectData>>()
   let allowed: Promise<Set<string>> | undefined
 
@@ -34,7 +37,9 @@ export function createTexliveMirror(
     const key = "object-" + hash
     const hit = await cache.findWhole(key, hash)
     if (hit) return hit
-    const { data } = await download(url + "/" + hash)
+    const { data } = await download(
+      sign ? () => sign(hash) : `${from as string}/${hash}`
+    )
     if (createHash("sha256").update(data).digest("hex") !== hash) {
       throw new UpstreamError(502, "Wrong object")
     }
@@ -92,6 +97,7 @@ export function createTexliveMirror(
         ? { body: data, size: data.length }
         : { body: streamFile(data.path), size: data.size }
     } catch (error) {
+      log("TeX Live's files", error)
       if (error instanceof UpstreamError && error.status === 429) {
         return errorResponse(
           "too-many-requests",

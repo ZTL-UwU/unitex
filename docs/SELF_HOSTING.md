@@ -249,11 +249,31 @@ The first folder contains `host.mjs` and `host.wasm`. The second must be new.
 Allow 2 GB on the server for about 22,200 objects.
 Keep its `version` file with the engine.
 
-### Serve a local copy
+### Choose where the files lie
 
-Set `UNITEX_TEXLIVE_FOLDER=/srv/texlive`
-in `.env` and restart the server. For Compose, add this mount to the server's
-volumes in `compose.override.yaml` and run `docker compose up -d`:
+The server takes them from one of three places. The files are public and the
+same everywhere, so you can move them later by changing the settings.
+
+| Place | Settings |
+|---|---|
+| A folder on the server | `UNITEX_TEXLIVE_FOLDER` |
+| Any bucket with the S3 interface, such as Cloudflare R2, Backblaze B2, Garage or MinIO. It can stay private | `UNITEX_TEXLIVE_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY` |
+| Any folder on the web that answers over HTTPS | `UNITEX_TEXLIVE_URL` |
+
+Browsers only talk to your server. With a bucket or a web address, the server
+fetches a file when somebody first needs it, checks its hash and keeps it under
+`texlive-cache` in its data folder. `UNITEX_TEXLIVE_CACHE_MB` limits that folder,
+2048 by default. The files used least recently go first.
+
+Restart the server after a change. After an engine change build again, add the
+new files to the old ones, because open tabs still need those, and change the
+version together with the engine.
+See [the bundle report](spikes/R5-texlive.md) for sizes, licences and checks.
+
+### A folder on the server
+
+Set `UNITEX_TEXLIVE_FOLDER=/srv/texlive` in `.env`. For Compose, add this mount
+to the server's volumes in `compose.override.yaml` and run `docker compose up -d`:
 
 ```yaml
 services:
@@ -262,50 +282,53 @@ services:
       - /srv/texlive:/srv/texlive:ro
 ```
 
-The files are public. Keep them separate from uploads and the package cache.
-After an engine change build again, copy new objects alongside the old ones
-and update the version with the engine. Old tabs still need the old objects.
-See [the bundle report](spikes/R5-texlive.md) for sizes, licences and checks.
+### A bucket
 
-### Serve from a mirror
-
-Instead of setting `UNITEX_TEXLIVE_FOLDER`, set `UNITEX_TEXLIVE_URL` to the
-HTTPS folder containing the objects and `UNITEX_TEXLIVE_VERSION` to the hash
-in `version`. Restart the server. Any plain HTTPS host works. Only the server
-contacts it. The server checks each hash and keeps the most recently used
-files under `texlive-cache` in its data folder, up to
-`UNITEX_TEXLIVE_CACHE_MB` (2048 MB by default). Keep this folder separate
-from the package cache. Change the pin together with the engine.
-
-### Publish to Cloudflare R2
-
-1. [Create a Standard bucket](https://developers.cloudflare.com/r2/buckets/create-buckets/)
-   just for these public files. Under Settings, [connect a custom domain](https://developers.cloudflare.com/r2/buckets/public-buckets/)
-   in your Cloudflare zone. Leave `r2.dev` off. It has rate limits and no cache.
-2. [Add a Cache Rule](https://developers.cloudflare.com/cache/how-to/cache-rules/examples/cache-everything/)
-   matching just that hostname. Make all files eligible for cache and respect
-   the origin's cache headers. The hash names have no extension and are missed
-   by the default rules.
-3. [Create an R2 API token](https://developers.cloudflare.com/r2/api/tokens/)
-   with Object Read & Write for this bucket alone. Use the access key, secret
-   and S3 endpoint in [rclone config](https://developers.cloudflare.com/r2/examples/rclone/).
-   Name the S3 remote `r2` and choose Cloudflare as provider. Keep credentials
-   in rclone's configuration outside the repository or in its environment.
-   The unitex server needs none of them.
-4. From the repository root, replace `bucket` with the bucket name and run
+1. Create a bucket just for these files. It needs no public access.
+2. Create two access keys for this bucket alone: one that may write, for the
+   upload, and one that may only read objects, for the server.
+3. Install [rclone](https://rclone.org/s3/) and add the bucket's service with
+   `rclone config`, here under the name `tex`. Give it the key that may write.
+   Rclone keeps it in its own configuration, outside of the repository.
+4. From the repository root, with the name of your bucket:
 
    ```sh
-   node tooling/texlive/upload.mjs /srv/texlive r2:bucket
+   node tooling/texlive/upload.mjs /srv/texlive tex:bucket
    ```
 
-   This checks the files, skips existing objects and copies the manifest last.
-   Repeat after an interruption. Versions share unchanged objects. Set the
-   server URL to the custom domain with `https://` and pin the printed hash.
+   It checks the files, skips those that are there already and copies the
+   manifest last. Repeat it after an interruption. It prints the version.
+5. Set this in `.env`:
 
-[R2 Standard includes](https://developers.cloudflare.com/r2/pricing/) 10 GB-month
-of storage, one million Class A operations (including writes) and ten million
-Class B operations (including reads) per month. Usage above these amounts is
-billed. Egress is free.
+   ```
+   UNITEX_TEXLIVE_S3_ENDPOINT=https://s3.example
+   UNITEX_TEXLIVE_S3_BUCKET=bucket
+   UNITEX_TEXLIVE_S3_ACCESS_KEY_ID=<key that may read>
+   UNITEX_TEXLIVE_S3_SECRET_ACCESS_KEY=<its secret>
+   UNITEX_TEXLIVE_VERSION=<version>
+   ```
+
+`UNITEX_TEXLIVE_S3_REGION`, `_PREFIX` and `_ADDRESSING` work as in
+[Files on S3](#files-on-s3). To copy into a folder of the bucket, write
+`tex:bucket/folder` and set the prefix to `folder`.
+
+**Cloudflare R2:** the endpoint is `https://<account id>.r2.cloudflarestorage.com`
+and the region `auto`. [Create the keys](https://developers.cloudflare.com/r2/api/tokens/)
+as R2 API tokens with *Object Read & Write* and *Object Read only*.
+[Free each month](https://developers.cloudflare.com/r2/pricing/) are 10 GB of
+storage, one million writes and ten million reads. More is billed. Traffic
+costs nothing.
+
+**Other services** count differently. The upload writes about 22,200 files and
+1.8 GB, which is more than some free plans allow, and some charge for traffic.
+Look at the prices for storage, requests and traffic first.
+
+### An address on the web
+
+Put the folder on any web server or behind a public bucket's own domain, by hand
+or with `upload.mjs`, whose second argument may be any destination of rclone.
+Then set `UNITEX_TEXLIVE_URL` to the HTTPS address of the folder and
+`UNITEX_TEXLIVE_VERSION` to the content of its file `version`.
 
 ## Backup and restore
 

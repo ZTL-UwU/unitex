@@ -106,5 +106,5 @@ The desktop app gets the same engine. Running native rtex with the installed TeX
 | Question | Suggestion |
 |---|---|
 | May new projects ask for LuaLaTeX? | Yes, because it is the engine that the browser would match |
-| Who hosts the TeX Live bundle? | Cloudflare R2, decided on 25 December 2026 |
+| Who hosts the TeX Live bundle? | Whoever runs the server chooses: a folder, a bucket with the S3 interface or a web address. Ours is on Cloudflare R2, decided on 25 December 2026 |
 | May we offer the core without threads to rtex's author? | Yes, after the trials. Nobody contacts them before that is decided |

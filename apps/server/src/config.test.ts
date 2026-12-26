@@ -102,7 +102,7 @@ test("a TeX Live mirror requires a pinned version and a clean HTTPS base", () =>
     UNITEX_TEXLIVE_VERSION: "a".repeat(64),
   }
   expect(readConfig(remote).texliveSource).toMatchObject({
-    url: "https://files.example.org/tex",
+    from: "https://files.example.org/tex",
     version: remote.UNITEX_TEXLIVE_VERSION,
   })
   for (const url of [
@@ -122,4 +122,40 @@ test("a TeX Live mirror requires a pinned version and a clean HTTPS base", () =>
   expect(refusal({ ...remote, UNITEX_TEXLIVE_FOLDER: "files" })).toContain(
     "UNITEX_TEXLIVE_FOLDER"
   )
+})
+
+test("TeX Live's files can lie in a bucket other than the uploads", () => {
+  const bucket = {
+    ...good,
+    UNITEX_TEXLIVE_S3_ENDPOINT: "https://s3.example.org",
+    UNITEX_TEXLIVE_S3_BUCKET: "tex",
+    UNITEX_TEXLIVE_S3_ACCESS_KEY_ID: "reader",
+    UNITEX_TEXLIVE_S3_SECRET_ACCESS_KEY: "hidden-key",
+    UNITEX_TEXLIVE_VERSION: "a".repeat(64),
+  }
+  const config = readConfig(bucket)
+  expect(config.s3).toBeNull()
+  expect(config.texliveSource).toMatchObject({
+    from: {
+      endpoint: "https://s3.example.org",
+      bucket: "tex",
+      region: "us-east-1",
+    },
+    version: "a".repeat(64),
+  })
+  expect(refusal({ ...bucket, UNITEX_TEXLIVE_S3_ENDPOINT: "" })).toContain(
+    "Missing: UNITEX_TEXLIVE_S3_ENDPOINT"
+  )
+  expect(refusal({ ...bucket, UNITEX_TEXLIVE_VERSION: "" })).toContain(
+    "UNITEX_TEXLIVE_VERSION"
+  )
+  expect(
+    refusal({ ...bucket, UNITEX_TEXLIVE_URL: "https://files.example.org" })
+  ).toContain("UNITEX_TEXLIVE_URL and UNITEX_TEXLIVE_S3_BUCKET")
+  const spaced = refusal({
+    ...bucket,
+    UNITEX_TEXLIVE_S3_SECRET_ACCESS_KEY: "hidden key",
+  })
+  expect(spaced).toContain("UNITEX_TEXLIVE_S3_SECRET_ACCESS_KEY")
+  expect(spaced).not.toContain("hidden")
 })

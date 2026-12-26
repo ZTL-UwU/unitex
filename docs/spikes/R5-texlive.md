@@ -53,8 +53,8 @@ Larger files stand alone. Each pack uses gzip if it saves bytes.
 
 Use the hash in `version` as the bundle id. Keep it with the engine.
 Fetch each object by `GET /api/v1/texlive/<sha256>` on the app's origin.
-Anyone may read it. Only successes are immutable for a year. Without a local folder
-or a pinned HTTPS mirror the server returns 404. Each object is at most 32 MiB.
+Anyone may read it. Only successes are immutable for a year. Without a local folder,
+a bucket or a pinned HTTPS mirror the server returns 404. Each object is at most 32 MiB.
 The route has the same limits as the package proxy, with its own queue.
 
 1. Verify the SHA-256 of the bytes received, before decompressing. The version
@@ -69,7 +69,7 @@ The route has the same limits as the package proxy, with its own queue.
    and the cache under `/var/lib/texmf` writable inside the sandbox.
    The proof keeps downloaded objects in memory. R6 can use its file store.
 
-With an HTTPS mirror the server only fetches the pinned manifest and
+With a bucket or an HTTPS mirror the server only fetches the pinned manifest and
 objects it names, directly or through the verified index. A missing or
 invalid response gives 503, and an upstream rate limit gives 429. Both
 carry `Retry-After`. The local mirror test also read the real startup pack,
