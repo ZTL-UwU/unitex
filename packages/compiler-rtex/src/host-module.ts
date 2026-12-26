@@ -1,4 +1,4 @@
-import type { FileNode, Node } from "./store.ts"
+import type { FileNode, Node, Opener } from "./store.ts"
 
 /**
  * The parts of Emscripten's module that we use. `host.mjs` belongs to
@@ -28,6 +28,8 @@ export interface FsStream {
 }
 export interface FileSystem {
   streams: (FsStream | null | undefined)[]
+  /** Ours: tells the store which files are open. */
+  opener?: Opener
   ErrnoError: new (errno: number) => Error & { errno: number }
   createNode(
     parent: FsNode | null,

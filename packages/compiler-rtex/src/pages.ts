@@ -20,6 +20,7 @@ import {
 
 import type { Fragment, LayoutEvent, UnitEvent } from "./core.ts"
 import { sha256 } from "./sha256.ts"
+import { StorageFull } from "./store.ts"
 import { TexliveError } from "./texlive.ts"
 import type { PageLinks, PdfLinks } from "./pdf-links.ts"
 
@@ -239,8 +240,9 @@ export class Pages {
     try {
       return await this.#findLook(list)
     } catch (error) {
-      // Without a connection, the PDF still shows the page.
+      // Without a connection or space for fonts, the PDF still shows the page.
       if (error instanceof TexliveError) return null
+      if (error instanceof StorageFull) return null
       throw error
     }
   }

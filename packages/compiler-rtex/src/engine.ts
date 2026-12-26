@@ -1,7 +1,9 @@
 import { engineMemory, outputLength } from "./limits.ts"
+import { Frames } from "./frames.ts"
 import type { CreateHost, HostModule } from "./host-module.ts"
 import { TexliveError } from "./texlive.ts"
 import { mountStore, type MountOptions } from "./store-fs.ts"
+import { StorageFull } from "./store.ts"
 
 /** A process as the core describes it. */
 export interface ProcessSpec {
@@ -37,8 +39,6 @@ interface Shared {
   owner: Engine
   /** Its memory before the C library started, where it is not zero. */
   start: Start | null
-  /** A frame that is not whole yet. */
-  part: Uint8Array
 }
 const shared = new WeakMap<HostModule, Shared>()
 
@@ -55,7 +55,7 @@ export class Engine {
   exceeded: Exceeded | null = null
   /** Whether it typesets paragraphs while someone types. */
   readonly isLive: boolean
-  readonly frames: Uint8Array[] = []
+  readonly frames = new Frames()
   readonly requests: Uint8Array[] = []
   /** When it is killed, by `performance.now()`. */
   latest = Infinity
@@ -89,7 +89,7 @@ export class Engine {
     { create, module, pool, onTick, ...mount }: EngineOptions,
     { env }: ProcessSpec
   ): HostModule {
-    const own: Shared = { owner: this, start: null, part: new Uint8Array(0) }
+    const own: Shared = { owner: this, start: null }
     const print = (line: string) => own.owner.print(`${line}\n`)
     const host = create({
       noInitialRun: true,
@@ -143,15 +143,13 @@ export class Engine {
       ...device,
       read: () => 0,
       write: (_: unknown, from: Uint8Array, at: number, length: number) => {
-        let part = concat(own.part, from.subarray(at, at + length))
-        while (part.length >= 4) {
-          const view = new DataView(part.buffer, part.byteOffset)
-          const end = 4 + view.getUint32(0, true)
-          if (part.length < end) break
-          own.owner.frames.push(part.slice(4, end))
-          part = part.subarray(end)
+        const { owner } = own
+        // Nobody reads those of a full run.
+        if (!owner.isLive) return length
+        if (!owner.frames.write(from.subarray(at, at + length))) {
+          owner.exceeded = "memory"
+          throw new Killed()
         }
-        own.part = part
         return length
       },
     })
@@ -163,17 +161,13 @@ export class Engine {
   /** Makes a used engine as it was when it was new. */
   #renew({ env }: ProcessSpec) {
     const { module } = this
-    const { FS, HEAPU8: heap, ENV } = module
+    const { HEAPU8: heap, ENV } = module
     const own = shared.get(module)!
     const { parts, stack } = own.start!
-    for (const stream of [...FS.streams]) {
-      if (stream && stream.fd > 2) FS.closeStream(stream.fd)
-    }
     heap.fill(0, 0, module._sbrk(0))
     for (const [at, part] of parts) heap.set(part, at)
     module.stackRestore(stack)
     own.owner = this
-    own.part = new Uint8Array(0)
     for (const name of Object.keys(ENV)) delete ENV[name]
     Object.assign(ENV, env)
     module.startAgain()
@@ -225,6 +219,7 @@ export class Engine {
       else if (name === "ExitStatus") this.end(status!)
       else {
         if (error instanceof TexliveError) this.exceeded = "network"
+        if (error instanceof StorageFull) this.exceeded = "storage"
         this.print(`\n${String(error)}\n`)
         this.end(crashed)
       }
@@ -236,6 +231,7 @@ export class Engine {
     if (this.state === "ended") return
     this.state = "ended"
     this.code = code
+    if (this.#module) closeFiles(this.#module)
     // One that crashed may be broken, and a large one would stay so large.
     const isGood = code !== crashed && this.exceeded !== "memory"
     if (isGood && this.#module) this.#pool?.push(this.#module)
@@ -254,9 +250,8 @@ function startOf(host: HostModule): Start {
   return { parts, stack: host.stackSave() }
 }
 
-function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
-  const all = new Uint8Array(a.length + b.length)
-  all.set(a)
-  all.set(b, a.length)
-  return all
+export function closeFiles({ FS }: HostModule) {
+  for (const stream of [...FS.streams]) {
+    if (stream && stream.fd > 2) FS.closeStream(stream.fd)
+  }
 }
