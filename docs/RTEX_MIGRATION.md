@@ -106,6 +106,8 @@ While scrolling that fast, no page of the first document was blank at any time, 
 
 **A compile** sends the pages with live paragraphs first, usually within one frame, and goes on until the full run agrees with the text. Pages in view come before the others. `cancel` ends the wait and leaves the engine as it is.
 
+**The first pages** come before all that. As soon as the first full run has written four pages, it sends the first three to an empty viewer, even if someone has typed since it began. Until the run ends, their references and contents are as unfinished as in any first run.
+
 **Between full runs** the second worker reads the auxiliary files. BibTeX gets the citations, style and databases of each bibliography, including citations in chapters. It also reads the control database that biblatex writes with `backend=bibtex`. MakeIndex gets each `.idx`, including named indexes from imakeidx and the separate or tagged entries of splitidx. `.bib`, `.bst` and `.ist` files come from the folder of the main file, then from the project's top folder, the run's own files and TeX Live. The control database of biblatex always comes from the run. The next run reads the resulting `.bbl` and `.ind` files. The worker remembers each result and its diagnostics until the inputs change. An edit to a paragraph or a label alone does not run BibTeX.
 
 - **An edit to a citation, an index entry or a bibliography command** asks for a full run, because the core typesets it live like any other text. This only sees the usual commands, those with `cite` or `index` in their name and `\bibliography`, `\bibliographystyle` and `\addbibresource`, and not macros of the document around them.
@@ -151,6 +153,7 @@ Each program runs in a worker of its own. The page ends it five seconds after it
 
 - Every edit was shown live, before a full run. The memory is that of the tab's own process, without the viewer. The most is reached while a document opens, in WebKit also during later runs.
 - **Safari frees more than this WebKit,** which is a test version for Linux. The prototype of R3b with the released engine reached 911 MB in Safari 27.2 on a Mac, with 555 edits in nine places of the FPGA book, a median of 9 ms and a p95 of 36 ms. The driver itself has not run there yet.
+- **Since then the first three pages come earlier,** in Chromium and Firefox after 4 and 5 s for the FPGA book, 4 and 5 s for the thesis, and 5 and 7 s for the HoTT book. The other times of this table are from before that.
 - A document of one page is there after about 2 s, and its PDF after 1 s more.
 
 ### Files
@@ -190,7 +193,7 @@ They run one after the other, and each ends with a report in `docs/spikes/`. For
 
 **R5.** [Bundle and server route](spikes/R5-texlive.md). *Done when:* the sample projects build with only our server reachable.
 
-**R6.** Live edits, background runs, errors, export and stopping, behind a setting while Texyon is the default. *Done when:* it passes the driver tests in `compiler-api`. [Done](#driver). Still to do: faster opening, second runs that do not start from the beginning, and documents with `\begin{document}` in an included file.
+**R6.** Live edits, background runs, errors, export and stopping, behind a setting while Texyon is the default. *Done when:* it passes the driver tests in `compiler-api`. [Done](#driver). Still to do: second runs that do not start from the beginning, and documents with `\begin{document}` in an included file.
 
 **R7.** *Done when:* live pages match the PDF within one pixel on the sample projects, and text can be selected and searched.
 

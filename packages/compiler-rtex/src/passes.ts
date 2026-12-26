@@ -55,6 +55,9 @@ interface Job extends FullRun {
   /** A run for the preview, or one of its own for an export. */
   work: Run | Engine
   isReleased: boolean
+  /** How many pages it has, and when the session heard of new ones. */
+  pages: number
+  toldAt: number
 }
 
 /** The full runs of a session, one at a time. */
@@ -70,6 +73,7 @@ export class PassRunner {
   /** Messages that came while an engine ran. See `Session`. */
   readonly #inbox: PassRequest[] = []
   #isRunning = false
+  #opening: number | null = null
   #isInside = false
   #suspendedAt: number | null = null
 
@@ -143,6 +147,7 @@ export class PassRunner {
         this.#makeFolders(job)
         job.isReleased = true
         if (job.work instanceof Engine) return
+        if (message.opening) this.#opening = message.id
         job.work.isReleased = true
         if (job.work.state === "ready") job.work.state = "new"
         return
@@ -213,6 +218,8 @@ export class PassRunner {
       name,
       work,
       isReleased: !waits,
+      pages: 0,
+      toldAt: -Infinity,
     })
   }
 
@@ -251,6 +258,44 @@ export class PassRunner {
       run.preambleTime = null
     }
     if (run.state === "ended") await this.#end(job, run)
+    else if (job.isReleased) this.#turnPages(job)
+  }
+
+  #hasPage({ folder, name }: Job, page: number) {
+    const path = `${folder}/${name}.rtex-page${page}.bin`
+    return this.#options.store.find(path) !== null
+  }
+
+  #turnPages(job: Job) {
+    if (this.#opening === job.id) this.#firstPages(job)
+    const now = awake()
+    if (now - job.toldAt < 1000 || !this.#hasPage(job, job.pages + 1)) return
+    while (this.#hasPage(job, job.pages + 1)) job.pages++
+    job.toldAt = now
+    this.#send({ type: "pages", id: job.id, isLast: false }, [])
+  }
+
+  /**
+   * Capture closes each page before starting the next. Only borrow the first
+   * three, once. The ordinary layout still takes all pages from the core.
+   */
+  #firstPages({ id, folder, name }: Job) {
+    const { store } = this.#options
+    const path = (n: number) => `${folder}/${name}.rtex-page${n}.bin`
+    if (!store.find(path(4))) return
+    this.#opening = null
+    const lists: Uint8Array<ArrayBuffer>[] = []
+    let left = 2 ** 20
+    for (let n = 1; n <= 3; n++) {
+      const file = store.find(path(n))
+      if (!file || file.kids || file.size > left) break
+      left -= file.size
+      lists.push(store.copy(file) as Uint8Array<ArrayBuffer>)
+    }
+    this.#send(
+      { type: "opening", id, lists },
+      lists.map((list) => list.buffer)
+    )
   }
 
   async #end(job: Job, work: Run | Engine) {
@@ -267,6 +312,7 @@ export class PassRunner {
       (work.code === 0 || work.code === 1) &&
       !work.exceeded &&
       !work.output.includes("Fatal error occurred, no output PDF")
+    this.#send({ type: "pages", id, isLast: true }, [])
     const reports = isWhole
       ? await this.#references.update(store, job, stopped)
       : []

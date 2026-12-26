@@ -34,7 +34,10 @@ const lastPage = (previews: DrawnPages[]) =>
 /** For a preamble: the runs take so many seconds longer, but not the paragraphs. */
 const slowly = (seconds: number) =>
   `\\AtEndDocument{\\directlua{start = os.clock()}\\loop\\ifnum\\directlua{tex.print(os.clock() - start < ${seconds} and 1 or 0)}=1 \\repeat}`
-/** Compiles an edit, and cancels at the first preview, or after `ms` if given. */
+/**
+ * Compiles an edit, and cancels at the first preview, or after `ms` if given.
+ * Returns the previews until then.
+ */
 async function compileAndStop(
   { session }: Workbench,
   files: Record<string, string>,
@@ -42,11 +45,108 @@ async function compileAndStop(
 ) {
   session.update(write(files))
   if (ms) setTimeout(() => session.cancel(), ms)
-  for await (const { type } of session.compile({ revision: 100 })) {
-    if (type === "preview" && !ms) session.cancel()
+  const previews: DrawnPages[] = []
+  for await (const event of session.compile({ revision: 100 })) {
+    if (event.type !== "preview") continue
+    previews.push(event.output as DrawnPages)
+    if (!ms) session.cancel()
   }
+  return previews
 }
 const filler = "Some words that fill a line, and then another one. ".repeat(8)
+
+describe("opening a long document", () => {
+  const pages = (count: number, word = "Page") =>
+    Array.from({ length: count }, (_, i) => `${word} ${i + 1}.`).join(
+      "\\newpage\n"
+    )
+
+  test.concurrent(
+    "shows the first pages before the layout replaces them",
+    async ({ open }) => {
+      const bench = await open({ "main.tex": article(pages(12), slowly(0.3)) })
+      const { last, previews } = await bench.compile()
+      expect(last).toEqual(done(true))
+      const [first, layout] = previews
+      expect(first).toMatchObject({ full: true, complete: false, pageCount: 3 })
+      expect(layout).toMatchObject({ full: true, pageCount: 12 })
+      expect(first!.pages.map(({ parts }) => parts)).toEqual(
+        layout!.pages.map(({ parts }) => parts)
+      )
+      expect(previews.at(-1)?.complete).toBe(true)
+    }
+  )
+
+  test.concurrent(
+    "leaves a viewer alone that shows pages already",
+    async ({ open }) => {
+      const bench = await open({ "main.tex": article(pages(12), slowly(0.3)) })
+      const viewport = { first: 7, last: 8 }
+      const { previews } = await bench.compile({}, { viewport })
+      expect(previews.map(({ pageCount }) => pageCount)).not.toContain(3)
+      expect(previews[0]!.pages.map(({ page }) => page)).toEqual([7, 8])
+    }
+  )
+
+  test.concurrent(
+    "replaces the first pages of a text that was edited meanwhile",
+    async ({ open }) => {
+      const bench = await open({
+        "main.tex": article(pages(8, "Old"), slowly(0.3)),
+      })
+      const [first] = await compileAndStop(bench, {})
+      expect(first).toMatchObject({ full: true, complete: false, pageCount: 3 })
+      expect(lettersOf(first!.pages[0]!)).toContain("Old")
+      const { last, previews } = await bench.compile({
+        "main.tex": article("New.", slowly(0.3)),
+      })
+      expect(last).toEqual(done(true))
+      expect(previews.at(-1)).toMatchObject({ complete: true, pageCount: 1 })
+      expect(lettersOf(lastPage(previews))).toContain("New")
+    }
+  )
+
+  test.concurrent(
+    "goes on soon if an edit repairs an endless loop after them",
+    async ({ open }) => {
+      const text = (end: string) => article(`${pages(6)}\\newpage\n${end}`)
+      const bench = await open(
+        { "main.tex": text("\\loop\\iftrue\\repeat") },
+        { timeoutMs: 180_000 }
+      )
+      const [first] = await compileAndStop(bench, {})
+      expect(first).toMatchObject({ complete: false, pageCount: 3 })
+      const start = performance.now()
+      const { last } = await bench.compile({ "main.tex": text("Fixed.") })
+      expect(last).toEqual(done(true))
+      expect(performance.now() - start).toBeLessThan(25_000)
+    }
+  )
+
+  test.concurrent(
+    "says what went wrong if the rest cannot be typeset",
+    async ({ open }) => {
+      const body = pages(8)
+      const work =
+        "\\directlua{local t = os.clock() while os.clock() - t < 0.3 do end}"
+      const broken = article(`${body}${work}\\input{nowhere}`)
+      const bench = await open({ "main.tex": broken })
+      const { last, previews, messages } = await bench.compile()
+      expect(last).toEqual(done(false))
+      expect(previews).toHaveLength(1)
+      expect(previews[0]).toMatchObject({ complete: false, pageCount: 3 })
+      expect(messages.join()).toContain("nowhere")
+
+      const again = await bench.compile({ "main.tex": article(body) })
+      expect(again.last).toEqual(done(true))
+      expect(again.previews[0]!.full).toBe(true)
+      expect(again.previews.at(-1)).toMatchObject({
+        complete: true,
+        pageCount: 8,
+      })
+    }
+  )
+})
 
 describe("typing", () => {
   test.concurrent(
@@ -266,6 +366,9 @@ describe("what the lists do not show", () => {
         pages.layout(event, [list], null, `${version}.pdf`, version)
         return pages.next(undefined, true)
       }
+      expect(await pages.opening([list])).toBeNull()
+      expect(await pages.opening([bytesOf("broken")])).toBeNull()
+      expect(pages.count).toBe(0)
       const without = await layout(1, true)
       expect(without!.pages[0]!.pdf).not.toBeNull()
       isThere = true

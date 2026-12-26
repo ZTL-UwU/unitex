@@ -26,6 +26,7 @@ const patience = 15_000
 /** Typst's own vector format, drawn by typst.ts in a worker. */
 export class TypstSource implements Source {
   readonly kind = "typst-vector"
+  readonly complete = true
   readonly incomplete = false
   readonly drawsParts = true
   readonly hasText = false

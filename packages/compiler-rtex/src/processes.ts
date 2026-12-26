@@ -27,13 +27,17 @@ interface Remote {
   isExport: boolean
   /** When the core began to wait for it. */
   since: number | null
+  /** When its last page came, and the longest time without a new one in ms. */
+  pageAt: number
+  gap: number
 }
 
 /** The time that one request to a live engine can take. */
 const liveLimit = 5000
 
 const kept = 50
-const allowance = 10_000
+/** How long a run for an old text may go on without a new page, in ms. */
+const patience = 10_000
 
 /**
  * What the core asks of its host: to start programs and to talk to them. There is
@@ -47,8 +51,9 @@ export class Processes {
   readonly #all = new Map<number, Engine | Remote>()
   #memory!: WebAssembly.Memory
   #nextId = 1
-  /** What a run for the preview can take in ms if the text has changed. */
-  #allowance = allowance
+  /** The same after the runs so far, and what such a run can take as a whole. */
+  #gap = patience
+  #length: number
   readonly #timeoutMs: number
   /**
    * What a live engine can take in ms to read the preamble. Nobody can reach this
@@ -74,6 +79,7 @@ export class Processes {
     this.#passes = passes
     this.#sleep = sleep
     this.#timeoutMs = timeoutMs
+    this.#length = timeoutMs / 3
     this.#patience = (timeoutMs * 2) / 3
   }
 
@@ -94,26 +100,42 @@ export class Processes {
     if (process.state === "ended") return
     Object.assign(process, { state: "ended", code, output })
     if (process.since === null || code === killed) return
-    const time = awake() - process.since
-    this.#allowance = Math.max(allowance / 2, 3 * time)
+    const now = awake()
+    const gap = Math.max(process.gap, now - process.pageAt)
+    this.#gap = Math.max(patience / 2, 3 * gap)
+    this.#length = Math.max(this.#timeoutMs / 3, 3 * (now - process.since))
+  }
+
+  /**
+   * A run in the other worker has new pages. After the last one it only waits for
+   * BibTeX and MakeIndex, which have limits of their own.
+   */
+  turnPage(id: number, isLast: boolean) {
+    const process = this.#all.get(id)
+    if (!process || process instanceof Engine) return
+    const now = awake()
+    process.gap = Math.max(process.gap, now - process.pageAt)
+    process.pageAt = isLast ? Infinity : now
   }
 
   /**
    * A run for the text before the last edit may still finish, so that there are
-   * new pages while someone types. But if it takes unusually long, it may be the
-   * mistake that the edit repairs. True if one was stopped.
+   * new pages while someone types. But if no more pages come for unusually long,
+   * it may be the mistake that the edit repairs. So it may if they never end.
+   * True if one was stopped.
    */
   stopOutdated(editedAt: number): boolean {
     const now = awake()
     let hasStopped = false
     for (const [id, process] of this.#all) {
       if (process instanceof Engine || process.isExport) continue
-      const { state, since } = process
+      const { state, since, pageAt } = process
       if (state === "ended" || since === null || since > editedAt) continue
-      if (now - since < this.#allowance) continue
+      if (now - pageAt < this.#gap && now - since < this.#length) continue
       this.#kill(id)
-      // The document may just be long, and has to come to its end some time.
-      this.#allowance *= 2
+      // The document may just be slow, and has to come to its end some time.
+      this.#gap *= 2
+      this.#length *= 2
       hasStopped = true
     }
     return hasStopped
@@ -152,7 +174,15 @@ export class Processes {
     if (spec.env.RTEX_RESP === undefined) {
       const isExport = spec.cwd.includes("/export-src")
       this.#passes.start(this.#nextId, spec)
-      return { state: "running", code: -1, output: "", isExport, since: null }
+      return {
+        state: "running",
+        code: -1,
+        output: "",
+        isExport,
+        since: null,
+        pageAt: 0,
+        gap: 0,
+      }
     }
     // Without it, full runs show the edits, and the next compile has more time.
     if (this.#preambleTime * 1.25 > this.#passes.left()) return null
@@ -178,7 +208,7 @@ export class Processes {
       if (process instanceof Engine) {
         process.requests.push(this.#bytes(at, length).slice())
       } else {
-        process.since = awake()
+        process.since = process.pageAt = awake()
         this.#passes.go(id)
       }
       return 0

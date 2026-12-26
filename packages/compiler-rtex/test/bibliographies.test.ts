@@ -274,6 +274,19 @@ test.concurrent("a .bbl that Biber made elsewhere", async ({ open }) => {
   expect(messages.join("\n")).toContain("needs Biber")
 })
 
+test.concurrent("a run that stops at a missing file", async ({ open }) => {
+  const { compile } = await open({
+    "main.tex": article(
+      "A \\cite{key}.\\bibliography{refs}\\input{gone}\\bibliographystyle{plain}"
+    ),
+    "refs.bib": book("key", "Zebra"),
+  })
+  const messages = (await compile()).messages.join("\n")
+  expect(messages).toContain("gone.tex' not found")
+  // It is there, but the run did not get to it.
+  expect(messages).not.toContain("bibstyle")
+})
+
 test.concurrent("a change of the bibliography package", async ({ open }) => {
   const main = (options: string) =>
     article(
@@ -301,31 +314,20 @@ test.concurrent("a change of the bibliography package", async ({ open }) => {
   expect(plain.messages).toEqual([])
 })
 
-test.concurrent(
-  "a .bbl that the document reads, and a run that stops",
-  async ({ open }) => {
-    const { compile } = await open({
-      "main.tex": article(`A \\cite{key}.\n\n${bibliography()}`),
-      "refs.bib": book("key", "Zebra"),
-    })
-    expect((await compile()).shown).toContain("Zebra")
-    const shipped = await compile({
-      "main.tex": article("A \\cite{key}.\n\n\\input{main.bbl}"),
-      "main.bbl":
-        "\\begin{thebibliography}{1}\\bibitem{key} Shipped.\\end{thebibliography}",
-    })
-    expect(shipped.shown).toContain("Shipped")
-    expect(shipped.messages).toEqual([])
-
-    const stopped = await compile({
-      "main.tex": article(
-        "A \\cite{key}.\n\n\\bibliography{refs}\\input{gone}\\bibliographystyle{plain}"
-      ),
-    })
-    expect(stopped.messages.join("\n")).toContain("gone.tex' not found")
-    expect(stopped.messages.join("\n")).not.toContain("bibstyle")
-  }
-)
+test.concurrent("a .bbl that the document reads", async ({ open }) => {
+  const { compile } = await open({
+    "main.tex": article(`A \\cite{key}.\n\n${bibliography()}`),
+    "refs.bib": book("key", "Zebra"),
+  })
+  expect((await compile()).shown).toContain("Zebra")
+  const shipped = await compile({
+    "main.tex": article("A \\cite{key}.\n\n\\input{main.bbl}"),
+    "main.bbl":
+      "\\begin{thebibliography}{1}\\bibitem{key} Shipped.\\end{thebibliography}",
+  })
+  expect(shipped.shown).toContain("Shipped")
+  expect(shipped.messages).toEqual([])
+})
 
 test.concurrent(
   "an index without entries, and a folder named like an output",
@@ -372,11 +374,11 @@ test("a program that loads slowly, or not at first", async ({ open }) => {
   let change = (_: string) => "/nothing-here"
   const started = watchPrograms((url) => change(url))
   const main = (word: string) =>
-    article(`${word}\n\nA \\cite{key}.\n\n${bibliography()}`)
-  const { compile } = await open({
-    "main.tex": main("One."),
-    "refs.bib": book("key", "Zebra"),
-  })
+    article(
+      `${word}\\index{Apple}\n\n\\printindex`,
+      "\\usepackage{imakeidx}\\makeindex"
+    )
+  const { compile } = await open({ "main.tex": main("One.") })
   const without = await compile()
   expect(without.messages).toContain(
     "LaTeX files could not be loaded. Check your connection and build again."
@@ -389,6 +391,6 @@ test("a program that loads slowly, or not at first", async ({ open }) => {
   // Longer than the program itself may take.
   change = (url) => `/slow?${encodeURIComponent(url)}`
   const { shown, messages } = await compile()
-  expect(shown).toContain("Zebra")
+  expect(shown).toContain("Apple,1")
   expect(messages).toEqual([])
 })
