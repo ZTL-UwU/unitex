@@ -19,8 +19,11 @@ const manifestSchema = z.object({
   index: hash,
 })
 
-/** Gets the object with this hash from the server, without a promise. */
-export type FetchObject = (hash: string) => Uint8Array
+/**
+ * Gets the object with this hash from the server, without a promise. `isAgain` if
+ * the last answer was wrong, so it may not come from the browser's cache.
+ */
+export type FetchObject = (hash: string, isAgain?: boolean) => Uint8Array
 
 /** The server does not have these files, or not now. */
 export class TexliveError extends Error {
@@ -140,9 +143,14 @@ export class Texlive {
   }
 
   #object({ hash, gzip }: Pack): Uint8Array {
-    const data = this.#fetch(hash)
-    if (data.length > maxObject || sha256(data) !== hash) {
-      throw new TexliveError("A file of the bundle is damaged")
+    const isGood = (data: Uint8Array) =>
+      data.length <= maxObject && sha256(data) === hash
+    let data = this.#fetch(hash)
+    if (!isGood(data)) {
+      data = this.#fetch(hash, true)
+      if (!isGood(data)) {
+        throw new TexliveError("A file of the bundle is damaged")
+      }
     }
     if (!gzip) return data
     // The size at the end can be wrong, but then unpacking fails.
@@ -169,10 +177,18 @@ function parse(data: Uint8Array): unknown {
  */
 export const fetchFrom =
   (url: string): FetchObject =>
-  (hash) => {
+  (hash, isAgain) => {
+    if (isAgain) {
+      // Repairs the cache for the next time. Nobody can wait for it here.
+      void fetch(url + hash, { cache: "reload" })
+        .then((response) => response.arrayBuffer())
+        .catch(() => {})
+    }
+    // An address that no cache knows. The server ignores what is after the "?".
+    const address = url + hash + (isAgain ? `?again=${Date.now()}` : "")
     for (let attempt = 0; ; attempt++) {
       const request = new XMLHttpRequest()
-      request.open("GET", url + hash, false)
+      request.open("GET", address, false)
       request.responseType = "arraybuffer"
       try {
         request.send()

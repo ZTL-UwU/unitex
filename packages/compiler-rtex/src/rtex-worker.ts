@@ -96,10 +96,10 @@ async function scratchFile(
 async function openStore(setup: Setup, heart: Heart) {
   const { url, version } = setup.texlive
   const fetchObject = fetchFrom(url)
-  const texlive = new Texlive(version, engineHash, (hash) => {
+  const texlive = new Texlive(version, engineHash, (hash, isAgain) => {
     heart.beat("loads")
     try {
-      return fetchObject(hash)
+      return fetchObject(hash, isAgain)
     } finally {
       heart.beat("works")
     }
