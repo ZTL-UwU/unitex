@@ -432,13 +432,16 @@ test("a PDF without its fonts gets ours", async ({ openPreview }) => {
   ])
 })
 
-for (const kind of ["pdf", "drawn"] as const) {
+for (const [kind, start, selection] of [
+  ["pdf", "Mixing was strongest", "strongest on the late ebb"],
+  ["drawn", "Between spring and neap", "neap tide the efficiency"],
+] as const) {
   test(`text of ${kind} can be selected, which is not a jump`, async ({
     openPreview,
   }) => {
     const preview = await openPreview(kind)
     const { page } = preview
-    const line = preview.sheet(1).getByText("Mixing was strongest")
+    const line = preview.sheet(1).getByText(start)
     const { x, y, width, height } = (await line.boundingBox())!
     await page.mouse.move(x + 1, y + height / 2)
     await page.mouse.down()
@@ -447,13 +450,13 @@ for (const kind of ["pdf", "drawn"] as const) {
     await page.mouse.move(x + width - 1, y + height / 2 + 1, { steps: 5 })
     await page.mouse.up()
     const selected = () => page.evaluate(() => String(getSelection()))
-    expect(await selected()).toContain("strongest on the late ebb")
+    expect(await selected()).toContain(selection)
     expect(await selected()).not.toContain("Tidal")
     // This click only takes the selection away.
     await page.mouse.click(x, y + 150)
     expect(await selected()).toBe("")
     await page.mouse.dblclick(x + 10, y + height / 2)
-    expect((await selected()).trim()).toBe("Mixing")
+    expect((await selected()).trim()).toBe(start.split(" ")[0])
     await page.waitForTimeout(400)
     expect(await page.evaluate(() => samplePreview.clicks)).toEqual([])
   })

@@ -36,7 +36,7 @@ export function prepareType1(
   const outlines = Array.from({ length: 256 }, (_, character) => {
     const outline: Outline = []
     const name = names[character]
-    if (!name || name === ".notdef") return outline
+    if (!name || name === ".notdef" || !font.glyphs.has(name)) return outline
     const meaning = textOfName(name)
     if (meaning) text[character + 1] = meaning
     new Runner(font, (points) => {
