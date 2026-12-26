@@ -72,6 +72,28 @@ describe("a bundle of TeX Live", () => {
     expect(textOf(texlive.unpack(0))).toBe("AAABB")
   })
 
+  test("keeps the offsets of files mixed with nested folders", () => {
+    const { open } = bundleOf([
+      ["/texmf-dist/tex/a.sty", "one"],
+      ["/texmf-dist/tex/latex/α.sty", "two"],
+      ["/texmf-dist/tex/long-name-after-a-folder.sty", "three"],
+    ])
+    const files = open()
+    expect(files.list("/texmf-dist/tex")).toEqual([
+      "a.sty",
+      "latex",
+      "long-name-after-a-folder.sty",
+    ])
+    expect(files.find("/texmf-dist/tex/long-name-after-a-folder.sty")).toEqual({
+      pack: 0,
+      offset: 6,
+      size: 5,
+    })
+    expect(files.search("α.sty", "/texmf-dist/tex/")).toBe(
+      "/texmf-dist/tex/latex/α.sty"
+    )
+  })
+
   test("is refused if a file was changed on the way", () => {
     const { objects, pack, open } = bundleOf([["/texmf-dist/a", "text"]])
     objects.set(pack, bytes("evil"))
