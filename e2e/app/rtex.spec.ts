@@ -26,7 +26,7 @@ const manifest =
 const engine = (page: Page, name: string) =>
   page.getByRole("banner").getByRole("button", { name })
 const experiment = (page: Page) =>
-  page.getByRole("menuitemcheckbox", { name: "New LaTeX engine" })
+  page.getByRole("menuitemcheckbox", { name: "Try realtime-tex" })
 const choice = (page: Page, name: string) =>
   page.getByRole("menuitemradio", { name })
 
@@ -67,7 +67,9 @@ test("types, finds an error, jumps and exports with the new engine", async ({
   const loaded: string[] = []
   page.context().on("request", (request) => loaded.push(request.url()))
   await openThreePages(page, "New engine")
-  expect(loaded.filter((url) => /rtex.*wasm|\/texlive\//.test(url))).toEqual([])
+  // The names of the engine's modules, which Vite adds a hash to.
+  const ofEngine = /\/(?:host|core|hash)-[\w-]+\.wasm$|\/texlive\//
+  expect(loaded.filter((url) => ofEngine.test(url))).toEqual([])
 
   await fromMenu(page, "File", "Project settings")
   const settings = page.getByRole("dialog", { name: "Project settings" })
@@ -81,7 +83,11 @@ test("types, finds an error, jumps and exports with the new engine", async ({
   await expect(engine(page, "Engine realtime-tex Exact")).toBeVisible()
   await expect(page.getByText("of 3", { exact: true })).toBeAttached()
   await isBuilt(page, { timeout: 60_000 })
-  expect(loaded.some((url) => /\/host-[\w-]+\.wasm$/.test(url))).toBe(true)
+  for (const name of ["host", "core", "hash"]) {
+    const isModule = new RegExp(`/${name}-[\\w-]+\\.wasm$`)
+    expect(loaded.filter((url) => isModule.test(url))).toHaveLength(1)
+  }
+  expect(loaded.some((url) => url.includes("/api/v1/texlive/"))).toBe(true)
 
   await test.step("typing changes the page", async () => {
     await expect.poll(() => pixels(page)).not.toBe("")
@@ -128,10 +134,18 @@ test("types, finds an error, jumps and exports with the new engine", async ({
     await page.reload()
     await engine(page, "Engine realtime-tex").click()
     await expect(experiment(page)).toBeChecked()
+    await choice(page, "realtime-tex").click()
+    await expect(engine(page, "Engine realtime-tex Exact")).toBeVisible()
+    await engine(page, "Engine realtime-tex").click()
     await experiment(page).click()
     await expect(choice(page, "realtime-tex")).toHaveCount(0)
+    // Also where somebody had chosen it.
+    await expect(choice(page, "Automatic")).toBeChecked()
     await page.keyboard.press("Escape")
     await expect(engine(page, "Engine Texyon Approximate")).toBeVisible()
+    await page.reload()
+    await expect(engine(page, "Engine Texyon Approximate")).toBeVisible()
+    await isBuilt(page, { timeout: 30_000 })
   })
 })
 

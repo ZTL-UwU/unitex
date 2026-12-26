@@ -53,6 +53,10 @@ export class Watch {
     this.#silence = 0
   }
 
+  get isBusy() {
+    return this.#last !== "idle"
+  }
+
   /** To be asked at least every second. */
   get isStuck(): boolean {
     const now = performance.now()
@@ -64,3 +68,32 @@ export class Watch {
     return this.#last === "works" && this.#silence > this.patience
   }
 }
+
+/**
+ * The time in ms in which the computer was awake, as far as anyone can tell: of a
+ * long time in which nobody asked, only the first `max` ms count. Some systems
+ * let `performance.now` go on while they sleep.
+ */
+export class AwakeClock {
+  readonly #max: number
+  readonly #read: () => number
+  #last: number
+  #time = 0
+
+  constructor(max: number, read = () => performance.now()) {
+    this.#max = max
+    this.#read = read
+    this.#last = read()
+  }
+
+  now(): number {
+    const now = this.#read()
+    this.#time += Math.min(now - this.#last, this.#max)
+    this.#last = now
+    return this.#time
+  }
+}
+
+const clock = new AwakeClock(15_000)
+/** For the limits of whatever asks often, as the engines do. */
+export const awake = () => clock.now()

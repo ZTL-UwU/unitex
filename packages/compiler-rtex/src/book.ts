@@ -1,6 +1,7 @@
 import type { Blocks } from "./blocks.ts"
 import { type Snapshot } from "./blocks.ts"
 import {
+  closeFiles,
   crashed,
   Engine,
   type Exceeded,
@@ -8,9 +9,11 @@ import {
   type EngineOptions,
   type ProcessSpec,
 } from "./engine.ts"
-import type { FsNode, HostModule } from "./host-module.ts"
+import { awake } from "./heartbeat.ts"
+import type { HostModule } from "./host-module.ts"
 import { Aliases } from "./store-fs.ts"
 import type { Content, FileNode, Store } from "./store.ts"
+import { isDeleted, Trace, type Use } from "./trace.ts"
 
 /** The folder that a document can change. What is outside never does. */
 export const work = "/w/"
@@ -42,27 +45,14 @@ export interface Run {
   exceeded: Exceeded | null
   /** How long it takes from the start of the document, without the pauses. */
   time: number
+  /** How long the preamble took, if this run has read it and nobody was told. */
+  preambleTime: number | null
   /** When a copy was not possible, by `time`. */
   tried: number
   /** Changed places. A copy just before one is worth more than others. */
   near: [path: string, at: number][]
 }
 
-/** A part of a file as an engine has read it. */
-interface Use {
-  content: Content
-  size: number
-  /** Read by rtex's search for definitions, which sees less. */
-  isScan: boolean
-  /** How far. */
-  position: number
-}
-interface Files {
-  reads: Map<string, Use[]>
-  written: Map<string, FsNode>
-  /** Paths that were not there. */
-  missing: Set<string>
-}
 interface Copy {
   memory: Snapshot
   stack: number
@@ -104,8 +94,8 @@ export class Book {
   /** The engine before it did anything. */
   #fresh: Copy | null = null
   #key: string | null = null
-  #files: Files = { reads: new Map(), written: new Map(), missing: new Set() }
-  #lastReads: Files["reads"] | null = null
+  #files = new Trace()
+  #lastReads: Trace["reads"] | null = null
   #list = ""
   #isScanning = false
   #isWriting = false
@@ -152,6 +142,7 @@ export class Book {
       code: -1,
       exceeded: null,
       time: 0,
+      preambleTime: null,
       tried: 0,
       near: [],
     }
@@ -165,7 +156,8 @@ export class Book {
     }
     if (run.state === "waits") {
       // It has read the preamble, which may be another one by now.
-      if (!this.#fits(this.#copies[0]!)) {
+      const start = this.#copies[0]
+      if (!start || !this.#fits(start)) {
         this.#begin(run, slice)
         return
       }
@@ -225,7 +217,7 @@ export class Book {
         aliases: this.#aliases,
         onMissing: (path) => {
           if (!this.#isWriting && path.startsWith(work)) {
-            this.#files.missing.add(path)
+            this.#files.addMissing(path)
           }
         },
       },
@@ -234,7 +226,7 @@ export class Book {
     this.#engine = engine
     this.#watch(engine.module)
     this.#blocks.use(engine.module.wasmMemory)
-    this.#files = { reads: new Map(), written: new Map(), missing: new Set() }
+    this.#files = new Trace()
     this.#fresh = this.#copy(0, true)
   }
 
@@ -250,7 +242,7 @@ export class Book {
         try {
           const stream = open(path, flags, ...rest)
           if (stream.path?.startsWith(work)) {
-            this.#files.written.set(stream.path, stream.node)
+            this.#files.addWritten(stream.path, stream.node)
           }
           return stream
         } finally {
@@ -259,7 +251,7 @@ export class Book {
       }
       const stream = open(path, flags, ...rest)
       const file = stream.node?.stored
-      const { reads, written } = this.#files
+      const { written } = this.#files
       if (
         file &&
         !file.kids &&
@@ -267,9 +259,7 @@ export class Book {
         !written.has(stream.path)
       ) {
         const use = { ...hold(file), isScan: this.#isScanning, position: 0 }
-        const uses = reads.get(stream.path) ?? []
-        uses.push(use)
-        reads.set(stream.path, uses)
+        this.#files.addRead(stream.path, use)
         stream.use = use
       }
       return stream
@@ -279,6 +269,7 @@ export class Book {
   /** Copies the engine, which must not be inside of a call. */
   #copy(time: number, must: boolean): Copy | null {
     const { module, output } = this.#engine!
+    this.#files.forgetDeleted()
     const { reads, written, missing } = this.#files
     const memory = this.#blocks.save(module._sbrk(0), must)
     if (!memory) return null
@@ -315,9 +306,7 @@ export class Book {
     const { FS } = module
     const end = module._sbrk(0)
     this.#aliases.replace(run.names)
-    for (const stream of [...FS.streams]) {
-      if (stream && stream.fd > 2) FS.closeStream(stream.fd)
-    }
+    closeFiles(module)
     const { memory, stack, output } = copy
     if (memory.bytes > end) module._sbrk(memory.bytes - end)
     this.#blocks.load(memory, end)
@@ -327,7 +316,7 @@ export class Book {
     this.#isScanning = false
 
     // What it has read is the same as now, so the old contents can go.
-    const reads: Files["reads"] = new Map()
+    const reads: Trace["reads"] = new Map()
     for (const [path, uses] of copy.reads) {
       const file = copy.written.has(path) ? null : this.#file(path)
       const now = file && hold(file)
@@ -336,8 +325,8 @@ export class Book {
         uses.map((use) => ({ ...use, ...now }))
       )
     }
-    const written: Files["written"] = new Map()
-    this.#files = { reads, written, missing: new Set(copy.missing) }
+    this.#files = Trace.of({ reads, missing: copy.missing })
+    const { written } = this.#files
     for (const [path, old] of copy.written) {
       this.#store.put(this.#real(path), this.#part(old).slice())
       written.set(path, FS.lookupPath(path).node)
@@ -389,7 +378,7 @@ export class Book {
   }
   #namesIn(path: string): string {
     const node = this.#store.find(path)
-    return node?.kids ? this.#store.names(node, path).sort().join("\n") : ""
+    return node?.kids ? this.#store.names(node).sort().join("\n") : ""
   }
 
   /** Whether an engine that has read this would have read the same now. */
@@ -428,12 +417,12 @@ export class Book {
 
   #step(run: Run, slice: number, isFirst: boolean) {
     const engine = this.#engine!
-    const start = performance.now()
+    const start = awake()
     engine.state = isFirst ? "new" : "paused"
     engine.latest = run.latest
     engine.args = run.args
     const state = engine.run(slice)
-    run.time += performance.now() - start
+    run.time += awake() - start
 
     if (state === "ended") {
       run.state = "ended"
@@ -447,7 +436,10 @@ export class Book {
       return
     }
     if (state === "waits") {
-      if (this.#copies.length === 0) this.#keep(run)
+      if (this.#copies.length === 0) {
+        run.preambleTime = run.time
+        this.#keep(run)
+      }
       run.state = run.isReleased ? "paused" : "waits"
       return
     }
@@ -468,6 +460,13 @@ export class Book {
   }
 
   #keep(run: Run) {
+    // A file without a name could not be opened again.
+    const { streams } = this.#engine!.module.FS
+    const isLost = streams.some((stream) => {
+      const file = stream?.node?.stored
+      return file && isDeleted(file)
+    })
+    if (isLost || this.#files.isFull) return
     const must = this.#copies.length === 0
     let copy = this.#copy(run.time, must)
     while (!copy) {
@@ -502,7 +501,7 @@ export class Book {
       for (const { content } of written.values()) yield content
     }
     for (const reads of [this.#files.reads, this.#lastReads ?? new Map()]) {
-      for (const uses of (reads as Files["reads"]).values()) {
+      for (const uses of (reads as Trace["reads"]).values()) {
         for (const { content } of uses) yield content
       }
     }
@@ -528,7 +527,7 @@ export class Book {
     this.#engine = null
     this.#key = null
     this.#lastReads = null
-    this.#files = { reads: new Map(), written: new Map(), missing: new Set() }
+    this.#files = new Trace()
   }
 }
 

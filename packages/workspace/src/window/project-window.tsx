@@ -394,12 +394,14 @@ function OpenProject({
   const allowExperiments = (isOn: boolean) => {
     keepExperiments(isOn)
     setExperiments(isOn)
-    const { engine: chosen } = workbench.memory.state
-    const isChosen = (engine: AvailableEngine) =>
-      chosen !== null && keyOf(refOf(engine)) === keyOf(chosen)
-    if (!isOn && experimental.some(isChosen)) chooseEngine(null)
     compile.setExperiments(isOn)
   }
+  const { engine: remembered } = workbench.memory.state
+  const rememberedKey = remembered && keyOf(remembered)
+  // It stays remembered, for when experiments are on again.
+  const isOff =
+    !experiments &&
+    experimental.some((engine) => keyOf(refOf(engine)) === rememberedKey)
   const downloadProject = async () => {
     try {
       const { zip, problems } = await exportProject(
@@ -476,16 +478,15 @@ function OpenProject({
                 <EnginePicker
                   engines={engineOptions(engines, choice, text)}
                   activeId={choice.chosen && keyOf(refOf(choice.chosen))}
-                  choice={
-                    workbench.memory.state.engine &&
-                    keyOf(workbench.memory.state.engine)
-                  }
+                  choice={isOff ? null : rememberedKey}
                   target={targetName(target)}
                   onChoose={chooseEngine}
                   experiment={
-                    experimental.length > 0
-                      ? { isOn: experiments, onChange: allowExperiments }
-                      : undefined
+                    experimental[0] && {
+                      name: experimental[0].name,
+                      isOn: experiments,
+                      onChange: allowExperiments,
+                    }
                   }
                   onSettings={showSettings}
                   onComputerSettings={app.onComputerSettings}

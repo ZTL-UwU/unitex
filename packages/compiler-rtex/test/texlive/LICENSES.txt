@@ -23,8 +23,9 @@ TeX Live names these licences for the packages in them:
   Free software             context, and TeX Live's own configuration, tables and
                             hyphenation patterns
 
-The macros and Lua files are their own source. The sources of all packages, with
-the texts of their licences:
+GPL-2.0.txt and Unicode-3.0.txt beside this file are the texts of those two. The
+macros and Lua files are their own source. The sources of all packages, with the
+texts of the other licences:
 https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/
 https://ctan.org/
 

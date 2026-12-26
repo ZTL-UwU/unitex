@@ -1,7 +1,7 @@
+import { rememberedPaths } from "./limits.ts"
 import type { FileSystem, FsNode, FsStream } from "./host-module.ts"
 import {
   join,
-  StorageFull,
   type FileNode,
   type FolderNode,
   type Node,
@@ -10,7 +10,7 @@ import {
 
 const folderMode = 0o40777
 const fileMode = 0o100777
-const errors = { noEntry: 44, noSpace: 51, notEmpty: 55, notAllowed: 63 }
+const errors = { noEntry: 44, notEmpty: 55, notAllowed: 63 }
 
 /** Other names for folders, so that an engine can go on in another one. */
 export class Aliases {
@@ -28,6 +28,8 @@ export class Aliases {
     let real = this.#paths.get(path)
     if (real === undefined) {
       real = path.split("/").map(this.name).join("/")
+      // A document can ask for any number of them.
+      if (this.#paths.size >= rememberedPaths) this.#paths.clear()
       this.#paths.set(path, real)
     }
     return real
@@ -43,13 +45,19 @@ export interface MountOptions {
   onMissing?: (path: string) => void
 }
 
-/** Shows folders of a store to an engine. */
+/** Shows folders of a store to an engine. `StorageFull` ends it: see `Engine`. */
 export function mountStore(
   fs: FileSystem,
   { store, tops, aliases = new Aliases(), onMissing }: MountOptions
 ) {
   const { name: real } = aliases
-  const actual = (path: string) => aliases.path(path)
+  fs.opener = {
+    openNodes: () =>
+      fs.streams.flatMap((stream) =>
+        stream?.node?.stored ? [stream.node.stored] : []
+      ),
+  }
+  store.addOpener(fs.opener)
 
   // The core changes files too, so Emscripten may not remember what it found.
   const add = fs.hashAddNode
@@ -60,14 +68,6 @@ export function mountStore(
   const missing = new fs.ErrnoError(errors.noEntry)
   // It is thrown a million times, and the stack takes the most time.
   missing.stack = ""
-  const guard = <T>(work: () => T): T => {
-    try {
-      return work()
-    } catch (error) {
-      if (error instanceof StorageFull) throw new fs.ErrnoError(errors.noSpace)
-      throw error
-    }
-  }
 
   const make = (
     parent: FsNode | null,
@@ -81,7 +81,8 @@ export function mountStore(
   }
   const folderOf = ({ stored }: FsNode) => stored as FolderNode
   const child = (parent: FsNode, name: string) =>
-    store.child(folderOf(parent), real(name), actual(parent.path))
+    store.child(folderOf(parent), real(name))
+  const isEmpty = (node: FolderNode) => store.names(node).length === 0
 
   const node_ops = {
     getattr({ stored, mode }: FsNode) {
@@ -107,8 +108,7 @@ export function mountStore(
       { stored }: FsNode,
       { size, mtime }: { size?: number; mtime?: Date | number }
     ) {
-      if (size != null && !stored.kids)
-        guard(() => store.truncate(stored, size))
+      if (size != null && !stored.kids) store.truncate(stored, size)
       if (mtime != null) stored.mtime = Number(mtime)
     },
     /**
@@ -136,7 +136,7 @@ export function mountStore(
     },
     mknod(parent: FsNode, name: string, mode: number) {
       const isFolder = (mode & 0o170000) === 0o40000
-      const stored = guard(() => (isFolder ? store.newFolder() : store.file()))
+      const stored = isFolder ? store.newFolder() : store.file()
       folderOf(parent).kids.set(real(name), stored)
       parent.stored.mtime = stored.mtime
       return make(parent, name, stored, join(parent.path, name))
@@ -144,30 +144,28 @@ export function mountStore(
     rename(old: FsNode, folder: FsNode, name: string) {
       const to = child(folder, name)
       if (to === old.stored) return
-      if (to?.kids?.size) throw new fs.ErrnoError(errors.notEmpty)
+      if (to?.kids && !isEmpty(to)) throw new fs.ErrnoError(errors.notEmpty)
       store.move(
         { folder: folderOf(old.parent), name: real(old.name) },
         { folder: folderOf(folder), name: real(name) }
       )
+      old.parent.known?.delete(old.name)
       old.name = name
       old.path = join(folder.path, name)
     },
     unlink(parent: FsNode, name: string) {
       store.remove(folderOf(parent), real(name))
+      parent.known?.delete(name)
     },
     rmdir(parent: FsNode, name: string) {
       const stored = child(parent, name)
-      const path = actual(join(parent.path, name))
-      if (stored?.kids && store.names(stored, path).length > 0) {
+      if (stored?.kids && !isEmpty(stored)) {
         throw new fs.ErrnoError(errors.notEmpty)
       }
       store.remove(folderOf(parent), real(name))
+      parent.known?.delete(name)
     },
-    readdir: (node: FsNode) => [
-      ".",
-      "..",
-      ...store.names(folderOf(node), actual(node.path)),
-    ],
+    readdir: (node: FsNode) => [".", "..", ...store.names(folderOf(node))],
     symlink() {
       throw new fs.ErrnoError(errors.notAllowed)
     },
@@ -197,7 +195,7 @@ export function mountStore(
     ) {
       if (length > 0) {
         const part = from.subarray(at, at + length)
-        guard(() => store.writeAt(fileOf(stream), position, part))
+        store.writeAt(fileOf(stream), position, part)
       }
       return length
     },

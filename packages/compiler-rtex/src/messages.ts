@@ -95,8 +95,12 @@ export type PassResponse =
       output: string
       exceeded: Exceeded | null
       changes: Changes
+      /** The path of its log, if it wrote one. */
+      log: string | null
       /** Of the PDF that it wrote. Null if there is none that can be read. */
       links: PdfLinks | null
     }
+  /** How long an engine took to read the preamble. */
+  | { type: "preamble"; ms: number }
   | { type: "beat"; beat: Beat }
   | { type: "crash"; detail: string }

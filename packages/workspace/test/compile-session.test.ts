@@ -128,6 +128,25 @@ test("uses an experimental engine only while that is turned on", async () => {
   await vi.waitFor(() => expect(callsOf(driver, "close")).toHaveLength(1))
 })
 
+test("ignores an experimental engine that was chosen while that was on", async () => {
+  const driver = exact()
+  open({ local: approximate() }, [
+    { name: "New", driver, place: "browser", isExperimental: true },
+  ])
+  const ref = { id: "exact", place: "browser" as const }
+  session.setOverride(ref)
+  await isBuilt()
+  expect(session.getState().choice).toMatchObject({
+    chosen: { driver: { id: "approximate" } },
+    problem: null,
+  })
+  // It is still remembered.
+  session.setExperiments(true)
+  await vi.waitFor(() =>
+    expect(session.getState().choice?.chosen?.driver.id).toBe("exact")
+  )
+})
+
 test("makes the PDF with the preview's engine if that is the same", async () => {
   const driver = exact()
   const project = open({ browser: driver })

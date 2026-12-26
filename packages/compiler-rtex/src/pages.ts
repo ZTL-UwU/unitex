@@ -20,6 +20,7 @@ import {
 
 import type { Fragment, LayoutEvent, UnitEvent } from "./core.ts"
 import { sha256 } from "./sha256.ts"
+import { StorageFull } from "./store.ts"
 import { TexliveError } from "./texlive.ts"
 import type { PageLinks, PdfLinks } from "./pdf-links.ts"
 
@@ -83,13 +84,18 @@ export class Pages {
   #pages: Page[] = []
   #placements = new Map<number, Fragment[]>()
   readonly #live = new Map<number, LiveUnit>()
+  /** The pages are from before the core started again, and so are their units. */
+  #isOld = false
   /** Of the latest layout. The number tells it from the ones before. */
   #pdf: { path: string; version: number } | null = null
+  #pdfCount = 0
   #lastVersion = 0
   #sent = {
     versions: new Map<number, number>(),
     fonts: new Set<string>(),
     images: new Set<string>(),
+    /** Pages that it shows from the PDF. */
+    fromPdf: new Set<number>(),
     pdf: -1,
     pdfHash: "",
     isComplete: false,
@@ -127,6 +133,16 @@ export class Pages {
     this.#isFull = true
   }
 
+  /**
+   * The core starts again. The pages stay until its first layout, but it numbers
+   * units and revisions anew, so nothing that comes now belongs to them.
+   */
+  restart() {
+    this.#isOld = true
+    this.#live.clear()
+    this.#placements.clear()
+  }
+
   #touch(number: number) {
     const page = this.#pages[number]
     if (page) page.version = ++this.#lastVersion
@@ -134,13 +150,14 @@ export class Pages {
 
   /** Takes over a finished run, which has read the text of `revision`. */
   layout(
-    { pages_changed, pages_total, placements, versions }: LayoutEvent,
+    { pages_changed, pages_total, placements }: LayoutEvent,
     lists: Uint8Array<ArrayBuffer>[],
     links: PdfLinks | null,
     pdf: string,
     revision: number
   ) {
     const before = this.#livePages()
+    this.#isOld = false
     this.#pages.length = Math.min(this.#pages.length, pages_total)
     for (const [i, { page }] of pages_changed.entries()) {
       this.#pages[page - 1] = {
@@ -154,14 +171,26 @@ export class Pages {
     const isNewPdf = !this.#hasSent(pdf)
     this.#pdf = {
       path: pdf,
-      version: isNewPdf ? versions.layout_version : this.#sent.pdf,
+      version: isNewPdf ? ++this.#pdfCount : this.#sent.pdf,
+    }
+    const stamps = new Map<string, boolean>()
+    const isThere = ({ id }: DrawnPart["images"][number]) => {
+      if (!stamps.has(id)) stamps.set(id, this.#hasImage(id))
+      return stamps.get(id)!
     }
     for (const [number, page] of this.#pages.entries()) {
       const now = links?.get(number)
       const isSame = JSON.stringify(now) === JSON.stringify(page.links)
       page.links = now
-      // The new PDF replaces the one that shows this page.
-      if (!isSame || (isNewPdf && page.look === null)) this.#touch(number)
+      // A list only has the name of an image, so it stays the same with a new one.
+      const isStale = page.look && !page.look.images.every(isThere)
+      // The new PDF replaces the one that shows this page. By now it may do
+      // without, such as when a font could not be loaded before.
+      const isInPdf = isNewPdf && page.look === null
+      if (isStale || isInPdf) page.look = undefined
+      if (!isSame || isStale || isInPdf) {
+        this.#touch(number)
+      }
     }
 
     this.#placements = new Map(
@@ -175,6 +204,12 @@ export class Pages {
     for (const page of new Set([...before, ...this.#livePages()])) {
       this.#touch(page)
     }
+  }
+
+  /** Whether the file is still the one that an image was made from. */
+  #hasImage(id: string): boolean {
+    const at = id.lastIndexOf("#")
+    return this.#files.find(id.slice(0, at))?.stamp === Number(id.slice(at + 1))
   }
 
   /** Whether the viewer has just this PDF, and needs it. */
@@ -228,6 +263,8 @@ export class Pages {
       revision,
       fragments,
     })
+    // They will come with their own pages.
+    if (this.#isOld) return true
     for (const page of new Set([...before, ...this.#pagesOf(par_id)])) {
       this.#touch(page)
     }
@@ -239,8 +276,9 @@ export class Pages {
     try {
       return await this.#findLook(list)
     } catch (error) {
-      // Without a connection, the PDF still shows the page.
+      // Without a connection or space for fonts, the PDF still shows the page.
       if (error instanceof TexliveError) return null
+      if (error instanceof StorageFull) return null
       throw error
     }
   }
@@ -301,6 +339,7 @@ export class Pages {
   #over(number: number) {
     const hidden: number[] = []
     const parts: (DrawnPart & { unit: number })[] = []
+    if (this.#isOld) return { hidden, parts }
     for (const [unit, { list, look, fragments }] of this.#live) {
       hidden.push(...this.#linesOf(unit, number))
       const rows = fragments
@@ -385,6 +424,7 @@ export class Pages {
         versions: new Map(),
         fonts: new Set(),
         images: new Set(),
+        fromPdf: new Set(),
         pdf: -1,
         pdfHash: "",
         isComplete: false,
@@ -400,8 +440,9 @@ export class Pages {
       sent.pdfHash = pdf ? hashOf(pdf) : ""
       // It also replaces what the viewer shows of the others.
       for (const page of others) {
-        if (this.#pages[page]!.look === null) chosen.add(page)
+        if (sent.fromPdf.has(page)) chosen.add(page)
       }
+      for (const page of chosen) await this.#prepareLook(this.#pages[page]!)
     }
 
     const pages = [...chosen].map((page) => this.#drawn(page))
@@ -421,7 +462,11 @@ export class Pages {
     }
     for (const key of fonts.keys()) sent.fonts.add(key)
     for (const id of images.keys()) sent.images.add(id)
-    for (const { page, version } of pages) sent.versions.set(page, version)
+    for (const { page, version, pdf } of pages) {
+      sent.versions.set(page, version)
+      if (pdf) sent.fromPdf.add(page)
+      else sent.fromPdf.delete(page)
+    }
     sent.isComplete = isLast && isSettled
     if (sent.isComplete) {
       for (const page of sent.versions.keys()) {

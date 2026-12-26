@@ -1,4 +1,4 @@
-import { heldBytes, writtenFiles } from "./limits.ts"
+import { fileBytes, heldBytes, writtenFiles } from "./limits.ts"
 
 /** Reads a part of something that is not in memory. */
 export interface Reader {
@@ -37,8 +37,8 @@ export interface FolderNode {
   readonly kids: Map<string, Node>
   readonly ino: number
   mtime: number
-  /** Whether the lower layer has a folder here, and which names it lost. */
-  readonly isLower: boolean
+  /** Its path in the lower layer, if it is there, and which names it lost. */
+  readonly lower: string | null
   isListed: boolean
   readonly gone: Set<string>
 }
@@ -60,6 +60,11 @@ export type Node = FolderNode | FileNode
 export interface LowerLayer {
   find(path: string): { size: number; read: Reader } | "folder" | null
   list(path: string): string[]
+}
+
+/** Whoever can have files open. They stay there until nobody has them. */
+export interface Opener {
+  openNodes(): Iterable<Node>
 }
 
 let nextIno = 1
@@ -94,7 +99,7 @@ export function split(path: string): string[] {
  * when someone needs it, and a written one goes to `spill`.
  */
 export class Store {
-  readonly root = this.folder(true)
+  readonly root = this.folder("/")
   readonly #lower: LowerLayer | null
   readonly #spill: Spill
   readonly #budget: number
@@ -108,6 +113,10 @@ export class Store {
   readonly #outside = new Set<Content>()
   /** What nobody needs any more. See `sweep`. */
   readonly #waste: Uint8Array[] = []
+  #wasteBytes = 0
+  #openers: WeakRef<Opener>[] = []
+  /** Files without a name that were open when they lost it. */
+  readonly #nameless = new Set<FileNode>()
 
   constructor(
     spill: Spill,
@@ -119,12 +128,27 @@ export class Store {
     this.#budget = budget
   }
 
-  folder(isLower = false): FolderNode {
+  /** It has to keep `opener` itself. */
+  addOpener(opener: Opener) {
+    const others = this.#openers.filter((ref) => ref.deref())
+    this.#openers = [...others, new WeakRef(opener)]
+  }
+
+  isOpen(node: Node): boolean {
+    return this.#openers.some((ref) => {
+      for (const open of ref.deref()?.openNodes() ?? []) {
+        if (open === node) return true
+      }
+      return false
+    })
+  }
+
+  folder(lower: string | null = null): FolderNode {
     return {
       ino: nextIno++,
       kids: new Map(),
       mtime: now(),
-      isLower,
+      lower,
       isListed: false,
       gone: new Set(),
     }
@@ -141,9 +165,11 @@ export class Store {
   }
 
   file(data: Uint8Array = new Uint8Array(0)): FileNode {
+    const { length: size } = data
+    this.#tidy()
+    this.#makeRoom(null, size)
     this.#count()
     const content = new Content(data)
-    const { length: size } = data
     if (size > 0) this.#touch(content)
     return {
       ino: nextIno++,
@@ -156,16 +182,18 @@ export class Store {
   }
 
   /** A folder's child, also if it was never asked for before. */
-  child(folder: FolderNode, name: string, path: string): Node | null {
+  child(folder: FolderNode, name: string): Node | null {
     const known = folder.kids.get(name)
     if (known) return known
-    if (!folder.isLower || !this.#lower || folder.gone.has(name)) return null
-    const at = join(path, name)
+    if (folder.lower === null || !this.#lower || folder.gone.has(name)) {
+      return null
+    }
+    const at = join(folder.lower, name)
     const found = this.#lower.find(at)
     if (!found) return null
     const node: Node =
       found === "folder"
-        ? this.folder(true)
+        ? this.folder(at)
         : {
             ino: nextIno++,
             content: new Content(null, found.read),
@@ -182,30 +210,29 @@ export class Store {
 
   find(path: string): Node | null {
     let node: Node = this.root
-    let at = "/"
     for (const name of split(path)) {
       if (!node.kids) return null
-      const next = this.child(node, name, at)
+      const next = this.child(node, name)
       if (!next) return null
       node = next
-      at = join(at, name)
     }
     return node
   }
 
   /** Where a path is or would be. Null if that folder is missing. */
-  place(path: string): { folder: FolderNode; name: string; at: string } | null {
+  place(path: string): { folder: FolderNode; name: string } | null {
     const names = split(path)
     const name = names.pop()
     if (name === undefined) return null
-    const at = `/${names.join("/")}`
-    const folder = this.find(at)
-    return folder?.kids ? { folder, name, at } : null
+    const folder = this.find(`/${names.join("/")}`)
+    return folder?.kids ? { folder, name } : null
   }
 
-  names(folder: FolderNode, path: string): string[] {
-    if (folder.isLower && this.#lower && !folder.isListed) {
-      for (const name of this.#lower.list(path)) this.child(folder, name, path)
+  names(folder: FolderNode): string[] {
+    if (folder.lower !== null && this.#lower && !folder.isListed) {
+      for (const name of this.#lower.list(folder.lower)) {
+        this.child(folder, name)
+      }
       folder.isListed = true
     }
     return [...folder.kids.keys()]
@@ -213,9 +240,8 @@ export class Store {
 
   makeFolder(path: string): FolderNode {
     let node: FolderNode = this.root
-    let at = "/"
     for (const name of split(path)) {
-      let next = this.child(node, name, at)
+      let next = this.child(node, name)
       if (!next) {
         next = this.newFolder()
         node.kids.set(name, next)
@@ -223,7 +249,6 @@ export class Store {
       }
       if (!next.kids) throw new Error(`Not a folder: ${path}`)
       node = next
-      at = join(at, name)
     }
     return node
   }
@@ -246,11 +271,8 @@ export class Store {
 
   /** Writes a whole file. The store owns `data` from then on. */
   put(path: string, data: Uint8Array): FileNode {
-    const names = split(path)
-    const name = names.pop()!
-    const at = `/${names.join("/")}`
-    const folder = this.makeFolder(at)
-    const old = this.child(folder, name, at)
+    const { folder, name } = this.#placeFor(path)
+    const old = this.child(folder, name)
     if (old && !old.kids) {
       this.set(old, data)
       return old
@@ -263,6 +285,7 @@ export class Store {
 
   set(file: FileNode, data: Uint8Array) {
     const { content } = file
+    this.#makeRoom(content.fixed === 0 ? content : null, data.length)
     if (content.fixed === 0) this.#discard(content)
     file.content = new Content(data)
     file.size = data.length
@@ -290,23 +313,30 @@ export class Store {
     const node = folder.kids.get(name)
     if (node) this.#forget(node)
     folder.kids.delete(name)
-    if (folder.isLower) folder.gone.add(name)
+    this.#lose(folder, name)
     folder.mtime = now()
+  }
+
+  /** The lower layer still has it, but it has to be gone. */
+  #lose(folder: FolderNode, name: string) {
+    if (folder.lower === null) return
+    if (this.#lower?.find(join(folder.lower, name))) folder.gone.add(name)
   }
 
   #forget(node: Node) {
     if (node.kids) {
       for (const kid of node.kids.values()) this.#forget(kid)
-      if (!node.isLower) this.#files--
+      if (node.lower === null) this.#files--
     } else if (--node.links === 0 && !node.from) {
       this.#files--
-      if (node.content.fixed === 0) this.#discard(node.content)
+      if (this.isOpen(node)) this.#nameless.add(node)
+      else if (node.content.fixed === 0) this.#discard(node.content)
     }
   }
 
   removePath(path: string) {
     const place = this.place(path)
-    if (place && this.child(place.folder, place.name, place.at)) {
+    if (place && this.child(place.folder, place.name)) {
       this.remove(place.folder, place.name)
     }
   }
@@ -315,7 +345,7 @@ export class Store {
   move(from: { folder: FolderNode; name: string }, to: typeof from) {
     const node = from.folder.kids.get(from.name)!
     from.folder.kids.delete(from.name)
-    if (from.folder.isLower) from.folder.gone.add(from.name)
+    this.#lose(from.folder, from.name)
     from.folder.mtime = now()
     if (to.folder.kids.has(to.name)) this.remove(to.folder, to.name)
     to.folder.kids.set(to.name, node)
@@ -338,6 +368,7 @@ export class Store {
     if (!content.data) {
       content.data = content.lazy!(0, content.used || Infinity)
       content.used = content.data.length
+      this.#makeRoom(content, content.used, true)
     }
     this.#touch(content)
     return content.data
@@ -350,6 +381,7 @@ export class Store {
   }
 
   readAt(file: FileNode, at: number, to: Uint8Array): number {
+    this.#tidy()
     const count = Math.min(to.length, Math.max(0, file.size - at))
     if (count <= 0) return 0
     const { content } = file
@@ -374,7 +406,9 @@ export class Store {
     return count
   }
 
+  /** If there is no space for it, everything stays as it was. */
   writeAt(file: FileNode, at: number, from: Uint8Array) {
+    this.#tidy()
     const end = Math.max(at + from.length, file.size)
     const content = this.#own(file, end, file.size, at < file.content.fixed)
     content.data!.set(from, at)
@@ -383,6 +417,7 @@ export class Store {
   }
 
   truncate(file: FileNode, size: number) {
+    this.#tidy()
     const old = file.size
     const isFixed = size < file.content.fixed
     const content = this.#own(file, size, Math.min(size, old), isFixed)
@@ -398,19 +433,22 @@ export class Store {
    */
   #own(file: FileNode, size: number, keep: number, isFixed: boolean): Content {
     let { content } = file
-    if (size > 2 ** 31) throw new StorageFull("The file is too large")
+    if (size > fileBytes) throw new StorageFull("The file is too large")
     const old = file.size > 0 ? this.bytesOf(content) : null
     if (isFixed || size > (old?.length ?? 0) || !content.data) {
-      const room = isFixed ? size : Math.max(size, (old?.length ?? 0) * 2, 4096)
+      const more = Math.min((old?.length ?? 0) * 2, fileBytes)
+      const room = isFixed ? size : Math.max(size, more, 4096)
+      this.#makeRoom(isFixed ? null : content, room)
       const data = new Uint8Array(room)
       if (old) data.set(old.subarray(0, keep))
       if (isFixed) content = file.content = new Content(data)
       else {
-        if (content.data) this.#waste.push(content.data)
+        this.#throwAway(content.data)
         content.data = data
       }
     }
     content.dirty = true
+    if (this.#window?.content === content) this.#window = null
     content.lazy?.free?.()
     content.lazy = null
     file.from = undefined
@@ -419,7 +457,7 @@ export class Store {
     return content
   }
 
-  /** Marks bytes as used now, and lets go of those not used for longest. */
+  /** Marks bytes as used now. */
   #touch(content: Content) {
     const size = content.data!.length
     const before = this.#held.get(content)
@@ -428,25 +466,39 @@ export class Store {
     this.#held.delete(content)
     this.#held.set(content, size)
     this.#last = content
-    if (this.#total <= this.#budget) return
-    for (const other of this.#held.keys()) {
-      if (other === content) continue
+  }
+
+  /**
+   * Lets go of the bytes not used for longest, until `size` of them fit beside the
+   * others for `content`, which can be new. Throws if a document has written more
+   * than there is space for, unless it `must` go on.
+   */
+  #makeRoom(content: Content | null, size: number, must = false) {
+    const own = content ? (this.#held.get(content) ?? 0) : 0
+    const total = () => this.#total - own + size
+    /** Of those that did not fit, the smallest. */
+    let refused = Infinity
+    for (const [other] of this.#held) {
+      if (total() <= this.#budget) return
+      if (other === content || (other.dirty && other.used >= refused)) continue
       if (other.dirty) {
         try {
           other.lazy = this.#spill(other.data!.subarray(0, other.used))
         } catch (error) {
-          // Better a little too much memory than an engine that stops.
-          if (this.#total < 4 * this.#budget) continue
-          throw error
+          if (!(error instanceof StorageFull)) throw error
+          refused = other.used
+          continue
         }
         this.#outside.add(other)
         other.dirty = false
       }
-      this.#waste.push(other.data!)
+      this.#throwAway(other.data)
       other.data = null
       this.#drop(other)
-      if (this.#total <= this.#budget) break
     }
+    // Better a little too much memory than an engine that stops.
+    if (must || refused === Infinity || total() < 4 * this.#budget) return
+    throw new StorageFull("No space left")
   }
 
   #drop(content: Content) {
@@ -461,13 +513,33 @@ export class Store {
     content.lazy?.free?.()
     content.lazy = null
     this.#outside.delete(content)
-    if (content.data) this.#waste.push(content.data)
+    this.#throwAway(content.data)
     content.data = null
   }
 
-  /** Frees what is no longer needed. Only between two calls, never inside. */
+  #throwAway(data: Uint8Array | null) {
+    if (!data) return
+    this.#waste.push(data)
+    this.#wasteBytes += data.length
+  }
+
+  /** Frees what is no longer needed. Never while someone may still read it. */
   sweep() {
     for (const data of this.#waste.splice(0)) release(data)
+    this.#wasteBytes = 0
+    for (const file of this.#nameless) {
+      if (this.isOpen(file)) continue
+      this.#nameless.delete(file)
+      if (file.content.fixed === 0) this.#discard(file.content)
+    }
+  }
+
+  /**
+   * The same in the middle of an engine's work, before it reads or writes: then
+   * nobody has bytes of the store.
+   */
+  #tidy() {
+    if (this.#wasteBytes > this.#budget) this.sweep()
   }
 
   /**
@@ -483,6 +555,7 @@ export class Store {
       }
     }
     visit(this.root)
+    for (const { content } of this.#nameless) live.add(content)
     for (const content of this.#held.keys()) {
       if (!live.has(content)) this.#discard(content)
     }

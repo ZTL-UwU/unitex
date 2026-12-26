@@ -16,8 +16,29 @@ const limits = {
   pages: 50_000,
   links: 100_000,
   depth: 40,
-  unpacked: 64 * 2 ** 20,
+  /** Of an address or a name, which is a link without a use beyond this. */
+  text: 8192,
+  /** Of all of them. Each link has its own when they go to the page. */
+  texts: 16 * 2 ** 20,
 }
+
+/** What reading a file can take. A book with 6,000 links needs a tenth of it. */
+class Budget {
+  readonly #left = {
+    /** Unpacked. */
+    bytes: 64 * 2 ** 20,
+    /** Looked at, also if that is the same place again. */
+    scanned: 64 * 2 ** 20,
+    /** Whatever the file can repeat. */
+    values: 3_000_000,
+  }
+
+  spend(kind: "bytes" | "scanned" | "values", amount = 1) {
+    if ((this.#left[kind] -= amount) < 0) throw new Unreadable()
+  }
+}
+/** Its own objects take the memory of some more values. */
+const dictionaryCost = 5
 
 /** Names are strings with a slash, and strings are in an object. */
 type Value =
@@ -72,13 +93,20 @@ const isDelimiter = (byte: number) =>
 
 class Reader {
   readonly data: Uint8Array
+  readonly #budget: Budget
   at: number
-  constructor(data: Uint8Array, at = 0) {
+  constructor(data: Uint8Array, budget: Budget, at = 0) {
     this.data = data
+    this.#budget = budget
     this.at = at
   }
 
   #skip() {
+    const start = this.at
+    this.#findNext()
+    this.#budget.spend("scanned", this.at - start)
+  }
+  #findNext() {
     const { data } = this
     for (; this.at < data.length; this.at++) {
       const byte = data[this.at]!
@@ -104,6 +132,7 @@ class Reader {
 
   value(depth = 0): Value {
     if (depth > limits.depth) throw new Unreadable()
+    this.#budget.spend("values")
     this.#skip()
     const { data } = this
     switch (data[this.at]) {
@@ -128,6 +157,7 @@ class Reader {
       case Char.Less: {
         if (data[this.at + 1] !== Char.Less) return { text: this.#hex() }
         this.at += 2
+        this.#budget.spend("values", dictionaryCost)
         const entries: Dictionary = new Map()
         for (;;) {
           this.#skip()
@@ -159,9 +189,14 @@ class Reader {
     return number
   }
 
+  /** Of a long one only the start, which is enough to see that it is long. */
   #string(): string {
     const { data } = this
     const bytes: number[] = []
+    const start = this.at
+    const add = (byte: number) => {
+      if (bytes.length < 2 * limits.text + 8) bytes.push(byte)
+    }
     let depth = 0
     for (; this.at < data.length; this.at++) {
       const byte = data[this.at]!
@@ -171,25 +206,27 @@ class Reader {
           String.fromCharCode(...data.subarray(this.at, this.at + 3))
         )?.[0]
         if (digits) {
-          bytes.push(parseInt(digits, 8) & 255)
+          add(parseInt(digits, 8) & 255)
           this.at += digits.length - 1
         } else if (next !== Char.LineFeed && next !== Char.Return) {
           const special = "nrtbf".indexOf(String.fromCharCode(next))
-          bytes.push(special < 0 ? next : [10, 13, 9, 8, 12][special]!)
+          add(special < 0 ? next : [10, 13, 9, 8, 12][special]!)
         }
         continue
       }
       if (byte === Char.Open && depth++ === 0) continue
       if (byte === Char.Close && --depth === 0) break
-      bytes.push(byte)
+      add(byte)
     }
     this.at++
+    this.#budget.spend("scanned", this.at - start)
     return textOf(bytes)
   }
 
   #hex(): string {
     const end = this.data.indexOf(Char.More, this.at)
     if (end < 0) throw new Unreadable()
+    this.#budget.spend("scanned", end - this.at)
     const digits = String.fromCharCode(
       ...this.data.subarray(this.at + 1, Math.min(end, this.at + 60_000))
     ).replace(/\s/g, "")
@@ -211,12 +248,17 @@ function textOf(bytes: number[]): string {
 
 class Document {
   readonly #data: Uint8Array
+  readonly #budget = new Budget()
   /** Where an object is: in the file, or its number in a packed object. */
   readonly #places = new Map<
     number,
     { at: number } | { pack: number; index: number }
   >()
-  readonly #packs = new Map<number, Map<number, Value>>()
+  /** Unpacked objects, with where in them each one starts. */
+  readonly #packs = new Map<
+    number,
+    { data: Uint8Array; starts: Map<number, number> }
+  >()
   readonly #known = new Map<number, Value>()
   #root: Value = null
 
@@ -228,8 +270,12 @@ class Document {
     this.#readTable(Number(at))
   }
 
+  #reader(at: number, data = this.#data) {
+    return new Reader(data, this.#budget, at)
+  }
+
   #readTable(at: number) {
-    const reader = new Reader(this.#data, at)
+    const reader = this.#reader(at)
     if (reader.word() !== "xref") {
       const { entries, data } = this.#stream(at)
       this.#root = entries.get("Root") ?? null
@@ -243,6 +289,7 @@ class Document {
       for (let i = 0; i < count; i++) {
         const place = natural(reader.word())
         reader.word()
+        this.#budget.spend("values")
         if (reader.word() === "n") this.#places.set(first + i, { at: place })
       }
     }
@@ -268,6 +315,7 @@ class Document {
     for (let i = 0; i + 1 < parts.length; i += 2) {
       const [first, count] = [parts[i]!, parts[i + 1]!]
       for (let k = 0; k < count && at + total <= data.length; k++) {
+        this.#budget.spend("values")
         const kind = widths[0] === 0 ? 1 : next(widths[0]!)
         const [a, b] = [next(widths[1]!), next(widths[2]!)]
         if (kind === 1) this.#places.set(first + k, { at: a })
@@ -278,7 +326,7 @@ class Document {
 
   /** The object that starts there. */
   #object(at: number): { value: Value; end: number } {
-    const reader = new Reader(this.#data, at)
+    const reader = this.#reader(at)
     const [, , word] = [reader.word(), reader.word(), reader.word()]
     if (word !== "obj") throw new Unreadable()
     const value = reader.value()
@@ -288,7 +336,7 @@ class Document {
   #stream(at: number): { entries: Dictionary; data: Uint8Array } {
     const { value: entries, end } = this.#object(at)
     if (!(entries instanceof Map)) throw new Unreadable()
-    const reader = new Reader(this.#data, end)
+    const reader = this.#reader(end)
     if (reader.word() !== "stream") throw new Unreadable()
     let start = reader.at
     if (this.#data[start] === Char.Return) start++
@@ -301,12 +349,12 @@ class Document {
     if (filter !== "/FlateDecode" || entries.has("DecodeParms")) {
       throw new Unreadable()
     }
-    return { entries, data: unpack(data) }
+    return { entries, data: unpack(data, this.#budget) }
   }
 
-  #pack(number: number): Map<number, Value> {
-    let objects = this.#packs.get(number)
-    if (objects) return objects
+  #pack(number: number) {
+    const known = this.#packs.get(number)
+    if (known) return known
     const place = this.#places.get(number)
     if (!place || !("at" in place)) throw new Unreadable()
     const { entries, data } = this.#stream(place.at)
@@ -314,17 +362,21 @@ class Document {
       [entries.get("N") ?? null, entries.get("First") ?? null],
       2
     )
-    const head = new Reader(data)
-    objects = new Map()
-    const starts: [number, number][] = []
+    const head = this.#reader(0, data)
+    const starts = new Map<number, number>()
     for (let i = 0; i < count! && head.at < first!; i++) {
-      starts.push([Number(head.word()), Number(head.word())])
+      this.#budget.spend("values")
+      starts.set(natural(head.word()), first! + natural(head.word()))
     }
-    for (const [id, offset] of starts) {
-      objects.set(id, new Reader(data, first! + offset).value())
-    }
-    this.#packs.set(number, objects)
-    return objects
+    const pack = { data, starts }
+    this.#packs.set(number, pack)
+    return pack
+  }
+
+  #packed(number: number, id: number): Value {
+    const { data, starts } = this.#pack(number)
+    const start = starts.get(id)
+    return start === undefined ? null : this.#reader(start, data).value()
   }
 
   /** The value itself, also if this only refers to it. */
@@ -338,7 +390,7 @@ class Document {
         found =
           "at" in place
             ? this.#object(place.at).value
-            : (this.#pack(place.pack).get(ref) ?? null)
+            : this.#packed(place.pack, ref)
         this.#known.set(ref, found)
       }
       value = found
@@ -359,6 +411,7 @@ class Document {
     const pages: { id: number; entries: Dictionary; box: number[] }[] = []
     const seen = new Set<number>()
     const visit = (value: Value, box: Value | undefined, depth: number) => {
+      this.#budget.spend("values")
       if (!isRef(value) || seen.has(value.ref) || depth > limits.depth) return
       seen.add(value.ref)
       const entries = this.#map(value)
@@ -386,6 +439,7 @@ class Document {
     for (let i = 0; i < waiting.length; i++) {
       const node = this.#map(waiting[i])
       for (const kid of this.#list(node.get("Kids"))) {
+        this.#budget.spend("values")
         if (waiting.length < limits.links) waiting.push(kid)
       }
       const names = this.#list(node.get("Names"))
@@ -406,13 +460,16 @@ class Document {
       return links
     }
     const wanted = new Set<string>()
-    let count = 0
+    let [count, texts] = [0, 0]
     for (const [page, { entries, box }] of pages.entries()) {
       for (const value of this.#list(entries.get("Annots"))) {
         if (++count > limits.links) return found
         const note = this.#map(value)
         const to = note.get("Subtype") === "/Link" ? this.#target(note) : null
-        if (!to) continue
+        const text = !to ? "" : "url" in to ? to.url : to.destination
+        if (!to || text.length > limits.text) continue
+        texts += text.length
+        if (texts > limits.texts) return found
         const sides = numbers(this.#list(note.get("Rect")), 4)
         const [left, right] = [sides[0]!, sides[2]!].sort((a, b) => a - b)
         const [low, high] = [sides[1]!, sides[3]!].sort((a, b) => a - b)
@@ -475,12 +532,14 @@ function numbers(value: Value, count: number): number[] {
   })
 }
 
-function unpack(data: Uint8Array): Uint8Array {
+function unpack(data: Uint8Array, budget: Budget): Uint8Array {
   const parts: Uint8Array[] = []
   let size = 0
+  // It can be empty blocks, which never become anything.
+  budget.spend("scanned", data.length)
   const stream = new Unzlib((part) => {
     size += part.length
-    if (size > limits.unpacked) throw new Unreadable()
+    budget.spend("bytes", part.length)
     parts.push(part)
   })
   try {

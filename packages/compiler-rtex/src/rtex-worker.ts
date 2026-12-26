@@ -24,15 +24,10 @@ import type {
 import { detailOf, PassRunner } from "./passes.ts"
 import { engineHash } from "./pinned.ts"
 import { Processes } from "./processes.ts"
-import {
-  memoryFile,
-  Scratch,
-  withOverflow,
-  type ScratchFile,
-} from "./scratch.ts"
+import { Scratch } from "./scratch.ts"
 import { RtexSession } from "./session.ts"
-import { openFile } from "./storage.ts"
-import { StorageFull, Store } from "./store.ts"
+import { scratchFile, shareOfSpace } from "./scratch-file.ts"
+import { Store } from "./store.ts"
 import type { Changes, Known } from "./sync.ts"
 import { buffersOf, changesFor } from "./sync.ts"
 import { fetchFrom, Texlive, TexliveError } from "./texlive.ts"
@@ -71,40 +66,25 @@ const turn = (() => {
 
 const load = (url: string) => WebAssembly.compileStreaming(fetch(url))
 
-/** A file in the session's folder, or in memory if there is none. */
-async function scratchFile(
-  { folder, prefix }: Setup,
-  name: string
-): Promise<ScratchFile> {
-  if (folder === null) return memoryFile()
-  const file = await openFile(`${folder}/${prefix}-${name}`)
-  return withOverflow({
-    read: (at, to) => void file.read(to, { at }),
-    write(at, from) {
-      let count = 0
-      try {
-        count = file.write(from, { at })
-      } catch (error) {
-        const { name } = error as DOMException
-        if (name !== "QuotaExceededError") throw error
-      }
-      if (count < from.length) throw new StorageFull("No space left")
-    },
-  })
-}
+/** A file of this worker in the session's folder. */
+const pathOf = ({ folder, prefix }: Setup, name: string) =>
+  folder === null ? null : `${folder}/${prefix}-${name}`
 
 async function openStore(setup: Setup, heart: Heart) {
   const { url, version } = setup.texlive
   const fetchObject = fetchFrom(url)
-  const texlive = new Texlive(version, engineHash, (hash) => {
+  const texlive = new Texlive(version, engineHash, (hash, isAgain) => {
     heart.beat("loads")
     try {
-      return fetchObject(hash)
+      return fetchObject(hash, isAgain)
     } finally {
       heart.beat("works")
     }
   })
-  const { spill } = new Scratch(await scratchFile(setup, "files"), writtenBytes)
+  const path = pathOf(setup, "files")
+  // There are two of them, and the copies of an engine.
+  const room = path === null ? 0 : await shareOfSpace(1 / 8)
+  const { spill } = new Scratch(await scratchFile(path, room), writtenBytes)
   const store = new Store(spill, texliveLayer(texlive, spill))
   store.put("/usr/bin/luahbtex", new Uint8Array(1))
   store.put("/usr/bin/lualatex", new Uint8Array(1))
@@ -164,12 +144,12 @@ async function openSession(setup: Setup, input: Calls["open"]["input"]) {
         send({ type: "go", id, changes }, changes)
         session?.passStarted()
       },
-      limit(id, ms) {
-        send({ type: "limit", id, ms: session?.limit(ms) ?? ms })
-      },
+      limit: (id) => send({ type: "limit", id, ms: session!.limit() }),
+      left: () => session!.limit(),
       kill: (id) => send({ type: "kill", id }),
     },
-    sleep
+    sleep,
+    input.timeoutMs
   )
   const print = (text: string) => {
     if (import.meta.env.DEV) console.debug(text)
@@ -291,13 +271,17 @@ async function openRunner(
 ) {
   const heart = new Heart((beat) => send({ type: "beat", beat }, []))
   const { store } = await openStore(setup, heart)
-  let limit = snapshotMemory
-  if (setup.folder !== null) {
-    // Leaves room for the projects, which are in the same storage.
-    const { quota = 0, usage = 0 } = await navigator.storage.estimate()
-    limit = Math.min(snapshotBytes, (quota - usage) / 2)
-  }
-  const blocks = new Blocks(await scratchFile(setup, "blocks"), hash, limit)
+  const path = pathOf(setup, "blocks")
+  const limit =
+    path === null
+      ? snapshotMemory
+      : Math.min(snapshotBytes, await shareOfSpace(1 / 2))
+  const file = await scratchFile(path, limit)
+  const blocks = new Blocks(
+    file,
+    hash,
+    file.isMemory ? Math.min(limit, snapshotMemory) : limit
+  )
   heart.beat("idle")
   return new PassRunner(
     hostOptions(store, host, heart),

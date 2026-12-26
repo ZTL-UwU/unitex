@@ -14,7 +14,7 @@ import type { FileChange } from "@unitex/project-model"
 
 import { assetUrls } from "./assets.ts"
 import { EventQueue } from "./event-queue.ts"
-import { patienceFor, Watch } from "./heartbeat.ts"
+import { AwakeClock, patienceFor, Watch } from "./heartbeat.ts"
 import type {
   CallName,
   Calls,
@@ -279,12 +279,13 @@ class RtexProxy implements Session {
 
   /** For whatever the workers do not end by themselves. */
   async #withTimeout<T>(work: Promise<T>): Promise<T> {
-    const timer = setTimeout(() => {
-      const detail = `Stopped after ${this.#timeoutMs} ms`
-      this.#end(new CompilerError({ reason: "timeout", detail }))
-    }, this.#timeoutMs)
-    // An engine for single paragraphs that does not end by itself.
+    const clock = new AwakeClock(2000)
     const check = setInterval(() => {
+      if (clock.now() >= this.#timeoutMs) {
+        const detail = `Stopped after ${this.#timeoutMs} ms`
+        this.#end(new CompilerError({ reason: "timeout", detail }))
+      }
+      // An engine for single paragraphs that does not end by itself.
       if (!this.#watch.isStuck) return
       const detail = `Nothing happened for ${this.#watch.patience} seconds`
       this.#end(new CompilerError({ reason: "timeout", detail }))
@@ -292,7 +293,6 @@ class RtexProxy implements Session {
     try {
       return await work
     } finally {
-      clearTimeout(timer)
       clearInterval(check)
     }
   }

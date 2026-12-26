@@ -6,8 +6,8 @@ import {
   type EngineOptions,
   type ProcessSpec,
 } from "./engine.ts"
-import type { Heart } from "./heartbeat.ts"
-import { resultBytes } from "./limits.ts"
+import { awake, type Heart } from "./heartbeat.ts"
+import { preparationTime, resultBytes } from "./limits.ts"
 import type { PassRequest, PassResponse } from "./messages.ts"
 import { readPdfLinks } from "./pdf-links.ts"
 import { engineSpec } from "./processes.ts"
@@ -26,10 +26,35 @@ export const detailOf = (error: unknown) =>
 /** How long an engine runs before the worker reads its messages again. */
 const slice = 20
 
+/**
+ * The one to work on next. One that the core waits for goes before one that only
+ * gets ready, which may not take for ever: its document could have an endless loop.
+ */
+export function nextJob<
+  T extends {
+    id: number
+    isReleased: boolean
+    work: { state: string; time?: number }
+  },
+>(jobs: Iterable<T>): T | undefined {
+  return [...jobs]
+    .filter(({ work, isReleased }) =>
+      isReleased
+        ? ["new", "paused", "waits"].includes(work.state)
+        : work.state === "new" ||
+          (work.state === "paused" && work.time! < preparationTime)
+    )
+    .sort(
+      (a, b) => Number(b.isReleased) - Number(a.isReleased) || a.id - b.id
+    )[0]
+}
+
 interface Job {
   id: number
   /** Where it writes. */
   folder: string
+  /** Its PDF and log have this name. A document can write others. */
+  name: string
   /** A run for the preview, or one of its own for an export. */
   work: Run | Engine
   isReleased: boolean
@@ -82,7 +107,8 @@ export class PassRunner {
     for (;;) {
       this.#heart.beat("works")
       for (const message of this.#inbox.splice(0)) this.#take(message)
-      const job = this.#suspendedAt === null ? this.#next() : undefined
+      const job =
+        this.#suspendedAt === null ? nextJob(this.#jobs.values()) : undefined
       if (!job && this.#inbox.length === 0) {
         this.#isRunning = false
         this.#heart.beat("idle")
@@ -122,7 +148,7 @@ export class PassRunner {
       }
       case "limit": {
         const job = this.#jobs.get(message.id)
-        if (job) job.work.latest = performance.now() + message.ms
+        if (job) job.work.latest = awake() + message.ms
         return
       }
       case "kill": {
@@ -140,10 +166,10 @@ export class PassRunner {
 
   #start(id: number, spec: ProcessSpec) {
     const { store } = this.#options
-    const flag = "--output-directory="
-    const folder =
-      spec.args.find((arg) => arg.startsWith(flag))?.slice(flag.length) ??
-      spec.cwd
+    const flag = (name: string) =>
+      spec.args.find((arg) => arg.startsWith(name))?.slice(name.length)
+    const folder = flag("--output-directory=") ?? spec.cwd
+    const name = flag("--jobname=") ?? "texput"
     store.makeFolder(folder)
     store.makeFolder(spec.cwd)
     // Those for the preview start before the core needs them, and then wait.
@@ -152,11 +178,11 @@ export class PassRunner {
     const work = waits
       ? this.#book.request(id, ready)
       : new Engine({ ...this.#options }, ready)
-    this.#jobs.set(id, { id, folder, work, isReleased: !waits })
+    this.#jobs.set(id, { id, folder, name, work, isReleased: !waits })
   }
 
   #suspend(isSuspended: boolean) {
-    const now = performance.now()
+    const now = awake()
     if (isSuspended) {
       this.#suspendedAt ??= now
       return
@@ -165,19 +191,6 @@ export class PassRunner {
     const pause = now - (this.#suspendedAt ?? now)
     this.#suspendedAt = null
     for (const { work } of this.#jobs.values()) work.latest += pause
-  }
-
-  /** One that the core waits for goes before one that only gets ready. */
-  #next(): Job | undefined {
-    const canGo = ({ work, isReleased }: Job) =>
-      work.state === "new" ||
-      work.state === "paused" ||
-      (work.state === "waits" && isReleased)
-    return [...this.#jobs.values()]
-      .filter(canGo)
-      .sort(
-        (a, b) => Number(b.isReleased) - Number(a.isReleased) || a.id - b.id
-      )[0]
   }
 
   #work(job: Job) {
@@ -198,10 +211,14 @@ export class PassRunner {
     }
     const run = job.work as Run
     book.go(run, slice)
+    if (run.preambleTime !== null) {
+      this.#send({ type: "preamble", ms: run.preambleTime }, [])
+      run.preambleTime = null
+    }
     if (run.state === "ended") this.#end(job, run)
   }
 
-  #end({ id, folder }: Job, work: Run | Engine) {
+  #end({ id, folder, name }: Job, work: Run | Engine) {
     const { store } = this.#options
     this.#jobs.delete(id)
     const all = changesFor(this.#known, store, resultBytes)
@@ -215,7 +232,9 @@ export class PassRunner {
     for (const { path } of all.files)
       if (!isShown(path)) this.#known.delete(path)
 
-    const pdf = changes.files.find(({ path }) => path.endsWith(".pdf"))
+    const fileOf = (ending: string) =>
+      changes.files.find(({ path }) => path === `${folder}/${name}${ending}`)
+    const pdf = fileOf(".pdf")
     const { output } = work
     const exceeded = work.exceeded ?? (all.cut.length > 0 ? "storage" : null)
     const code = exceeded ? killed : work.code
@@ -226,6 +245,7 @@ export class PassRunner {
         code,
         output,
         exceeded,
+        log: fileOf(".log")?.path ?? null,
         links: pdf?.data ? readPdfLinks(pdf.data) : null,
         changes,
       },

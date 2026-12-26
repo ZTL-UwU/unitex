@@ -31,7 +31,7 @@ import {
 } from "./core.ts"
 import { liveDiagnostics, readLog, says } from "./diagnostics.ts"
 import { killed, type Exceeded } from "./engine.ts"
-import type { Heart, Watch } from "./heartbeat.ts"
+import { awake, type Heart, type Watch } from "./heartbeat.ts"
 import type { OpenInput, PassRequest, PassResponse } from "./messages.ts"
 import { Pages } from "./pages.ts"
 import type { PdfLinks } from "./pdf-links.ts"
@@ -42,8 +42,10 @@ import * as text from "./text.ts"
 
 /** The core waits so long for more edits before it starts a full run. */
 const debounce = 300
-/** By then, a run that an edit needs has started. */
+/** After so much work of the core, a run that an edit needs has started. */
 const quiet = debounce + 60
+/** What two turns of the core can be apart. A longer time is no work. */
+const turnTime = 50
 /** What a unit can take before the whole document is typeset instead. */
 const unitLimit = 6000
 /** A full run goes on this long after a cancel, because a compile may follow. */
@@ -115,6 +117,7 @@ export class RtexSession {
   readonly #pages: Pages
 
   #isLooping = false
+  #isGuarding = false
   #isActiveUntil = 0
   readonly #responses: PassResponse[] = []
   /** Something else that the loop has to do first. */
@@ -134,11 +137,14 @@ export class RtexSession {
   >()
   /** A layout is on its way, or will be. */
   #expectsLayout = false
+  /** One was asked for since the latest run began, which cannot have it all. */
+  #isRequested = false
   #editedAt = 0
   /** The run that ends next was stopped for an edit. */
   #isOutdated = false
-  /** When something happened that can start a run. */
-  #mayStartAt = 0
+  /** How long the core has worked since something that can start a run. */
+  #quiet = 0
+  #polledAt = 0
   #isSuspended = false
   /** The worker with the full runs is gone, and the next one not yet here. */
   #isAlone = false
@@ -210,7 +216,7 @@ export class RtexSession {
         end,
         hasPreview: false,
         shown: null,
-        startedAt: performance.now(),
+        startedAt: awake(),
       }
       this.#wake()
     })
@@ -223,7 +229,7 @@ export class RtexSession {
         resolve,
         reject,
         id: null,
-        startedAt: performance.now(),
+        startedAt: awake(),
       }
       this.#wake()
     })
@@ -316,7 +322,7 @@ export class RtexSession {
       }
       const isBusy = await this.#step()
       this.#tools.store.sweep()
-      const now = performance.now()
+      const now = awake()
       const isActive =
         this.#compile ||
         this.#export ||
@@ -335,6 +341,22 @@ export class RtexSession {
     heart.beat("idle")
     // Between the compiles, nothing has to run. The next one wakes it again.
     if (this.#expectsLayout && !this.#isSuspended) this.#suspend(true)
+    void this.#guard()
+  }
+
+  /**
+   * The other worker may still get a run ready, or be stuck and not hear that it
+   * has to stop.
+   */
+  async #guard() {
+    const { watch } = this.#tools
+    if (this.#isGuarding) return
+    this.#isGuarding = true
+    while (!this.#isLooping && watch.isBusy) {
+      if (watch.isStuck) this.#wake()
+      else await pause(1000)
+    }
+    this.#isGuarding = false
   }
 
   #suspend(isSuspended: boolean) {
@@ -362,6 +384,9 @@ export class RtexSession {
     if (compile && this.#tools.processes.stopOutdated(this.#editedAt)) {
       this.#isOutdated = true
     }
+    const now = awake()
+    this.#quiet += Math.min(now - this.#polledAt, turnTime)
+    this.#polledAt = now
     const next = this.#isOpen ? this.#tools.core.poll() : null
     if (next) await this.#handle(next.event, next.lists)
     const isBusy = next !== null
@@ -373,7 +398,7 @@ export class RtexSession {
   }
 
   #stayActive() {
-    this.#isActiveUntil = performance.now() + grace
+    this.#isActiveUntil = awake() + grace
   }
 
   #unsuspend() {
@@ -384,8 +409,11 @@ export class RtexSession {
   #take(message: PassResponse) {
     if (message.type === "beat") return this.#tools.watch.hear(message.beat)
     if (message.type === "crash") throw new Error(message.detail)
+    if (message.type === "preamble") {
+      return this.#tools.processes.learn(message.ms)
+    }
     const { store, known, processes } = this.#tools
-    const { id, output, changes, links } = message
+    const { id, output, changes, links, log } = message
     let { code, exceeded } = message
     try {
       applyChanges(known, store, changes)
@@ -396,22 +424,21 @@ export class RtexSession {
     processes.finish(id, code, output)
     this.#exceeded = exceeded
     this.#links = links
-    const log = changes.files.find(({ path }) => path.endsWith(".log"))
-    if (log) this.#lastLog = log.path
+    if (log !== null) this.#lastLog = log
     this.#stayActive()
   }
 
   /** A run was asked for. Called by the host, from inside the core. */
   passStarted() {
     this.#expectsLayout = true
+    this.#isRequested = false
   }
 
-  /** How long a run can take, so that this compile ends in time. */
-  limit(ms: number): number {
-    const { startedAt } = this.#compile ?? this.#export ?? {}
-    if (startedAt === undefined) return ms
-    const left = startedAt + this.#timeoutMs * share - performance.now()
-    return Math.max(1000, Math.min(ms, left))
+  /** How long a run can take in ms, so that this compile ends in time. */
+  limit(): number {
+    const now = awake()
+    const { startedAt = now } = this.#compile ?? this.#export ?? {}
+    return Math.max(1000, startedAt + this.#timeoutMs * share - now)
   }
 
   #stop() {
@@ -445,13 +472,13 @@ export class RtexSession {
     const last = new Map(changes.map((change) => [change.path, change]))
     let [needsLayout, needsNew] = [false, !this.#isOpen]
     const edited: ProjectPath[] = []
-    if (last.size > 0) this.#editedAt = performance.now()
+    if (last.size > 0) this.#editedAt = awake()
     for (const [path, change] of last) {
       const old = this.#files.get(path)
       if (change.type === "delete") {
         if (!old) continue
         this.#files.delete(path)
-        this.#tools.store.removePath(`${projectFolder}/${path}`)
+        this.#delete(path)
         if (isTex(path) || isStyle(path)) needsNew = true
         else needsLayout = true
       } else {
@@ -477,6 +504,18 @@ export class RtexSession {
     return this.#isOpen && this.#tools.core.spans(path).length > 0
   }
 
+  #delete(path: ProjectPath) {
+    const { store } = this.#tools
+    store.removePath(`${projectFolder}/${path}`)
+    // The core copies the project for its runs, and never takes a file away.
+    const folder = store.find(buildFolder)
+    for (const name of folder?.kids ? store.names(folder) : []) {
+      if (/^src-body-\d+$/.test(name)) {
+        store.removePath(`${buildFolder}/${name}/${path}`)
+      }
+    }
+  }
+
   #write(path: ProjectPath, content: FileContent) {
     const data =
       content.kind === "text"
@@ -499,6 +538,8 @@ export class RtexSession {
     this.#tools.store.makeFolder(buildFolder)
     this.#waiting.clear()
     this.#live.clear()
+    this.#pages.restart()
+    this.#isRequested = false
     this.#isOutdated = false
     this.#coreItems = []
     this.#jumps = null
@@ -507,7 +548,7 @@ export class RtexSession {
       this.#background = [says("error", text.noMainFile(this.#main))]
       return
     }
-    core.open(this.#main, Math.round(this.#timeoutMs * share))
+    core.open(this.#main)
     this.#isOpen = true
     this.#expectsLayout = true
   }
@@ -516,6 +557,8 @@ export class RtexSession {
     if (!this.#isOpen) return
     this.#tools.core.requestLayout()
     this.#expectsLayout = true
+    this.#isRequested = true
+    this.#quiet = 0
   }
 
   #edit(path: ProjectPath) {
@@ -525,10 +568,10 @@ export class RtexSession {
     if (result.reasons.includes("unchanged")) return
     const { edit_id: edit, source_revision: revision, outcome } = result
     const { touched, added, removed } = outcome
-    this.#mayStartAt = performance.now()
+    this.#quiet = 0
     if (result.routed !== "fast") this.#expectsLayout = true
     else {
-      const waits = { edit, revision, since: this.#mayStartAt }
+      const waits = { edit, revision, since: awake() }
       for (const unit of [...touched, ...added]) this.#waiting.set(unit, waits)
     }
     if (added.length + removed.length > 0) this.#expectsLayout = true
@@ -565,7 +608,7 @@ export class RtexSession {
     const { source_revision: revision } = versions
     const waits = this.#waiting.get(unit)
     if (waits && waits.edit <= event.edit_id) this.#waiting.delete(unit)
-    this.#mayStartAt = performance.now()
+    this.#quiet = 0
     this.#jumps = null
     if (event.pagination_stale) this.#expectsLayout = true
     this.#live.delete(unit)
@@ -585,7 +628,7 @@ export class RtexSession {
     const revision = isStale ? next! - 1 : versions.source_revision
     const isProvisional =
       state === "Converging" && reasons.includes("another pass is running")
-    this.#expectsLayout = isStale || isProvisional
+    this.#expectsLayout = isStale || isProvisional || this.#isRequested
     for (const [unit, waits] of this.#waiting) {
       if (waits.revision <= revision) this.#waiting.delete(unit)
     }
@@ -650,7 +693,7 @@ export class RtexSession {
   async #show(compile: Compile, isBusy: boolean): Promise<boolean> {
     const { request, emit } = compile
     const { revision, viewport } = request
-    const now = performance.now()
+    const now = awake()
     for (const [unit, { since }] of this.#waiting) {
       if (now - since < unitLimit) continue
       this.#waiting.delete(unit)
@@ -658,10 +701,7 @@ export class RtexSession {
     }
     const hasUnits = this.#waiting.size === 0
     const isSettled =
-      !isBusy &&
-      hasUnits &&
-      !this.#expectsLayout &&
-      now - this.#mayStartAt > quiet
+      !isBusy && hasUnits && !this.#expectsLayout && this.#quiet > quiet
     // Pages that wait for a full run stay as they are, so newer text can come.
     const isTail = hasUnits && !compile.hasPreview && this.#pages.count > 0
 

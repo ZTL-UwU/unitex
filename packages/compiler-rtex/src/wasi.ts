@@ -1,5 +1,4 @@
 import {
-  join,
   now,
   split,
   StorageFull,
@@ -13,6 +12,7 @@ import {
 const errors = {
   badFile: 8,
   exists: 20,
+  badAddress: 21,
   invalid: 28,
   isFolder: 31,
   noEntry: 44,
@@ -55,44 +55,65 @@ export function wasi({ store, args, env, print, sleep }: WasiOptions) {
   let memory!: WebAssembly.Memory
   // Folder 3 is "/", from which it opens everything.
   const root = { path: "/", node: store.root, position: 0, appends: false }
-  const files: (OpenFile | undefined)[] = [
-    undefined,
-    undefined,
-    undefined,
-    root,
-  ]
+  const table = {
+    files: [undefined, undefined, undefined, root] as (OpenFile | undefined)[],
+    openNodes: () => table.files.flatMap((open) => (open ? [open.node] : [])),
+  }
+  store.addOpener(table)
   const encoder = new TextEncoder()
   const decoder = new TextDecoder()
   const environment = Object.entries(env).map(
     ([key, value]) => `${key}=${value}`
   )
 
-  const view = () => new DataView(memory.buffer)
-  const bytes = (at: number, length: number) =>
-    new Uint8Array(memory.buffer, at, length)
+  /** Numbers of 32 bits have a sign here, but no address has one. */
+  const bytes = (at: number, length: number) => {
+    const [start, size] = [at >>> 0, length >>> 0]
+    if (start + size > memory.buffer.byteLength) {
+      throw new Failed(errors.badAddress)
+    }
+    return new Uint8Array(memory.buffer, start, size)
+  }
+  const view = (at: number, length: number) => {
+    const { buffer, byteOffset } = bytes(at, length)
+    return new DataView(buffer, byteOffset, length >>> 0)
+  }
+  const put32 = (at: number, value: number) =>
+    view(at, 4).setUint32(0, value, true)
+  const put64 = (at: number, value: bigint) =>
+    view(at, 8).setBigUint64(0, value, true)
+
+  /** An open file. Null for the three that every program has. */
+  const file = (fd: number): OpenFile | null => {
+    const open = table.files[fd]
+    if (!open && !(fd >= 0 && fd <= 2)) throw new Failed(errors.badFile)
+    return open ?? null
+  }
   const path = (fd: number, at: number, length: number) => {
+    const folder = file(fd)
+    if (!folder?.node.kids) throw new Failed(errors.notFolder)
     const text = decoder.decode(bytes(at, length))
-    return text.startsWith("/") ? text : join(files[fd]?.path ?? "/", text)
+    const full = text.startsWith("/") ? text : `${folder.path}/${text}`
+    return `/${split(full).join("/")}`
   }
   const nanoseconds = (ms: number) => BigInt(Math.round(ms * 1000)) * 1000n
 
   const writeStat = (node: Node, at: number) => {
-    const data = view()
-    data.setBigUint64(at, 1n, true)
-    data.setBigUint64(at + 8, BigInt(node.ino), true)
-    data.setUint8(at + 16, node.kids ? fileTypes.folder : fileTypes.file)
-    data.setBigUint64(at + 24, BigInt(node.kids ? 1 : node.links), true)
-    data.setBigUint64(at + 32, BigInt(node.kids ? 0 : node.size), true)
+    const data = view(at, 64)
+    data.setBigUint64(0, 1n, true)
+    data.setBigUint64(8, BigInt(node.ino), true)
+    data.setUint8(16, node.kids ? fileTypes.folder : fileTypes.file)
+    data.setBigUint64(24, BigInt(node.kids ? 1 : node.links), true)
+    data.setBigUint64(32, BigInt(node.kids ? 0 : node.size), true)
     for (const time of [40, 48, 56]) {
-      data.setBigUint64(at + time, nanoseconds(node.mtime), true)
+      data.setBigUint64(time, nanoseconds(node.mtime), true)
     }
     return 0
   }
   const writeList = (items: string[]) => (pointers: number, at: number) => {
-    const data = view()
     for (const [i, item] of items.entries()) {
       const text = encoder.encode(`${item}\0`)
-      data.setUint32(pointers + 4 * i, at, true)
+      put32(pointers + 4 * i, at)
       bytes(at, text.length).set(text)
       at += text.length
     }
@@ -103,21 +124,18 @@ export function wasi({ store, args, env, print, sleep }: WasiOptions) {
       (n, item) => n + encoder.encode(item).length + 1,
       0
     )
-    view().setUint32(count, items.length, true)
-    view().setUint32(size, all, true)
+    put32(count, items.length)
+    put32(size, all)
     return 0
   }
   const parts = (at: number, count: number) =>
-    Array.from({ length: count }, (_, i) =>
-      bytes(
-        view().getUint32(at + 8 * i, true),
-        view().getUint32(at + 8 * i + 4, true)
-      )
-    )
+    Array.from({ length: count >>> 0 }, (_, i) => {
+      const part = view(at + 8 * i, 8)
+      return bytes(part.getUint32(0, true), part.getUint32(4, true))
+    })
 
-  const file = (fd: number) => files[fd]
   const fileNode = (fd: number): FileNode => {
-    const node = files[fd]?.node
+    const node = file(fd)?.node
     if (!node) throw new Failed(errors.badFile)
     if (node.kids) throw new Failed(errors.isFolder)
     return node
@@ -166,19 +184,19 @@ export function wasi({ store, args, env, print, sleep }: WasiOptions) {
     environ_sizes_get: writeSizes(environment),
     clock_time_get(clock: number, _precision: bigint, at: number) {
       const time = clock === 0 ? now() : performance.now()
-      view().setBigUint64(at, nanoseconds(time), true)
+      put64(at, nanoseconds(time))
       return 0
     },
     clock_res_get(_clock: number, at: number) {
-      view().setBigUint64(at, 1000n, true)
+      put64(at, 1000n)
       return 0
     },
     random_get(at: number, length: number) {
-      const random = new Uint8Array(length)
-      for (let i = 0; i < length; i += 65_536) {
-        crypto.getRandomValues(random.subarray(i, i + 65_536))
+      const all = bytes(at, length)
+      for (let i = 0; i < all.length; i += 65_536) {
+        const part = all.subarray(i, i + 65_536)
+        part.set(crypto.getRandomValues(new Uint8Array(part.length)))
       }
-      bytes(at, length).set(random)
       return 0
     },
     sched_yield: () => 0,
@@ -187,53 +205,52 @@ export function wasi({ store, args, env, print, sleep }: WasiOptions) {
     },
     /** Only waits for the clock. */
     poll_oneoff(from: number, to: number, count: number, got: number) {
-      const data = view()
       let wait = 0
-      for (let i = 0; i < count; i++) {
-        const [event, answer] = [from + 48 * i, to + 32 * i]
-        const type = data.getUint8(event + 8)
+      for (let i = 0; i < count >>> 0; i++) {
+        const [event, answer] = [view(from + 48 * i, 48), view(to + 32 * i, 32)]
+        const type = event.getUint8(8)
         if (type === 0) {
-          const time = Number(data.getBigUint64(event + 24, true)) / 1e6
-          const isUntil = data.getUint16(event + 40, true) & 1
-          const isWall = data.getUint32(event + 16, true) === 0
+          const time = Number(event.getBigUint64(24, true)) / 1e6
+          const isUntil = event.getUint16(40, true) & 1
+          const isWall = event.getUint32(16, true) === 0
           const start = isWall ? now() : performance.now()
           wait = Math.max(wait, isUntil ? time - start : time)
         }
-        data.setBigUint64(answer, data.getBigUint64(event, true), true)
-        data.setUint16(answer + 8, 0, true)
-        data.setUint8(answer + 10, type)
+        answer.setBigUint64(0, event.getBigUint64(0, true), true)
+        answer.setUint16(8, 0, true)
+        answer.setUint8(10, type)
       }
       sleep(wait)
-      view().setUint32(got, count, true)
+      put32(got, count)
       return 0
     },
     fd_prestat_get(fd: number, at: number) {
       if (fd !== 3) return errors.badFile
-      view().setUint8(at, 0)
-      view().setUint32(at + 4, 1, true)
+      bytes(at, 1)[0] = 0
+      put32(at + 4, 1)
       return 0
     },
-    fd_prestat_dir_name(_fd: number, at: number) {
+    fd_prestat_dir_name(fd: number, at: number) {
+      if (fd !== 3) return errors.badFile
       bytes(at, 1)[0] = 47 // "/"
       return 0
     },
     fd_fdstat_get(fd: number, at: number) {
       const open = file(fd)
-      if (fd > 2 && !open) return errors.badFile
       const kind = open?.node.kids ? fileTypes.folder : fileTypes.file
-      const data = view()
-      data.setUint8(at, open ? kind : fileTypes.device)
-      data.setUint16(at + 2, open?.appends ? 1 : 0, true)
-      data.setBigUint64(at + 8, 2n ** 64n - 1n, true)
-      data.setBigUint64(at + 16, 2n ** 64n - 1n, true)
+      const data = view(at, 24)
+      data.setUint8(0, open ? kind : fileTypes.device)
+      data.setUint16(2, open?.appends ? 1 : 0, true)
+      data.setBigUint64(8, 2n ** 64n - 1n, true)
+      data.setBigUint64(16, 2n ** 64n - 1n, true)
       return 0
     },
     fd_fdstat_set_flags: () => 0,
     fd_filestat_get(fd: number, at: number) {
       const open = file(fd)
       if (open) return writeStat(open.node, at)
-      bytes(at, 64).fill(0)
-      view().setUint8(at + 16, fileTypes.device)
+      const data = bytes(at, 64).fill(0)
+      data[16] = fileTypes.device
       return 0
     },
     fd_filestat_set_size(fd: number, size: bigint) {
@@ -250,8 +267,8 @@ export function wasi({ store, args, env, print, sleep }: WasiOptions) {
       return open ? setTimes(open.node, time, flags) : errors.badFile
     },
     fd_close(fd: number) {
-      if (fd > 2 && !file(fd)) return errors.badFile
-      files[fd] = undefined
+      file(fd)
+      table.files[fd] = undefined
       return 0
     },
     fd_sync: () => 0,
@@ -261,12 +278,11 @@ export function wasi({ store, args, env, print, sleep }: WasiOptions) {
       // There is nothing to read from standard input.
       const done = open ? read(fd, at, count, open.position) : 0
       if (open) open.position += done
-      view().setUint32(got, done, true)
+      put32(got, done)
       return 0
     },
     fd_pread(fd: number, at: number, count: number, from: bigint, got: number) {
-      const done = read(fd, at, count, Number(from))
-      view().setUint32(got, done, true)
+      put32(got, read(fd, at, count, Number(from)))
       return 0
     },
     fd_write(fd: number, at: number, count: number, got: number) {
@@ -283,23 +299,23 @@ export function wasi({ store, args, env, print, sleep }: WasiOptions) {
         }
         done += part.length
       }
-      view().setUint32(got, done, true)
+      put32(got, done)
       return 0
     },
     fd_seek(fd: number, offset: bigint, whence: number, at: number) {
       const open = file(fd)
       if (!open) return errors.notSeekable
       const base = [0, open.position, open.node.kids ? 0 : open.node.size]
-      const position = base[whence]! + Number(offset)
-      if (position < 0) return errors.invalid
+      const position = (base[whence] ?? NaN) + Number(offset)
+      if (!(position >= 0)) return errors.invalid
+      put64(at, BigInt(position))
       open.position = position
-      view().setBigUint64(at, BigInt(position), true)
       return 0
     },
     fd_tell(fd: number, at: number) {
       const open = file(fd)
-      if (!open) return errors.badFile
-      view().setBigUint64(at, BigInt(open.position), true)
+      if (!open) return errors.notSeekable
+      put64(at, BigInt(open.position))
       return 0
     },
     fd_readdir(
@@ -312,12 +328,13 @@ export function wasi({ store, args, env, print, sleep }: WasiOptions) {
       const open = file(fd)
       if (!open?.node.kids) return errors.notFolder
       if (cookie === 0n || !open.names) {
-        open.names = [".", "..", ...store.names(open.node, open.path)]
+        open.names = [".", "..", ...store.names(open.node)]
       }
+      const all = bytes(at, length)
       let done = 0
       for (
         let i = Number(cookie);
-        i < open.names.length && done < length;
+        i < open.names.length && done < all.length;
         i++
       ) {
         const name = encoder.encode(open.names[i])
@@ -333,11 +350,11 @@ export function wasi({ store, args, env, print, sleep }: WasiOptions) {
         )
         entry.set(name, 24)
         // The last one can be cut off. Then it asks for it again.
-        const part = entry.subarray(0, length - done)
-        bytes(at + done, part.length).set(part)
+        const part = entry.subarray(0, all.length - done)
+        all.set(part, done)
         done += part.length
       }
-      view().setUint32(used, done, true)
+      put32(used, done)
       return 0
     },
     path_filestat_get: (
@@ -379,18 +396,20 @@ export function wasi({ store, args, env, print, sleep }: WasiOptions) {
         if (empties && !node.kids) store.truncate(node, 0)
       } else {
         if (!creates) return errors.noEntry
+        const at = place(full)
         node = store.file()
-        add(place(full), node)
+        add(at, node)
       }
+      const { files } = table
       let number = 4
       while (files[number]) number++
       files[number] = {
-        path: `/${split(full).join("/")}`,
+        path: full,
         node,
         position: 0,
         appends: !!(flags & 1),
       }
-      view().setUint32(to, number, true)
+      put32(to, number)
       return 0
     },
     path_create_directory(fd: number, at: number, length: number) {
@@ -407,7 +426,7 @@ export function wasi({ store, args, env, print, sleep }: WasiOptions) {
       const full = path(fd, at, length)
       const node = find(full)
       if (!node.kids) return errors.notFolder
-      if (store.names(node, full).length > 0) return errors.notEmpty
+      if (store.names(node).length > 0) return errors.notEmpty
       store.removePath(full)
       return 0
     },
@@ -420,11 +439,15 @@ export function wasi({ store, args, env, print, sleep }: WasiOptions) {
       toLength: number
     ) {
       const from = path(fd, at, length)
+      const to = path(toFd, toAt, toLength)
       const node = find(from)
-      const target = place(path(toFd, toAt, toLength))
-      const old = store.child(target.folder, target.name, target.at)
+      const target = place(to)
+      const old = store.child(target.folder, target.name)
       if (old === node) return 0
-      if (old?.kids?.size) return errors.notEmpty
+      if (to.startsWith(`${from}/`)) return errors.invalid
+      if (old && node.kids && !old.kids) return errors.notFolder
+      if (old?.kids && !node.kids) return errors.isFolder
+      if (old?.kids && store.names(old).length > 0) return errors.notEmpty
       store.move(place(from), target)
       return 0
     },
