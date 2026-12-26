@@ -1,0 +1,118 @@
+# R5: TeX Live for LuaLaTeX
+
+**All 11 pages had the same text and page breaks as native LuaLaTeX.**
+The starter template took 56 requests and 8,696,616 bytes on its first
+pass, then no requests or bytes on its second. These are response bodies,
+including the manifest and index. The engine itself was already local.
+
+The 4,172 packages give 156,742 files. With the format, font name database
+and kpathsea directory listing that is 156,745 files and 3,365,344,601 bytes.
+There are 22,179 objects totalling 1,764,250,013 bytes, including the
+manifest, licences and index. The local version file takes another 65 bytes.
+
+| File | Bytes |
+|---|---:|
+| Format | 5,654,289 |
+| Font name database, gzip | 227,146 |
+| Path index, JSON | 12,609,765 |
+| Path index, gzip | 1,909,676 |
+| Path lookup in Chromium 161 | 21,346,124 |
+
+The last figure is the change in V8 heap after garbage collection with only
+the lookup map retained. It excludes download buffers, the mounted file
+system and the engine. The font database has 2,811 file records.
+
+## What goes in
+
+The [build](../../tooling/texlive/build.sh) takes the 1 March 2026
+[TeX Live release](https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/).
+It checks both signed SHA-512 lists against the [TeX Live key](https://tug.org/texlive/verify.html)
+and the pinned hashes. The small `extra` archive supplies the package database.
+From `texmf` it copies only regular files named in that database. No installer runs.
+
+- LaTeX, LuaLaTeX, LuaTeX, generic and plain macros, including pictures used by packages.
+- OpenType, TrueType and Type 1 fonts, metrics, virtual fonts, maps and encodings.
+- TeX configuration, hyphenation, BibTeX styles and MakeIndex files.
+- No documentation or source trees, programs, separate formats for other engines or system fonts.
+
+The package list with TeX Live's licence labels is a separate gzip JSON object.
+It includes LPPL, OFL, public domain, GPL and other licences. We skip unknown and
+nonfree labels. Only TeX Live's own configuration, tables and hyphenation packages
+are allowed without a catalogue label. Keep the original release, notices and
+corresponding sources available when distributing. The bundle stays outside the
+repository and the app builds.
+
+The supplied WebAssembly engine dumps `lualatex.fmt`, then runs a fontspec
+document to have luaotfload scan the bundled fonts. The build fixes the clock,
+time zone, file times and order. Two runs produced identical format and name
+database bytes. A final minimal article tells us which macro files to group at
+startup, 59 files in one request. Other files share a pack with neighbours in their folder up to 128 KiB.
+Larger files stand alone. Each pack uses gzip if it saves bytes.
+
+## Reading it in R6
+
+Use the hash in `version` as the bundle id. Keep it with the engine.
+Fetch each object by `GET /api/v1/texlive/<sha256>` on the app's origin.
+Anyone may read it. Only successes are immutable for a year. Without
+`UNITEX_TEXLIVE_FOLDER` the server returns 404. Each object is at most 32 MiB.
+The route has the same limits as the package proxy, with its own queue.
+
+1. Verify the SHA-256 of the bytes received, before decompressing. The version
+   names an uncompressed JSON manifest. Require `schema: 1` and check that
+   `engine` matches the SHA-256 of `host.wasm` before using the format.
+2. Fetch `index` from the manifest. Gunzip and parse JSON. Each row is
+   `[hash, gzip, [[absolutePath, size], ...]]`. Unpack the object once if
+   `gzip` is 1. Files follow each other without padding in the order listed.
+3. Use the full paths and `/texmf-dist/ls-R` so kpathsea decides between
+   duplicate names. See [the environment and mount](../../tooling/texlive/engine.mjs)
+   and [lookup](../../tooling/texlive/lookup.mjs). Keep the TeX tree read-only
+   and the cache under `/var/lib/texmf` writable inside the sandbox.
+   The proof keeps downloaded objects in memory. R6 can use its file store.
+
+## Check
+
+Follow [the hosting guide](../SELF_HOSTING.md#optional-tex-live-files-for-lualatex)
+to build. From the repository root with the dependencies installed, native
+LuaLaTeX, BibTeX, MakeIndex, pdftotext and Playwright Chromium:
+
+```sh
+node tooling/texlive/proof.mjs /path/to/engine /srv/texlive
+node tooling/texlive/memory.mjs /srv/texlive
+```
+
+The proof starts the server with PGlite on a free loopback port. The Node child
+running WebAssembly has no network permission. Its parent accepts only hashes
+and fetches from this one server with redirects disabled. Each pass starts a
+fresh engine. The second gets the auxiliary files and the same object cache.
+The comparison checks all text and page breaks from pdftotext.
+
+### Recorded run
+
+25 December 2026. Node 26.15.1. Both the prototype and the installed Arch Linux
+LuaHBTeX reported 1.24.0, TeX Live 2026. Both ran with the same source date
+in UTC. No adjustment to the resulting text was needed.
+
+- Engine SHA-256 `ceb286ef20706378cab44b6807fe90d8bccf356f31531c5b556ef1e76af475a2`
+- Bundle id `6a3276bd841f380066945d5e6bc01f6c3c3419d6d538eed3feac6e0a4caa93b3`
+
+The cache starts empty and is shared down this table. Every second pass
+had zero requests. All ten cases together took 71 requests and 9,150,316 bytes.
+
+| Document | Pages | First pass requests | Bytes |
+|---|---:|---:|---:|
+| New project template | 1 | 56 | 8,696,616 |
+| Article | 1 | 1 | 116,404 |
+| LuaLaTeX version | 1 | 0 | 0 |
+| Images | 1 | 0 | 0 |
+| Multiple files | 1 | 0 | 0 |
+| Index | 2 | 1 | 24,180 |
+| BibTeX | 1 | 0 | 0 |
+| BibLaTeX without Biber | 1 | 10 | 224,809 |
+| Undefined reference | 1 | 0 | 0 |
+| Fontspec with Latin Modern Roman by name | 1 | 3 | 88,307 |
+
+The template and BibTeX sample use a bibliography prepared by native BibTeX.
+The index sample gets its index from native MakeIndex. Running those tools in
+the browser is R8. The Biber sample runs without Biber on both sides and has
+unresolved citations. The two XeTeX samples need XeTeX primitives or xeCJK.
+The error samples are meant to fail.

@@ -234,6 +234,35 @@ At startup, unitex writes, reads, lists, and deletes a small test object and ref
 
 Moving existing files between local disk and S3 is not automatic. On disk, files are sharded under `files/<first-2-hex-chars>/<sha256>`; in S3, objects are stored flat under `<prefix><sha256>`.
 
+## Optional TeX Live files for LuaLaTeX
+
+Texyon works as before without these files. The new engine needs its own bundle.
+Build on Linux with 15 GB free, Node from `.node-version`, Python 3.13 or later,
+Bash, curl, xz, GNU coreutils and GnuPG with `--assert-signer`.
+Use a disk for temporary files. The download alone is 5 GB.
+
+```sh
+TMPDIR=/path/on/disk bash tooling/texlive/build.sh /path/to/engine /srv/texlive
+```
+
+The first folder contains `host.mjs` and `host.wasm`. The second must be new.
+Allow 2 GB on the server for about 22,200 objects.
+Keep its `version` file with the engine. Set `UNITEX_TEXLIVE_FOLDER=/srv/texlive`
+in `.env` and restart the server. For Compose, add this mount to the server's
+volumes in `compose.override.yaml` and run `docker compose up -d`:
+
+```yaml
+services:
+  server:
+    volumes:
+      - /srv/texlive:/srv/texlive:ro
+```
+
+The files are public. Keep them separate from uploads and the package cache.
+After an engine change build again, copy new objects alongside the old ones
+and update the version with the engine. Old tabs still need the old objects.
+See [the bundle report](spikes/R5-texlive.md) for sizes, licences and checks.
+
 ## Backup and restore
 
 Back up three things:

@@ -83,7 +83,7 @@ They run one after the other, and each ends with a report in `docs/spikes/`. For
 
 **R4.** *Done when:* CI builds the same engine from the pinned sources and patches.
 
-**R5.** *Done when:* the sample projects build with only our server reachable.
+**R5.** [Bundle and server route](spikes/R5-texlive.md). *Done when:* the sample projects build with only our server reachable.
 
 **R6.** Live edits, background runs, errors, export and stopping, behind a setting while Texyon is the default. It starts from the prototype of [R3b](spikes/R3b-memory.md), which has the files outside of memory and the snapshots for full runs. Safari's memory comes first: R3b measured up to 2.1 GB in WebKit, and R11 allows 1 GB. Then faster opening, second runs that do not start from the beginning, and documents with `\begin{document}` in an included file. *Done when:* it passes the driver tests in `compiler-api`.
 
