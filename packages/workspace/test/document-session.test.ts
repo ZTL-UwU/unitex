@@ -104,6 +104,67 @@ test("brings a window up to date with edits not stored yet", async () => {
   await vi.waitFor(() => expect(textOf(b)).toBe("Hello soon"))
 })
 
+/** Opens a window that reads the storage just before `a` ends, and asks after. */
+async function openWhile(name: string, id: ProjectId, end: () => unknown) {
+  const slow = openIndexedDbStorage(name)
+  const load = slow.documents.load.bind(slow.documents)
+  vi.spyOn(slow.documents, "load").mockImplementationOnce(async (it) => {
+    const stored = await load(it)
+    await end()
+    return stored
+  })
+  return open(slow, id)
+}
+
+test("shows the last edits of a window that closes while this one opens", async () => {
+  const name = `session-${crypto.randomUUID()}`
+  const storage = openIndexedDbStorage(name)
+  const id = await store(storage)
+  const a = await open(storage, id)
+  mainText(a.project).insert(5, " last")
+  const b = await openWhile(name, id, () => a.close())
+  await vi.waitFor(() => expect(textOf(b)).toBe("Hello last"))
+  await b.close()
+})
+
+test("shows them if they could not be stored, too", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  const name = `session-${crypto.randomUUID()}`
+  const storage = openIndexedDbStorage(name)
+  const id = await store(storage)
+  const a = await open(storage, id)
+  vi.spyOn(storage.documents, "append").mockRejectedValue(new Error("Full"))
+  mainText(a.project).insert(5, " last")
+  const b = await openWhile(name, id, () => a.close())
+  await vi.waitFor(() => expect(textOf(b)).toBe("Hello last"))
+  await b.close()
+  expect(await storedText(storage, id)).toBe("Hello last")
+})
+
+test("shows the last edits of a tab that is closed while this one opens", async () => {
+  const name = `session-${crypto.randomUUID()}`
+  const storage = openIndexedDbStorage(name)
+  const id = await store(storage)
+  const a = await open(storage, id)
+  // Stored already, so that only the storage has them.
+  mainText(a.project).insert(5, " last")
+  const post = BroadcastChannel.prototype.postMessage
+  const b = await openWhile(name, id, async () => {
+    await a.save()
+    dispatchEvent(new PageTransitionEvent("pagehide"))
+    // Nobody is there any more to answer.
+    vi.spyOn(BroadcastChannel.prototype, "postMessage").mockImplementation(
+      function (this: BroadcastChannel, data: { type: string }) {
+        if (data.type !== "hello") post.call(this, data)
+      }
+    )
+  })
+  await vi.waitFor(() => expect(textOf(b)).toBe("Hello last"))
+  vi.restoreAllMocks()
+  await a.close()
+  await b.close()
+})
+
 test("does not lose edits that build on what another window never stored", async () => {
   const name = `session-${crypto.randomUUID()}`
   const storage = openIndexedDbStorage(name)
