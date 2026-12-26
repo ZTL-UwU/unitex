@@ -296,7 +296,8 @@ export class References {
         })
         return "\\bibdata{" + databases.join(",") + "}"
       })
-      // Without a database, a .bbl in the project is all there is.
+      // Without a database, a .bbl in the project is all there is. LaTeX would
+      // find it by itself, but not behind an earlier one of ours.
       const own = hasDatabase ? null : read(`${projectFolder}/${home}${out}`)
       if (own) return put(out, own)
       for (const style of missing)
@@ -331,7 +332,8 @@ export class References {
         if (stopped()) return []
         const out = file.slice(0, -3) + "bbl"
         if (store.find(folder + "/" + file.slice(0, -3) + "bcf")) {
-          // Only Biber could make it, but the project may have it.
+          // Only Biber could make it, but the project may have it. An earlier one
+          // of BibTeX must not hide that.
           const own = read(`${projectFolder}/${home}${out}`)
           if (own) put(out, own)
           else store.removePath(folder + "/" + out)

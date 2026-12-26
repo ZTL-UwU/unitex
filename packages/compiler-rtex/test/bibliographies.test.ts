@@ -1,5 +1,5 @@
 import type { Diagnostic } from "@unitex/compiler-api"
-import { describe, expect, test as base, vi } from "vitest"
+import { afterEach, describe, expect, test as base, vi } from "vitest"
 
 import { article, lettersOf, Workbench } from "./setup.ts"
 
@@ -48,24 +48,24 @@ const test = base.extend<{ open: typeof start }>({
   },
 })
 
+afterEach(() => void vi.restoreAllMocks())
+
 /** Sees what starts BibTeX and MakeIndex, and can give other addresses. */
 function watchPrograms(change = (url: string) => url) {
   const started: string[] = []
   const { postMessage } = Worker.prototype
-  const spy = vi
-    .spyOn(Worker.prototype, "postMessage")
-    .mockImplementation(function (
-      this: Worker,
-      message: { role?: string; url?: string },
-      options
-    ) {
-      if (message.role === "program") {
-        started.push(message.url!.includes("bibtex") ? "BibTeX" : "MakeIndex")
-        message = { ...message, url: change(message.url!) }
-      }
-      postMessage.call(this, message, options as object)
-    })
-  return { started, stop: () => spy.mockRestore() }
+  vi.spyOn(Worker.prototype, "postMessage").mockImplementation(function (
+    this: Worker,
+    message: { role?: string; url?: string },
+    options
+  ) {
+    if (message.role === "program") {
+      started.push(message.url!.includes("bibtex") ? "BibTeX" : "MakeIndex")
+      message = { ...message, url: change(message.url!) }
+    }
+    postMessage.call(this, message, options as object)
+  })
+  return started
 }
 
 test.concurrent(
@@ -166,7 +166,7 @@ test("a citation, an index entry or a style typed into a paragraph", async ({
       `Text \\cite{${cite}}\\index{${entry}} and more.${more}\n\n\\bibliographystyle{${style}}\n\\bibliography{refs}\n\\printindex`,
       "\\usepackage{imakeidx}\\makeindex"
     )
-  const { started, stop } = watchPrograms()
+  const started = watchPrograms()
   const { compile } = await open({
     "main.tex": main("key", "Apple", "plain"),
     "refs.bib": book("key", "Zebra") + book("other", "Marble"),
@@ -198,7 +198,6 @@ test("a citation, an index entry or a style typed into a paragraph", async ({
   })
   expect(typed.shown).toContain("andmore.Word.")
   expect(started).toEqual([])
-  stop()
 })
 
 test.concurrent("mistakes, and a .bbl of the project", async ({ open }) => {
@@ -239,12 +238,24 @@ test.concurrent("mistakes, and a .bbl of the project", async ({ open }) => {
 })
 
 test.concurrent("a .bbl that Biber made elsewhere", async ({ open }) => {
-  const { compile } = await open({
-    "main.tex": article(
+  const { compile } = await open(
+    {
+      "paper/main.tex": article(
+        "A \\cite{key}.\\bibliographystyle{plain}\\bibliography{refs}"
+      ),
+      "paper/refs.bib": book("key", "Horse"),
+    },
+    "paper/main.tex"
+  )
+  expect((await compile()).shown).toContain("Horse")
+
+  // BibTeX's own .bbl must not hide the one of the project.
+  const { shown, messages } = await compile({
+    "paper/main.tex": article(
       "A \\cite{key}.\\printbibliography",
       "\\usepackage{biblatex}\\addbibresource{refs.bib}"
     ),
-    "main.bbl": String.raw`% $ biblatex auxiliary file $
+    "paper/main.bbl": String.raw`% $ biblatex auxiliary file $
 % $ biblatex bbl format version 3.3 $
 \datalist[entry]{nty/global//global/global/global}
   \entry{key}{book}{}{}
@@ -256,7 +267,6 @@ test.concurrent("a .bbl that Biber made elsewhere", async ({ open }) => {
 \endinput
 `,
   })
-  const { shown, messages } = await compile()
   expect(shown).toContain("A[1]")
   expect(shown).toContain("Zebra")
   expect(messages.join("\n")).toContain("needs Biber")
@@ -284,7 +294,7 @@ test.concurrent(
 
 test("a program that loads slowly, or not at first", async ({ open }) => {
   let change = (_: string) => "/nothing-here"
-  const { stop } = watchPrograms((url) => change(url))
+  watchPrograms((url) => change(url))
   const { compile } = await open({
     "main.tex": article(`A \\cite{key}.${bibliography()}`),
     "refs.bib": book("key", "Zebra"),
@@ -298,5 +308,4 @@ test("a program that loads slowly, or not at first", async ({ open }) => {
   const { shown, messages } = await compile()
   expect(shown).toContain("Zebra")
   expect(messages).toEqual([])
-  stop()
 })
