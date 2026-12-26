@@ -47,7 +47,11 @@ test.each([
   const compile = {
     getState: () => state,
     subscribe: () => () => {},
-    preview: { kind: "pdf", incomplete: kind === "incomplete" },
+    preview: {
+      kind: "pdf",
+      complete: true,
+      incomplete: kind === "incomplete",
+    },
   } as unknown as CompileSession
   const container = document.createElement("div")
   const root = createRoot(container)
