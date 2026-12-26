@@ -75,8 +75,8 @@ type Message =
   /** The person gave up on these edits, which nobody could add. */
   | { type: "dropped"; update: Uint8Array }
   /**
-   * The sender ends and has stored its edits. A window that is just opening can
-   * have read the storage before that, and got no answer to its `hello`.
+   * The sender ends and has stored what it could. A window that is just opening
+   * can have read the storage before that, and got no answer to its `hello`.
    */
   | { type: "closed" }
 
@@ -458,9 +458,18 @@ export async function keepDocument(
     }
     void save()
   }
+  function sayClosed() {
+    if (isForgotten) return
+    // It is still being stored, or cannot be.
+    if (unsaved.length > 0) {
+      const update = Y.mergeUpdates(unsaved)
+      send({ type: "update", update, isFromServer: false })
+    }
+    send({ type: "closed" })
+  }
   const onPageHide = () => {
     onLeave()
-    send({ type: "closed" })
+    sayClosed()
   }
   const onHidden = () => {
     if (document.visibilityState === "hidden") onLeave()
@@ -566,7 +575,7 @@ export async function keepDocument(
     },
     async close() {
       await save()
-      if (!isForgotten) send({ type: "closed" })
+      sayClosed()
       stop()
     },
   }
