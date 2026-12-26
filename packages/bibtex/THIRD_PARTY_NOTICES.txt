@@ -28,7 +28,9 @@ BibTeX: assets/bibtex.wasm
 ================================================================================
 
 Built by build/build.sh from Texyon's port of BibTeX, with the changes in
-build/texyon.patch. BibTeX is by Oren Patashnik. The port is Copyright (c)
+build/texyon.patch. Its source is in Texyon's repository, where these parts
+are under the MIT licence, unlike Texyon's engine. No part of that engine is in
+this file or needed for it. BibTeX is by Oren Patashnik. The port is Copyright (c)
 2016-2026 the Tectonic Project, under the MIT licence above. It contains the
 Rust standard library (MIT OR Apache-2.0, Copyright (c) The Rust Project
 Contributors) and these crates, all used under the MIT licence:

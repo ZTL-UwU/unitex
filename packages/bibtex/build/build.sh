@@ -1,6 +1,8 @@
 #!/bin/sh
 # Builds ../assets/bibtex.wasm from the Rust port of BibTeX in Texyon's
 # repository. Needs rustup with the target wasm32-wasip1.
+# This stays the source when the app no longer has Texyon: the crates below are
+# MIT, unlike the engine, and nothing else has this port with these changes.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
