@@ -15,7 +15,7 @@ Looked at: rtex 0.0.11, 9 December 2026.
 | Virtual fonts (`times`, `mathpazo`, `newtxmath`) | Live pages leave the text out, a release blocker | Handled |
 | An edit | Median 26 to 43 ms, p95 up to 10 s without the warm-up ([S2](spikes/S2-texyon.md)) | 0.5 to 2 ms for a paragraph, natively, by its own figures |
 | Live pages | Images | Glyphs with positions, so text can be selected |
-| Licence | AGPL engine | Rust and Lua code MIT, LuaTeX GPL 2 or later |
+| Licence | AGPL engine | Rust and Lua code MIT, LuaTeX GPL 3 or later |
 
 ## What gets worse
 
@@ -81,7 +81,7 @@ They run one after the other, and each ends with a report in `docs/spikes/`. For
 | R11 | Comparison with native LuaLaTeX and Texyon | Neon | high | R5 to R8 |
 | R12 | Switch over and remove Texyon | Opus | high | R9 to R11 |
 
-**R4.** *Done when:* CI builds the same engine from the pinned sources and patches.
+**R4.** *Done when:* CI builds the same engine from the pinned sources and patches. Done: [tooling/rtex](../tooling/rtex/README.md) builds the engine, the core and their source archive in pinned containers, and the workflow *Engine* compares them with the checksums in the repository. The engine writes the three documents of S2 with the same bytes as the one of R1. R6 takes the package from the release that the workflow publishes.
 
 **R5.** [Bundle and server route](spikes/R5-texlive.md). *Done when:* the sample projects build with only our server reachable.
 

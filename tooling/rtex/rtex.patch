@@ -1,0 +1,3030 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index d85dd51..4e1d1e3 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -11,7 +11,7 @@ repository = "https://github.com/HenryXiaoYang/realtime-tex"
+ [workspace.dependencies]
+ anyhow = "1"
+ thiserror = "2"
+-serde = { version = "1", features = ["derive"] }
++serde = { version = "1", features = ["derive", "rc"] }
+ serde_json = "1"
+ log = "0.4"
+ env_logger = "0.11"
+diff --git a/crates/rtex-core/src/background/auxfiles.rs b/crates/rtex-core/src/background/auxfiles.rs
+index 3336ce7..ad1b0e8 100644
+--- a/crates/rtex-core/src/background/auxfiles.rs
++++ b/crates/rtex-core/src/background/auxfiles.rs
+@@ -128,7 +128,7 @@ pub(super) fn biber_input(
+     main_dir: &Path,
+     out_dir: &Path,
+     jobname: &str,
+-    mut kpsewhich: std::process::Command,
++    mut kpsewhich: crate::proc::Command,
+ ) -> Option<u64> {
+     use std::hash::{Hash, Hasher};
+     const CONF: &str = "biber.conf";
+@@ -174,7 +174,7 @@ pub(super) fn biber_input(
+         .bin_dir
+         .iter()
+         .cloned()
+-        .chain(std::env::split_paths(&path))
++        .chain(crate::proc::split_paths(&path))
+         .map(|d| d.join(crate::paths::exe("biber")))
+         .find_map(|p| Some((std::fs::metadata(&p).ok()?, p)))?;
+     (program, biber.len(), biber.modified().ok()?).hash(&mut h);
+@@ -367,7 +367,7 @@ mod aux_tests {
+     use super::*;
+     #[test]
+     fn labels_and_bibcites() {
+-        let dir = std::env::temp_dir().join(format!("rtex-aux-{}", std::process::id()));
++        let dir = crate::proc::temp_dir().join(format!("rtex-aux-{}", crate::proc::id()));
+         std::fs::create_dir_all(&dir).unwrap();
+         std::fs::write(dir.join("main.aux"), "\\relax\n\\newlabel{eq:a}{{1.2}{5}}\n\\bibcite{knuth}{1}\n\\@input{ch.aux}\n\\newlabel{fig:x}{{1}{2}{Caption}{figure.1}{}}\n").unwrap();
+         std::fs::write(dir.join("ch.aux"), "\\newlabel{sec:b}{{3}{7}}\n").unwrap();
+diff --git a/crates/rtex-core/src/background/index.rs b/crates/rtex-core/src/background/index.rs
+index 032427a..a427d80 100644
+--- a/crates/rtex-core/src/background/index.rs
++++ b/crates/rtex-core/src/background/index.rs
+@@ -3,7 +3,7 @@
+ use crate::texlive::TexLive;
+ use std::collections::BTreeMap;
+ use std::path::Path;
+-use std::process::Command;
++use crate::proc::Command;
+ 
+ /// Index programs a document may ask for (imakeidx `program=`); anything else runs makeindex.
+ pub(super) const INDEX_PROGRAMS: &[&str] = &[
+diff --git a/crates/rtex-core/src/background/mod.rs b/crates/rtex-core/src/background/mod.rs
+index b9ab6ea..ca836d1 100644
+--- a/crates/rtex-core/src/background/mod.rs
++++ b/crates/rtex-core/src/background/mod.rs
+@@ -20,7 +20,7 @@ use index::*;
+ use parking_lot::Mutex;
+ use std::collections::BTreeMap;
+ use std::path::Path;
+-use std::process::Command;
++use crate::proc::Command;
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub enum BibTool {
+@@ -91,8 +91,33 @@ pub fn run_pass_with(
+     unit_envs: &str,
+     limit: Option<std::time::Duration>,
+ ) -> Result<PassOutcome> {
+-    let mut runner = |_pass: u32| {
+-        crate::capture::run_capture_with(
++    crate::proc::block_on(run_pass_async(
++        tl,
++        snapshot_dir,
++        main,
++        out_dir,
++        max_passes,
++        bib,
++        instrumented,
++        unit_envs,
++        limit,
++    ))
++}
++
++#[allow(clippy::too_many_arguments)]
++pub(crate) async fn run_pass_async(
++    tl: &TexLive,
++    snapshot_dir: &Path,
++    main: &str,
++    out_dir: &Path,
++    max_passes: u32,
++    bib: BibTool,
++    instrumented: bool,
++    unit_envs: &str,
++    limit: Option<std::time::Duration>,
++) -> Result<PassOutcome> {
++    let runner = async |_pass: u32| {
++        crate::capture::run_capture_async(
+             tl,
+             snapshot_dir,
+             main,
+@@ -101,6 +126,7 @@ pub fn run_pass_with(
+             unit_envs,
+             limit,
+         )
++        .await
+     };
+     run_pass_with_runner(
+         PassPlan {
+@@ -112,9 +138,10 @@ pub fn run_pass_with(
+             bib,
+             biber_ran_on: &Default::default(),
+         },
+-        &mut runner,
++        runner,
+         &mut |_, _| true,
+     )
++    .await
+ }
+ 
+ /// Where and how a sequence of passes runs.
+@@ -136,9 +163,9 @@ pub struct PassPlan<'a> {
+ /// `WarmEngine` that already holds the preamble). Each pass may run in its own directory
+ /// (`CaptureResult::out_dir`); `aux_dir` holds the aux family the first pass starts from.
+ /// `on_pass` sees every pass that another one follows; false ends the run there, not stable.
+-pub fn run_pass_with_runner(
+-    plan: PassPlan,
+-    runner: &mut dyn FnMut(u32) -> Result<CaptureResult>,
++pub(crate) async fn run_pass_with_runner(
++    plan: PassPlan<'_>,
++    mut runner: impl AsyncFnMut(u32) -> Result<CaptureResult>,
+     on_pass: &mut dyn FnMut(&CaptureResult, u32) -> bool,
+ ) -> Result<PassOutcome> {
+     let PassPlan {
+@@ -170,7 +197,7 @@ pub fn run_pass_with_runner(
+     let mut stable = false;
+     while passes < max_passes {
+         passes += 1;
+-        let cap = runner(passes)?;
++        let cap = runner(passes).await?;
+         let out_dir = cap.out_dir.clone();
+         let out_dir = out_dir.as_path();
+         let bcf = out_dir.join(format!("{jobname}.bcf"));
+diff --git a/crates/rtex-core/src/background/snapshot.rs b/crates/rtex-core/src/background/snapshot.rs
+index 7aa2ad5..d8efc8e 100644
+--- a/crates/rtex-core/src/background/snapshot.rs
++++ b/crates/rtex-core/src/background/snapshot.rs
+@@ -4,7 +4,7 @@ use anyhow::Result;
+ use std::collections::{BTreeMap, HashSet};
+ use std::path::{Path, PathBuf};
+ #[cfg(windows)]
+-use std::process::Command;
++use crate::proc::Command;
+ 
+ /// Write `files` (relative path → text) under `dir`, and link every other file of `project`
+ /// (images, .bib, .cls …) into it so relative inputs resolve.
+@@ -167,6 +167,11 @@ pub(super) fn link_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+     std::os::unix::fs::symlink(src, dst)
+ }
+ 
++#[cfg(target_family = "wasm")]
++pub(super) fn link_dir(_: &Path, _: &Path) -> std::io::Result<()> {
++    Err(std::io::ErrorKind::Unsupported.into())
++}
++
+ /// A symbolic link needs Developer Mode or an elevated process; a junction needs neither and
+ /// reaches other drives.
+ #[cfg(windows)]
+@@ -180,8 +185,8 @@ pub(super) fn link_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+         .arg("/J")
+         .arg(dst)
+         .arg(src)
+-        .stdout(std::process::Stdio::null())
+-        .stderr(std::process::Stdio::null())
++        .stdout(crate::proc::Stdio::null())
++        .stderr(crate::proc::Stdio::null())
+         .status()?
+         .success();
+     if ok {
+@@ -200,6 +205,8 @@ pub(super) fn link_file(src: &Path, dst: &Path) -> Result<()> {
+     let linked = std::os::unix::fs::symlink(src, dst).is_ok();
+     #[cfg(windows)]
+     let linked = std::os::windows::fs::symlink_file(src, dst).is_ok();
++    #[cfg(target_family = "wasm")]
++    let linked = false;
+     if linked || std::fs::hard_link(src, dst).is_ok() {
+         return Ok(());
+     }
+diff --git a/crates/rtex-core/src/background/standby.rs b/crates/rtex-core/src/background/standby.rs
+index 8c7f94f..dbf5fb4 100644
+--- a/crates/rtex-core/src/background/standby.rs
++++ b/crates/rtex-core/src/background/standby.rs
+@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
+ use std::path::{Path, PathBuf};
+ 
+ pub struct WarmEngine {
+-    child: std::process::Child,
+-    stdin: Option<std::process::ChildStdin>,
++    child: crate::proc::Child,
++    stdin: Option<crate::proc::ChildStdin>,
+     pub preamble_hash: u64,
+     pub src_dir: PathBuf,
+     out_dir: PathBuf,
+@@ -55,10 +55,10 @@ impl WarmEngine {
+             ""
+         };
+         let hook = crate::texlive::INPUT_PATH_HOOK;
+-        cmd.arg(format!("{hook}{pkg}\\input{{rtex-preamble.tex}}\\directlua{{dofile(kpse.find_file(\"rtex-bg.lua\",\"lua\") or \"rtex-bg.lua\")}}\\input{{{main}}}"));
+-        cmd.stdin(std::process::Stdio::piped())
+-            .stdout(std::process::Stdio::piped())
+-            .stderr(std::process::Stdio::null());
++        cmd.arg(format!("{hook}{pkg}\\input{{rtex-preamble.tex}}\\directlua{{dofile(kpse.find_file(\"rtex-bg.lua\",\"lua\") or \"rtex-bg.lua\")}}\\relax\\input{{{main}}}"));
++        cmd.stdin(crate::proc::Stdio::piped())
++            .stdout(crate::proc::Stdio::piped())
++            .stderr(crate::proc::Stdio::null());
+         let mut child = crate::texlive::spawn(&mut cmd).context("spawning standby lualatex")?;
+         let stdin = child.stdin.take();
+         Ok(WarmEngine {
+@@ -85,6 +85,16 @@ impl WarmEngine {
+     /// Typeset the body: refresh the snapshot texts (same preamble), release the engine and
+     /// collect the pass like a fresh run (killed after `limit`).
+     pub fn run(
++        self,
++        project: &Path,
++        files: &BTreeMap<String, String>,
++        main: &str,
++        limit: Option<std::time::Duration>,
++    ) -> Result<CaptureResult> {
++        crate::proc::block_on(self.run_async(project, files, main, limit))
++    }
++
++    pub(crate) async fn run_async(
+         mut self,
+         project: &Path,
+         files: &BTreeMap<String, String>,
+@@ -106,7 +116,7 @@ impl WarmEngine {
+             stdin.flush().ok();
+             drop(stdin);
+         }
+-        let (status, stdout) = crate::capture::wait_within(&mut self.child, limit)?;
++        let (status, stdout) = crate::capture::wait_within(&mut self.child, limit).await?;
+         collect_capture(
+             &self.out_dir,
+             &self.jobname,
+diff --git a/crates/rtex-core/src/background/tests.rs b/crates/rtex-core/src/background/tests.rs
+index 1e02265..a8bf059 100644
+--- a/crates/rtex-core/src/background/tests.rs
++++ b/crates/rtex-core/src/background/tests.rs
+@@ -5,7 +5,7 @@ use super::*;
+ 
+ #[test]
+ fn snapshot_copies_nested_folders() {
+-    let dir = std::env::temp_dir().join(format!("rtex-snap-nested-{}", std::process::id()));
++    let dir = crate::proc::temp_dir().join(format!("rtex-snap-nested-{}", crate::proc::id()));
+     let _ = std::fs::remove_dir_all(&dir);
+     let project = dir.join("project");
+     std::fs::create_dir_all(project.join("a/b")).unwrap();
+@@ -33,7 +33,7 @@ fn snapshot_copies_nested_folders() {
+ 
+ #[test]
+ fn snapshot_links_instead_of_copying() {
+-    let dir = std::env::temp_dir().join(format!("rtex-snap-links-{}", std::process::id()));
++    let dir = crate::proc::temp_dir().join(format!("rtex-snap-links-{}", crate::proc::id()));
+     let _ = std::fs::remove_dir_all(&dir);
+     let project = dir.join("project");
+     std::fs::create_dir_all(project.join("fig")).unwrap();
+@@ -78,7 +78,7 @@ fn snapshot_links_instead_of_copying() {
+ 
+ #[test]
+ fn snapshot_copies_other_documents_aux_only() {
+-    let dir = std::env::temp_dir().join(format!("rtex-snap-aux-{}", std::process::id()));
++    let dir = crate::proc::temp_dir().join(format!("rtex-snap-aux-{}", crate::proc::id()));
+     let _ = std::fs::remove_dir_all(&dir);
+     let project = dir.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -133,7 +133,7 @@ fn index_commands_follow_imakeidx() {
+ 
+ #[test]
+ fn signature_ignores_the_pass_directory() {
+-    let dir = std::env::temp_dir().join(format!("rtex-sig-dir-{}", std::process::id()));
++    let dir = crate::proc::temp_dir().join(format!("rtex-sig-dir-{}", crate::proc::id()));
+     let _ = std::fs::remove_dir_all(&dir);
+     let (a, b) = (dir.join("pass-0"), dir.join("pass-1"));
+     for d in [&a, &b] {
+@@ -165,7 +165,7 @@ fn signature_ignores_the_pass_directory() {
+ 
+ #[test]
+ fn snapshot_keeps_input_pdfs_and_drops_built_ones() {
+-    let dir = std::env::temp_dir().join(format!("rtex-snap-pdf-{}", std::process::id()));
++    let dir = crate::proc::temp_dir().join(format!("rtex-snap-pdf-{}", crate::proc::id()));
+     let _ = std::fs::remove_dir_all(&dir);
+     let project = dir.join("project");
+     std::fs::create_dir_all(project.join("images")).unwrap();
+@@ -186,7 +186,7 @@ fn snapshot_keeps_input_pdfs_and_drops_built_ones() {
+ 
+ #[test]
+ fn body_snapshot_keeps_line_numbers() {
+-    let dir = std::env::temp_dir().join(format!("rtex-body-snap-{}", std::process::id()));
++    let dir = crate::proc::temp_dir().join(format!("rtex-body-snap-{}", crate::proc::id()));
+     let _ = std::fs::remove_dir_all(&dir);
+     let project = dir.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -223,7 +223,7 @@ fn body_snapshot_keeps_line_numbers() {
+ #[test]
+ fn biber_runs_again_only_when_what_it_reads_changed() {
+     use std::os::unix::fs::PermissionsExt;
+-    let dir = std::env::temp_dir().join(format!("rtex-biber-again-{}", std::process::id()));
++    let dir = crate::proc::temp_dir().join(format!("rtex-biber-again-{}", crate::proc::id()));
+     let _ = std::fs::remove_dir_all(&dir);
+     let (bin, src, out) = (dir.join("bin"), dir.join("src"), dir.join("out"));
+     for d in [&bin, &src, &out, &dir.join("tree")] {
+@@ -294,7 +294,9 @@ fn biber_runs_again_only_when_what_it_reads_changed() {
+             bib: BibTool::Auto,
+             biber_ran_on: &memo,
+         };
+-        let outcome = run_pass_with_runner(plan, &mut pass, &mut |_, _| true).unwrap();
++        let outcome =
++            crate::proc::block_on(run_pass_with_runner(plan, async |n| pass(n), &mut |_, _| true))
++                .unwrap();
+         assert!(outcome.bib_ran);
+         let runs = std::fs::read_to_string(dir.join("runs")).unwrap_or_default();
+         let _ = std::fs::remove_file(dir.join("runs"));
+diff --git a/crates/rtex-core/src/capture.rs b/crates/rtex-core/src/capture.rs
+index 9584780..4b448f1 100644
+--- a/crates/rtex-core/src/capture.rs
++++ b/crates/rtex-core/src/capture.rs
+@@ -4,9 +4,10 @@ use crate::texlive::TexLive;
+ use anyhow::{bail, Context, Result};
+ use rtex_dl::{DisplayList, Sp};
+ use serde::{Deserialize, Serialize};
+-use std::collections::BTreeMap;
++use std::collections::{BTreeMap, HashMap};
++use std::sync::Arc;
+ use std::path::{Path, PathBuf};
+-use std::process::{Child, Command, ExitStatus, Stdio};
++use crate::proc::{Child, Command, ExitStatus, Stdio};
+ use std::time::{Duration, Instant};
+ 
+ #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+@@ -67,6 +68,30 @@ pub struct GroupState {
+     pub color: Option<String>,
+ }
+ 
++thread_local! {
++    /// The tables read so far, by their JSON, while a capture is read.
++    static TABLES: std::cell::RefCell<HashMap<String, Arc<dyn std::any::Any>>> = Default::default();
++}
++
++/// Most units have the same registers as others, so equal tables are kept once.
++fn shared<'de, D, T>(d: D) -> Result<Arc<T>, D::Error>
++where
++    D: serde::Deserializer<'de>,
++    T: Deserialize<'de> + Serialize + 'static,
++{
++    use serde::de::Error;
++    let table = T::deserialize(d)?;
++    let key = serde_json::to_string(&table).map_err(D::Error::custom)?;
++    TABLES.with_borrow_mut(|tables| {
++        let new = || Arc::new(Arc::new(table)) as Arc<dyn std::any::Any>;
++        let found = tables.entry(key).or_insert_with(new);
++        found
++            .downcast_ref::<Arc<T>>()
++            .cloned()
++            .ok_or_else(|| D::Error::custom("a table of another kind"))
++    })
++}
++
+ /// A fast-path unit as seen by the capture run: a top-level paragraph, a block environment
+ /// or a heading, with the state in force when it began and where its rows were shipped.
+ #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+@@ -106,13 +131,13 @@ pub struct CapturedUnit {
+     pub thefmt: serde_json::Value,
+     /// Absolute `\the<counter>` bodies at unit begin (filled by `CaptureJson::finalize`).
+     #[serde(skip)]
+-    pub abs_thefmt: BTreeMap<String, String>,
++    pub abs_thefmt: Arc<BTreeMap<String, String>>,
+     /// Meanings of the macros the body (re)defines that changed since the previous unit (delta).
+     #[serde(default)]
+     pub macros: serde_json::Value,
+     /// Absolute meanings at unit begin (filled by `CaptureJson::finalize`).
+     #[serde(skip)]
+-    pub abs_macros: BTreeMap<String, String>,
++    pub abs_macros: Arc<BTreeMap<String, String>>,
+     #[serde(default)]
+     pub everypar: String,
+     #[serde(default)]
+@@ -133,17 +158,17 @@ pub struct CapturedUnit {
+     /// and `color` are the ones outside of it).
+     #[serde(default)]
+     pub group: Option<GroupState>,
+-    #[serde(default)]
+-    pub ints: BTreeMap<String, i64>,
+-    #[serde(default)]
+-    pub dims: BTreeMap<String, i64>,
+-    #[serde(default)]
+-    pub glues: BTreeMap<String, Vec<f64>>,
++    #[serde(default, deserialize_with = "shared")]
++    pub ints: Arc<BTreeMap<String, i64>>,
++    #[serde(default, deserialize_with = "shared")]
++    pub dims: Arc<BTreeMap<String, i64>>,
++    #[serde(default, deserialize_with = "shared")]
++    pub glues: Arc<BTreeMap<String, Vec<f64>>>,
+     #[serde(default)]
+     pub parshape: Option<serde_json::Value>,
+     /// Absolute counter values at unit begin (filled by `CaptureJson::finalize`).
+     #[serde(skip)]
+-    pub abs_counters: BTreeMap<String, i64>,
++    pub abs_counters: Arc<BTreeMap<String, i64>>,
+ }
+ 
+ impl CapturedParagraph {
+@@ -167,12 +192,12 @@ pub struct CapturedParagraph {
+     pub file: Option<String>,
+     #[serde(default)]
+     pub lines: Option<i64>,
+-    #[serde(default)]
+-    pub ints: BTreeMap<String, i64>,
+-    #[serde(default)]
+-    pub dims: BTreeMap<String, i64>,
+-    #[serde(default)]
+-    pub glues: BTreeMap<String, Vec<f64>>,
++    #[serde(default, deserialize_with = "shared")]
++    pub ints: Arc<BTreeMap<String, i64>>,
++    #[serde(default, deserialize_with = "shared")]
++    pub dims: Arc<BTreeMap<String, i64>>,
++    #[serde(default, deserialize_with = "shared")]
++    pub glues: Arc<BTreeMap<String, Vec<f64>>>,
+     #[serde(default)]
+     pub parshape: Option<serde_json::Value>,
+     #[serde(default)]
+@@ -228,6 +253,18 @@ pub struct CaptureJson {
+ }
+ 
+ impl CaptureJson {
++    /// Reads what a pass wrote.
++    pub fn read(path: &Path) -> Result<CaptureJson> {
++        let text =
++            std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
++        let read = serde_json::from_str(&text);
++        TABLES.take();
++        let mut json: CaptureJson =
++            read.with_context(|| format!("parsing capture json {}", path.display()))?;
++        json.finalize();
++        Ok(json)
++    }
++
+     /// `pics` as a map (empty when the pass recorded none).
+     pub fn recorded_pics(&self) -> BTreeMap<String, crate::piccache::RecordedPic> {
+         serde_json::from_value(self.pics.clone()).unwrap_or_default()
+@@ -235,28 +272,29 @@ impl CaptureJson {
+ 
+     /// Reconstruct absolute counter values from the per-unit deltas (units are in document order).
+     pub fn finalize(&mut self) {
+-        let mut acc: BTreeMap<String, i64> = BTreeMap::new();
+-        let mut fmt: BTreeMap<String, String> = BTreeMap::new();
+-        let mut mac: BTreeMap<String, String> = BTreeMap::new();
++        let mut acc: Arc<BTreeMap<String, i64>> = Default::default();
++        let mut fmt: Arc<BTreeMap<String, String>> = Default::default();
++        let mut mac: Arc<BTreeMap<String, String>> = Default::default();
++        // units share a table until one changes it, and the deltas are not needed again
+         for u in &mut self.units {
+-            if let serde_json::Value::Object(m) = &u.counters {
++            if let serde_json::Value::Object(m) = std::mem::take(&mut u.counters) {
+                 for (k, v) in m {
+                     if let Some(n) = v.as_i64() {
+-                        acc.insert(k.clone(), n);
++                        Arc::make_mut(&mut acc).insert(k, n);
+                     }
+                 }
+             }
+-            if let serde_json::Value::Object(m) = &u.thefmt {
++            if let serde_json::Value::Object(m) = std::mem::take(&mut u.thefmt) {
+                 for (k, v) in m {
+-                    if let Some(b) = v.as_str() {
+-                        fmt.insert(k.clone(), b.to_string());
++                    if let serde_json::Value::String(b) = v {
++                        Arc::make_mut(&mut fmt).insert(k, b);
+                     }
+                 }
+             }
+-            if let serde_json::Value::Object(m) = &u.macros {
++            if let serde_json::Value::Object(m) = std::mem::take(&mut u.macros) {
+                 for (k, v) in m {
+-                    if let Some(b) = v.as_str() {
+-                        mac.insert(k.clone(), b.to_string());
++                    if let serde_json::Value::String(b) = v {
++                        Arc::make_mut(&mut mac).insert(k, b);
+                     }
+                 }
+             }
+@@ -320,6 +358,26 @@ pub fn run_capture_with(
+     instrumented: bool,
+     unit_envs: &str,
+     limit: Option<Duration>,
++) -> Result<CaptureResult> {
++    crate::proc::block_on(run_capture_async(
++        tl,
++        src_dir,
++        main,
++        out_dir,
++        instrumented,
++        unit_envs,
++        limit,
++    ))
++}
++
++pub(crate) async fn run_capture_async(
++    tl: &TexLive,
++    src_dir: &Path,
++    main: &str,
++    out_dir: &Path,
++    instrumented: bool,
++    unit_envs: &str,
++    limit: Option<Duration>,
+ ) -> Result<CaptureResult> {
+     let (mut cmd, jobname, out_dir) =
+         capture_command(tl, src_dir, main, out_dir, instrumented, unit_envs)?;
+@@ -334,7 +392,7 @@ pub fn run_capture_with(
+         .stdout(Stdio::piped())
+         .stderr(Stdio::null());
+     let mut child = crate::texlive::spawn(&mut cmd).context("spawning lualatex")?;
+-    let (status, stdout) = wait_within(&mut child, limit)?;
++    let (status, stdout) = wait_within(&mut child, limit).await?;
+     collect_capture(
+         &out_dir,
+         &jobname,
+@@ -348,7 +406,8 @@ pub fn run_capture_with(
+ /// Wait for a pass's lualatex, reading its stdout (a full pipe would block it). After `limit`
+ /// it is killed and the pass fails: a document can loop forever (`\directlua{while true do
+ /// end}`), and nothing else stops a pass.
+-pub fn wait_within(child: &mut Child, limit: Option<Duration>) -> Result<(ExitStatus, Vec<u8>)> {
++#[cfg(not(target_family = "wasm"))]
++pub(crate) async fn wait_within(child: &mut Child, limit: Option<Duration>) -> Result<(ExitStatus, Vec<u8>)> {
+     let mut so = child
+         .stdout
+         .take()
+@@ -379,6 +438,34 @@ pub fn wait_within(child: &mut Child, limit: Option<Duration>) -> Result<(ExitSt
+     Ok((child.wait().context("waiting for lualatex")?, stdout))
+ }
+ 
++#[cfg(target_family = "wasm")]
++pub(crate) async fn wait_within(
++    child: &mut Child,
++    limit: Option<Duration>,
++) -> Result<(ExitStatus, Vec<u8>)> {
++    use std::task::Poll;
++    let t0 = Instant::now();
++    if let Some(l) = limit {
++        child.kill_after(l);
++    }
++    let status = std::future::poll_fn(|_| match child.try_wait() {
++        Ok(Some(s)) if s.code().is_some() => Poll::Ready(Ok(s)),
++        // killed by the host, or late
++        Ok(s) if s.is_some() || limit.is_some_and(|l| t0.elapsed() > l) => {
++            let _ = child.kill();
++            Poll::Ready(Err(anyhow::anyhow!(
++                "lualatex was stopped after {} s, the time limit of a pass (does the document \
++                 loop forever?)",
++                limit.unwrap_or_default().as_secs_f64()
++            )))
++        }
++        Ok(_) => Poll::Pending,
++        Err(e) => Poll::Ready(Err(e.into())),
++    })
++    .await?;
++    Ok((status, child.output_so_far()))
++}
++
+ /// The lualatex command for a pass over `src_dir`, without its final `\input` argument.
+ /// Returns (command, jobname, canonical out_dir).
+ pub fn capture_command(
+@@ -457,10 +544,7 @@ pub fn collect_capture(
+             );
+         }
+         {
+-            let mut j: CaptureJson = serde_json::from_str(&std::fs::read_to_string(&jp)?)
+-                .with_context(|| format!("parsing capture json {}", jp.display()))?;
+-            j.finalize();
+-            j
++            CaptureJson::read(&jp)?
+         }
+     } else {
+         CaptureJson {
+diff --git a/crates/rtex-core/src/document/tests.rs b/crates/rtex-core/src/document/tests.rs
+index c69f076..8404582 100644
+--- a/crates/rtex-core/src/document/tests.rs
++++ b/crates/rtex-core/src/document/tests.rs
+@@ -635,7 +635,7 @@ fn an_end_typed_far_below_its_begin_closes_it() {
+ 
+ #[test]
+ fn an_input_name_with_a_dot_gets_the_tex_extension() {
+-    let dir = std::env::temp_dir().join(format!("rtex-dotted-{}", std::process::id()));
++    let dir = crate::proc::temp_dir().join(format!("rtex-dotted-{}", crate::proc::id()));
+     std::fs::create_dir_all(&dir).unwrap();
+     // what lualatex reads: name.tex before name; \include only name.tex
+     let main = "\\begin{document}\n\\input{chap.01}\n\\include{chap.02}\n\\subfile{chap.03}\n\
+diff --git a/crates/rtex-core/src/eligibility/policy.rs b/crates/rtex-core/src/eligibility/policy.rs
+index 257b8ce..05d99dc 100644
+--- a/crates/rtex-core/src/eligibility/policy.rs
++++ b/crates/rtex-core/src/eligibility/policy.rs
+@@ -79,7 +79,8 @@ impl Policy {
+             let rest = &text[s..];
+             let rest = rest.strip_prefix('*').unwrap_or(rest);
+             if let Some(b) = rest.strip_prefix('{') {
+-                if let Some(e) = b.find('}') {
++                // `#1` is a parameter of a macro that defines theorems, not a name.
++                if let Some(e) = b.find('}').filter(|e| !b[..*e].contains('#')) {
+                     theorem_envs.insert(b[..e].trim().to_string());
+                 }
+             }
+diff --git a/crates/rtex-core/src/eligibility/tests.rs b/crates/rtex-core/src/eligibility/tests.rs
+index d1a172e..985fdad 100644
+--- a/crates/rtex-core/src/eligibility/tests.rs
++++ b/crates/rtex-core/src/eligibility/tests.rs
+@@ -469,6 +469,9 @@ fn comments_stripped() {
+ fn preamble_policy() {
+     let p = Policy::from_preamble("\\documentclass{book}\n\\usepackage{amsmath,graphicx}\n\\usepackage[backend=biber]{biblatex}\n\\newtheorem{theorem}{Theorem}\n% \\usepackage{booktabs}\n", &[], &[]);
+     assert!(p.amsmath && p.graphicx && !p.booktabs && p.cite_ok);
++    let q = Policy::from_preamble("\\documentclass{book}\n\\newcommand{\\defthm}[2]{\\newtheorem{#1}{#2}}\n\\newtheorem{thm}{Theorem}\n", &[], &[]);
++    assert!(q.theorem_envs.contains("thm"));
++    assert!(!q.theorem_envs.iter().any(|e| e.contains('#')));
+     // user macros: trusted when their bodies are allow-listed, in the mode they classify in
+     let p2 = Policy::from_preamble("\\usepackage{amsmath,amssymb}\n\\usepackage[table]{xcolor}\n\\newcommand{\\R}{\\mathbb{R}}\n\\newcommand{\\abs}[1]{\\left\\lvert #1 \\right\\rvert}\n\\newcommand{\\code}[1]{\\texttt{#1}}\n\\newcommand{\\bad}{\\tikz{x}}\n\\DeclareMathOperator*{\\argmax}{arg\\,max}\n\\newcommand{\\absR}[1]{\\abs{#1}\\in\\R}\n", &[], &[]);
+     assert!(
+diff --git a/crates/rtex-core/src/engine/mod.rs b/crates/rtex-core/src/engine/mod.rs
+index d8ad480..6a17fb8 100644
+--- a/crates/rtex-core/src/engine/mod.rs
++++ b/crates/rtex-core/src/engine/mod.rs
+@@ -15,13 +15,12 @@ mod tex_log;
+ pub use protocol::{CompileResult, EngineError, Response, RoundTrip};
+ 
+ use crate::texlive::TexLive;
+-use crate::transport::{Frame, Frames, Transport};
++use crate::transport::{Frame, Frames, Requests, Transport};
+ use anyhow::{bail, Context, Result};
+ use rtex_dl::DisplayList;
+-use std::fs::File;
+ use std::io::Write;
+ use std::path::{Path, PathBuf};
+-use std::process::{Child, Command, Stdio};
++use crate::proc::{Child, Command, Stdio};
+ use std::time::{Duration, Instant};
+ use tex_log::*;
+ 
+@@ -31,7 +30,7 @@ pub(crate) const WATCHDOG: &str = "engine watchdog";
+ pub struct FastServer {
+     child: Child,
+     /// The request channel (the server's stdin on Unix, a named pipe on Windows).
+-    stdin: File,
++    stdin: Requests,
+     /// Frames from the response channel, in order (see `transport::Frames`).
+     frames: Frames,
+     /// A frame `wait_readable` took off the channel, not yet parsed.
+@@ -116,7 +115,7 @@ impl FastServer {
+                     "\\directlua{{rtex_serve = dofile(kpse.find_file(\"rtex-serve.lua\", \"lua\") or \"rtex-serve.lua\") rtex_serve.init(\\number\\rtexbox, \\rtexcountnum, \\number\\rtexcct)}}\n",
+                     // image resource index -> file mapping for IMAGE display-list items
+                     "\\IfPackageLoadedTF{{graphicx}}{{\\AddToHook{{cmd/Gin@setfile/after}}{{\\directlua{{rtex_serve.image(\"\\luaescapestring{{\\Gin@base\\Gin@ext}}\",\"\\luaescapestring{{\\Gin@page}}\",\\number\\lastsavedimageresourcepages)}}}}}}{{}}\n",
+-                    "\\def\\rtexmain{{\\loop\\rtexstep\\ifnum\\rtexcontinue>0 \\repeat}}\n",
++                    "\\def\\rtexmain{{\\loop\\rtexstep\\relax\\ifnum\\rtexcontinue>0 \\repeat}}\n",
+                     "\\catcodetable\\rtexdoccct\\rtexmain\n\\end{{document}}\n"
+                 ),
+                 crate::texlive::INPUT_PATH_HOOK,
+@@ -175,7 +174,7 @@ impl FastServer {
+                 .ok()
+                 .and_then(|v| v.parse().ok())
+                 .map(Duration::from_micros)
+-                .unwrap_or(Duration::from_millis(3)),
++                .unwrap_or(Duration::from_millis(if cfg!(target_family = "wasm") { 0 } else { 3 })),
+             next_req: 1,
+         };
+         match s.recv()? {
+@@ -372,7 +371,7 @@ impl FastServer {
+ 
+     /// A second handle on the request channel so another thread can submit compile frames
+     /// directly (the owner keeps reading results in order).
+-    pub fn stdin_clone(&self) -> Result<File> {
++    pub(crate) fn stdin_clone(&self) -> Result<Requests> {
+         Ok(self.stdin.try_clone()?)
+     }
+ 
+diff --git a/crates/rtex-core/src/engine/tests.rs b/crates/rtex-core/src/engine/tests.rs
+index 13bb37f..8835049 100644
+--- a/crates/rtex-core/src/engine/tests.rs
++++ b/crates/rtex-core/src/engine/tests.rs
+@@ -2,7 +2,7 @@ use super::tex_log::*;
+ 
+ #[test]
+ fn startup_errors_quote_the_first_tex_error() {
+-    let log = std::env::temp_dir().join(format!("rtex-excerpt-{}.log", std::process::id()));
++    let log = crate::proc::temp_dir().join(format!("rtex-excerpt-{}.log", crate::proc::id()));
+     std::fs::write(
+         &log,
+         "This is LuaHBTeX\n(./rtex-serve-g1.tex\n! LaTeX Error: File `foo.sty' not found.\n\nType X to quit.\nl.3 \\usepackage{foo}\nmore\n",
+diff --git a/crates/rtex-core/src/ffi.rs b/crates/rtex-core/src/ffi.rs
+index 6724687..4418d51 100644
+--- a/crates/rtex-core/src/ffi.rs
++++ b/crates/rtex-core/src/ffi.rs
+@@ -266,18 +266,28 @@ pub unsafe extern "C" fn rtex_session_poll(s: *mut RtexSession, timeout_ms: u32)
+     Box::into_raw(Box::new(make_event(first)))
+ }
+ 
+-fn make_event(e: Event) -> RtexEvent {
++fn make_event(mut e: Event) -> RtexEvent {
+     let (kind, dls) = match &e {
+         Event::ParagraphUpdate { dl, .. } => (1, vec![dl.to_binary()]),
+         Event::LayoutUpdate { pages_changed, .. } => {
+-            (2, pages_changed.iter().map(|p| p.dl.to_binary()).collect())
++            (2, pages_changed.iter().map(|p| p.dl.bytes().to_vec()).collect())
+         }
+         Event::Diagnostics { .. } => (3, vec![]),
+         Event::EngineState { .. } => (4, vec![]),
+         Event::BackgroundScheduled { .. } => (5, vec![]),
+         Event::PdfExported { .. } => (6, vec![]),
+     };
+-    // JSON without the display-list payloads (replaced by their byte sizes)
++    // JSON without the display-list payloads (replaced by their byte sizes). They leave the event
++    // first: as JSON values, those of a long document need many times their size.
++    match &mut e {
++        Event::ParagraphUpdate { dl, .. } => *dl = Default::default(),
++        Event::LayoutUpdate { pages_changed, .. } => {
++            for p in pages_changed {
++                p.dl = Default::default();
++            }
++        }
++        _ => {}
++    }
+     let mut v = serde_json::to_value(&e).unwrap();
+     if let Some(obj) = v.as_object_mut() {
+         if let Some(dl) = obj.get_mut("dl") {
+@@ -396,3 +406,62 @@ mod tests {
+         }
+     }
+ }
++
++/// Room for a string that JavaScript passes in: only it calls this library without a C runtime.
++#[cfg(target_family = "wasm")]
++#[no_mangle]
++pub extern "C" fn rtex_alloc(len: usize) -> *mut u8 {
++    Box::into_raw(vec![0u8; len].into_boxed_slice()) as *mut u8
++}
++
++#[cfg(target_family = "wasm")]
++#[no_mangle]
++pub unsafe extern "C" fn rtex_dealloc(p: *mut u8, len: usize) {
++    drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, len)));
++}
++
++/// Counts what is in use, because the memory of a WebAssembly module never shrinks.
++#[cfg(target_family = "wasm")]
++mod memory {
++    use std::alloc::{GlobalAlloc, Layout, System};
++    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++
++    static NOW: AtomicUsize = AtomicUsize::new(0);
++    static PEAK: AtomicUsize = AtomicUsize::new(0);
++
++    fn more(bytes: usize) {
++        PEAK.fetch_max(NOW.fetch_add(bytes, Relaxed) + bytes, Relaxed);
++    }
++
++    struct Counting;
++    unsafe impl GlobalAlloc for Counting {
++        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
++            more(layout.size());
++            System.alloc(layout)
++        }
++        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
++            more(layout.size());
++            System.alloc_zeroed(layout)
++        }
++        unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
++            NOW.fetch_sub(layout.size(), Relaxed);
++            System.dealloc(p, layout)
++        }
++        unsafe fn realloc(&self, p: *mut u8, layout: Layout, size: usize) -> *mut u8 {
++            more(size);
++            NOW.fetch_sub(layout.size(), Relaxed);
++            System.realloc(p, layout, size)
++        }
++    }
++    #[global_allocator]
++    static COUNTING: Counting = Counting;
++
++    /// The bytes in use, or with `peak` the most since the last such call.
++    #[no_mangle]
++    pub extern "C" fn rtex_memory(peak: i32) -> usize {
++        if peak == 0 {
++            return NOW.load(Relaxed);
++        }
++        PEAK.swap(NOW.load(Relaxed), Relaxed)
++    }
++}
+diff --git a/crates/rtex-core/src/layout/install.rs b/crates/rtex-core/src/layout/install.rs
+index 93afed3..c8b8ae4 100644
+--- a/crates/rtex-core/src/layout/install.rs
++++ b/crates/rtex-core/src/layout/install.rs
+@@ -1,10 +1,9 @@
+-//! Installing a finished pass as the current layout: units and their contexts, the mapping from units to source spans, and the page lists (a page whose bytes are unchanged keeps its decoded list).
++//! Installing a finished pass as the current layout: units and their contexts, the mapping from units to source spans, and the page lists (a page whose bytes are unchanged keeps its list).
+ 
+-use super::{EngineUnit, LayoutStore, SnapshotSpan};
++use super::{EngineUnit, LayoutStore, PackedPage, SnapshotSpan};
+ use crate::capture::{CaptureResult, CapturedParagraph, CapturedUnit};
+ use crate::document::{find_inputs, strip_comment, ParaId, Revision};
+ use crate::eligibility::UnitShape;
+-use rtex_dl::DisplayList;
+ use std::collections::{BTreeMap, HashMap, HashSet};
+ use std::sync::Arc;
+ 
+@@ -371,7 +370,7 @@ impl LayoutStore {
+ 
+     /// Reads the pass's page lists and returns the pages that changed.
+     fn install_pages(&mut self, cap: &CaptureResult) -> anyhow::Result<Vec<i64>> {
+-        // a page whose capture bytes are unchanged keeps its decoded list (after an edit most
++        // a page whose capture bytes are unchanged keeps its list (after an edit most
+         // pages are): read and hash every page, decode only the others
+         let mut fresh = Vec::new();
+         for n in 1..=cap.json.pages {
+@@ -385,7 +384,7 @@ impl LayoutStore {
+             let dl = if self.page_hashes.get(&n) == Some(&h) && self.pages.contains_key(&n) {
+                 None
+             } else {
+-                Some(Arc::new(DisplayList::from_binary(&bytes)?))
++                Some(PackedPage::new(bytes)?)
+             };
+             fresh.push((n, h, dl));
+         }
+@@ -416,6 +415,7 @@ impl LayoutStore {
+ #[cfg(test)]
+ mod install_tests {
+     use super::*;
++    use rtex_dl::DisplayList;
+ 
+     #[test]
+     fn same_line_spans_require_a_unique_shape_match() {
+@@ -484,7 +484,7 @@ mod install_tests {
+             end_line: Some(end),
+             ..Default::default()
+         };
+-        let dir = std::env::temp_dir().join(format!("rtex-install-ph-{}", std::process::id()));
++        let dir = crate::proc::temp_dir().join(format!("rtex-install-ph-{}", crate::proc::id()));
+         std::fs::create_dir_all(&dir).unwrap();
+         let cap = CaptureResult {
+             out_dir: dir.clone(),
+@@ -549,7 +549,7 @@ mod install_tests {
+             unit(3, "env", Some("tikzpicture"), 0, Some(2)),
+         ];
+         let cap = CaptureResult {
+-            out_dir: std::env::temp_dir(),
++            out_dir: crate::proc::temp_dir(),
+             jobname: "rtex-install-split-box".into(),
+             json: crate::capture::CaptureJson {
+                 units,
+@@ -583,7 +583,7 @@ mod install_tests {
+ 
+     #[test]
+     fn unchanged_pages_keep_their_list() {
+-        let dir = std::env::temp_dir().join(format!("rtex-install-{}", std::process::id()));
++        let dir = crate::proc::temp_dir().join(format!("rtex-install-{}", crate::proc::id()));
+         std::fs::create_dir_all(&dir).unwrap();
+         let page = |n: i64, h: i64| {
+             let json = format!(r#"{{"kind":"page","page":{n},"page_height":{h},"lines":[]}}"#);
+@@ -607,10 +607,10 @@ mod install_tests {
+         page(2, 200);
+         assert_eq!(s.install(&cap(2), vec![], 1).unwrap(), vec![1, 2]);
+         // page 1 is unchanged and keeps its list (the marker shows it was not parsed again)
+-        Arc::make_mut(s.pages.get_mut(&1).unwrap()).depth = 7;
++        s.pages.get_mut(&1).unwrap().page_height = Some(7);
+         page(2, 250);
+         assert_eq!(s.install(&cap(2), vec![], 2).unwrap(), vec![2]);
+-        assert_eq!(s.pages[&1].depth, 7);
++        assert_eq!(s.page_height(1), Some(7));
+         assert_eq!(s.page_height(2), Some(250));
+         // a page that went away is reported changed
+         assert_eq!(s.install(&cap(1), vec![], 3).unwrap(), vec![2]);
+diff --git a/crates/rtex-core/src/layout/mod.rs b/crates/rtex-core/src/layout/mod.rs
+index 4d5be91..c68b8ca 100644
+--- a/crates/rtex-core/src/layout/mod.rs
++++ b/crates/rtex-core/src/layout/mod.rs
+@@ -168,6 +168,55 @@ pub fn snapshot_spans_of(
+         .collect()
+ }
+ 
++/// A page's display list as the capture wrote it. Decoded, a page needs about eight times the
++/// memory, and a long document has hundreds of them: whoever needs one decodes it.
++#[derive(Debug, Clone, Default, PartialEq)]
++pub struct PackedPage {
++    bytes: Arc<[u8]>,
++    pub page_height: Option<rtex_dl::Sp>,
++    exact: bool,
++}
++
++impl PackedPage {
++    pub fn new(bytes: Vec<u8>) -> anyhow::Result<PackedPage> {
++        let dl = DisplayList::from_binary(&bytes)?;
++        Ok(PackedPage {
++            page_height: dl.page_height,
++            exact: dl.is_exact(),
++            bytes: bytes.into(),
++        })
++    }
++
++    pub fn list(&self) -> DisplayList {
++        // `new` has decoded the same bytes
++        DisplayList::from_binary(&self.bytes).unwrap_or_default()
++    }
++
++    pub fn bytes(&self) -> &[u8] {
++        &self.bytes
++    }
++
++    pub fn is_exact(&self) -> bool {
++        self.exact
++    }
++}
++
++impl From<DisplayList> for PackedPage {
++    fn from(dl: DisplayList) -> Self {
++        PackedPage {
++            page_height: dl.page_height,
++            exact: dl.is_exact(),
++            bytes: dl.to_binary().into(),
++        }
++    }
++}
++
++impl serde::Serialize for PackedPage {
++    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
++        self.list().serialize(s)
++    }
++}
++
+ #[derive(Debug, Default)]
+ pub struct LayoutStore {
+     pub layout_version: u64,
+@@ -179,7 +228,7 @@ pub struct LayoutStore {
+     /// Spans that are only a part of a captured paragraph (`splits_paragraph`).
+     split_spans: HashSet<ParaId>,
+     /// Shared with the store being built for the next layout (`successor`).
+-    pub pages: BTreeMap<i64, Arc<DisplayList>>,
++    pub pages: BTreeMap<i64, PackedPage>,
+     pub page_hashes: BTreeMap<i64, u64>,
+     pub snapshot_spans: Vec<SnapshotSpan>,
+     /// Span id → index into `snapshot_spans`.
+diff --git a/crates/rtex-core/src/layout/query.rs b/crates/rtex-core/src/layout/query.rs
+index b138b37..b86d68f 100644
+--- a/crates/rtex-core/src/layout/query.rs
++++ b/crates/rtex-core/src/layout/query.rs
+@@ -64,10 +64,11 @@ impl LayoutStore {
+         let mut pnos: Vec<i64> = eu.captured.placements.iter().map(|pl| pl.page).collect();
+         pnos.sort();
+         pnos.dedup();
+-        let pages: Vec<(i64, &DisplayList)> = pnos
++        let lists: Vec<(i64, DisplayList)> = pnos
+             .iter()
+-            .filter_map(|p| self.pages.get(p).map(|d| (*p, &**d)))
++            .filter_map(|p| self.pages.get(p).map(|d| (*p, d.list())))
+             .collect();
++        let pages: Vec<(i64, &DisplayList)> = lists.iter().map(|(p, d)| (*p, d)).collect();
+         if pages.len() != pnos.len() {
+             return Err("page display lists not available".into());
+         }
+diff --git a/crates/rtex-core/src/lib.rs b/crates/rtex-core/src/lib.rs
+index efe30ec..c2b2491 100644
+--- a/crates/rtex-core/src/lib.rs
++++ b/crates/rtex-core/src/lib.rs
+@@ -10,6 +10,7 @@ pub mod fixtures;
+ pub mod layout;
+ pub mod paths;
+ pub mod piccache;
++pub mod proc;
+ pub mod restore;
+ pub mod session;
+ pub mod texlive;
+diff --git a/crates/rtex-core/src/paths.rs b/crates/rtex-core/src/paths.rs
+index 1dc32df..c3e4b3e 100644
+--- a/crates/rtex-core/src/paths.rs
++++ b/crates/rtex-core/src/paths.rs
+@@ -1,7 +1,7 @@
+ //! Paths as the platform, TeX and kpathsea want them.
+ 
+ use std::path::{Component, Path, PathBuf};
+-use std::process::Command;
++use crate::proc::Command;
+ 
+ /// Separator of search-path variables (`PATH`, `TEXINPUTS`, `BIBINPUTS`, ...).
+ pub const SEARCH_SEP: &str = if cfg!(windows) { ";" } else { ":" };
+@@ -11,7 +11,7 @@ pub const SEARCH_SEP: &str = if cfg!(windows) { ";" } else { ":" };
+ /// equal to the same path from `read_dir`. (Canonical paths also expand 8.3 short names such as
+ /// `RUNNER~1`, whose `~` TeX reads as an active character.)
+ pub fn canonical(p: &Path) -> std::io::Result<PathBuf> {
+-    Ok(strip_verbatim(p.canonicalize()?))
++    Ok(strip_verbatim(crate::proc::canonicalize(p)?))
+ }
+ 
+ fn strip_verbatim(p: PathBuf) -> PathBuf {
+@@ -81,16 +81,18 @@ pub fn prepend_search(first: &str, var: &str) -> String {
+ pub fn prepend_bin_dir(cmd: &mut Command, dir: &Path) {
+     let mut dirs = vec![dir.to_path_buf()];
+     if let Some(p) = std::env::var_os("PATH") {
+-        dirs.extend(std::env::split_paths(&p));
++        dirs.extend(crate::proc::split_paths(&p));
+     }
+-    if let Ok(joined) = std::env::join_paths(dirs) {
++    if let Ok(joined) = crate::proc::join_paths(dirs) {
+         cmd.env("PATH", joined);
+     }
+ }
+ 
+ /// The file name of an executable on this platform (`lualatex.exe` on Windows).
+ pub fn exe(name: &str) -> String {
+-    format!("{name}{}", std::env::consts::EXE_SUFFIX)
++    // as WebAssembly the programs keep their plain names: the host finds them by those
++    let suffix = if cfg!(windows) { ".exe" } else { "" };
++    format!("{name}{suffix}")
+ }
+ 
+ #[cfg(test)]
+@@ -133,7 +135,7 @@ mod tests {
+ 
+     #[test]
+     fn canonical_paths_have_no_verbatim_prefix() {
+-        let c = canonical(&std::env::temp_dir()).unwrap();
++        let c = canonical(&crate::proc::temp_dir()).unwrap();
+         assert!(!c.to_string_lossy().starts_with(r"\\?\"), "{c:?}");
+         assert!(!tex(&c).contains('\\'), "{}", tex(&c));
+     }
+diff --git a/crates/rtex-core/src/piccache/tests.rs b/crates/rtex-core/src/piccache/tests.rs
+index 6760041..c82d4e0 100644
+--- a/crates/rtex-core/src/piccache/tests.rs
++++ b/crates/rtex-core/src/piccache/tests.rs
+@@ -175,7 +175,7 @@ fn the_body_skip_must_stop_at_the_pictures_end() {
+ 
+ #[test]
+ fn cache_roundtrip() {
+-    let dir = std::env::temp_dir().join(format!("rtex-piccache-{}", std::process::id()));
++    let dir = crate::proc::temp_dir().join(format!("rtex-piccache-{}", crate::proc::id()));
+     let _ = std::fs::remove_dir_all(&dir);
+     let pdf = dir.join("pass.pdf");
+     std::fs::create_dir_all(&dir).unwrap();
+diff --git a/crates/rtex-core/src/proc.rs b/crates/rtex-core/src/proc.rs
+new file mode 100644
+index 0000000..030a355
+--- /dev/null
++++ b/crates/rtex-core/src/proc.rs
+@@ -0,0 +1,357 @@
++//! Processes and waiting. Natively this is `std::process` and blocking waits on threads. As
++//! WebAssembly there are neither: the JavaScript around the core runs the engines, and whatever
++//! waits is a future that `Session` polls (`docs/no-threads.md`).
++
++pub use imp::*;
++
++use crossbeam_channel::{Receiver, RecvTimeoutError};
++use std::future::Future;
++use std::time::Duration;
++
++/// Natively a future of this crate blocks its thread and is ready at the first poll.
++pub(crate) fn block_on<T>(f: impl Future<Output = T>) -> T {
++    use std::task::{Context, Poll, Waker};
++    let mut f = std::pin::pin!(f);
++    loop {
++        if let Poll::Ready(v) = f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
++            return v;
++        }
++        imp::idle(Duration::from_millis(50));
++    }
++}
++
++/// `rx.recv()`, or `rx.recv_timeout()` with a timeout.
++#[cfg(not(target_family = "wasm"))]
++pub(crate) async fn recv<T>(
++    rx: &Receiver<T>,
++    timeout: Option<Duration>,
++) -> Result<T, RecvTimeoutError> {
++    match timeout {
++        None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
++        Some(t) => rx.recv_timeout(t),
++    }
++}
++
++#[cfg(target_family = "wasm")]
++pub(crate) async fn recv<T>(
++    rx: &Receiver<T>,
++    timeout: Option<Duration>,
++) -> Result<T, RecvTimeoutError> {
++    use crossbeam_channel::TryRecvError;
++    use std::task::Poll;
++    let until = timeout.map(|t| std::time::Instant::now() + t);
++    std::future::poll_fn(|_| match rx.try_recv() {
++        Ok(v) => Poll::Ready(Ok(v)),
++        Err(TryRecvError::Disconnected) => Poll::Ready(Err(RecvTimeoutError::Disconnected)),
++        Err(TryRecvError::Empty) if until.is_some_and(|u| std::time::Instant::now() >= u) => {
++            Poll::Ready(Err(RecvTimeoutError::Timeout))
++        }
++        Err(TryRecvError::Empty) => Poll::Pending,
++    })
++    .await
++}
++
++#[cfg(not(target_family = "wasm"))]
++mod imp {
++    pub(crate) use std::env::{join_paths, split_paths};
++    pub(crate) use std::fs::canonicalize;
++    pub use std::process::*;
++
++    pub(crate) fn idle(_: std::time::Duration) {}
++
++    pub fn temp_dir() -> std::path::PathBuf {
++        std::env::temp_dir()
++    }
++}
++
++#[cfg(target_family = "wasm")]
++mod imp {
++    use std::collections::BTreeMap;
++    use std::ffi::{OsStr, OsString};
++    use std::io::{self, Read, Write};
++    use std::path::{Path, PathBuf};
++    use std::time::Duration;
++
++    #[link(wasm_import_module = "rtex")]
++    extern "C" {
++        /// Starts what the JSON `{program, args, cwd, env}` describes. Negative: there is none.
++        fn host_spawn(spec: *const u8, len: usize) -> i32;
++        /// One request to a live engine, or bytes for the standard input of anything else.
++        fn host_write(id: i32, data: *const u8, len: usize) -> i32;
++        /// -1 while it runs, -2 when it was killed, else the exit code.
++        fn host_status(id: i32) -> i32;
++        fn host_kill(id: i32);
++        /// Kills it after so long. The core cannot, while an engine works in its thread.
++        fn host_limit(id: i32, ms: f64);
++        /// Runs a live engine until its next frame. The frame's length, -1 at the end of the
++        /// stream, -2 when the time is over (the engine is dead then).
++        fn host_frame(id: i32, timeout_ms: f64) -> i32;
++        /// Length of what `host_take` copies: 0 the last frame, 1 stdout, 2 stderr.
++        fn host_len(id: i32, what: i32) -> i32;
++        fn host_take(id: i32, what: i32, to: *mut u8);
++        /// The core has nothing to do for up to `ms`: other engines may run.
++        fn host_idle(ms: f64);
++    }
++
++    pub(crate) fn idle(d: Duration) {
++        unsafe { host_idle(d.as_secs_f64() * 1000.0) }
++    }
++
++    pub fn temp_dir() -> PathBuf {
++        std::env::var_os("TMPDIR").map_or_else(|| "/tmp".into(), PathBuf::from)
++    }
++
++    pub fn id() -> u32 {
++        1
++    }
++
++    /// `std::env` has these three only where there are processes and symbolic links.
++    pub(crate) fn split_paths<S: AsRef<OsStr> + ?Sized>(s: &S) -> impl Iterator<Item = PathBuf> {
++        let s = s.as_ref().to_string_lossy().into_owned();
++        let dirs: Vec<PathBuf> = s.split(':').map(PathBuf::from).collect();
++        dirs.into_iter()
++    }
++
++    pub(crate) fn join_paths<T: AsRef<OsStr>>(
++        dirs: impl IntoIterator<Item = T>,
++    ) -> Result<OsString, std::fmt::Error> {
++        let mut all = OsString::new();
++        for (i, d) in dirs.into_iter().enumerate() {
++            if i > 0 {
++                all.push(":");
++            }
++            all.push(d);
++        }
++        Ok(all)
++    }
++
++    pub(crate) fn canonicalize(p: &Path) -> io::Result<PathBuf> {
++        use std::path::Component;
++        std::fs::metadata(p)?;
++        let mut out = PathBuf::from("/");
++        for c in p.components() {
++            match c {
++                Component::ParentDir => {
++                    out.pop();
++                }
++                Component::Normal(n) => out.push(n),
++                _ => {}
++            }
++        }
++        Ok(out)
++    }
++
++    fn take(id: i32, what: i32) -> Vec<u8> {
++        let n = unsafe { host_len(id, what) }.max(0) as usize;
++        let mut v = Vec::with_capacity(n);
++        // the host fills exactly `n` bytes
++        unsafe {
++            host_take(id, what, v.as_mut_ptr());
++            v.set_len(n);
++        }
++        v
++    }
++
++    #[derive(Debug, Clone, Copy)]
++    pub enum Stdio {
++        Piped,
++        Null,
++    }
++    impl Stdio {
++        pub fn piped() -> Stdio {
++            Stdio::Piped
++        }
++        pub fn null() -> Stdio {
++            Stdio::Null
++        }
++    }
++
++    #[derive(Debug, Clone)]
++    pub struct Command {
++        program: OsString,
++        args: Vec<OsString>,
++        cwd: Option<PathBuf>,
++        /// `None` takes a variable away.
++        env: BTreeMap<OsString, Option<OsString>>,
++    }
++
++    impl Command {
++        pub fn new(program: impl AsRef<OsStr>) -> Command {
++            Command {
++                program: program.as_ref().into(),
++                args: Vec::new(),
++                cwd: None,
++                env: BTreeMap::new(),
++            }
++        }
++        pub fn arg(&mut self, a: impl AsRef<OsStr>) -> &mut Command {
++            self.args.push(a.as_ref().into());
++            self
++        }
++        pub fn args<S: AsRef<OsStr>>(&mut self, a: impl IntoIterator<Item = S>) -> &mut Command {
++            for x in a {
++                self.arg(x);
++            }
++            self
++        }
++        pub fn env(&mut self, k: impl AsRef<OsStr>, v: impl AsRef<OsStr>) -> &mut Command {
++            self.env.insert(k.as_ref().into(), Some(v.as_ref().into()));
++            self
++        }
++        pub fn env_remove(&mut self, k: impl AsRef<OsStr>) -> &mut Command {
++            self.env.insert(k.as_ref().into(), None);
++            self
++        }
++        pub fn current_dir(&mut self, d: impl AsRef<Path>) -> &mut Command {
++            self.cwd = Some(d.as_ref().into());
++            self
++        }
++        pub fn stdin(&mut self, _: Stdio) -> &mut Command {
++            self
++        }
++        pub fn stdout(&mut self, _: Stdio) -> &mut Command {
++            self
++        }
++        pub fn stderr(&mut self, _: Stdio) -> &mut Command {
++            self
++        }
++        pub fn spawn(&mut self) -> io::Result<Child> {
++            let s = |x: &OsStr| x.to_string_lossy().into_owned();
++            let mut env: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
++            for (k, v) in &self.env {
++                match v {
++                    Some(v) => env.insert(k.clone(), v.clone()),
++                    None => env.remove(k),
++                };
++            }
++            let spec = serde_json::json!({
++                "program": s(&self.program),
++                "args": self.args.iter().map(|a| s(a)).collect::<Vec<_>>(),
++                "cwd": self.cwd.as_ref().map(|d| s(d.as_os_str())),
++                "env": env.iter().map(|(k, v)| (s(k), s(v))).collect::<BTreeMap<_, _>>(),
++            })
++            .to_string();
++            let id = unsafe { host_spawn(spec.as_ptr(), spec.len()) };
++            if id < 0 {
++                return Err(io::Error::new(
++                    io::ErrorKind::NotFound,
++                    format!("there is no {}", s(&self.program)),
++                ));
++            }
++            Ok(Child {
++                id,
++                stdin: Some(ChildStdin(id)),
++                stdout: Some(ChildStdout(id)),
++            })
++        }
++        pub fn output(&mut self) -> io::Result<Output> {
++            self.spawn()?.wait_with_output()
++        }
++        pub fn status(&mut self) -> io::Result<ExitStatus> {
++            self.spawn()?.wait()
++        }
++    }
++
++    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
++    pub struct ExitStatus(i32);
++    impl ExitStatus {
++        pub fn success(&self) -> bool {
++            self.0 == 0
++        }
++        pub fn code(&self) -> Option<i32> {
++            (self.0 >= 0).then_some(self.0)
++        }
++    }
++    impl std::fmt::Display for ExitStatus {
++        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++            match self.code() {
++                Some(c) => write!(f, "exit status: {c}"),
++                None => write!(f, "killed"),
++            }
++        }
++    }
++
++    #[derive(Debug, Clone)]
++    pub struct Output {
++        pub status: ExitStatus,
++        pub stdout: Vec<u8>,
++        pub stderr: Vec<u8>,
++    }
++
++    #[derive(Debug)]
++    pub struct ChildStdin(i32);
++    impl ChildStdin {
++        pub fn try_clone(&self) -> io::Result<ChildStdin> {
++            Ok(ChildStdin(self.0))
++        }
++    }
++    impl Write for ChildStdin {
++        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
++            match unsafe { host_write(self.0, b.as_ptr(), b.len()) } {
++                n if n < 0 => Err(io::ErrorKind::BrokenPipe.into()),
++                _ => Ok(b.len()),
++            }
++        }
++        fn flush(&mut self) -> io::Result<()> {
++            Ok(())
++        }
++    }
++
++    #[derive(Debug)]
++    pub struct ChildStdout(i32);
++    impl Read for ChildStdout {
++        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
++            Err(io::ErrorKind::Unsupported.into())
++        }
++    }
++
++    #[derive(Debug)]
++    pub struct Child {
++        id: i32,
++        pub stdin: Option<ChildStdin>,
++        pub stdout: Option<ChildStdout>,
++    }
++    impl Child {
++        pub fn id(&self) -> u32 {
++            self.id as u32
++        }
++        pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
++            let s = unsafe { host_status(self.id) };
++            Ok((s != -1).then_some(ExitStatus(s)))
++        }
++        pub fn wait(&mut self) -> io::Result<ExitStatus> {
++            loop {
++                if let Some(s) = self.try_wait()? {
++                    return Ok(s);
++                }
++                idle(Duration::from_millis(50));
++            }
++        }
++        pub fn kill(&mut self) -> io::Result<()> {
++            unsafe { host_kill(self.id) };
++            Ok(())
++        }
++        pub(crate) fn kill_after(&self, limit: Duration) {
++            unsafe { host_limit(self.id, limit.as_secs_f64() * 1000.0) }
++        }
++        pub fn wait_with_output(mut self) -> io::Result<Output> {
++            let status = self.wait()?;
++            Ok(Output {
++                status,
++                stdout: take(self.id, 1),
++                stderr: take(self.id, 2),
++            })
++        }
++        pub(crate) fn output_so_far(&self) -> Vec<u8> {
++            take(self.id, 1)
++        }
++        /// The next frame of a live engine: `Ok(None)` when the time is over.
++        pub(crate) fn frame(id: u32, timeout: Duration) -> Option<io::Result<Vec<u8>>> {
++            match unsafe { host_frame(id as i32, timeout.as_secs_f64() * 1000.0) } {
++                -2 => None,
++                n if n < 0 => Some(Err(io::ErrorKind::UnexpectedEof.into())),
++                _ => Some(Ok(take(id as i32, 0))),
++            }
++        }
++    }
++}
+diff --git a/crates/rtex-core/src/restore/identity.rs b/crates/rtex-core/src/restore/identity.rs
+index 58f5bac..236675a 100644
+--- a/crates/rtex-core/src/restore/identity.rs
++++ b/crates/rtex-core/src/restore/identity.rs
+@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
+ use sha2::{Digest, Sha256};
+ use std::collections::{BTreeMap, BTreeSet, HashMap};
+ use std::path::{Path, PathBuf};
+-use std::process::Command;
++use crate::proc::Command;
+ use std::sync::{Mutex, OnceLock};
+ use std::time::UNIX_EPOCH;
+ 
+@@ -122,7 +122,7 @@ impl TexIdentity {
+             .and_then(|p| FileStat::of(Path::new(&p)));
+         let ls_r = kpsewhich(&["--expand-path=$TEXMFDBS"])
+             .map(|dirs| {
+-                std::env::split_paths(&dirs)
++                crate::proc::split_paths(&dirs)
+                     .filter_map(|d| {
+                         let d = d.to_string_lossy();
+                         FileStat::of(&Path::new(d.trim_start_matches('!')).join("ls-R"))
+@@ -217,7 +217,7 @@ mod tests {
+     use super::*;
+ 
+     fn tmp(name: &str) -> PathBuf {
+-        let d = std::env::temp_dir().join(format!("rtex-identity-{}-{name}", std::process::id()));
++        let d = crate::proc::temp_dir().join(format!("rtex-identity-{}-{name}", crate::proc::id()));
+         let _ = std::fs::remove_dir_all(&d);
+         std::fs::create_dir_all(&d).unwrap();
+         d
+diff --git a/crates/rtex-core/src/restore/mod.rs b/crates/rtex-core/src/restore/mod.rs
+index 2a594ea..c64c112 100644
+--- a/crates/rtex-core/src/restore/mod.rs
++++ b/crates/rtex-core/src/restore/mod.rs
+@@ -274,11 +274,7 @@ pub(crate) fn src_path(dir: &Path, key: &str) -> Result<PathBuf> {
+ pub fn load_capture(saved: &Saved) -> Result<CaptureResult> {
+     let job = &saved.manifest.layout.jobname;
+     let jp = saved.dir.join(format!("{job}.rtex.json"));
+-    let mut json: crate::capture::CaptureJson = serde_json::from_str(
+-        &std::fs::read_to_string(&jp).with_context(|| format!("read {}", jp.display()))?,
+-    )
+-    .with_context(|| format!("parse {}", jp.display()))?;
+-    json.finalize();
++    let json = crate::capture::CaptureJson::read(&jp)?;
+     Ok(CaptureResult {
+         out_dir: saved.dir.clone(),
+         jobname: job.clone(),
+@@ -295,7 +291,7 @@ mod tests {
+     use super::*;
+ 
+     fn tmp(name: &str) -> PathBuf {
+-        let d = std::env::temp_dir().join(format!("rtex-restore-{}-{name}", std::process::id()));
++        let d = crate::proc::temp_dir().join(format!("rtex-restore-{}-{name}", crate::proc::id()));
+         let _ = std::fs::remove_dir_all(&d);
+         std::fs::create_dir_all(&d).unwrap();
+         d
+diff --git a/crates/rtex-core/src/session/diag.rs b/crates/rtex-core/src/session/diag.rs
+index 5c7fdb2..dd99dc2 100644
+--- a/crates/rtex-core/src/session/diag.rs
++++ b/crates/rtex-core/src/session/diag.rs
+@@ -215,7 +215,7 @@ mod tests {
+ 
+     #[test]
+     fn file_line_errors_with_and_without_a_drive() {
+-        let log = std::env::temp_dir().join(format!("rtex-diag-{}.log", std::process::id()));
++        let log = crate::proc::temp_dir().join(format!("rtex-diag-{}.log", crate::proc::id()));
+         std::fs::write(
+             &log,
+             "./main.tex:12: Undefined control sequence.\nl.12 \\foo\n\
+@@ -237,7 +237,7 @@ mod tests {
+ 
+     #[test]
+     fn latex_errors_keep_their_continuation_lines() {
+-        let log = std::env::temp_dir().join(format!("rtex-diag-cont-{}.log", std::process::id()));
++        let log = crate::proc::temp_dir().join(format!("rtex-diag-cont-{}.log", crate::proc::id()));
+         std::fs::write(
+             &log,
+             "(/usr/share/texmf-dist/tex/latex/l3kernel/expl3.sty\n\
+diff --git a/crates/rtex-core/src/session/engine_loop.rs b/crates/rtex-core/src/session/engine_loop.rs
+index 1d23ec7..bd84514 100644
+--- a/crates/rtex-core/src/session/engine_loop.rs
++++ b/crates/rtex-core/src/session/engine_loop.rs
+@@ -13,7 +13,7 @@ use std::sync::atomic::Ordering;
+ use std::sync::Arc;
+ use std::time::{Duration, Instant};
+ 
+-pub(super) fn engine_thread(s: Arc<Shared>) {
++pub(super) fn engine_loop(s: Arc<Shared>) -> EngineLoop {
+     EngineLoop {
+         s,
+         server: None,
+@@ -24,8 +24,10 @@ pub(super) fn engine_thread(s: Arc<Shared>) {
+         bbl_checked: u64::MAX,
+         swapped_from: None,
+         failed_start: None,
++        idle: false,
++        #[cfg(target_family = "wasm")]
++        settling: None,
+     }
+-    .run();
+ }
+ 
+ /// The engine thread's own state: the server it owns and what it has sent to that server.
+@@ -48,6 +50,11 @@ pub(super) struct EngineLoop {
+     /// (generation, layout version) of the last start that failed: the same preamble with the
+     /// same `.aux` fails the same way, so it is not started again until one of them changes.
+     pub(super) failed_start: Option<(u64, u64)>,
++    /// The last turn had nothing to do.
++    pub(super) idle: bool,
++    /// A generation the server does not have yet, and since when it is the latest.
++    #[cfg(target_family = "wasm")]
++    pub(super) settling: Option<(u64, Instant)>,
+ }
+ 
+ /// What the probe of a unit decided for this iteration.
+@@ -63,38 +70,72 @@ impl EngineLoop {
+     /// queued request; 3. (re)start the server; 3b. send labels; 4. send the context; 4b. probe
+     /// (probe mode); 5. send the compile. A step that settles the iteration returns false (or
+     /// nothing to go on with) and the loop starts over.
++    #[cfg(not(target_family = "wasm"))]
+     pub(super) fn run(mut self) {
+-        loop {
+-            if self.s.shutdown.load(Ordering::SeqCst) {
+-                reset_link(&self.s);
+-                if let Some(mut srv) = self.server.take() {
+-                    let _ = srv.shutdown();
+-                }
+-                return;
+-            }
+-            let wanted_gen = self.s.engine_generation.load(Ordering::SeqCst);
+-            if self.collect_inflight(wanted_gen) {
+-                continue;
+-            }
+-            if self.refresh_bibliography(wanted_gen) {
+-                continue;
+-            }
+-            let Some(req) = self.next_request(wanted_gen) else {
+-                continue;
+-            };
+-            if !self.ensure_server(wanted_gen) {
+-                let failed = self.failed_start.is_some_and(|(gen, _)| gen == wanted_gen);
+-                if let Some(req) = req.filter(|r| failed && !r.warmup) {
+-                    demote_span(&self.s, &req, "the live engine did not start");
+-                }
+-                continue;
++        while self.turn() {}
++    }
++
++    /// False when the session has ended.
++    pub(super) fn turn(&mut self) -> bool {
++        self.idle = false;
++        if self.s.shutdown.load(Ordering::SeqCst) {
++            reset_link(&self.s);
++            if let Some(mut srv) = self.server.take() {
++                let _ = srv.shutdown();
+             }
+-            if !self.sync_labels(wanted_gen) {
+-                continue;
++            return false;
++        }
++        let wanted_gen = self.s.engine_generation.load(Ordering::SeqCst);
++        if self.collect_inflight(wanted_gen) || self.refresh_bibliography(wanted_gen) {
++            return true;
++        }
++        #[cfg(target_family = "wasm")]
++        if self.is_settling(wanted_gen) {
++            self.idle = true;
++            return true;
++        }
++        let Some(req) = self.next_request(wanted_gen) else {
++            return true;
++        };
++        if !self.ensure_server(wanted_gen) {
++            let failed = self.failed_start.is_some_and(|(gen, _)| gen == wanted_gen);
++            if let Some(req) = req.filter(|r| failed && !r.warmup) {
++                demote_span(&self.s, &req, "the live engine did not start");
+             }
+-            let Some(req) = req else { continue };
++            return true;
++        }
++        if !self.sync_labels(wanted_gen) {
++            return true;
++        }
++        if let Some(req) = req {
+             self.serve(req, wanted_gen);
+         }
++        true
++    }
++
++    /// Waits for a signal, or leaves that to whoever takes the turns.
++    pub(super) fn rest(&mut self, d: Duration) {
++        self.idle = true;
++        #[cfg(not(target_family = "wasm"))]
++        let _ = self.s.pending_signal.1.recv_timeout(d);
++        #[cfg(target_family = "wasm")]
++        let _ = d;
++    }
++
++    /// The preamble was edited, and may be edited again within the debounce time.
++    #[cfg(target_family = "wasm")]
++    fn is_settling(&mut self, wanted_gen: u64) -> bool {
++        if self.server.is_none() || self.server_generation == wanted_gen {
++            self.settling = None;
++            return false;
++        }
++        match self.settling {
++            Some((g, since)) if g == wanted_gen => since.elapsed() < self.s.cfg.debounce,
++            _ => {
++                self.settling = Some((wanted_gen, Instant::now()));
++                true
++            }
++        }
+     }
+ 
+     /// Step 1: A compile is in flight (sent by us or directly by the host): read its result. True
+@@ -162,7 +203,7 @@ impl EngineLoop {
+             && self.server_generation == wanted_gen
+             && self.server.as_mut().unwrap().is_alive()
+         {
+-            let _ = s.pending_signal.1.recv_timeout(Duration::from_millis(200));
++            self.rest(Duration::from_millis(200));
+             return None;
+         }
+         let mut req = req;
+diff --git a/crates/rtex-core/src/session/engine_server.rs b/crates/rtex-core/src/session/engine_server.rs
+index 859c0e6..8b2c87d 100644
+--- a/crates/rtex-core/src/session/engine_server.rs
++++ b/crates/rtex-core/src/session/engine_server.rs
+@@ -20,6 +20,7 @@ pub(super) struct Standby {
+ }
+ 
+ pub(super) enum StandbyState {
++    #[cfg(not(target_family = "wasm"))]
+     Starting(std::thread::JoinHandle<Result<FastServer>>),
+     Ready(Box<FastServer>),
+ }
+@@ -86,6 +87,7 @@ impl EngineLoop {
+     pub(super) fn refresh_bibliography(&mut self, wanted_gen: u64) -> bool {
+         let s = self.s.clone();
+         if let Some(mut sb) = self.standby.take() {
++            #[cfg(not(target_family = "wasm"))]
+             if let StandbyState::Starting(handle) = sb.state {
+                 if !handle.is_finished() {
+                     sb.state = StandbyState::Starting(handle);
+@@ -101,7 +103,9 @@ impl EngineLoop {
+                     Err(_) => return false,
+                 }
+             }
+-            let StandbyState::Ready(mut srv) = sb.state else {
++            #[allow(irrefutable_let_patterns)]
++            let StandbyState::Ready(mut srv) = sb.state
++            else {
+                 unreachable!()
+             };
+             // only onto the server it was started to replace (a preamble change meanwhile
+@@ -171,7 +175,7 @@ impl EngineLoop {
+         let preamble = effective_preamble(&texts_of(&s.files.lock()), &s.cfg.main_file);
+         let generation = wanted_gen + 1;
+         let s2 = s.clone();
+-        let handle = std::thread::spawn(move || {
++        let start = move || {
+             FastServer::spawn_with(
+                 &s2.tl,
+                 &s2.cfg.project_root,
+@@ -181,11 +185,32 @@ impl EngineLoop {
+                 aux.as_deref(),
+                 s2.cfg.debug_dir.is_some(),
+             )
+-        });
+-        self.standby = Some(Standby {
+-            generation,
+-            state: StandbyState::Starting(handle),
+-        });
++        };
++        #[cfg(not(target_family = "wasm"))]
++        let state = StandbyState::Starting(std::thread::spawn(start));
++        // The host starts it in this call, so the old one cannot serve meanwhile. It ends first:
++        // two engines would need twice the memory.
++        #[cfg(target_family = "wasm")]
++        let state = {
++            if s.link.lock().inflight.is_some() || !s.pending.lock().is_empty() {
++                self.bbl_checked = 0;
++                return false;
++            }
++            if let Some(mut old) = self.server.take() {
++                old.kill();
++            }
++            match start() {
++                Ok(srv) => StandbyState::Ready(Box::new(srv)),
++                Err(e) => {
++                    log::warn!("server for the new bibliography: {e:#}");
++                    return false;
++                }
++            }
++        };
++        self.standby = Some(Standby { generation, state });
++        #[cfg(target_family = "wasm")]
++        return self.refresh_bibliography(wanted_gen);
++        #[cfg(not(target_family = "wasm"))]
+         false
+     }
+ 
+@@ -200,6 +225,7 @@ impl EngineLoop {
+         if healthy {
+             return true;
+         }
++        #[cfg(not(target_family = "wasm"))]
+         if self.server.is_some() && self.server_generation != wanted_gen {
+             let mut g = wanted_gen;
+             loop {
+@@ -222,7 +248,7 @@ impl EngineLoop {
+         let (aux, aux_layout) = layout_aux(&s);
+         if self.failed_start == Some((wanted_gen, aux_layout)) {
+             // wait for a preamble edit (a new generation) or a new pass instead of retrying
+-            let _ = s.pending_signal.1.recv_timeout(Duration::from_millis(200));
++            self.rest(Duration::from_millis(200));
+             return false;
+         }
+         let preamble = effective_preamble(&texts_of(&s.files.lock()), &s.cfg.main_file);
+diff --git a/crates/rtex-core/src/session/events.rs b/crates/rtex-core/src/session/events.rs
+index 42f6c7d..f36c7bf 100644
+--- a/crates/rtex-core/src/session/events.rs
++++ b/crates/rtex-core/src/session/events.rs
+@@ -66,7 +66,7 @@ pub struct PageUpdate {
+     pub page: i64,
+     pub exact: bool,
+     pub hash: u64,
+-    pub dl: DisplayList,
++    pub dl: crate::layout::PackedPage,
+ }
+ 
+ #[derive(Debug, Clone, Serialize)]
+diff --git a/crates/rtex-core/src/session/export.rs b/crates/rtex-core/src/session/export.rs
+index e71c8cb..08c9252 100644
+--- a/crates/rtex-core/src/session/export.rs
++++ b/crates/rtex-core/src/session/export.rs
+@@ -4,10 +4,10 @@ use super::diag::*;
+ use super::events::*;
+ use super::passes::*;
+ use super::state::*;
+-use crate::background::{run_pass_with, write_snapshot};
++use crate::background::{run_pass_async, write_snapshot};
+ use std::path::PathBuf;
+ 
+-pub(super) fn run_export(s: &Shared, job: u64, out: PathBuf) {
++pub(super) async fn run_export(s: &Shared, job: u64, out: PathBuf) {
+     let (texts, _spans, _rev) = snapshot(s);
+     let snap_dir = s.cfg.build_dir.join("export-src");
+     if let Err(e) = write_snapshot(&s.cfg.project_root, &texts, &s.cfg.main_file, &snap_dir) {
+@@ -24,7 +24,7 @@ pub(super) fn run_export(s: &Shared, job: u64, out: PathBuf) {
+         return;
+     }
+     let out_dir = s.cfg.build_dir.join("export");
+-    match run_pass_with(
++    match run_pass_async(
+         &s.tl,
+         &snap_dir,
+         &s.cfg.main_file,
+@@ -34,7 +34,9 @@ pub(super) fn run_export(s: &Shared, job: u64, out: PathBuf) {
+         false,
+         "",
+         Some(s.cfg.pass_timeout),
+-    ) {
++    )
++    .await
++    {
+         Ok(o) => {
+             let diags = parse_log(&o.capture.log);
+             let errors = diags.iter().filter(|d| d.severity == "error").count();
+diff --git a/crates/rtex-core/src/session/install_race.rs b/crates/rtex-core/src/session/install_race.rs
+index 5a9f45d..28761d7 100644
+--- a/crates/rtex-core/src/session/install_race.rs
++++ b/crates/rtex-core/src/session/install_race.rs
+@@ -38,7 +38,7 @@ fn open(name: &str, body: &str) -> Option<(Arc<Session>, PathBuf)> {
+         eprintln!("SKIP: {e}");
+         return None;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-race-{}-{name}", std::process::id()));
++    let root = crate::proc::temp_dir().join(format!("rtex-race-{}-{name}", crate::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     std::fs::create_dir_all(root.join("project")).unwrap();
+     let doc = format!("\\documentclass{{article}}\n\\begin{{document}}\n{body}\\end{{document}}\n");
+diff --git a/crates/rtex-core/src/session/mod.rs b/crates/rtex-core/src/session/mod.rs
+index 5071be0..dd4178c 100644
+--- a/crates/rtex-core/src/session/mod.rs
++++ b/crates/rtex-core/src/session/mod.rs
+@@ -31,7 +31,7 @@ mod engine_results;
+ mod engine_server;
+ mod events;
+ mod export;
+-#[cfg(test)]
++#[cfg(all(test, not(target_family = "wasm")))]
+ mod install_race;
+ mod live;
+ mod pass_deliver;
+@@ -54,7 +54,17 @@ pub struct Session {
+     events: Receiver<Event>,
+     /// Events taken out by a poll but handed back (C ABI returns one event per call).
+     requeued: Mutex<std::collections::VecDeque<Event>>,
++    #[cfg(not(target_family = "wasm"))]
+     threads: Vec<std::thread::JoinHandle<()>>,
++    #[cfg(target_family = "wasm")]
++    turns: std::cell::RefCell<Turns>,
++}
++
++/// What the threads do natively, in turns: whenever the host asks for events.
++#[cfg(target_family = "wasm")]
++struct Turns {
++    engine: EngineLoop,
++    background: Option<std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>>,
+ }
+ 
+ impl Session {
+@@ -154,29 +164,38 @@ impl Session {
+             pic_scan: Mutex::new(None),
+             fast_failures: Mutex::new(BTreeMap::new()),
+         });
++        #[cfg(not(target_family = "wasm"))]
+         let mut threads = Vec::new();
++        #[cfg(not(target_family = "wasm"))]
+         {
+             let s = shared.clone();
+             threads.push(
+                 std::thread::Builder::new()
+                     .name("rtex-engine".into())
+-                    .spawn(move || engine_thread(s))?,
++                    .spawn(move || engine_loop(s).run())?,
+             );
+         }
++        #[cfg(not(target_family = "wasm"))]
+         {
+             let s = shared.clone();
+             threads.push(
+                 std::thread::Builder::new()
+                     .name("rtex-background".into())
+-                    .spawn(move || background_thread(s))?,
++                    .spawn(move || crate::proc::block_on(background_loop(s)))?,
+             );
+         }
+         shared.bg_signal.0.send(BgCmd::Pass).ok();
+         shared.pending_signal.0.send(()).ok(); // eager server start
+         Ok(Session {
++            #[cfg(target_family = "wasm")]
++            turns: std::cell::RefCell::new(Turns {
++                engine: engine_loop(shared.clone()),
++                background: Some(Box::pin(background_loop(shared.clone()))),
++            }),
+             shared,
+             events: rx,
+             requeued: Mutex::new(std::collections::VecDeque::new()),
++            #[cfg(not(target_family = "wasm"))]
+             threads,
+         })
+     }
+@@ -279,7 +298,7 @@ impl Session {
+     pub fn poll(&self, timeout: Duration) -> Vec<Event> {
+         let mut v: Vec<Event> = self.requeued.lock().drain(..).collect();
+         if v.is_empty() {
+-            if let Ok(e) = self.events.recv_timeout(timeout) {
++            if let Some(e) = self.next_event(timeout) {
+                 v.push(e);
+             }
+         }
+@@ -309,14 +328,14 @@ impl Session {
+             if now >= deadline {
+                 return (None, others);
+             }
+-            match self.events.recv_timeout(deadline - now) {
+-                Ok(e) => {
++            match self.next_event(deadline - now) {
++                Some(e) => {
+                     if pred(&e) {
+                         return (Some(e), others);
+                     }
+                     others.push(e);
+                 }
+-                Err(_) => return (None, others),
++                None => return (None, others),
+             }
+         }
+     }
+@@ -325,9 +344,56 @@ impl Session {
+         self.shared.shutdown.store(true, Ordering::SeqCst);
+         self.shared.pending_signal.0.send(()).ok();
+         self.shared.bg_signal.0.send(BgCmd::Quit).ok();
++        #[cfg(not(target_family = "wasm"))]
+         for t in self.threads.drain(..) {
+             let _ = t.join();
+         }
++        #[cfg(target_family = "wasm")]
++        {
++            let turns = self.turns.get_mut();
++            turns.engine.turn();
++            turns.background = None;
++            if let Some(w) = self.shared.standby.lock().take() {
++                w.kill();
++            }
++        }
++    }
++
++    #[cfg(not(target_family = "wasm"))]
++    fn next_event(&self, timeout: Duration) -> Option<Event> {
++        self.events.recv_timeout(timeout).ok()
++    }
++
++    /// Takes turns until there is an event. Work that is there gets done, also with a timeout
++    /// of zero.
++    #[cfg(target_family = "wasm")]
++    fn next_event(&self, timeout: Duration) -> Option<Event> {
++        use std::task::{Context, Waker};
++        let until = Instant::now() + timeout;
++        loop {
++            if let Ok(e) = self.events.try_recv() {
++                return Some(e);
++            }
++            let mut turns = self.turns.borrow_mut();
++            turns.engine.turn();
++            if !turns.engine.idle {
++                continue;
++            }
++            if let Some(b) = &mut turns.background {
++                let done = b.as_mut().poll(&mut Context::from_waker(Waker::noop()));
++                if done.is_ready() {
++                    turns.background = None;
++                }
++            }
++            if !self.events.is_empty() || !self.shared.pending.lock().is_empty() {
++                continue;
++            }
++            let left = until.saturating_duration_since(Instant::now());
++            if left.is_zero() {
++                return None;
++            }
++            crate::proc::idle(left);
++        }
+     }
+ }
+ 
+diff --git a/crates/rtex-core/src/session/pass_deliver.rs b/crates/rtex-core/src/session/pass_deliver.rs
+index eb2f906..64bce34 100644
+--- a/crates/rtex-core/src/session/pass_deliver.rs
++++ b/crates/rtex-core/src/session/pass_deliver.rs
+@@ -159,7 +159,7 @@ pub(super) fn deliver_layout(
+                 page: *n,
+                 exact: dl.is_exact(),
+                 hash: next.page_hashes[n],
+-                dl: (**dl).clone(),
++                dl: dl.clone(),
+             })
+         })
+         .collect();
+@@ -189,7 +189,7 @@ pub(super) fn deliver_layout(
+             (source_state(), files.clone(), s.policy.lock().clone())
+         };
+         let units = placements_and_eligibility(&next, &files, &policy);
+-        #[cfg(test)]
++        #[cfg(all(test, not(target_family = "wasm")))]
+         super::install_race::before_swap(s);
+         (source_state() == at).then_some((at, units))
+     });
+diff --git a/crates/rtex-core/src/session/passes.rs b/crates/rtex-core/src/session/passes.rs
+index bcd1a48..24452b3 100644
+--- a/crates/rtex-core/src/session/passes.rs
++++ b/crates/rtex-core/src/session/passes.rs
+@@ -16,13 +16,13 @@ use std::sync::atomic::Ordering;
+ use std::sync::Arc;
+ use std::time::{Duration, Instant};
+ 
+-pub(super) fn background_thread(s: Arc<Shared>) {
++pub(super) async fn background_loop(s: Arc<Shared>) {
+     prepare_standby(&s);
+     restore_saved_layout(&s);
+-    while let Ok(cmd) = s.bg_signal.1.recv() {
++    while let Ok(cmd) = crate::proc::recv(&s.bg_signal.1, None).await {
+         match cmd {
+             BgCmd::Quit => break,
+-            BgCmd::Export(job, out) => run_export(&s, job, out),
++            BgCmd::Export(job, out) => run_export(&s, job, out).await,
+             BgCmd::Pass => {
+                 if s.bg_paused.load(Ordering::SeqCst) {
+                     s.bg_pending_while_paused.store(true, Ordering::SeqCst);
+@@ -35,11 +35,11 @@ pub(super) fn background_thread(s: Arc<Shared>) {
+                     s.cfg.debounce
+                 };
+                 loop {
+-                    match s.bg_signal.1.recv_timeout(debounce) {
++                    match crate::proc::recv(&s.bg_signal.1, Some(debounce)).await {
+                         Ok(BgCmd::Pass) => continue,
+                         Ok(BgCmd::Quit) => return,
+                         Ok(BgCmd::Export(job, out)) => {
+-                            run_export(&s, job, out);
++                            run_export(&s, job, out).await;
+                             continue;
+                         }
+                         Err(_) => break,
+@@ -48,7 +48,7 @@ pub(super) fn background_thread(s: Arc<Shared>) {
+                 if s.shutdown.load(Ordering::SeqCst) {
+                     break;
+                 }
+-                run_background_pass(&s);
++                run_background_pass(&s).await;
+                 prepare_standby(&s);
+             }
+         }
+@@ -77,17 +77,23 @@ pub(super) fn snapshot(s: &Shared) -> (BTreeMap<String, String>, Vec<SnapshotSpa
+     (texts, spans, rev)
+ }
+ 
+-pub(super) fn run_background_pass(s: &Shared) {
++pub(super) async fn run_background_pass(s: &Shared) {
+     s.bg_running.store(true, Ordering::SeqCst);
+-    run_background_pass_inner(s);
++    run_background_pass_inner(s).await;
+     s.bg_running.store(false, Ordering::SeqCst);
+ }
+ 
+ /// A pass of a multi-pass run that took long enough to be worth showing before the run is
+ /// stable (TikZ-heavy documents: 45 s per pass, three passes to converge).
+-pub(super) const PROVISIONAL_LAYOUT_AFTER: Duration = Duration::from_secs(2);
++///
++/// A host that continues a pass from a snapshot has short first passes, and long ones after them.
++pub(super) const PROVISIONAL_LAYOUT_AFTER: Duration = if cfg!(target_family = "wasm") {
++    Duration::from_millis(200)
++} else {
++    Duration::from_secs(2)
++};
+ 
+-pub(super) fn run_background_pass_inner(s: &Shared) {
++pub(super) async fn run_background_pass_inner(s: &Shared) {
+     let t0 = Instant::now();
+     let (texts, spans, rev) = snapshot(s);
+     let snap_dir = snapshot_dir(&s.cfg.build_dir);
+@@ -185,8 +191,8 @@ pub(super) fn run_background_pass_inner(s: &Shared) {
+             .get(&s.cfg.main_file)
+             .and_then(|t| crate::split_preamble(t))
+             .map(|(p, _)| crate::document::hash_str(p));
+-        let mut runner = |_pass: u32| -> Result<crate::capture::CaptureResult> {
+-            standby_pass(s, pre_hash, &texts, &unit_envs, &prepare_dir, &finished)
++        let runner = async |_pass: u32| {
++            standby_pass(s, pre_hash, &texts, &unit_envs, &prepare_dir, &finished).await
+         };
+         run_pass_with_runner(
+             crate::background::PassPlan {
+@@ -198,14 +204,15 @@ pub(super) fn run_background_pass_inner(s: &Shared) {
+                 bib: s.cfg.bib_tool,
+                 biber_ran_on: &s.biber_ran_on,
+             },
+-            &mut runner,
++            runner,
+             &mut on_pass,
+         )
++        .await
+     } else {
+         // plain passes: a fresh lualatex per pass in pass-0 (sequential, so one directory)
+         let dir = pass_dir(s, 0);
+-        let mut runner = |_pass: u32| -> Result<crate::capture::CaptureResult> {
+-            plain_pass(s, &dir, &snap_dir, &unit_envs, &prepare_dir, &finished)
++        let runner = async |_pass: u32| {
++            plain_pass(s, &dir, &snap_dir, &unit_envs, &prepare_dir, &finished).await
+         };
+         run_pass_with_runner(
+             crate::background::PassPlan {
+@@ -217,9 +224,10 @@ pub(super) fn run_background_pass_inner(s: &Shared) {
+                 bib: s.cfg.bib_tool,
+                 biber_ran_on: &s.biber_ran_on,
+             },
+-            &mut runner,
++            runner,
+             &mut on_pass,
+         )
++        .await
+     };
+     let outcome = match result {
+         Ok(o) => o,
+@@ -403,7 +411,7 @@ pub(super) fn project_inputs(
+ 
+ /// One pass in a standby engine: the one prepared while the user typed if its preamble is
+ /// current, else a new one. Starts the next standby in the other slot before running.
+-fn standby_pass(
++async fn standby_pass(
+     s: &Shared,
+     pre_hash: Option<u64>,
+     texts: &BTreeMap<String, String>,
+@@ -443,18 +451,20 @@ fn standby_pass(
+     if let Ok(next) = spawn_standby(s, texts, unit_envs, other) {
+         *s.standby.lock() = Some(next);
+     }
+-    let cap = w.run(
+-        &s.cfg.project_root,
+-        texts,
+-        &s.cfg.main_file,
+-        Some(s.cfg.pass_timeout),
+-    )?;
++    let cap = w
++        .run_async(
++            &s.cfg.project_root,
++            texts,
++            &s.cfg.main_file,
++            Some(s.cfg.pass_timeout),
++        )
++        .await?;
+     finished(&cap);
+     Ok(cap)
+ }
+ 
+ /// One pass in a fresh LuaLaTeX, in `dir`.
+-fn plain_pass(
++async fn plain_pass(
+     s: &Shared,
+     dir: &Path,
+     snap_dir: &Path,
+@@ -463,7 +473,7 @@ fn plain_pass(
+     finished: &dyn Fn(&crate::capture::CaptureResult),
+ ) -> Result<crate::capture::CaptureResult> {
+     prepare_dir(dir);
+-    let cap = crate::capture::run_capture_with(
++    let cap = crate::capture::run_capture_async(
+         &s.tl,
+         snap_dir,
+         &s.cfg.main_file,
+@@ -471,7 +481,8 @@ fn plain_pass(
+         true,
+         unit_envs,
+         Some(s.cfg.pass_timeout),
+-    )?;
++    )
++    .await?;
+     finished(&cap);
+     Ok(cap)
+ }
+diff --git a/crates/rtex-core/src/session/state.rs b/crates/rtex-core/src/session/state.rs
+index ce1b3ab..99a4ef8 100644
+--- a/crates/rtex-core/src/session/state.rs
++++ b/crates/rtex-core/src/session/state.rs
+@@ -75,7 +75,7 @@ pub(super) struct InFlight {
+ /// engine thread owns the server and reads every result, in order.
+ #[derive(Default)]
+ pub(super) struct EngineLink {
+-    pub(super) writer: Option<std::fs::File>,
++    pub(super) writer: Option<crate::transport::Requests>,
+     pub(super) generation: u64,
+     pub(super) inflight: Option<InFlight>,
+     pub(super) contexts_sent: HashSet<i64>,
+diff --git a/crates/rtex-core/src/texlive.rs b/crates/rtex-core/src/texlive.rs
+index bf9079e..7478fb6 100644
+--- a/crates/rtex-core/src/texlive.rs
++++ b/crates/rtex-core/src/texlive.rs
+@@ -2,7 +2,7 @@
+ 
+ use anyhow::{bail, Context, Result};
+ use std::path::{Path, PathBuf};
+-use std::process::{Child, Command, Output, Stdio};
++use crate::proc::{Child, Command, Output, Stdio};
+ 
+ #[derive(Debug, Clone)]
+ pub struct TexLive {
+@@ -163,7 +163,7 @@ impl TexLive {
+ 
+ fn which(name: &str) -> Result<PathBuf> {
+     let path = std::env::var_os("PATH").context("PATH unset")?;
+-    for dir in std::env::split_paths(&path) {
++    for dir in crate::proc::split_paths(&path) {
+         let p = dir.join(crate::paths::exe(name));
+         if p.is_file() {
+             return Ok(p);
+diff --git a/crates/rtex-core/src/transport.rs b/crates/rtex-core/src/transport.rs
+index 6d46cd4..7fd1132 100644
+--- a/crates/rtex-core/src/transport.rs
++++ b/crates/rtex-core/src/transport.rs
+@@ -11,7 +11,7 @@ use anyhow::{bail, Context, Result};
+ use std::fs::File;
+ use std::io::{BufReader, Read};
+ use std::path::Path;
+-use std::process::{Child, Command};
++use crate::proc::{Child, Command};
+ use std::time::Duration;
+ 
+ /// A frame body read from the response channel (everything after the `u32` length), or the
+@@ -21,10 +21,15 @@ pub(crate) type Frame = std::io::Result<Vec<u8>>;
+ /// Largest frame the reader accepts (a corrupt length must not allocate gigabytes).
+ const MAX_FRAME: usize = 256 << 20;
+ 
++#[cfg(not(target_family = "wasm"))]
++pub(crate) type Requests = File;
++#[cfg(target_family = "wasm")]
++pub(crate) type Requests = crate::proc::ChildStdin;
++
+ /// The connected channel: the request writer, the response frames, and the first frame when
+ /// connecting already read it.
+ pub(crate) struct Connected {
+-    pub requests: File,
++    pub requests: Requests,
+     pub frames: Frames,
+     pub first: Option<Frame>,
+ }
+@@ -41,6 +46,9 @@ pub(crate) enum Frames {
+     Thread(crossbeam_channel::Receiver<Frame>),
+     #[cfg(target_os = "linux")]
+     Direct(direct::Reader),
++    /// The engine runs when its next frame is asked for.
++    #[cfg(target_family = "wasm")]
++    Host(u32),
+ }
+ 
+ impl Frames {
+@@ -49,6 +57,8 @@ impl Frames {
+             Frames::Thread(rx) => rx.try_recv(),
+             #[cfg(target_os = "linux")]
+             Frames::Direct(r) => r.try_recv(),
++            #[cfg(target_family = "wasm")]
++            Frames::Host(_) => Err(TryRecvError::Empty),
+         }
+     }
+ 
+@@ -57,6 +67,8 @@ impl Frames {
+             Frames::Thread(rx) => rx.recv_timeout(timeout),
+             #[cfg(target_os = "linux")]
+             Frames::Direct(r) => r.recv_timeout(timeout),
++            #[cfg(target_family = "wasm")]
++            Frames::Host(id) => Child::frame(*id, timeout).ok_or(RecvTimeoutError::Timeout),
+         }
+     }
+ }
+@@ -216,12 +228,48 @@ fn spawn_reader(
+ pub(crate) use unix::Transport;
+ #[cfg(windows)]
+ pub(crate) use windows::Transport;
++#[cfg(target_family = "wasm")]
++pub(crate) use host::Transport;
++
++/// The engine is a WebAssembly module beside this one. `$RTEX_HOST` tells the server to return
++/// to JavaScript when it waits for a request.
++#[cfg(target_family = "wasm")]
++mod host {
++    use super::*;
++
++    pub(crate) struct Transport;
++
++    impl Transport {
++        pub fn create(_: &Path) -> Result<Transport> {
++            Ok(Transport)
++        }
++
++        pub fn configure(&self, cmd: &mut Command) {
++            cmd.env("RTEX_HOST", "1")
++                .env("RTEX_REQ", "/dev/rtex-req")
++                .env("RTEX_RESP", "/dev/rtex");
++        }
++
++        pub fn connect(self, child: &mut Child, timeout: Duration) -> Result<Connected> {
++            let first = Child::frame(child.id(), timeout)
++                .context("timed out waiting for the server's first frame")?;
++            if first.is_err() {
++                bail!("lualatex server ended during startup");
++            }
++            Ok(Connected {
++                requests: child.stdin.take().context("no stdin")?,
++                frames: Frames::Host(child.id()),
++                first: Some(first),
++            })
++        }
++    }
++}
+ 
+ #[cfg(unix)]
+ mod unix {
+     use super::*;
+     use std::path::PathBuf;
+-    use std::process::Stdio;
++    use crate::proc::Stdio;
+     use std::time::Instant;
+ 
+     pub(crate) struct Transport {
+@@ -235,7 +283,7 @@ mod unix {
+     impl Transport {
+         pub fn create(work_dir: &Path) -> Result<Transport> {
+             use std::os::unix::fs::OpenOptionsExt;
+-            let fifo = work_dir.join(format!("resp-{}.fifo", std::process::id()));
++            let fifo = work_dir.join(format!("resp-{}.fifo", crate::proc::id()));
+             let _ = std::fs::remove_file(&fifo);
+             nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::S_IRWXU).context("mkfifo")?;
+             // Open once, non-blocking, so the open itself never blocks. Never close and reopen:
+@@ -315,7 +363,7 @@ mod windows {
+     use super::*;
+     use std::os::windows::ffi::OsStrExt;
+     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+-    use std::process::Stdio;
++    use crate::proc::Stdio;
+     use std::sync::atomic::{AtomicU64, Ordering};
+     use std::time::Instant;
+     use windows_sys::Win32::Foundation::{ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE};
+@@ -387,7 +435,7 @@ mod windows {
+         pub fn create(_work_dir: &Path) -> Result<Transport> {
+             let base = format!(
+                 r"\\.\pipe\rtex-{}-{}",
+-                std::process::id(),
++                crate::proc::id(),
+                 NEXT.fetch_add(1, Ordering::Relaxed)
+             );
+             let (req_name, resp_name) = (format!("{base}-req"), format!("{base}-resp"));
+diff --git a/crates/rtex-core/tests/bibliography.rs b/crates/rtex-core/tests/bibliography.rs
+index bc5d87b..7fd4d1b 100644
+--- a/crates/rtex-core/tests/bibliography.rs
++++ b/crates/rtex-core/tests/bibliography.rs
+@@ -18,7 +18,7 @@ fn session_with_main(
+         eprintln!("SKIP: no lualatex");
+         return None;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-bib-{}-{name}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-bib-{}-{name}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -164,7 +164,7 @@ fn an_entry_cited_only_by_another_entry_is_resolved() {
+ 
+ #[test]
+ fn biber_runs_again_for_a_changed_database_and_not_for_an_edit() {
+-    if std::process::Command::new("biber")
++    if rtex_core::proc::Command::new("biber")
+         .arg("--version")
+         .output()
+         .is_err()
+@@ -212,9 +212,9 @@ fn biber_runs_again_for_a_changed_database_and_not_for_an_edit() {
+ #[test]
+ fn makeindex_runs_between_passes() {
+     // makeindex with no file reads stdin (empty here) and writes stdout
+-    let have_makeindex = std::process::Command::new("makeindex")
++    let have_makeindex = rtex_core::proc::Command::new("makeindex")
+         .arg("-q")
+-        .stdin(std::process::Stdio::null())
++        .stdin(rtex_core::proc::Stdio::null())
+         .output()
+         .is_ok();
+     if !have_makeindex {
+@@ -252,7 +252,7 @@ fn glossaries_first_use_does_not_leak_between_live_compiles() {
+     // \gls sets the entry's first-use switch globally: compiled live, the first compile would
+     // leave it set in the server and every later one would print the short form where the
+     // document (first use) prints the long one
+-    let have_glossaries = std::process::Command::new("kpsewhich")
++    let have_glossaries = rtex_core::proc::Command::new("kpsewhich")
+         .arg("glossaries.sty")
+         .output()
+         .map(|o| !o.stdout.is_empty())
+@@ -306,7 +306,7 @@ fn glossaries_first_use_does_not_leak_between_live_compiles() {
+ 
+ #[test]
+ fn imakeidx_options_reach_the_index_program() {
+-    let have_imakeidx = std::process::Command::new("kpsewhich")
++    let have_imakeidx = rtex_core::proc::Command::new("kpsewhich")
+         .arg("imakeidx.sty")
+         .output()
+         .map(|o| !o.stdout.is_empty())
+@@ -341,7 +341,7 @@ fn imakeidx_options_reach_the_index_program() {
+ fn a_main_file_in_a_subfolder_reads_paths_relative_to_its_own_folder() {
+     // as `latexmk -cd` compiles it: `\input{body}` is cv/sop/body.tex, the bibliography is two
+     // folders up, and the bibliography style sits at the project root
+-    let Ok(plain) = std::process::Command::new("kpsewhich")
++    let Ok(plain) = rtex_core::proc::Command::new("kpsewhich")
+         .arg("plain.bst")
+         .output()
+         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+@@ -415,7 +415,7 @@ fn a_subfile_is_read_from_the_copy_and_its_units_have_source_spans() {
+     // subfiles loads with \subimport, which tries the \input@path entries before the bare name:
+     // the real project folder there made TeX read the saved file (not the editor's text) and
+     // report it by its absolute path, so no unit of the subfile had a span (plugin #40)
+-    if std::process::Command::new("kpsewhich")
++    if rtex_core::proc::Command::new("kpsewhich")
+         .arg("subfiles.sty")
+         .output()
+         .map_or(true, |o| o.stdout.is_empty())
+diff --git a/crates/rtex-core/tests/capture_groups.rs b/crates/rtex-core/tests/capture_groups.rs
+index 29acb95..8585264 100644
+--- a/crates/rtex-core/tests/capture_groups.rs
++++ b/crates/rtex-core/tests/capture_groups.rs
+@@ -40,7 +40,7 @@ fn group_started_paragraphs_and_tabularx_have_rows_and_outer_fonts() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     };
+-    let root = std::env::temp_dir().join(format!("rtex-groups-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-groups-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -102,7 +102,7 @@ fn float_package_floats_capture_without_errors() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     };
+-    let root = std::env::temp_dir().join(format!("rtex-floatsty-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-floatsty-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/changed_images.rs b/crates/rtex-core/tests/changed_images.rs
+index 826b680..8d0ced4 100644
+--- a/crates/rtex-core/tests/changed_images.rs
++++ b/crates/rtex-core/tests/changed_images.rs
+@@ -131,7 +131,7 @@ fn a_live_compile_reads_an_overwritten_figure_file() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     };
+-    let root = std::env::temp_dir().join(format!("rtex-changed-images-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-changed-images-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/colors.rs b/crates/rtex-core/tests/colors.rs
+index d589692..e23f645 100644
+--- a/crates/rtex-core/tests/colors.rs
++++ b/crates/rtex-core/tests/colors.rs
+@@ -55,7 +55,7 @@ fn lines_keep_the_colour_in_force_across_groups_and_pages() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     };
+-    let root = std::env::temp_dir().join(format!("rtex-colors-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-colors-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/common/mod.rs b/crates/rtex-core/tests/common/mod.rs
+index 1dce9e4..70925ec 100644
+--- a/crates/rtex-core/tests/common/mod.rs
++++ b/crates/rtex-core/tests/common/mod.rs
+@@ -30,7 +30,7 @@ pub fn units(name: &str, files: &[(&str, &str)], needs: &[&str]) -> Option<Vec<U
+         return None;
+     };
+     for f in needs {
+-        let found = std::process::Command::new("kpsewhich")
++        let found = rtex_core::proc::Command::new("kpsewhich")
+             .arg(f)
+             .output()
+             .map(|o| !o.stdout.is_empty())
+@@ -40,7 +40,7 @@ pub fn units(name: &str, files: &[(&str, &str)], needs: &[&str]) -> Option<Vec<U
+             return None;
+         }
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-units-{}-{name}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-units-{}-{name}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/convergence.rs b/crates/rtex-core/tests/convergence.rs
+index e5cf01d..8568d17 100644
+--- a/crates/rtex-core/tests/convergence.rs
++++ b/crates/rtex-core/tests/convergence.rs
+@@ -22,7 +22,7 @@ fn setup(
+             return None;
+         }
+     };
+-    let root = std::env::temp_dir().join(format!("rtex-conv-{}-{name}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-conv-{}-{name}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     generate(pages, variant, FontSet::Pagella, 5, &project).unwrap();
+@@ -197,7 +197,7 @@ fn a_run_an_edit_overtakes_ends_early_and_references_settle_afterwards() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     };
+-    let root = std::env::temp_dir().join(format!("rtex-overtaken-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-overtaken-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/engine_robustness.rs b/crates/rtex-core/tests/engine_robustness.rs
+index 27bc16b..c788931 100644
+--- a/crates/rtex-core/tests/engine_robustness.rs
++++ b/crates/rtex-core/tests/engine_robustness.rs
+@@ -15,7 +15,7 @@ fn setup(name: &str) -> Option<(TexLive, std::path::PathBuf, std::path::PathBuf)
+             return None;
+         }
+     };
+-    let root = std::env::temp_dir().join(format!("rtex-test-{}-{name}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-test-{}-{name}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     generate(2, Variant::Pure, FontSet::Pagella, 7, &project).unwrap();
+@@ -34,7 +34,7 @@ fn setup_document(
+             return None;
+         }
+     };
+-    let root = std::env::temp_dir().join(format!("rtex-test-{}-{name}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-test-{}-{name}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -491,14 +491,14 @@ fn server_exits_when_the_host_dies_during_the_preamble() {
+         let mut f = s[s.rfind(')')? + 2..].split(' ');
+         Some((f.next()?.chars().next()?, f.next()?.parse().ok()?))
+     };
+-    let mut host = std::process::Command::new(std::env::current_exe().unwrap())
++    let mut host = rtex_core::proc::Command::new(std::env::current_exe().unwrap())
+         .args([
+             "--exact",
+             "server_exits_when_the_host_dies_during_the_preamble",
+         ])
+         .env("RTEX_TEST_DYING_HOST", &project)
+-        .stdout(std::process::Stdio::null())
+-        .stderr(std::process::Stdio::null())
++        .stdout(rtex_core::proc::Stdio::null())
++        .stderr(rtex_core::proc::Stdio::null())
+         .spawn()
+         .unwrap();
+     let t0 = std::time::Instant::now();
+diff --git a/crates/rtex-core/tests/export.rs b/crates/rtex-core/tests/export.rs
+index 14f07f3..d1c786f 100644
+--- a/crates/rtex-core/tests/export.rs
++++ b/crates/rtex-core/tests/export.rs
+@@ -19,7 +19,7 @@ fn setup(
+             return None;
+         }
+     };
+-    let root = std::env::temp_dir().join(format!("rtex-export-{}-{name}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-export-{}-{name}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     generate(2, variant, FontSet::Pagella, 3, &project).unwrap();
+diff --git a/crates/rtex-core/tests/image_index.rs b/crates/rtex-core/tests/image_index.rs
+index de4200f..e286426 100644
+--- a/crates/rtex-core/tests/image_index.rs
++++ b/crates/rtex-core/tests/image_index.rs
+@@ -31,7 +31,7 @@ fn image_items_are_keyed_by_their_rule_index() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     };
+-    let root = std::env::temp_dir().join(format!("rtex-image-index-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-image-index-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/internal_error.rs b/crates/rtex-core/tests/internal_error.rs
+index e728381..d119fab 100644
+--- a/crates/rtex-core/tests/internal_error.rs
++++ b/crates/rtex-core/tests/internal_error.rs
+@@ -18,7 +18,7 @@ fn an_internal_error_falls_back_at_once_without_killing_the_engine() {
+     }
+     // SAFETY: set before any server is spawned; this binary holds only this test
+     unsafe { std::env::set_var("RTEX_TEST_FINISH_ERROR", MARKER) };
+-    let root = std::env::temp_dir().join(format!("rtex-internal-error-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-internal-error-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/live_results.rs b/crates/rtex-core/tests/live_results.rs
+index 7978e9a..a7d2a9a 100644
+--- a/crates/rtex-core/tests/live_results.rs
++++ b/crates/rtex-core/tests/live_results.rs
+@@ -23,7 +23,7 @@ fn open(name: &str, main: &str) -> Option<Doc> {
+         eprintln!("SKIP: no lualatex");
+         return None;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-results-{}-{name}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-results-{}-{name}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -149,7 +149,7 @@ fn a_citation_is_live(name: &str, packages: &str) {
+         Event::LayoutUpdate { pages_changed, .. } => pages_changed.first(),
+         _ => None,
+     });
+-    let on_page = colors(&page.unwrap().dl.lines[..1]);
++    let on_page = colors(&page.unwrap().dl.list().lines[..1]);
+     assert!(!on_page.is_empty(), "no color on the page");
+     let id = d.type_before("here", "right ");
+     let seen = d.until(
+diff --git a/crates/rtex-core/tests/math_owners.rs b/crates/rtex-core/tests/math_owners.rs
+index 52da940..13f8940 100644
+--- a/crates/rtex-core/tests/math_owners.rs
++++ b/crates/rtex-core/tests/math_owners.rs
+@@ -19,7 +19,7 @@ fn setup(name: &str, source: &str) -> Option<(TexLive, PathBuf, PathBuf)> {
+             return None;
+         }
+     };
+-    let root = std::env::temp_dir().join(format!("rtex-math-{}-{name}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-math-{}-{name}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -28,7 +28,7 @@ fn setup(name: &str, source: &str) -> Option<(TexLive, PathBuf, PathBuf)> {
+ }
+ 
+ fn package(tl: &TexLive, name: &str) -> bool {
+-    let mut cmd = std::process::Command::new(
++    let mut cmd = rtex_core::proc::Command::new(
+         tl.bin_dir
+             .as_ref()
+             .map(|p| p.join(rtex_core::paths::exe("kpsewhich")))
+@@ -496,7 +496,7 @@ fn live_edit_and_export_keep_owners() {
+             })
+             .next_back()
+             .expect("page 1 in a layout update");
+-        assert_owners(&page.dl);
++        assert_owners(&page.dl.list());
+         s.pause_background(true);
+         let pos = SOURCE.find("=11 a").unwrap() + 4;
+         let edit = s
+diff --git a/crates/rtex-core/tests/missing_biber.rs b/crates/rtex-core/tests/missing_biber.rs
+index 3559030..c2be8b3 100644
+--- a/crates/rtex-core/tests/missing_biber.rs
++++ b/crates/rtex-core/tests/missing_biber.rs
+@@ -13,7 +13,7 @@ fn a_document_shows_and_exports_its_pages_without_biber() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     };
+-    let root = std::env::temp_dir().join(format!("rtex-nobiber-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-nobiber-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let (project, bin) = (root.join("project"), root.join("bin"));
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/paragraph_breaks.rs b/crates/rtex-core/tests/paragraph_breaks.rs
+index 52452aa..755edc1 100644
+--- a/crates/rtex-core/tests/paragraph_breaks.rs
++++ b/crates/rtex-core/tests/paragraph_breaks.rs
+@@ -25,7 +25,7 @@ fn open_with(name: &str, preamble: &str, body: &str) -> Option<Doc> {
+         eprintln!("SKIP: no lualatex");
+         return None;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-breaks-{}-{name}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-breaks-{}-{name}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/paths.rs b/crates/rtex-core/tests/paths.rs
+index 46d2ec7..2b6da1f 100644
+--- a/crates/rtex-core/tests/paths.rs
++++ b/crates/rtex-core/tests/paths.rs
+@@ -11,7 +11,7 @@ fn live_editing_works_with_spaces_unicode_and_crlf() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex paths Lê Anh Dũng {}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex paths Lê Anh Dũng {}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("my project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/piccache_live.rs b/crates/rtex-core/tests/piccache_live.rs
+index b30fb91..a03259f 100644
+--- a/crates/rtex-core/tests/piccache_live.rs
++++ b/crates/rtex-core/tests/piccache_live.rs
+@@ -19,7 +19,7 @@ fn open(name: &str) -> Option<(PathBuf, Session)> {
+     }
+     let src =
+         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/corpus/pictures");
+-    let root = std::env::temp_dir().join(format!("rtex-{name}-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-{name}-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/restore.rs b/crates/rtex-core/tests/restore.rs
+index 71241ba..9a9346f 100644
+--- a/crates/rtex-core/tests/restore.rs
++++ b/crates/rtex-core/tests/restore.rs
+@@ -39,7 +39,7 @@ fn project(name: &str) -> Option<(PathBuf, PathBuf)> {
+         eprintln!("SKIP: no lualatex");
+         return None;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-restore-{}-{name}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-restore-{}-{name}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/session.rs b/crates/rtex-core/tests/session.rs
+index db982f6..7b784d1 100644
+--- a/crates/rtex-core/tests/session.rs
++++ b/crates/rtex-core/tests/session.rs
+@@ -9,7 +9,7 @@ fn open(name: &str) -> Option<(Session, std::path::PathBuf)> {
+         eprintln!("SKIP: no lualatex");
+         return None;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-session-{}-{name}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-session-{}-{name}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     generate(2, Variant::Pure, FontSet::Pagella, 11, &project).unwrap();
+@@ -79,7 +79,7 @@ fn start_background_paused_holds_the_first_pass() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-session-{}-paused", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-session-{}-paused", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     generate(2, Variant::Pure, FontSet::Pagella, 11, &project).unwrap();
+@@ -594,7 +594,7 @@ fn multi_paragraph_span_is_one_live_unit() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-session-{}-multipar", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-session-{}-multipar", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -672,7 +672,7 @@ fn input_files_are_tracked() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-session-{}-multi", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-session-{}-multi", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(project.join("chapters")).unwrap();
+@@ -847,7 +847,7 @@ fn float_ending_an_input_file_is_live() {
+         return;
+     }
+     let root =
+-        std::env::temp_dir().join(format!("rtex-session-{}-input-float", std::process::id()));
++        rtex_core::proc::temp_dir().join(format!("rtex-session-{}-input-float", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -983,7 +983,7 @@ fn count_registers_named_like_counters_are_replayed() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-session-{}-countreg", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-session-{}-countreg", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     let marks = root.join("marks");
+@@ -1065,7 +1065,7 @@ fn user_environments_are_live() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-session-{}-userenv", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-session-{}-userenv", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -1132,7 +1132,7 @@ fn title_block_is_live() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-session-{}-title", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-session-{}-title", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -1199,7 +1199,7 @@ fn definitions_next_to_text_reach_the_server() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-session-{}-unitdefs", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-session-{}-unitdefs", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -1281,7 +1281,7 @@ fn body_setup_statements_reach_the_server() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-session-{}-setup", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-session-{}-setup", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -1362,7 +1362,7 @@ fn probe_mode_verifies_and_demotes() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-session-{}-probe", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-session-{}-probe", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -1547,7 +1547,7 @@ fn a_fresh_paragraph_after_a_heading_is_placed_below_it() {
+         return;
+     }
+     let root =
+-        std::env::temp_dir().join(format!("rtex-fresh-after-heading-{}", std::process::id()));
++        rtex_core::proc::temp_dir().join(format!("rtex-fresh-after-heading-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -1638,7 +1638,7 @@ fn edits_around_block_heading_boundary(
+         return;
+     }
+     let root =
+-        std::env::temp_dir().join(format!("rtex-block-heading-{}-{name}", std::process::id()));
++        rtex_core::proc::temp_dir().join(format!("rtex-block-heading-{}-{name}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -1764,7 +1764,7 @@ fn a_fresh_paragraph_without_rows_after_a_fresh_one_keeps_the_engine_alive() {
+         eprintln!("SKIP: {e}");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-fresh-empty-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-fresh-empty-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -1825,7 +1825,7 @@ fn an_edit_under_a_run_in_heading_goes_live_with_the_title() {
+         eprintln!("SKIP: {e}");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-run-in-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-run-in-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -1942,7 +1942,7 @@ fn a_pass_past_its_time_limit_fails_and_the_next_one_runs() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-session-{}-timeout", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-session-{}-timeout", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     generate(2, Variant::Pure, FontSet::Pagella, 11, &project).unwrap();
+@@ -2075,7 +2075,7 @@ fn a_leaking_title_page_does_not_restart_the_engine_in_a_loop() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-session-{}-titlepage", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-session-{}-titlepage", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -2108,7 +2108,7 @@ fn a_crashing_warm_up_does_not_restart_the_engine_in_a_loop() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-session-{}-warmcrash", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-session-{}-warmcrash", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+@@ -2140,7 +2140,7 @@ fn a_probe_on_a_text_with_a_tex_error_compares_the_rows() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-session-{}-probe-err", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-session-{}-probe-err", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/split_paragraphs.rs b/crates/rtex-core/tests/split_paragraphs.rs
+index 34bafd8..e8ea16e 100644
+--- a/crates/rtex-core/tests/split_paragraphs.rs
++++ b/crates/rtex-core/tests/split_paragraphs.rs
+@@ -110,7 +110,7 @@ fn text_after_a_float_in_its_paragraph_goes_to_the_full_compile() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-split-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-split-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/standby.rs b/crates/rtex-core/tests/standby.rs
+index bc72bf0..013b3ad 100644
+--- a/crates/rtex-core/tests/standby.rs
++++ b/crates/rtex-core/tests/standby.rs
+@@ -13,7 +13,7 @@ fn standby_pass_matches_fresh_pass() {
+         eprintln!("SKIP: no lualatex");
+         return;
+     };
+-    let root = std::env::temp_dir().join(format!("rtex-standby-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-standby-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     generate(3, Variant::Units, FontSet::LmTfm, 1, &project).unwrap();
+diff --git a/crates/rtex-core/tests/twocolumn.rs b/crates/rtex-core/tests/twocolumn.rs
+index 247d271..b1f0704 100644
+--- a/crates/rtex-core/tests/twocolumn.rs
++++ b/crates/rtex-core/tests/twocolumn.rs
+@@ -43,7 +43,7 @@ fn check(name: &str, document: &str) {
+         eprintln!("SKIP: no lualatex");
+         return;
+     };
+-    let root = std::env::temp_dir().join(format!("rtex-twocolumn-{name}-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-twocolumn-{name}-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/crates/rtex-core/tests/units.rs b/crates/rtex-core/tests/units.rs
+index bf56893..f341a3b 100644
+--- a/crates/rtex-core/tests/units.rs
++++ b/crates/rtex-core/tests/units.rs
+@@ -12,7 +12,7 @@ fn setup(name: &str) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+         eprintln!("SKIP: {e}");
+         return None;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-units-{}-{name}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-units-{}-{name}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     generate(10, Variant::Units, FontSet::LmTfm, 3, &project).unwrap();
+diff --git a/crates/rtex-core/tests/virtual_fonts.rs b/crates/rtex-core/tests/virtual_fonts.rs
+index c5ebcd7..b3d8582 100644
+--- a/crates/rtex-core/tests/virtual_fonts.rs
++++ b/crates/rtex-core/tests/virtual_fonts.rs
+@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
+ use std::time::Duration;
+ 
+ fn kpsewhich(file: &str) -> bool {
+-    std::process::Command::new("kpsewhich")
++    rtex_core::proc::Command::new("kpsewhich")
+         .arg(file)
+         .output()
+         .map(|o| !o.stdout.is_empty())
+@@ -25,7 +25,7 @@ fn newtxmath_glyphs_name_the_real_fonts() {
+         eprintln!("SKIP: no newtxmath.sty");
+         return;
+     }
+-    let root = std::env::temp_dir().join(format!("rtex-vf-{}", std::process::id()));
++    let root = rtex_core::proc::temp_dir().join(format!("rtex-vf-{}", rtex_core::proc::id()));
+     let _ = std::fs::remove_dir_all(&root);
+     let project = root.join("project");
+     std::fs::create_dir_all(&project).unwrap();
+diff --git a/tex/rtex-bg.lua b/tex/rtex-bg.lua
+index 08a3af8..72aad46 100644
+--- a/tex/rtex-bg.lua
++++ b/tex/rtex-bg.lua
+@@ -1,5 +1,7 @@
+ -- rtex-bg.lua: standby background pass. The driver has loaded the document's preamble; block
+ -- here until the host writes "GO" on stdin (the body snapshot is complete), then return so
+ -- \input{main.tex} typesets the body. Anything else (EOF, "QUIT") ends the process quietly.
++-- As WebAssembly it returns to the host, which calls it again when it may go on.
++if os.getenv("RTEX_HOST") and tex.host_wait then tex.host_wait(); return end
+ local line = io.read("l")
+ if line ~= "GO" then os.exit(0) end
+diff --git a/tex/rtex-capture.lua b/tex/rtex-capture.lua
+index 60829ea..a477d9f 100644
+--- a/tex/rtex-capture.lua
++++ b/tex/rtex-capture.lua
+@@ -238,6 +238,9 @@ function C.begin_document()
+   prev_thefmt = {}
+   prev_macros = {}
+   local seen = {}
++  -- names no file: tells a host that keeps snapshots which reads only look for definitions
++  local host = os.getenv("RTEX_HOST")
++  if host then io.open("/dev/rtex-scan-on") end
+   scan_definitions(C.jobname .. ".tex", seen, 0)
+   -- index commands are recorded afresh by each run (index_command)
+   os.remove((os.getenv("RTEX_CAPTURE_DIR") or os.getenv("TEXMF_OUTPUT_DIRECTORY") or ".") ..
+@@ -246,6 +249,12 @@ function C.begin_document()
+   -- preamble lines blanked: definitions made there (glossary entries) are read from it
+   local pre = kpse.find_file("rtex-preamble.tex")
+   if pre then scan_definitions(pre, seen, 0) end
++  if host then
++    io.open("/dev/rtex-scan-off")
++    -- the memory of WebAssembly never shrinks: collect sooner than when it has doubled
++    collectgarbage("setpause", tonumber(os.getenv("RTEX_LUA_PAUSE")) or 110)
++    collectgarbage("setstepmul", tonumber(os.getenv("RTEX_LUA_STEP")) or 1000)
++  end
+   for name in pairs(seen) do
+     local known = false
+     for i = 1, #tracked_macros do if tracked_macros[i] == name then known = true end end
+@@ -585,7 +594,7 @@ function C.finish()
+   local path = out_path(C.jobname .. ".rtex.json")
+   local f, err = io.open(path, "w")
+   if not f then error("rtex-capture: cannot write " .. path .. ": " .. tostring(err)) end
+-  f:write(json.encode(out, shared))
++  json.write(f, out, shared)
+   f:close()
+   texio.write_nl("term and log", string.format("rtex-capture: %d paragraphs, %d units, %d pages written", #paras, #C.units, C.page))
+ end
+diff --git a/tex/rtex-json.lua b/tex/rtex-json.lua
+index 9d3bced..f7a2d9e 100644
+--- a/tex/rtex-json.lua
++++ b/tex/rtex-json.lua
+@@ -39,6 +39,8 @@ end
+ local buf, nb
+ -- M.encode's `shared`: per table `true`, then the JSON it was encoded to
+ local texts
++-- where M.write sends the pieces, and how many shared tables are being encoded: their pieces stay
++local sink, inside = nil, 0
+ local encode_value
+ local function encode_table(v)
+   if is_array(v) then
+@@ -96,6 +98,7 @@ local function encode_table(v)
+   end
+ end
+ function encode_value(v)
++  if nb > 20000 and sink and inside == 0 then sink:write(concat(buf, "", 1, nb)); nb = 0 end
+   local tv = type(v)
+   if tv == "number" then nb = nb + 1; buf[nb] = num(v)
+   elseif tv == "string" then nb = nb + 1; buf[nb] = '"' .. esc(v) .. '"'
+@@ -103,7 +106,9 @@ function encode_value(v)
+     local text = texts and texts[v]
+     if text == true then
+       local from = nb + 1
++      inside = inside + 1
+       encode_table(v)
++      inside = inside - 1
+       texts[v] = concat(buf, "", from, nb)
+     elseif text then nb = nb + 1; buf[nb] = text
+     else encode_table(v) end
+@@ -121,6 +126,14 @@ function M.encode(v, shared)
+   return s
+ end
+ 
++-- The same into a file, piece by piece: a long document has tens of megabytes
++function M.write(f, v, shared)
++  buf, nb, texts, sink, inside = {}, 0, shared, f, 0
++  encode_value(v)
++  f:write(concat(buf, "", 1, nb))
++  buf, nb, texts, sink = nil, nil, nil, nil
++end
++
+ -- Decoder -------------------------------------------------------------------
+ local function decode_error(s, i, msg) error(string.format("json: %s at %d: %s", msg, i, s:sub(i, i + 20))) end
+ local decode_value
+diff --git a/tex/rtex-serve.lua b/tex/rtex-serve.lua
+index 5d57b97..1b96bbd 100644
+--- a/tex/rtex-serve.lua
++++ b/tex/rtex-serve.lua
+@@ -679,7 +679,14 @@ local function handle_json(line)
+   end
+ end
+ 
++-- With $RTEX_HOST the engine is a WebAssembly module: it cannot block on a read. It returns to
++-- the host between two requests (at the \relax after \rtexstep), and the host calls it again
++-- when there is one.
++local host = os.getenv("RTEX_HOST") and tex.host_wait
++
+ function S.step()
++  if host and not S.woken then S.woken = true; host(); return end
++  S.woken = false
+   local line = stdin:read("l")
+   S.t_read = gettime()
+   if not line then log("stdin closed"); S.stop(); return end
