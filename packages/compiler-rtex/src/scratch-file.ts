@@ -4,7 +4,10 @@ import { StorageFull } from "./store.ts"
 
 /** How much a file may take in bytes, so that the projects keep some space too. */
 export async function shareOfSpace(part: number): Promise<number> {
-  const { quota = 0, usage = 0 } = await navigator.storage.estimate()
+  const nothing: StorageEstimate = {}
+  const { quota = 0, usage = 0 } = await navigator.storage
+    .estimate()
+    .catch(() => nothing)
   return Math.max(0, quota - usage) * part
 }
 
