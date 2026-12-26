@@ -49,7 +49,11 @@ test.each([
           canDownload: false,
         })
       )
-      await vi.waitFor(() => expect(container.textContent).toContain("Pages"))
+      await vi.waitFor(
+        () => expect(container.textContent).toContain("Pages"),
+        // The first one can take over a second on a busy computer.
+        { timeout: 4_000 }
+      )
       expect(container.textContent).toBe(
         expected === nothing ? nothing : `${expected}${nothing}`
       )
