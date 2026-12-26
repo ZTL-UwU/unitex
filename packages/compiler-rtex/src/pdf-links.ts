@@ -24,10 +24,16 @@ const limits = {
 
 /** What reading a file can take. A book with 6,000 links needs a tenth of it. */
 class Budget {
-  readonly #left = { bytes: 64 * 2 ** 20, values: 3_000_000 }
+  readonly #left = {
+    /** Unpacked. */
+    bytes: 64 * 2 ** 20,
+    /** Looked at, also if that is the same place again. */
+    scanned: 64 * 2 ** 20,
+    /** Whatever the file can repeat. */
+    values: 3_000_000,
+  }
 
-  /** `bytes` are unpacked, and `values` are whatever the file can repeat. */
-  spend(kind: "bytes" | "values", amount = 1) {
+  spend(kind: "bytes" | "scanned" | "values", amount = 1) {
     if ((this.#left[kind] -= amount) < 0) throw new Unreadable()
   }
 }
@@ -96,6 +102,11 @@ class Reader {
   }
 
   #skip() {
+    const start = this.at
+    this.#findNext()
+    this.#budget.spend("scanned", this.at - start)
+  }
+  #findNext() {
     const { data } = this
     for (; this.at < data.length; this.at++) {
       const byte = data[this.at]!
@@ -182,6 +193,7 @@ class Reader {
   #string(): string {
     const { data } = this
     const bytes: number[] = []
+    const start = this.at
     const add = (byte: number) => {
       if (bytes.length < 2 * limits.text + 8) bytes.push(byte)
     }
@@ -207,12 +219,14 @@ class Reader {
       add(byte)
     }
     this.at++
+    this.#budget.spend("scanned", this.at - start)
     return textOf(bytes)
   }
 
   #hex(): string {
     const end = this.data.indexOf(Char.More, this.at)
     if (end < 0) throw new Unreadable()
+    this.#budget.spend("scanned", end - this.at)
     const digits = String.fromCharCode(
       ...this.data.subarray(this.at + 1, Math.min(end, this.at + 60_000))
     ).replace(/\s/g, "")
@@ -521,6 +535,8 @@ function numbers(value: Value, count: number): number[] {
 function unpack(data: Uint8Array, budget: Budget): Uint8Array {
   const parts: Uint8Array[] = []
   let size = 0
+  // It can be empty blocks, which never become anything.
+  budget.spend("scanned", data.length)
   const stream = new Unzlib((part) => {
     size += part.length
     budget.spend("bytes", part.length)
