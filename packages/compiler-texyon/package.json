@@ -14,6 +14,7 @@
     "check": "bun check --no-script"
   },
   "dependencies": {
+    "@unitex/bibtex": "workspace:*",
     "@texyon/wasm": "catalog:",
     "@unitex/compiler-api": "workspace:*",
     "@unitex/compiler-node": "workspace:*",

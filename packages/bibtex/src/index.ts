@@ -11,7 +11,8 @@ class Exit {}
 /** The first file is the `.aux`. Returns the `.bbl` and the `.blg`. */
 export async function runBibtex(
   module: WebAssembly.Module,
-  files: BibtexFiles
+  files: BibtexFiles,
+  maxOutput = Infinity
 ): Promise<BibtexFiles> {
   const input = pack(files)
   const output: Uint8Array[] = []
@@ -47,6 +48,8 @@ export async function runBibtex(
         }),
       fd_write: (file: number, list: number, count: number, result: number) =>
         each(list, count, result, (buffer) => {
+          maxOutput -= buffer.length
+          if (maxOutput < 0) throw new RangeError("output")
           if (file === 1) output.push(buffer.slice())
           else errors += decoder.decode(buffer)
           return buffer.length
@@ -74,6 +77,7 @@ export async function runBibtex(
   try {
     ;(exports._start as () => void)()
   } catch (error) {
+    if (error instanceof RangeError) throw error
     if (!(error instanceof Exit)) {
       throw new Error(`BibTeX crashed: ${errors || String(error)}`, {
         cause: error,

@@ -44,7 +44,7 @@ export function checkOffers(
 }
 
 // Our isolation rule (RTEX_MIGRATION, Licences). The loader imports the driver,
-// which references the three binaries and the worker containing host.mjs and tex/.
+// which references the four binaries and the worker containing host.mjs and tex/.
 export function checkRtex(
   shell: string,
   dir: string,
@@ -80,8 +80,18 @@ export function checkRtex(
       throw new Error(`${worker}: missing ${file}`)
   }
   const allowed = new Set([chunk, worker])
-  for (const binary of ["core.wasm", "host.wasm", "hash.wasm"]) {
-    const bytes = readFileSync(join(engine, binary))
+  for (const binary of [
+    "core.wasm",
+    "host.wasm",
+    "hash.wasm",
+    "makeindex.wasm",
+  ]) {
+    const bytes = readFileSync(
+      join(
+        binary === "makeindex.wasm" ? join(driver, "makeindex") : engine,
+        binary
+      )
+    )
     const asset = code.imports.find(
       (name) =>
         outputs.has(name) &&

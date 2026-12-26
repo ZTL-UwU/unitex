@@ -1,12 +1,15 @@
 /**
- * The script of both workers of a session. One has the core and the engine that
+ * The workers of a session share this script. One has the core and the engine that
  * typesets single paragraphs, and talks to the page. The other one has the engine
- * for the full runs. Its file name is how a server knows which script gets the
- * policy in policy.ts.
+ * for the full runs. Short-lived workers run BibTeX and MakeIndex.
+ * The file name selects the policy in policy.ts.
  */
 import { CompilerError, type CompilerErrorData } from "@unitex/compiler-api"
 import create from "@unitex/rtex-engine/host.mjs"
 
+import { References } from "./references.ts"
+import { runProgram, started, type Program, type Result } from "./program.ts"
+import * as text from "./text.ts"
 import { Blocks } from "./blocks.ts"
 import { Core } from "./core.ts"
 import { Heart, patienceFor, Watch } from "./heartbeat.ts"
@@ -270,7 +273,7 @@ async function openRunner(
   send: (message: PassResponse, moved: ArrayBuffer[]) => void
 ) {
   const heart = new Heart((beat) => send({ type: "beat", beat }, []))
-  const { store } = await openStore(setup, heart)
+  const { store, texlive } = await openStore(setup, heart)
   const path = pathOf(setup, "blocks")
   const limit =
     path === null
@@ -288,9 +291,49 @@ async function openRunner(
     blocks,
     send,
     turn,
-    heart
+    heart,
+    new References(texlive, startProgram)
   )
 }
 
-onmessage = ({ data }: MessageEvent<Setup>) =>
-  data.role === "session" ? runSession(data) : runPasses(data)
+// The page owns the disposable worker, so it can stop even a program that
+// never returns. The files travel directly through the channel.
+function startProgram(job: Program) {
+  return new Promise<Result>((resolve) => {
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = ({ data }: MessageEvent<Result>) => {
+      port1.close()
+      resolve(data)
+    }
+    const input = new MessageChannel()
+    postMessage(job.name, { transfer: [input.port2, port2] })
+    // A store view may refer to a much larger buffer with unrelated files.
+    const files = new Map(
+      Array.from(job.files, ([path, data]) => [path, data.slice()])
+    )
+    input.port1.postMessage(
+      { ...job, files },
+      [...files.values()].map((data) => data.buffer)
+    )
+    input.port1.close()
+  })
+}
+
+onmessage = ({
+  data,
+  ports,
+}: MessageEvent<Setup | { role: "program"; url: string }>) => {
+  if (data.role === "program") {
+    ports[0]!.onmessage = ({ data: job }: MessageEvent<Program>) =>
+      void load(data.url)
+        .then((module) => {
+          postMessage(started)
+          return runProgram(module, job)
+        })
+        .then(
+          (result) => postMessage(result),
+          () => postMessage({ error: text.unreachable })
+        )
+  } else if (data.role === "session") runSession(data)
+  else runPasses(data)
+}

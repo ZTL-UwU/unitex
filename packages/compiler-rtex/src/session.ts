@@ -30,6 +30,7 @@ import {
   type UnitEvent,
 } from "./core.ts"
 import { liveDiagnostics, readLog, says } from "./diagnostics.ts"
+import { hasNewReferences } from "./edited-references.ts"
 import { killed, type Exceeded } from "./engine.ts"
 import { awake, type Heart, type Watch } from "./heartbeat.ts"
 import type { OpenInput, PassRequest, PassResponse } from "./messages.ts"
@@ -54,6 +55,11 @@ const grace = 1000
 const share = 0.9
 const exportPath = `${buildFolder}/export.pdf`
 const commandFiles = 400
+
+/** Between two tries to load BibTeX or MakeIndex in ms, while someone types. */
+const retryTime = 30_000
+/** The run found a mistake in an auxiliary file, which it wrote itself. */
+const auxError = /^\/w\/build\/.*\.aux:\d+: /m
 
 /** Files that a document reads while it starts, besides its own text. */
 const isStyle = (path: string) =>
@@ -143,6 +149,8 @@ export class RtexSession {
   /** One was asked for since the latest run began, which cannot have it all. */
   #isRequested = false
   #editedAt = 0
+  /** When the latest full run began. */
+  #passedAt = -Infinity
   /** The run that ends next was stopped for an edit. */
   #isOutdated = false
   /** How long the core has worked since something that can start a run. */
@@ -154,7 +162,11 @@ export class RtexSession {
 
   #links: PdfLinks | null = null
   #exceeded: Exceeded | "silence" | null = null
-  /** The folder of the last run that ended. */
+  #reports: Diagnostic[] = []
+  #reportedAt = 0
+  /** It was opened again because of its .aux files, and they are still broken. */
+  #hasReopened = false
+  /** The log of the last run that ended. */
   #lastLog: string | null = null
   #log = ""
   #sentLog = ""
@@ -434,7 +446,7 @@ export class RtexSession {
       return
     }
     if (message.type === "pages") {
-      return this.#tools.processes.turnPage(message.id)
+      return this.#tools.processes.turnPage(message.id, message.isLast)
     }
     if (message.type === "preamble") {
       return this.#tools.processes.learn(message.ms)
@@ -451,7 +463,11 @@ export class RtexSession {
     processes.finish(id, code, output)
     this.#exceeded = exceeded
     this.#links = links
-    if (log !== null) this.#lastLog = log
+    if (log !== null) {
+      this.#lastLog = log
+      this.#reports = message.reports
+      this.#reportedAt = awake()
+    }
     this.#stayActive()
   }
 
@@ -462,6 +478,7 @@ export class RtexSession {
   passStarted(id: number): boolean {
     this.#expectsLayout = true
     this.#isRequested = false
+    this.#passedAt = awake()
     const isEarly = this.#compile !== null && this.#canOpenEarly(this.#compile)
     this.#opening = isEarly ? { id, lists: null } : null
     return isEarly
@@ -517,6 +534,10 @@ export class RtexSession {
       } else {
         const { content } = change
         if (old && isSame(old, content)) continue
+        if (old?.kind === "text" && content.kind === "text") {
+          // BibTeX or MakeIndex has to see it.
+          needsLayout ||= hasNewReferences(old.text, content.text)
+        }
         this.#write(path, content)
         const isText = content.kind === "text"
         if (isText && (isTex(path) || this.#isTracked(path))) edited.push(path)
@@ -529,6 +550,13 @@ export class RtexSession {
     if (needsNew) this.#open()
     else {
       for (const path of edited) this.#edit(path)
+      // The connection may be back. Each word that someone types would ask too.
+      const isDue = last.size === 0 || awake() - this.#reportedAt > retryTime
+      if (
+        isDue &&
+        this.#reports.some(({ message }) => message === text.unreachable)
+      )
+        needsLayout = true
       if (needsLayout) this.#requestLayout()
     }
   }
@@ -675,10 +703,23 @@ export class RtexSession {
     const log = this.#lastLog === null ? null : store.read(this.#lastLog)
     this.#log = decode(log)
     this.#background = log ? this.#readLog(log) : []
+    if (state === "PassLimitReached")
+      this.#background.push(says("warning", text.unsettled))
     if (compile.state === "Failed" && this.#isOutdated) {
       this.#isOutdated = false
       this.#requestLayout()
       return
+    }
+    // After a change of packages the core can stay with .aux files that the new
+    // ones do not understand. This makes it start without them, once.
+    if (!isStale && !isProvisional) {
+      const isBroken = auxError.test(this.#log)
+      if (isBroken && !this.#hasReopened) {
+        this.#hasReopened = true
+        this.#open()
+        return
+      }
+      this.#hasReopened = isBroken
     }
     if (compile.state === "Failed") {
       this.#addReason()
@@ -690,7 +731,10 @@ export class RtexSession {
 
   #readLog(log: Uint8Array) {
     const files = this.#files.keys()
-    return readLog(log, { files, main: this.#main, items: this.#coreItems })
+    return [
+      ...this.#reports,
+      ...readLog(log, { files, main: this.#main, items: this.#coreItems }),
+    ].slice(0, 500)
   }
 
   /** Why there are no pages, if the log does not say it. */
@@ -731,7 +775,8 @@ export class RtexSession {
     for (const [unit, { since }] of this.#waiting) {
       if (now - since < unitLimit) continue
       this.#waiting.delete(unit)
-      this.#requestLayout()
+      // A run that began after the edit has it already, and may just be long.
+      if (since > this.#passedAt) this.#requestLayout()
     }
     const hasUnits = this.#waiting.size === 0
     const isSettled =

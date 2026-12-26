@@ -102,11 +102,22 @@ While scrolling that fast, no page of the first document was blank at any time, 
 
 `packages/compiler-rtex`. In the app it is an experiment that people turn on in the menu *Engine*, each on their own device. While it is off, a project that remembers the engine uses another one. A LuaLaTeX project then uses it by itself, because it is the exact engine for that. Others can choose it, and get an approximate preview.
 
-**Two workers** run the same script. One has the session: the core and the live engine. The other makes the full runs. They pass each other the files that changed.
+**Two long-lived workers** run the same script. One has the session: the core and the live engine. The other makes the full runs. They pass each other the files that changed.
 
 **A compile** sends the pages with live paragraphs first, usually within one frame, and goes on until the full run agrees with the text. Pages in view come before the others. `cancel` ends the wait and leaves the engine as it is.
 
 **The first pages** come before all that. As soon as the first full run has written four pages, it sends the first three to an empty viewer, even if someone has typed since it began. Until the run ends, their references and contents are as unfinished as in any first run.
+
+**Between full runs** the second worker reads the auxiliary files. BibTeX gets the citations, style and databases of each bibliography, including citations in chapters. It also reads the control database that biblatex writes with `backend=bibtex`. MakeIndex gets each `.idx`, including named indexes from imakeidx and the separate or tagged entries of splitidx. `.bib`, `.bst` and `.ist` files come from the folder of the main file, then from the project's top folder, the run's own files and TeX Live. The control database of biblatex always comes from the run. The next run reads the resulting `.bbl` and `.ind` files. The worker remembers each result and its diagnostics until the inputs change. An edit to a paragraph or a label alone does not run BibTeX.
+
+- **An edit to a citation, an index entry or a bibliography command** asks for a full run, because the core typesets it live like any other text. This only sees the usual commands, those with `cite` or `index` in their name and `\bibliography`, `\bibliographystyle` and `\addbibresource`, and not macros of the document around them.
+- **Several bibliographies.** The core makes another run if `<main>.bbl` or an `.ind` file beside it changed, but does not look at other `.bbl` files. So the driver writes their hashes to `<main>.rtex-others.ind`.
+- **Commands in an included file** are for the whole document's bibliography. With chapterbib they are for the file's own. The log says which `.bbl` LaTeX wanted.
+- **A `.bbl` of the project** is used if none of its databases can be found, if the document needs Biber, or if the document reads the file itself.
+- **After a TeX error** both programs still run, as with latexmk, but not after a run that was stopped or that made no PDF.
+- **After a change of packages** the `.aux` files of earlier runs can have commands that the new ones do not know, and the core stays with them. If a run reports a mistake in such a file, the driver opens the document in the core again, without them. It does so once, until a run has no such mistake.
+
+Each program runs in a worker of its own. The page ends it five seconds after it was loaded, or on cancellation. Loading may take 20 seconds, and is tried again with the next build, but while someone types at most every 30 seconds. Each has 128 MiB of WebAssembly memory and can write 4 MiB. A pass allows 16 new jobs, 1,024 auxiliary files, 1,024 styles and databases, and 16 MiB of files and logs for them. If a document needs more jobs, the next pass goes on with the rest, and there are at most five. An auxiliary file visited twice in the same bibliography is read once.
 
 **Errors** come from the logs, read by the same code as for latexmk, and while typing from the live engine. A missing `\input` file ends a run without a PDF, as with native LuaLaTeX.
 
@@ -119,7 +130,7 @@ While scrolling that fast, no page of the first document was blank at any time, 
 
 **What does not work yet:**
 
-- BibTeX, Biber and MakeIndex: the problem list names the missing program (R8).
+- Biber, xindy, glossaries and nomenclatures need another engine. For imakeidx the driver reads the command recorded by the engine. It accepts MakeIndex with `-s` and the switches `-cglqrLT`. It does not interpret shell commands, quoted arguments, custom output paths or page-number options. Without a recorded command it uses MakeIndex defaults. That is also so with `\usepackage[splitindex]{imakeidx}`: the package never says the `options` of its indexes there, so a style is ignored without a message. Tagged splitidx names may contain letters, digits, underscores and hyphens (up to 64 characters). Others are left out, with a warning.
 - A paragraph that grows covers what follows it until the full run is done. An image in a paragraph that is being edited appears then too.
 - Every full run starts from the preamble, and a changed preamble starts the engine again.
 - `export` makes a clean run with all its repetitions, so it takes as long as the first full build.
@@ -186,7 +197,7 @@ They run one after the other, and each ends with a report in `docs/spikes/`. For
 
 **R7.** *Done when:* live pages match the PDF within one pixel on the sample projects, and text can be selected and searched.
 
-**R8.** We already have BibTeX as WebAssembly. MakeIndex is compiled the same way.
+**R8.** Both drivers use the MIT BibTeX port in [bibtex](../packages/bibtex). Its [build script](../packages/bibtex/build/build.sh) takes the source from Texyon's repository, and still does after R12: the port in there is MIT, unlike the engine, and the checked bytes come from this commit. [build.sh](../packages/compiler-rtex/makeindex/build.sh) builds MakeIndex 2.18 from TeX Live 2026 with WASI SDK 27 and checks the bytes. The two examples in [references.test.ts](../packages/compiler-rtex/test/references.test.ts) compare against native BibTeX 0.99e and MakeIndex 2.18 from TeX Live 2026.
 
 **R9.** *Done when:* the licence check fails if the engine or its source offer is missing.
 
@@ -194,7 +205,7 @@ They run one after the other, and each ends with a report in `docs/spikes/`. For
 
 **R11.** *Done when:* S2's marks pass on all three documents: median under 100 ms, p95 under 300 ms, a tab under 1 GB, and no crash in 500 edits.
 
-**R12.** *Done when:* nothing refers to Texyon, and `bun run verify` passes.
+**R12.** *Done when:* nothing refers to Texyon but the source of BibTeX (R8), and `bun run verify` passes.
 
 The desktop app gets the same engine. Running native rtex with the installed TeX Live may come later.
 

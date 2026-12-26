@@ -5,6 +5,7 @@ import type {
   Preview,
   Session,
 } from "@unitex/compiler-api"
+import { readDisplayList } from "@unitex/compiler-api/display-list"
 import {
   projectPath,
   type ContentHash,
@@ -16,6 +17,24 @@ import {
 import { createRtexDriver } from "../src/index.ts"
 
 export type DrawnPages = Extract<Preview, { kind: "drawn-pages" }>
+
+/** The characters of a part, which is enough to find words in these fonts. */
+export const lettersOf = (page: DrawnPages["pages"][number]) =>
+  page.parts
+    .map(({ list, rows, hidden }) => {
+      const { lines } = readDisplayList(list)
+      const shown = rows
+        ? rows.map(({ line }) => lines[line]!)
+        : lines.filter((_, i) => !hidden.includes(i))
+      return shown
+        .flatMap(({ items }) => items)
+        .flatMap((item) => (item.type === "glyphs" ? [item.glyphs] : []))
+        .map((glyphs) =>
+          String.fromCodePoint(...glyphs.filter((_, i) => i % 4 === 0))
+        )
+        .join("")
+    })
+    .join("|")
 
 export const createDriver = () =>
   createRtexDriver({ texliveUrl: "/api/v1/texlive/" })
@@ -39,12 +58,15 @@ export const write = (files: Files): FileChange[] =>
     content: contentOf(content),
   }))
 
-export const projectOf = (files: Files): ProjectSnapshot => ({
+export const projectOf = (
+  files: Files,
+  main = "main.tex"
+): ProjectSnapshot => ({
   requirement: {
     language: "latex",
     engine: "lualatex",
     texlive: "2026",
-    main: projectPath("main.tex"),
+    main: projectPath(main),
   },
   files: Object.entries(files).map(([path, content]) => ({
     path: projectPath(path),
@@ -70,9 +92,12 @@ export class Workbench {
     this.session = session
   }
 
-  static async open(files: Files, options?: Partial<BuildOptions>) {
+  static async open(
+    files: Files,
+    { main, ...options }: Partial<BuildOptions> & { main?: string } = {}
+  ) {
     return new Workbench(
-      await createDriver().open(projectOf(files), {
+      await createDriver().open(projectOf(files, main), {
         shellEscape: false,
         clean: true,
         timeoutMs: 60_000,

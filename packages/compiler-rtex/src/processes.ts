@@ -41,8 +41,8 @@ const patience = 10_000
 
 /**
  * What the core asks of its host: to start programs and to talk to them. There is
- * only LuaTeX. For every other program it hears that it does not exist, and says
- * so where the document needs one.
+ * only LuaTeX here. The pass worker already ran BibTeX and MakeIndex. The core says
+ * when a document needs Biber.
  */
 export class Processes {
   readonly #options: EngineOptions
@@ -106,13 +106,16 @@ export class Processes {
     this.#length = Math.max(this.#timeoutMs / 3, 3 * (now - process.since))
   }
 
-  /** A run in the other worker has new pages. */
-  turnPage(id: number) {
+  /**
+   * A run in the other worker has new pages. After the last one it only waits for
+   * BibTeX and MakeIndex, which have limits of their own.
+   */
+  turnPage(id: number, isLast: boolean) {
     const process = this.#all.get(id)
     if (!process || process instanceof Engine) return
     const now = awake()
     process.gap = Math.max(process.gap, now - process.pageAt)
-    process.pageAt = now
+    process.pageAt = isLast ? Infinity : now
   }
 
   /**

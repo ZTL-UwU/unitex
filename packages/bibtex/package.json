@@ -1,0 +1,16 @@
+{
+  "name": "@unitex/bibtex",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./bibtex.wasm": "./assets/bibtex.wasm",
+    "./build.sh": "./build/build.sh"
+  },
+  "scripts": {
+    "build": "vite build --ssr src/index.ts",
+    "check": "bun check --no-script"
+  }
+}

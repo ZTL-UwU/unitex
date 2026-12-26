@@ -12,6 +12,8 @@ import {
 } from "@unitex/compiler-api"
 import type { FileChange } from "@unitex/project-model"
 
+import { started, type Program, type Result } from "./program.ts"
+import * as text from "./text.ts"
 import { assetUrls } from "./assets.ts"
 import { EventQueue } from "./event-queue.ts"
 import { AwakeClock, patienceFor, Watch } from "./heartbeat.ts"
@@ -33,6 +35,10 @@ export interface RtexDriverOptions {
    */
   texliveUrl: string
 }
+
+/** Seconds for BibTeX or MakeIndex, and before that for its download. */
+const programLimit = 5
+const loadLimit = 20
 
 /** realtime-tex with LuaTeX in Web Workers. They need the policy in policy.ts. */
 export function createRtexDriver({
@@ -105,6 +111,7 @@ class RtexProxy implements Session {
   readonly #folder: SessionFolder | null
   readonly #worker: Worker
   #passes!: Worker
+  #stopProgram: (() => void) | undefined
   #passesCount = 0
   readonly #texlive: Setup["texlive"]
   readonly #watch: Watch
@@ -144,10 +151,14 @@ class RtexProxy implements Session {
     }
   }
 
-  #start(role: Setup["role"], port: MessagePort, prefix: string): Worker {
-    const worker = new Worker(new URL("./rtex-worker.ts", import.meta.url), {
+  #newWorker() {
+    return new Worker(new URL("./rtex-worker.ts", import.meta.url), {
       type: "module",
     })
+  }
+
+  #start(role: Setup["role"], port: MessagePort, prefix: string): Worker {
+    const worker = this.#newWorker()
     worker.onerror = ({ message }) =>
       // Empty if the script itself could not be loaded.
       this.#end(crash(message || "The LaTeX worker could not start"))
@@ -168,12 +179,44 @@ class RtexProxy implements Session {
     const { port1, port2 } = new MessageChannel()
     const prefix = `passes${++this.#passesCount}`
     this.#passes = this.#start("passes", port2, prefix)
+    this.#passes.onmessage = ({
+      data,
+      ports,
+      target: eventTarget,
+    }: MessageEvent<Program["name"]>) => {
+      const [input, reply] = ports
+      if (this.#ended || this.#passes !== eventTarget) return
+      const worker = this.#newWorker()
+      const finish = (result: Result) => {
+        clearTimeout(timer)
+        worker.terminate()
+        reply!.postMessage(result)
+        reply!.close()
+        this.#stopProgram = undefined
+      }
+      const giveUp = () => finish({ error: text.unreachable })
+      let timer = setTimeout(giveUp, loadLimit * 1000)
+      this.#stopProgram = () => finish({ error: text.programStopped(data) })
+      // Its script did not load.
+      worker.onerror = giveUp
+      worker.onmessage = ({
+        data: message,
+      }: MessageEvent<Result | typeof started>) => {
+        if (message !== started) return finish(message)
+        clearTimeout(timer)
+        const error = text.programTimeout(data, programLimit)
+        timer = setTimeout(() => finish({ error }), programLimit * 1000)
+        worker.onerror = this.#stopProgram!
+      }
+      worker.postMessage({ role: "program", url: assetUrls()[data] }, [input!])
+    }
     return port1
   }
 
   /** An engine there does not end by itself. */
   #replacePasses() {
     if (this.#ended) return
+    this.#stopProgram?.()
     this.#passes.terminate()
     void this.#folder?.removeFiles(`passes${this.#passesCount}`)
     const port = this.#startPasses()
@@ -231,6 +274,7 @@ class RtexProxy implements Session {
   }
 
   cancel() {
+    this.#stopProgram?.()
     if (this.#isBusy && !this.#ended) this.#send({ type: "cancel" })
   }
 
@@ -302,6 +346,7 @@ class RtexProxy implements Session {
     if (this.#ended) return
     this.#ended = error
     this.#worker.terminate()
+    this.#stopProgram?.()
     this.#passes.terminate()
     for (const { reject } of this.#waiting.values()) reject(error)
     this.#waiting.clear()

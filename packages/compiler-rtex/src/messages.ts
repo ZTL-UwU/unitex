@@ -1,5 +1,6 @@
 import type {
   CommandInfo,
+  Diagnostic,
   CompileEvent,
   CompileRequest,
   CompilerErrorData,
@@ -89,8 +90,11 @@ export type PassRequest =
 
 export type PassResponse =
   | { type: "opening"; id: number; lists: Uint8Array<ArrayBuffer>[] }
-  /** A run gets on: it has more pages than a second ago. */
-  | { type: "pages"; id: number }
+  /**
+   * A run gets on: it has more pages than a second ago, or all of them. BibTeX and
+   * MakeIndex come after the last one.
+   */
+  | { type: "pages"; id: number; isLast: boolean }
   | {
       type: "end"
       id: number
@@ -99,6 +103,7 @@ export type PassResponse =
       exceeded: Exceeded | null
       changes: Changes
       /** The path of its log, if it wrote one. */
+      reports: Diagnostic[]
       log: string | null
       /** Of the PDF that it wrote. Null if there is none that can be read. */
       links: PdfLinks | null

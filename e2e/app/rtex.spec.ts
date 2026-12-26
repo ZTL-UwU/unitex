@@ -164,3 +164,27 @@ test.describe("without TeX Live on the server", () => {
     await expect(engine(page, "Engine Texyon Exact")).toBeVisible()
   })
 })
+
+test("a bibliography fills the second page", async ({ page }) => {
+  test.slow()
+  await openThreePages(page, "References")
+  await turnOn(page)
+  await choice(page, "realtime-tex").click()
+  await expect(engine(page, "Engine realtime-tex")).toBeVisible()
+  await replaceAll(
+    page,
+    String.raw`\documentclass{article}
+\begin{document}
+See \cite{knuth1984}.
+\newpage
+\bibliographystyle{plain}
+\bibliography{references}
+\end{document}
+`
+  )
+  await expect(page.getByText("of 2", { exact: true })).toBeAttached({
+    timeout: 60000,
+  })
+  await isBuilt(page, { timeout: 30000 })
+  await expect(drawing(page, 2)).toBeAttached()
+})

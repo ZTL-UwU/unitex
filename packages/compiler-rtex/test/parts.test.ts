@@ -378,7 +378,7 @@ describe("full runs", () => {
         for (let second = 1; second <= seconds; second++) {
           // No more at once than a computer that is awake.
           now += 1000
-          if (second % every === 0) processes.turnPage(id)
+          if (second % every === 0) processes.turnPage(id, false)
           if (processes.stopOutdated(editedAt)) return true
         }
         return false
@@ -412,6 +412,19 @@ describe("full runs", () => {
       const old = start()
       expect(pass(old, 59, 2)).toBe(false)
       expect(pass(old, 1, 2)).toBe(true)
+    })
+
+    test("only late while BibTeX and MakeIndex work after the last page", () => {
+      const { processes, start, pass } = setUp(180_000)
+      const old = start()
+      expect(pass(old, 4, 1)).toBe(false)
+      processes.turnPage(old.id, true)
+      expect(pass(old, 40)).toBe(false)
+      processes.finish(old.id, 0, "")
+      // Their time is no reason to wait longer for a page.
+      const next = start()
+      expect(pass(next, 4)).toBe(false)
+      expect(pass(next, 1)).toBe(true)
     })
 
     test("no sooner after a run that was short", () => {

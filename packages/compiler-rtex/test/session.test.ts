@@ -1,4 +1,3 @@
-import { readDisplayList } from "@unitex/compiler-api/display-list"
 import { projectPath, type ContentHash } from "@unitex/project-model"
 import { describe, expect, test as base, vi } from "vitest"
 
@@ -8,6 +7,7 @@ import {
   article,
   binary,
   createDriver,
+  lettersOf,
   projectOf,
   Workbench,
   write,
@@ -28,23 +28,6 @@ const test = base.extend<{ open: typeof Workbench.open }>({
 })
 
 const done = (ok: boolean) => expect.objectContaining({ type: "done", ok })
-/** The characters of a part, which is enough to find words in these fonts. */
-const lettersOf = (page: DrawnPages["pages"][number]) =>
-  page.parts
-    .map(({ list, rows, hidden }) => {
-      const { lines } = readDisplayList(list)
-      const shown = rows
-        ? rows.map(({ line }) => lines[line]!)
-        : lines.filter((_, i) => !hidden.includes(i))
-      return shown
-        .flatMap(({ items }) => items)
-        .flatMap((item) => (item.type === "glyphs" ? [item.glyphs] : []))
-        .map((glyphs) =>
-          String.fromCodePoint(...glyphs.filter((_, i) => i % 4 === 0))
-        )
-        .join("")
-    })
-    .join("|")
 const bytesOf = (text: string) => new TextEncoder().encode(text)
 const lastPage = (previews: DrawnPages[]) =>
   previews.flatMap(({ pages }) => pages).at(-1)!
@@ -252,6 +235,24 @@ describe("files", () => {
     expect(lettersOf(pages.at(-1)!)).toContain("second")
     const gone = await bench.compile({ "part.tex": null })
     expect(gone.last).toEqual(done(false))
+  })
+
+  test.concurrent("can be included from folders", async ({ open }) => {
+    const main = (names: string[]) =>
+      article(names.map((name) => `\\include{${name}}`).join(""))
+    const bench = await open({
+      "main.tex": main(["parts/one"]),
+      "parts/one.tex": "One.",
+    })
+    const { last, previews } = await bench.compile()
+    expect(last).toEqual(done(true))
+    expect(lettersOf(lastPage(previews))).toBe("One.")
+    const more = await bench.compile({
+      "main.tex": main(["parts/one", "new/more/two"]),
+      "new/more/two.tex": "Two.",
+    })
+    expect(more.last).toEqual(done(true))
+    expect(lettersOf(lastPage(more.previews))).toContain("Two.")
   })
 
   test.concurrent(
@@ -467,6 +468,27 @@ describe("documents that never end or take too much", () => {
     const after = await bench.compile({ "main.tex": good })
     expect(after.last).toEqual(done(true))
   })
+
+  test.concurrent(
+    "a new paragraph that is slow is typeset only once",
+    async ({ open }) => {
+      const bench = await open({ "main.tex": good })
+      await bench.compile()
+      // Longer than the session waits for a paragraph alone. Luaotfload's folder
+      // outlives a run, so the runs can be counted there.
+      const slow = article(
+        `Text.\n\n\\directlua{start = os.clock()}\\loop\\ifnum\\directlua{tex.print(os.clock() - start < 7 and 1 or 0)}=1 \\repeat Slow.\\directlua{if status.output_directory:find("/bg/") then local file = io.open("/var/lib/texmf/runs", "a") file:write("x") file:close() end}`
+      )
+      const { last } = await bench.compile({ "main.tex": slow })
+      expect(last).toEqual(done(true))
+      const { previews } = await bench.compile({
+        "main.tex": article(
+          `Runs: \\directlua{local file = io.open("/var/lib/texmf/runs") if file then tex.sprint(string.len(file:read("*a"))) file:close() end}`
+        ),
+      })
+      expect(lettersOf(lastPage(previews))).toContain("Runs:1")
+    }
+  )
 
   // LuaTeX does not ask for the time while it only expands macros.
   test.concurrent("so does one that nobody can interrupt", async ({ open }) => {
@@ -754,4 +776,109 @@ describe("files that a document makes for a while", () => {
     const log = events.find((event) => event.type === "log")
     expect(log?.text).toContain("This is LuaHBTeX")
   })
+})
+
+describe("references", () => {
+  test("citations and indexes", async ({ open }) => {
+    const bench = await open({
+      "main.tex": article(
+        String.raw`A \cite{key}\index{Apple}\index[more]{Banana}
+\bibliographystyle{plain}\bibliography{refs}
+\printindex\printindex[more]`,
+        String.raw`\usepackage{imakeidx}\makeindex\makeindex[name=more]`
+      ),
+      "refs.bib":
+        "@book{key,author={Author},title={Zebra},publisher={Press},year=2026}",
+    })
+    const result = await bench.compile()
+    const shown = result.previews.flatMap((p) => p.pages.map(lettersOf))
+    expect(result.last).toEqual(done(true))
+    expect(shown.join("")).toContain("[1]")
+    expect(shown.join("")).toContain("Zebra")
+    expect(shown.join("")).toContain("Apple")
+    expect(shown.join("")).toContain("Banana")
+  })
+})
+
+describe("references", () => {
+  const db =
+    "@book{entry,author={Example},title={Marble},publisher={Press},year=2026}"
+  test("biblatex with the BibTeX backend", async ({ open }) => {
+    const bench = await open({
+      "main.tex": article(
+        "A \\cite{entry}.\\printbibliography",
+        "\\usepackage[backend=bibtex]{biblatex}\\addbibresource{refs.bib}"
+      ),
+      "refs.bib": db,
+    })
+    const result = await bench.compile()
+    expect(
+      result.previews.flatMap((p) => p.pages.map(lettersOf)).join(""),
+      result.messages.join("\n")
+    ).toContain("Marble")
+  })
+  test("an included chapter cites an entry and an error names its database", async ({
+    open,
+  }) => {
+    const bench = await open({
+      "main.tex": article(
+        "\\include{part}\\bibliographystyle{plain}\\bibliography{refs}"
+      ),
+      "part.tex": "A \\cite{entry}.",
+      "refs.bib": db,
+    })
+    const result = await bench.compile()
+    expect(
+      result.previews.flatMap((p) => p.pages.map(lettersOf)).join(""),
+      result.messages.join("\n")
+    ).toContain("Marble")
+    const broken = await bench.compile({ "refs.bib": db + "\n" + db })
+    expect(broken.messages.join("\n")).toMatch(/refs.bib:2/)
+  })
+  test("Biber still has its own warning", async ({ open }) => {
+    const bench = await open({
+      "main.tex": article(
+        "A \\cite{entry}.\\printbibliography",
+        "\\usepackage{biblatex}\\addbibresource{refs.bib}"
+      ),
+      "refs.bib": db,
+    })
+    expect((await bench.compile()).messages.join("\n")).toContain("needs Biber")
+  })
+  test("splitidx", async ({ open }) => {
+    const bench = await open({
+      "main.tex": article(
+        "Text.\\sindex[one]{Quartz}\\sindex[two]{Granite}\\printindex[one]\\printindex[two]",
+        "\\usepackage{splitidx}\\makeindex\\newindex[One]{one}\\newindex[Two]{two}"
+      ),
+    })
+    const result = await bench.compile()
+    const shown = result.previews
+      .flatMap((p) => p.pages.map(lettersOf))
+      .join("")
+    expect(shown, result.messages.join("\n")).toContain("Quartz")
+    expect(shown).toContain("Granite")
+  })
+})
+
+test("a looping bibliography style stops without losing the session", async ({
+  open,
+}) => {
+  const bench = await open({
+    "main.tex": article(
+      "A \\cite{key}.\\bibliographystyle{loop}\\bibliography{refs}"
+    ),
+    "refs.bib": "@book{key,title={Book}}",
+    "loop.bst": `ENTRY { title } {} {}
+FUNCTION {forever} { { #1 } { skip$ } while$ }
+READ
+EXECUTE {forever}`,
+  })
+  const result = await bench.compile()
+  expect(result.messages.join("\n")).toContain(
+    "BibTeX was stopped after 5 seconds."
+  )
+  expect(
+    (await bench.compile({ "main.tex": article("Recovered.") })).last
+  ).toEqual(done(true))
 })
