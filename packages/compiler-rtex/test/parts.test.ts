@@ -1,13 +1,22 @@
-import { gzipSync } from "fflate"
+import { gzipSync, zlibSync } from "fflate"
 import { afterEach, describe, expect, test, vi } from "vitest"
 
+import { Frames } from "../src/frames.ts"
 import { Heart, Watch, type Beat } from "../src/heartbeat.ts"
+import type { FsNode } from "../src/host-module.ts"
+import {
+  frameBytes,
+  rememberedPaths,
+  waitingFrameBytes,
+  writtenFiles,
+} from "../src/limits.ts"
 import { readPdfLinks } from "../src/pdf-links.ts"
 import { sha256 } from "../src/sha256.ts"
 import { memoryFile, Scratch, withOverflow } from "../src/scratch.ts"
-import { StorageFull, Store } from "../src/store.ts"
+import { Content, StorageFull, Store } from "../src/store.ts"
 import { applyChanges, changesFor, type Known } from "../src/sync.ts"
-import { Texlive } from "../src/texlive.ts"
+import { fetchFrom, Texlive } from "../src/texlive.ts"
+import { Trace } from "../src/trace.ts"
 
 const bytes = (text: string) => new TextEncoder().encode(text)
 const textOf = (data: Uint8Array | null) =>
@@ -38,7 +47,7 @@ describe("a bundle of TeX Live", () => {
     const version = add(bytes(JSON.stringify(manifest)))
     const open = () =>
       new Texlive(version, engine, (hash) => objects.get(hash)!)
-    return { objects, pack, open }
+    return { objects, pack, version, open }
   }
 
   test("has its files by path", () => {
@@ -59,6 +68,44 @@ describe("a bundle of TeX Live", () => {
     const { objects, pack, open } = bundleOf([["/texmf-dist/a", "text"]])
     objects.set(pack, bytes("evil"))
     expect(() => open().unpack(0)).toThrow("damaged")
+  })
+
+  test("is asked for once more if the browser kept a damaged file", () => {
+    const { objects, pack, version } = bundleOf([["/texmf-dist/a", "text"]])
+    const asked: boolean[] = []
+    const texlive = new Texlive(version, engine, (hash, isAgain = false) => {
+      if (hash !== pack) return objects.get(hash)!
+      asked.push(isAgain)
+      return isAgain ? objects.get(hash)! : bytes("evil")
+    })
+    expect(textOf(texlive.unpack(0))).toBe("text")
+    expect(asked).toEqual([false, true])
+  })
+
+  test("is then loaded past the cache, which gets the good file", () => {
+    const asked: string[] = []
+    vi.stubGlobal(
+      "XMLHttpRequest",
+      class {
+        status = 200
+        response = bytes("good").buffer
+        open = (_: string, url: string) => void asked.push(url)
+        send() {}
+      }
+    )
+    const load = vi.fn<typeof fetch>().mockResolvedValue(new Response())
+    vi.stubGlobal("fetch", load)
+    try {
+      const fetchObject = fetchFrom("/files/")
+      expect(textOf(fetchObject("abc"))).toBe("good")
+      expect(load).not.toHaveBeenCalled()
+      expect(textOf(fetchObject("abc", true))).toBe("good")
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(asked[0]).toBe("/files/abc")
+    expect(asked[1]).toMatch(/^\/files\/abc\?again=\d+$/)
+    expect(load).toHaveBeenCalledWith("/files/abc", { cache: "reload" })
   })
 
   test("is refused if it is for another engine", () => {
@@ -182,6 +229,113 @@ describe("signs of life", () => {
   })
 })
 
+describe("messages of an engine", () => {
+  const frame = (length: number, data = new Uint8Array(length)) => {
+    const all = new Uint8Array(4 + data.length)
+    new DataView(all.buffer).setUint32(0, length, true)
+    all.set(data, 4)
+    return all
+  }
+
+  test("are whole, however they come", () => {
+    const all = [
+      ...frame(3, bytes("one")),
+      ...frame(0),
+      ...frame(3, bytes("two")),
+    ]
+    for (const size of [1, 2, 5, 100]) {
+      const frames = new Frames()
+      for (let i = 0; i < all.length; i += size) {
+        expect(frames.write(Uint8Array.from(all.slice(i, i + size)))).toBe(true)
+      }
+      const found = Array.from({ length: 3 }, () => textOf(frames.shift()!))
+      expect(found, `in pieces of ${size}`).toEqual(["one", "", "two"])
+      expect(frames.shift()).toBeUndefined()
+    }
+  })
+
+  test("have a limit for one", () => {
+    expect(new Frames().write(frame(frameBytes, new Uint8Array(0)))).toBe(true)
+    expect(new Frames().write(frame(frameBytes + 1, new Uint8Array(0)))).toBe(
+      false
+    )
+    expect(new Frames().write(frame(2 ** 32 - 1, new Uint8Array(0)))).toBe(
+      false
+    )
+  })
+
+  test("have a limit for all that wait, also for empty ones", () => {
+    const frames = new Frames()
+    const large = frame(2 ** 20)
+    let count = 0
+    while (count < 1000 && frames.write(large)) count++
+    expect(count).toBeLessThan(waitingFrameBytes / 2 ** 20)
+    expect(count).toBeGreaterThan(50)
+    const empty = new Frames()
+    const some = Uint8Array.from({ length: 4000 }, () => 0)
+    let parts = 0
+    while (parts < 10_000 && empty.write(some)) parts++
+    expect(parts).toBeLessThan(1000)
+    // Whoever reads them makes room.
+    const read = new Frames()
+    for (let i = 0; i < 200; i++) {
+      expect(read.write(large)).toBe(true)
+      expect(read.shift()).toHaveLength(2 ** 20)
+    }
+  })
+})
+
+describe("what a run has read", () => {
+  const use = {
+    content: new Content(null),
+    size: 0,
+    isScan: false,
+    position: 0,
+  }
+
+  test("is remembered up to a limit", () => {
+    for (const add of [
+      (trace: Trace, i: number) => trace.addMissing(`/w/${i}`),
+      (trace: Trace) => trace.addRead("/w/a", { ...use }),
+    ]) {
+      const trace = new Trace()
+      for (let i = 0; i < rememberedPaths - 1; i++) add(trace, i)
+      expect(trace.isFull).toBe(false)
+      expect(Trace.of(trace).isFull).toBe(false)
+      for (let i = 0; i < 10; i++) add(trace, rememberedPaths + i)
+      expect(trace.isFull).toBe(true)
+      expect(trace.missing.size + trace.reads.size).toBe(0)
+    }
+  })
+
+  test("a path counts once, and a copy goes on counting", () => {
+    const trace = new Trace()
+    for (let i = 0; i < 2 * rememberedPaths; i++) trace.addMissing("/w/a")
+    expect(trace.isFull).toBe(false)
+    for (let i = 0; i < rememberedPaths - 2; i++) trace.addMissing(`/w/${i}`)
+    const copy = Trace.of(trace)
+    copy.addMissing("/w/one more")
+    expect(copy.isFull).toBe(true)
+  })
+
+  test("deleted files are forgotten", () => {
+    const store = new Store(new Scratch(memoryFile(), 100).spill)
+    const trace = new Trace()
+    const write = (path: string) => {
+      const stored = store.put(path, new Uint8Array(0))
+      trace.addWritten(path, { stored } as Partial<FsNode> as FsNode)
+    }
+    write("/w/kept")
+    for (let i = 0; i < 3 * writtenFiles; i++) {
+      write(`/w/${i}`)
+      store.removePath(`/w/${i}`)
+    }
+    expect(trace.written.size).toBeLessThanOrEqual(2 * writtenFiles)
+    trace.forgetDeleted()
+    expect([...trace.written.keys()]).toEqual(["/w/kept"])
+  })
+})
+
 describe("links in a PDF", () => {
   /** A PDF with these objects, from number 1. The first is the root. */
   function pdfOf(...objects: string[]) {
@@ -233,5 +387,86 @@ describe("links in a PDF", () => {
       damaged[i] = (damaged[i]! * 31 + 17) & 255
       expect(() => readPdfLinks(damaged), `byte ${i}`).not.toThrow()
     }
+  })
+
+  /** A PDF with a packed table, whose objects 1 and up are in the object 9. */
+  function packedPdf(content: string, count: number | string, first: number) {
+    const parts: Uint8Array[] = [bytes("%PDF-1.7\n")]
+    const length = () => parts.reduce((sum, part) => sum + part.length, 0)
+    const add = (id: number, data: Uint8Array, entries: string) => {
+      const at = length()
+      parts.push(
+        bytes(`${id} 0 obj\n<< ${entries} /Length ${data.length} >>\nstream\n`),
+        data,
+        bytes("\nendstream\nendobj\n")
+      )
+      return at
+    }
+    const head = `/Filter /FlateDecode /N ${count} /First ${first}`
+    const pack = add(9, zlibSync(bytes(content)), head)
+    const rows = Uint8Array.from([
+      ...[0, 0, 0, 0],
+      ...Array.from({ length: 8 }, (_, i) => [2, 0, 9, i]).flat(),
+      ...[1, pack >> 8, pack & 255, 0],
+    ])
+    const table = add(10, rows, "/W [1 2 1] /Size 10 /Root 1 0 R")
+    parts.push(bytes(`startxref\n${table}\n%%EOF\n`))
+    return Uint8Array.from(parts.flatMap((part) => [...part]))
+  }
+
+  test("are found in packed objects", () => {
+    const objects = [
+      ...page(link("/A << /S /URI /URI (https://example.org) >>")),
+      "<< >>",
+    ]
+    let [head, body] = ["", ""]
+    for (const [i, object] of objects.entries()) {
+      head += `${i + 1} ${body.length} `
+      body += `${object} `
+    }
+    const pdf = packedPdf(head + body, objects.length, head.length)
+    expect(readPdfLinks(pdf)?.get(0)?.links).toHaveLength(1)
+  })
+
+  test("a list of packed objects that never ends is refused", () => {
+    expect(
+      readPdfLinks(packedPdf("(((((((((((", "1000000000000", 5))
+    ).toBeNull()
+  })
+
+  test("small files that become large are refused", () => {
+    const bomb = (text: string) => readPdfLinks(packedPdf(text, 1, 4))
+    expect(bomb(`1 0 [${"[]".repeat(3_100_000)}]`)).toBeNull()
+    expect(bomb(`1 0 [${"<<>>".repeat(800_000)}]`)).toBeNull()
+    expect(bomb(`1 0 ${" ".repeat(70 * 2 ** 20)}<< >>`)).toBeNull()
+    expect(bomb(`1 0 [${"[]".repeat(1000)}]`)).not.toBeNull()
+  })
+
+  test("a tree of pages that leads back to itself ends", () => {
+    const [root, , leaf] = page("")
+    const tree = "<< /Kids [2 0 R 3 0 R 2 0 R 3 0 R] /MediaBox [0 0 9 9] >>"
+    const start = performance.now()
+    expect(readPdfLinks(pdfOf(root!, tree, leaf!, "<< >>"))).not.toBeNull()
+    expect(performance.now() - start).toBeLessThan(1000)
+  })
+
+  test("long addresses are left out, and all together have a limit", () => {
+    const uri = (length: number) => {
+      const url = `https://example.org/${"a".repeat(length)}`
+      return link(`/A << /S /URI /URI (${url}) >>`)
+    }
+    const linksOf = (annotations: string, ...others: string[]) =>
+      readPdfLinks(pdfOf(...page(annotations), "<< >>", ...others))?.get(0)
+        ?.links ?? []
+    expect(linksOf(uri(9000) + uri(100))).toHaveLength(1)
+    expect(linksOf(uri(100_000) + uri(100))).toHaveLength(1)
+    // The same one, which each link has for itself when it goes to the page.
+    const links = linksOf("5 0 R ".repeat(20_000), uri(8000))
+    expect(links.length).toBeGreaterThan(1000)
+    const total = links.reduce(
+      (sum, { to }) => sum + ("url" in to ? to.url.length : 0),
+      0
+    )
+    expect(total).toBeLessThanOrEqual(16 * 2 ** 20)
   })
 })

@@ -293,6 +293,17 @@ describe("documents that never end or take too much", () => {
     expect(after.last).toEqual(done(true))
   })
 
+  test.concurrent("so do many files", async ({ open }) => {
+    const lua = [
+      "local s = string.rep('x', 2^26)",
+      "for i = 1, 100 do local f = io.open('a' .. i, 'wb') f:write(s) f:close() end",
+    ].join(" ")
+    const bench = await open({ "main.tex": article(`\\directlua{${lua}}`) })
+    const { last, messages } = await bench.compile()
+    expect(last).toEqual(done(false))
+    expect(messages.join()).toContain("writes too much")
+  })
+
   test.concurrent("a cancel ends the compile at once", async ({ open }) => {
     const loop = "\\AtEndDocument{\\loop\\iftrue\\repeat}"
     const bench = await open({ "main.tex": article("Text", loop) })
@@ -368,5 +379,58 @@ describe("the driver", () => {
     )
     await session.close()
     expect(() => session.update([])).toThrow()
+  })
+})
+
+describe("files that a document makes for a while", () => {
+  test.concurrent("can be read after they are deleted", async ({ open }) => {
+    const lua = (open: string) =>
+      `local f = ${open} f:write('hello') f:flush() os.remove('t.txt') f:seek('set', 0) texio.write_nl('GOT ' .. f:read('*a')) f:close()`
+    const body = [lua("io.open('t.txt', 'w+')"), lua("io.tmpfile()")]
+      .map((lua) => `\\directlua{${lua}}`)
+      .join("\n\n")
+    const bench = await open({ "main.tex": article(`${body}Text`) })
+    const { events, last } = await bench.compile()
+    expect(last).toEqual(done(true))
+    const log = events.find((event) => event.type === "log")
+    expect(log?.text.match(/GOT hello/g)).toHaveLength(2)
+  })
+
+  test.concurrent("are no trouble for the next run", async ({ open }) => {
+    // In the preamble, so that the next run goes on from a copy after it.
+    const lua = [
+      "local f = io.open('t.txt', 'w') f:write('hello') f:close() os.remove('t.txt')",
+      "kept = io.tmpfile() kept:write('hello')",
+    ]
+    for (const part of [lua[0]!, lua.join(" ")]) {
+      const main = (word: string) =>
+        article(`${word}\\newpage`, `\\directlua{${part}}`)
+      const bench = await open({ "main.tex": main("One") })
+      expect((await bench.compile()).last).toEqual(done(true))
+      const { last, previews } = await bench.compile({
+        "main.tex": main("Two"),
+      })
+      expect(last).toEqual(done(true))
+      const pages = previews.flatMap(({ pages }) => pages)
+      expect(lettersOf(pages.at(-1)!)).toContain("Two")
+    }
+  })
+
+  test.concurrent("do not take the place of its own", async ({ open }) => {
+    // They come first in the folder.
+    const lua =
+      "for _, n in ipairs{'a.pdf', 'a.log'} do local f = io.open(status.output_directory .. '/' .. n, 'w') f:write('nothing') f:close() end"
+    const link = "\\href{https://example.org}{Words}"
+    const bench = await open({
+      "main.tex": article(link, `\\directlua{${lua}}\\usepackage{hyperref}`),
+    })
+    const { events, last, previews } = await bench.compile()
+    expect(last).toEqual(done(true))
+    const [first] = previews.flatMap(({ pages }) => pages).slice(-1)
+    expect(first!.links.map(({ to }) => to)).toEqual([
+      { url: "https://example.org" },
+    ])
+    const log = events.find((event) => event.type === "log")
+    expect(log?.text).toContain("This is LuaHBTeX")
   })
 })
