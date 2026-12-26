@@ -15,7 +15,7 @@ Looked at: rtex 0.0.11, 9 December 2026.
 | Virtual fonts (`times`, `mathpazo`, `newtxmath`) | Live pages leave the text out, a release blocker | Handled |
 | An edit | Median 26 to 43 ms, p95 up to 10 s without the warm-up ([S2](spikes/S2-texyon.md)) | 0.5 to 2 ms for a paragraph, natively, by its own figures |
 | Live pages | Images | Glyphs with positions, so text can be selected |
-| Licence | AGPL engine | Rust and Lua code MIT, LuaTeX GPL 2 or later |
+| Licence | AGPL engine | Rust and Lua code MIT, LuaTeX GPL 3 or later |
 
 ## What gets worse
 

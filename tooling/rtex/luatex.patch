@@ -1,5 +1,14 @@
 --- a/texk/web2c/luatexdir/lua/ltexlib.c
 +++ b/texk/web2c/luatexdir/lua/ltexlib.c
+@@ -2,7 +2,7 @@
+ 
+    Copyright 2006-2012 Taco Hoekwater <taco@luatex.org>
+ 
+-   This file is part of LuaTeX.
++   This file is part of LuaTeX. Changed by unitex on 2026-12-25.
+ 
+    LuaTeX is free software; you can redistribute it and/or modify it under
+    the terms of the GNU General Public License as published by the Free
 @@ -3198,6 +3198,15 @@
      return 0;
  }
@@ -26,6 +35,15 @@
      /* private */
 --- a/texk/web2c/luatexdir/lua/luastuff.c
 +++ b/texk/web2c/luatexdir/lua/luastuff.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2006-2013 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-25.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
 @@ -278,6 +278,15 @@
      return lua_gettop(L) - n;
  }
@@ -52,6 +70,15 @@
  int hide_lua_table(lua_State * L, const char *name)
 --- a/texk/web2c/luatexdir/tex/expand.c
 +++ b/texk/web2c/luatexdir/tex/expand.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2010 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-25.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
 @@ -61,6 +61,9 @@
  
  int is_in_csname = 0;
@@ -73,6 +100,15 @@
          overflow("expansion depth", (unsigned) expand_depth);
 --- a/texk/web2c/luatexdir/tex/mainbody.c
 +++ b/texk/web2c/luatexdir/tex/mainbody.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2009-2010 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-25.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
 @@ -513,6 +513,53 @@
  }
  
@@ -143,6 +179,15 @@
  }
 --- a/texk/web2c/luatexdir/tex/maincontrol.c
 +++ b/texk/web2c/luatexdir/tex/maincontrol.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2009-2010 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-25.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
 @@ -998,6 +998,27 @@
  
  */

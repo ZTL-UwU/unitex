@@ -94,7 +94,8 @@ node /recipe/start-again.mjs /work/out/host.mjs
 # A hash of the engine's memory, which it must not change.
 clang --target=wasm32 -O3 -msimd128 -nostdlib -Wl,--no-entry,--import-memory \
   /recipe/hash.c -o /work/out/hash.wasm
-if wasm-dis --all-features /work/out/hash.wasm | grep -q store; then
+wasm-dis --all-features /work/out/hash.wasm -o hash.wat
+if grep -qE 'store|memory\.(fill|copy|init|grow|atomic)' hash.wat; then
   echo "hash.wasm writes into the engine's memory" >&2
   exit 1
 fi

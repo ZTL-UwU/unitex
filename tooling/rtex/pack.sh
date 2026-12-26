@@ -14,7 +14,7 @@ wasm-opt -O3 --enable-bulk-memory --enable-sign-ext \
 # The same time, owner and order for everyone.
 archive() {
   tar --create --sort=name --mtime=@1772323200 --owner=0 --group=0 \
-    --numeric-owner --mode=u=rwX,go=rX "$@"
+    --numeric-owner "$@"
 }
 
 rm -rf /work/package /work/source
@@ -31,16 +31,17 @@ cat >package.json <<JSON
   "name": "@unitex/rtex-engine",
   "version": "$VERSION",
   "description": "LuaHBTeX and the core of realtime-tex as WebAssembly, for unitex",
-  "license": "GPL-2.0-or-later AND MIT",
+  "license": "GPL-3.0-or-later AND MIT",
   "type": "module",
   "exports": { "./*": "./*" }
 }
 JSON
-archive -C /work package |
-  gzip -n -9 >"/work/out/rtex-engine-$VERSION.tgz"
+# Nothing in the package is a program, whatever the files were before.
+archive --mode=a-x,u=rwX,go=rX -C /work package >/work/package.tar
+gzip -n -9 </work/package.tar >"/work/out/rtex-engine-$VERSION.tgz"
 
 mkdir /work/source
 cp "/work/sources/$TEXLIVE" /work/sources/realtime-tex.tar /work/source/
 cp -R /recipe /work/source/recipe
-archive -C /work --transform="s,^source,rtex-engine-$VERSION-source," source \
+archive --mode=u=rwX,go=rX -C /work --transform="s,^source,rtex-engine-$VERSION-source," source \
   >"/work/out/rtex-engine-$VERSION-source.tar"
