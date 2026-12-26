@@ -434,7 +434,11 @@ test("a PDF without its fonts gets ours", async ({ openPreview }) => {
 
 for (const [kind, start, selection] of [
   ["pdf", "Mixing was strongest", "strongest on the late ebb"],
-  ["drawn", "Between spring and neap", "neap tide the efficiency"],
+  [
+    "drawn",
+    "Between spring and neap tide the efficiency changed",
+    "neap tide the efficiency",
+  ],
 ] as const) {
   test(`text of ${kind} can be selected, which is not a jump`, async ({
     openPreview,
