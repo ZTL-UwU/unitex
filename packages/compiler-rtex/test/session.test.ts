@@ -51,7 +51,10 @@ const lastPage = (previews: DrawnPages[]) =>
 /** For a preamble: the runs take so many seconds longer, but not the paragraphs. */
 const slowly = (seconds: number) =>
   `\\AtEndDocument{\\directlua{start = os.clock()}\\loop\\ifnum\\directlua{tex.print(os.clock() - start < ${seconds} and 1 or 0)}=1 \\repeat}`
-/** Compiles an edit, and cancels at the first preview, or after `ms` if given. */
+/**
+ * Compiles an edit, and cancels at the first preview, or after `ms` if given.
+ * Returns the previews until then.
+ */
 async function compileAndStop(
   { session }: Workbench,
   files: Record<string, string>,
@@ -59,9 +62,13 @@ async function compileAndStop(
 ) {
   session.update(write(files))
   if (ms) setTimeout(() => session.cancel(), ms)
-  for await (const { type } of session.compile({ revision: 100 })) {
-    if (type === "preview" && !ms) session.cancel()
+  const previews: DrawnPages[] = []
+  for await (const event of session.compile({ revision: 100 })) {
+    if (event.type !== "preview") continue
+    previews.push(event.output as DrawnPages)
+    if (!ms) session.cancel()
   }
+  return previews
 }
 const filler = "Some words that fill a line, and then another one. ".repeat(8)
 
@@ -99,18 +106,37 @@ describe("opening a long document", () => {
   )
 
   test.concurrent(
-    "keeps no page of a text that was edited meanwhile",
+    "replaces the first pages of a text that was edited meanwhile",
     async ({ open }) => {
       const bench = await open({
         "main.tex": article(pages(8, "Old"), slowly(0.3)),
       })
-      await compileAndStop(bench, {})
+      const [first] = await compileAndStop(bench, {})
+      expect(first).toMatchObject({ full: true, complete: false, pageCount: 3 })
+      expect(lettersOf(first!.pages[0]!)).toContain("Old")
       const { last, previews } = await bench.compile({
         "main.tex": article("New.", slowly(0.3)),
       })
       expect(last).toEqual(done(true))
       expect(previews.at(-1)).toMatchObject({ complete: true, pageCount: 1 })
       expect(lettersOf(lastPage(previews))).toContain("New")
+    }
+  )
+
+  test.concurrent(
+    "goes on soon if an edit repairs an endless loop after them",
+    async ({ open }) => {
+      const text = (end: string) => article(`${pages(6)}\\newpage\n${end}`)
+      const bench = await open(
+        { "main.tex": text("\\loop\\iftrue\\repeat") },
+        { timeoutMs: 180_000 }
+      )
+      const [first] = await compileAndStop(bench, {})
+      expect(first).toMatchObject({ complete: false, pageCount: 3 })
+      const start = performance.now()
+      const { last } = await bench.compile({ "main.tex": text("Fixed.") })
+      expect(last).toEqual(done(true))
+      expect(performance.now() - start).toBeLessThan(25_000)
     }
   )
 

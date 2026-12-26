@@ -89,6 +89,8 @@ export type PassRequest =
 
 export type PassResponse =
   | { type: "opening"; id: number; lists: Uint8Array<ArrayBuffer>[] }
+  /** A run gets on: it has more pages than a second ago. */
+  | { type: "pages"; id: number }
   | {
       type: "end"
       id: number

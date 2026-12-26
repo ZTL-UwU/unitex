@@ -431,7 +431,10 @@ export class RtexSession {
     if (message.type === "crash") throw new Error(message.detail)
     if (message.type === "opening") {
       if (this.#opening?.id === message.id) this.#opening.lists = message.lists
-      return this.#tools.processes.trust()
+      return
+    }
+    if (message.type === "pages") {
+      return this.#tools.processes.turnPage(message.id)
     }
     if (message.type === "preamble") {
       return this.#tools.processes.learn(message.ms)

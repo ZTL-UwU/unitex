@@ -106,7 +106,7 @@ While scrolling that fast, no page of the first document was blank at any time, 
 
 **A compile** sends the pages with live paragraphs first, usually within one frame, and goes on until the full run agrees with the text. Pages in view come before the others. `cancel` ends the wait and leaves the engine as it is.
 
-**The first pages** come before all that. As soon as the first full run has written four pages, it sends the first three to an empty viewer, unless someone has typed since it began. Until the run ends, their references and contents are as unfinished as in any first run.
+**The first pages** come before all that. As soon as the first full run has written four pages, it sends the first three to an empty viewer, even if someone has typed since it began. Until the run ends, their references and contents are as unfinished as in any first run.
 
 **Errors** come from the logs, read by the same code as for latexmk, and while typing from the live engine. A missing `\input` file ends a run without a PDF, as with native LuaLaTeX.
 

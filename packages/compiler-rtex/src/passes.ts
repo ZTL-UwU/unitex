@@ -58,6 +58,9 @@ interface Job {
   /** A run for the preview, or one of its own for an export. */
   work: Run | Engine
   isReleased: boolean
+  /** How many pages it has, and when the session heard of new ones. */
+  pages: number
+  toldAt: number
 }
 
 /** The full runs of a session, one at a time. */
@@ -180,7 +183,9 @@ export class PassRunner {
     const work = waits
       ? this.#book.request(id, ready)
       : new Engine({ ...this.#options }, ready)
-    this.#jobs.set(id, { id, folder, name, work, isReleased: !waits })
+    const isReleased = !waits
+    const pages = { pages: 0, toldAt: -Infinity }
+    this.#jobs.set(id, { id, folder, name, work, isReleased, ...pages })
   }
 
   #suspend(isSuspended: boolean) {
@@ -218,11 +223,27 @@ export class PassRunner {
       run.preambleTime = null
     }
     if (run.state === "ended") this.#end(job, run)
-    else if (this.#opening === job.id) this.#firstPages(job)
+    else if (job.isReleased) this.#turnPages(job)
   }
 
-  /** Capture closes each page before starting the next. Only borrow the first
-   * three, once. The ordinary layout still takes all pages from the core. */
+  #hasPage({ folder, name }: Job, page: number) {
+    const path = `${folder}/${name}.rtex-page${page}.bin`
+    return this.#options.store.find(path) !== null
+  }
+
+  #turnPages(job: Job) {
+    if (this.#opening === job.id) this.#firstPages(job)
+    const now = awake()
+    if (now - job.toldAt < 1000 || !this.#hasPage(job, job.pages + 1)) return
+    while (this.#hasPage(job, job.pages + 1)) job.pages++
+    job.toldAt = now
+    this.#send({ type: "pages", id: job.id }, [])
+  }
+
+  /**
+   * Capture closes each page before starting the next. Only borrow the first
+   * three, once. The ordinary layout still takes all pages from the core.
+   */
   #firstPages({ id, folder, name }: Job) {
     const { store } = this.#options
     const path = (n: number) => `${folder}/${name}.rtex-page${n}.bin`
