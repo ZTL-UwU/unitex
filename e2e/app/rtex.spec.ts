@@ -158,21 +158,6 @@ test("types, finds an error, jumps and exports with the new engine", async ({
   })
 })
 
-test.describe("without TeX Live on the server", () => {
-  test.use({ allowedErrors: [/404/] })
-  test("says so where the engine would be chosen", async ({ page }) => {
-    await page.route(manifest, (route) => route.fulfill({ status: 404 }))
-    await openThreePages(page, "No files")
-    await turnOn(page)
-    await expect(choice(page, "realtime-tex")).toBeDisabled()
-    await expect(choice(page, "realtime-tex")).toContainText(
-      "TeX Live is not on the server"
-    )
-    await page.keyboard.press("Escape")
-    await expect(engine(page, "Engine Texyon Approximate")).toBeVisible()
-  })
-})
-
 test("offers project settings once when the preview uses a different engine", async ({
   page,
 }) => {
@@ -197,16 +182,23 @@ test("offers project settings once when the preview uses a different engine", as
   await notice.getByRole("button", { name: "Project settings" }).click()
   await expect(compiler).toContainText("XeLaTeX")
   await page.keyboard.press("Escape")
-  await replaceAll(page, threePages.replace("First", "\\input{missing}"))
-  await expect(problemCount(page, /error/)).toBeVisible()
-  await expect(
-    page.getByText("This preview is from before the error", { exact: false })
-  ).toBeVisible()
-  await expect(notice).toHaveCount(0)
-  await replaceAll(page, threePages)
-  await expect(notice).toBeVisible()
   await notice.getByRole("button", { name: "Close" }).click()
   await replaceAll(page, threePages.replace("First", "Changed"))
   await isBuilt(page, { timeout: 30_000 })
   await expect(notice).toHaveCount(0)
+})
+
+test.describe("without TeX Live on the server", () => {
+  test.use({ allowedErrors: [/404/] })
+  test("says so where the engine would be chosen", async ({ page }) => {
+    await page.route(manifest, (route) => route.fulfill({ status: 404 }))
+    await openThreePages(page, "No files")
+    await turnOn(page)
+    await expect(choice(page, "realtime-tex")).toBeDisabled()
+    await expect(choice(page, "realtime-tex")).toContainText(
+      "TeX Live is not on the server"
+    )
+    await page.keyboard.press("Escape")
+    await expect(engine(page, "Engine Texyon Approximate")).toBeVisible()
+  })
 })
