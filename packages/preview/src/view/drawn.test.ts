@@ -383,7 +383,7 @@ describe("data that is broken", () => {
   })
 
   test.each([
-    ["is cut off", (data: Uint8Array) => data.slice(0, 60)],
+    ["has only a header", (data: Uint8Array) => data.slice(0, 33)],
     [
       "is too large to be decoded",
       (data: Uint8Array) => {

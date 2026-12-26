@@ -3,7 +3,10 @@
  * paragraph, and the PDF of the same run. The tests draw and compare them, so
  * they need no TeX. It needs rtex, a TeX Live, and fontTools for Python:
  *
- *   RTEX=…/rtex node packages/preview/samples/drawn/record.ts [name …]
+ *   RTEX=…/rtex RTEX_TEXDIR=…/tex \
+ *     node packages/preview/samples/drawn/record.ts [name …]
+ *
+ * The folder `tex` is from our fork, https://github.com/ZTL-UwU/realtime-tex.
  *
  * `--out folder` writes somewhere else. The recordings contain fonts, so record
  * only documents whose fonts may be passed on, and name them in LICENSES.txt.

@@ -61,7 +61,7 @@ rtex sends lists of glyphs, rules and images per page. We draw them ourselves an
 
 - **Fonts,** once, before or with the first page that needs them. `fontPreparer` makes them from TeX's files: it takes CFF and TrueType outlines as they are, also out of collections, and converts Type 1 with code from rtex's [VS Code extension](https://github.com/HenryXiaoYang/realtime-tex-vsc-plugin), which is MIT. It needs a function that reads files and the text of `pdftex.map`. A Type 1 font takes 5 to 15 ms.
 - **Images,** once, with their bytes: PNG, JPEG and PDF. Live lists do not name their files. rtex says them in the message around the list.
-- **Pages** that changed, with a new `version`. If `isDrawable(list)` is false or a font cannot be prepared, the page comes from the PDF. If that is so for a live paragraph, wait for the full run.
+- **Pages** that changed, with a new `version`. If `readDisplayList` refuses the list because it is too large, `isDrawable(list)` is false or a font cannot be prepared, the page comes from the PDF. If that is so for a live paragraph, wait for the full run.
 - **The PDF** only if a page needs it. A new one replaces the old one, and pages that it changed come with it.
 - **Links and destinations.** The lists have none. Until a patch adds them, take them from the PDF, or leave them empty.
 
@@ -77,7 +77,7 @@ rtex sends lists of glyphs, rules and images per page. We draw them ourselves an
 
 **Checked** on 25 December 2026, with a production build and a headless browser without a graphics card:
 
-- **Places.** The tests draw every recorded page at 400% (5.3 pixels per point) with this viewer and with PDF.js. Every pixel finds its colour within one pixel of the same place in the other drawing, in both directions, and the middle of every word is at most 0.8 pixels away. The same is true of the two edits, compared with the PDF of the next full run. All pass in Chromium, Firefox and WebKit. CI runs Chromium.
+- **Places.** The tests draw every recorded page at 400% (5.3 pixels per point) with this viewer and with PDF.js. Every pixel finds its colour within one pixel of the same place in the other drawing, in both directions. Half of the contrast around a pixel may be missing, because edges are blurred differently, and in a flat area 8 of 255 steps. So light fills count too. Every word is in both drawings, and its middle is at most 0.8 pixels away. This leaves out words that lie too close to others to be measured alone, a fifth of them, which only the pixels check. The same is true of the two edits, compared with the PDF of the next full run. All pass in Chromium, Firefox and WebKit. CI runs Chromium.
 - **An edit,** from receiving the changed page to its being painted, without the engine: 12 ms in Chromium (p95 23 ms), 22 ms in Firefox (p95 35 ms), for a page with 2,500 glyphs. On a screen with twice the pixels, 24 ms in Chromium (p95 35 ms).
 - **Memory** of the whole browser in Chromium, beyond its 310 MB with an empty viewer, after scrolling twice through all pages:
 
@@ -88,11 +88,15 @@ rtex sends lists of glyphs, rules and images per page. We draw them ourselves an
 
 While scrolling that fast, no page of the first document was blank at any time, and 2 to 5% of the looks at the second one met a page that was not drawn yet. With the PDF it was 4 to 10%.
 
-**What comes from the PDF:** PDF literals (TikZ, shadings), transparency and patterns, colours other than grey, RGB and CMYK, bitmap and variable fonts, and fonts with `embolden` and similar features.
+**What comes from the PDF:** PDF literals (TikZ, shadings), transparency and patterns, colours other than grey, RGB and CMYK, pictures with `clip`, text that does not run from left to right, bitmap and variable fonts, fonts with `embolden` and similar features, and lists beyond the limits in `read.ts`, which are at least five times what the largest of 2,455 recorded lists has.
 
-**Known gap.** `\includegraphics` with `clip` makes a box that LuaTeX stores as a rule of subtype `box`. rtex's page walker (`rtex-dl-walk.lua`) sends it as an ordinary rule without a flag, so it shows as a black area. The patches of R4 have to treat this subtype like `user` and `outline`, in both places. The page then comes from the PDF.
+**Known limits.**
 
-**Recordings.** `packages/preview/samples/drawn` has lists, fonts and PDFs of the sample projects, of a few documents made for this, and of two edits. `record.ts` there makes them with a native rtex, and shows in a few lines what a driver has to do. The tests draw them and compare them with the PDF.
+- The lists do not tell TeX's hyphens at the end of a line from those of the author, as in *well-known*. So copied text keeps all of them, and the browser's search does not find a divided word.
+- If the browser cannot show a picture, its place stays empty, and a notice says that something may be missing.
+- A picture from a PDF is drawn with at most 16 million pixels. If that is not enough, only its visible part is drawn.
+
+**Recordings.** `packages/preview/samples/drawn` has lists, fonts and PDFs of the sample projects, of a few documents made for this, and of two edits. `record.ts` there makes them with a native rtex and the Lua files of [our fork](https://github.com/ZTL-UwU/realtime-tex/tree/unitex), and shows in a few lines what a driver has to do. The tests draw them and compare them with the PDF.
 
 ### Files
 
