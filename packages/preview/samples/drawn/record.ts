@@ -79,6 +79,7 @@ const samples: Record<string, Sample> = {
   text: own("text.tex"),
   math: own("math.tex"),
   look: own("look.tex"),
+  clip: own("clip.tex"),
   mixed: own("mixed.tex", {
     edit: ["above it can change", "above has changed"],
   }),

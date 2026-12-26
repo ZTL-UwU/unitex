@@ -1,0 +1,12 @@
+% A clipped picture is a box that only the PDF shows.
+\documentclass{article}
+\usepackage[paperwidth=90mm,paperheight=60mm,margin=14mm]{geometry}
+\usepackage{graphicx}
+\pagestyle{empty}
+\begin{document}
+The page with this picture comes from the PDF.
+
+\includegraphics[trim=10 10 20 20,clip,width=2cm]{assets/photo.jpg}
+\newpage
+This page has only text.
+\end{document}

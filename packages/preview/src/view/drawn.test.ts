@@ -2,7 +2,6 @@ import type { PageBox, PageLocation, Preview } from "@unitex/compiler-api"
 import { Jumps, lineRows } from "@unitex/compiler-api/display-list/driver"
 import { readDisplayList } from "@unitex/compiler-api/display-list"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
-import { userEvent } from "vitest/browser"
 
 import { fetchSample } from "../sources/drawn-samples.ts"
 import type { Sample } from "../../samples/drawn/load.ts"
@@ -57,19 +56,6 @@ async function open(name: string): Promise<Sample> {
   return sample
 }
 
-/** What the browser puts into the clipboard for what is selected. */
-async function copied(): Promise<string> {
-  let text = ""
-  const listen = (event: ClipboardEvent) => {
-    const isOurs = event.defaultPrevented
-    text = isOurs ? event.clipboardData!.getData("text/plain") : "the usual"
-  }
-  document.addEventListener("copy", listen, { once: true })
-  box.querySelector<HTMLElement>(".preview-pages")!.focus()
-  await userEvent.keyboard("{ControlOrMeta>}c{/ControlOrMeta}")
-  return text
-}
-
 function select(from: HTMLElement, to: HTMLElement): void {
   getSelection()!.setBaseAndExtent(from, 0, to, to.childNodes.length)
 }
@@ -102,26 +88,25 @@ describe("text", () => {
     expect(count).toBeGreaterThan(130)
   })
 
-  test("is copied with whole words, ligatures and accents", async () => {
+  test("is selected with its ligatures, accents and hyphens", async () => {
     await open("text")
     const rows = rowsOn(0)
     select(rows[0]!, rows.at(-1)!)
-    const text = await copied()
+    // This is also what the browser copies.
+    const text = getSelection()!.toString()
+    const words = text.replace(/-\n/g, "").replace(/\s+/g, " ")
     for (const word of [
       "difficult waterfalls",
       "sufficiently",
       "Café, naïve, Übermut",
       "Łódź",
       "efficient fjords",
-      // These go over the end of a line.
-      "counterrevolutionaries",
-      "circumnavigated",
-      "Internationalization",
     ]) {
-      expect(text.replace(/\s+/g, " ")).toContain(word)
+      expect(words).toContain(word)
     }
-    expect(getSelection()!.toString()).toMatch(/\p{L}-\n\p{Ll}/u)
-    expect(text).not.toMatch(/\p{L}-\n\p{Ll}/u)
+    // Nothing says which hyphens are TeX's own, so all of them stay.
+    const divided = text.match(/\p{L}+-\n\p{Ll}+/gu)!
+    expect(divided.length).toBeGreaterThan(3)
   })
 
   test("follows the columns, not the height on the page", async () => {
@@ -396,6 +381,39 @@ describe("data that is broken", () => {
       failed: false,
     })
   })
+
+  test.each([
+    ["is cut off", (data: Uint8Array) => data.slice(0, 60)],
+    [
+      "is too large to be decoded",
+      (data: Uint8Array) => {
+        const large = data.slice()
+        new DataView(large.buffer).setUint32(16, 2 ** 20)
+        return large
+      },
+    ],
+    ["was not sent", () => null],
+  ])(
+    "a picture that %s is reported, until it can be shown",
+    async (_, make) => {
+      const { start } = await fetchSample("images")
+      const images = start.images.flatMap((image) => {
+        if (image.type !== "png") return [image]
+        const data = make(image.data)
+        return data ? [{ ...image, data }] : []
+      })
+      expect(start.images.some(({ type }) => type === "png")).toBe(true)
+      const isIncomplete = () => preview.getState().incomplete
+      preview.show({ ...start, images })
+      await expect.poll(isIncomplete).toBe(true)
+      expect(rowsOn(0).length).toBeGreaterThan(0)
+      preview.show(start)
+      await expect.poll(isIncomplete).toBe(false)
+      await expect.poll(() => rowsOn(0).length).toBeGreaterThan(0)
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(isIncomplete()).toBe(false)
+    }
+  )
 
   test("a page that cannot be read says so, until it can", async () => {
     const { start } = await fetchSample("article")

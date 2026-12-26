@@ -25,9 +25,9 @@ export const english = {
   downloadPdf: "Download PDF",
 
   // Notices
-  incomplete: "Some text may be missing here",
+  incomplete: "Something may be missing here",
   incompleteDetail:
-    "This engine cannot draw every font. The PDF can still have all the text.",
+    "This engine cannot draw every font and picture. The PDF can still have them.",
   failed: "The preview stopped working",
   tryAgain: "Try again",
 }

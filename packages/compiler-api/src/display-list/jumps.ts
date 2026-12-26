@@ -196,6 +196,7 @@ export class Jumps {
 
   private rowsIn(part: JumpPart, page: number): Row[] {
     const list = readDisplayList(part.list)
+    const hidden = new Set(part.hidden)
     const row = (line: Line, dx: number, dy: number): Row => {
       let words: Word[] | undefined
       const row: Row = {
@@ -215,7 +216,7 @@ export class Jumps {
           return line ? [row(line, x - line.x, y - line.baseline)] : []
         })
       : list.lines.flatMap((line, i) =>
-          part.hidden.includes(i) ? [] : [row(line, 0, 0)]
+          hidden.has(i) ? [] : [row(line, 0, 0)]
         )
   }
 

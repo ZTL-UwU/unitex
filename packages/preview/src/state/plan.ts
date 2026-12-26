@@ -7,7 +7,7 @@ import type { Layout } from "./layout.ts"
 export const maxPage = 2 ** 24
 export const maxTotal = 2 ** 26
 /** The longest side a canvas can have in Chromium. */
-const maxSide = 16_384
+export const maxSide = 16_384
 /** Something to scroll into around the part in view, if there is memory. */
 const margins = [0.25, 0.1, 0]
 

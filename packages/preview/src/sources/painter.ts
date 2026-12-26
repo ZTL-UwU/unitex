@@ -7,7 +7,6 @@ import {
   glyphSize,
   identity,
   type Item,
-  type Line,
   type ListFont,
   type Matrix,
   multiply,
@@ -17,6 +16,7 @@ import {
   transformed,
 } from "@unitex/compiler-api/display-list"
 
+import type { PlacedLine } from "./drawn-lines.ts"
 import type { Picture } from "./images.ts"
 
 /** Thinner lines than this are strokes in a PDF, and a stroke never vanishes. */
@@ -44,6 +44,8 @@ export class Painter {
   private readonly sources: PaintSources
   private readonly colors = new Map<number, Rgb[]>()
   private color = black
+  /** Where the present items start. */
+  private start = identity
   private matrix = identity
   private saved: { matrix: Matrix; color: Rgb }[] = []
 
@@ -63,21 +65,18 @@ export class Painter {
     context.imageSmoothingQuality = "high"
   }
 
-  /** Draws a whole page, except for these lines. */
-  page(hidden: ReadonlySet<number>): void {
+  /** Draws what is in no line. */
+  other(): void {
     this.items(this.list.other)
-    for (const [i, line] of this.list.lines.entries()) {
-      if (!hidden.has(i)) this.line(line)
-    }
   }
 
-  /** Draws a line, moved so that it starts there. */
-  line(line: Line, x = line.x, baseline = line.baseline): void {
-    const { matrix, saved, color } = this
+  line({ line, dx, dy }: PlacedLine): void {
+    const { start, matrix, saved, color } = this
     this.saved = []
-    this.matrix = [1, 0, 0, 1, x - line.x, baseline - line.baseline]
+    this.matrix = this.start = [1, 0, 0, 1, dx, dy]
     this.items(line.items)
     // What a line leaves open ends with it.
+    this.start = start
     this.matrix = matrix
     this.saved = saved
     this.setColor(color)
@@ -95,10 +94,12 @@ export class Painter {
       case "rule":
         return this.rule(item)
       case "image": {
-        const image = this.sources.image(item.index)
-        if (!image) return
+        const picture = this.sources.image(item.index)
+        if (!picture) return
+        const { image, part } = picture
         const [a, b, c, d, e, f] = multiply(this.base, this.matrix)
-        const { x, y, width, height } = item
+        const width = item.width * part.width
+        const height = item.height * part.height
         // Much larger than in the file, its pixels show, as in a PDF.
         const enlarged = Math.max(
           (Math.hypot(a, b) * width) / image.width,
@@ -108,6 +109,8 @@ export class Painter {
         context.imageSmoothingEnabled =
           enlarged <= (96 / 72) * window.devicePixelRatio
         context.setTransform(a, b, c, d, e, f)
+        const x = item.x + item.width * part.x
+        const y = item.y + item.height * part.y
         return context.drawImage(image, x, y, width, height)
       }
       case "color":
@@ -117,7 +120,7 @@ export class Painter {
         return
       case "restore": {
         const before = this.saved.pop()
-        this.matrix = before?.matrix ?? identity
+        this.matrix = before?.matrix ?? this.start
         return this.setColor(before?.color ?? this.color)
       }
       case "matrix":

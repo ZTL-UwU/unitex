@@ -9,10 +9,21 @@ import {
   revision,
   tags,
 } from "./format.ts"
+import { identity, type Matrix, transformed } from "./geometry.ts"
 
-/** Neither a page nor a line of text comes close to this. */
-const maxSize = 64 * 1024 * 1024
+/**
+ * Of 2,455 recorded lists, none had more than 90 KB, 4,900 records, 46 lines and
+ * 14 images. These limits are far above that. With them, the slowest list we
+ * could make took 1.6 s to draw, and most of that is for its images. A page with
+ * more, such as a plot of many points, comes from the PDF.
+ */
+const maxSize = 1024 * 1024
+const maxRecords = 25_000
+const maxLines = 3000
+const maxImages = 100
 const maxText = 4096
+/** TeX's longest length has 16,384 pt, so nothing is enlarged this much. */
+const maxNumber = 1_000_000
 /** The largest font that TeX makes: 2048 pt. */
 const maxFontSize = 2048 * 65536
 
@@ -24,9 +35,10 @@ declare class TextDecoder {
 
 /**
  * Reads a list, and throws a `TypeError` if anything about it is not well
- * formed. It comes from an engine that ran an untrusted document, so nothing
- * else needs to look at the bytes, and what this returns has only finite numbers
- * and only names fonts that are in it.
+ * formed or is too large. It comes from an engine that ran an untrusted document,
+ * so nothing else needs to look at the bytes, and what this returns has only
+ * finite numbers, also where its matrices put things, and only names fonts that
+ * are in it.
  */
 export function readDisplayList(bytes: Uint8Array): DisplayList {
   return new Reader(bytes).read()
@@ -36,13 +48,14 @@ export function readDisplayList(bytes: Uint8Array): DisplayList {
  * Nothing shows a character of TeX's `\nullfont`, which is font 0. What another
  * font without a name looks like, only the PDF says.
  */
-function dropFont(items: Item[], font: number): void {
-  for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i]!
-    if (item.type !== "glyphs" || item.font !== font) continue
-    if (font === 0) items.splice(i, 1)
-    else items[i] = { type: "unknown", what: "font" }
+function dropFonts(items: Item[], nameless: ReadonlySet<number>): void {
+  let count = 0
+  for (const item of items) {
+    const isKnown = item.type !== "glyphs" || !nameless.has(item.font)
+    if (isKnown) items[count++] = item
+    else if (item.font !== 0) items[count++] = { type: "unknown", what: "font" }
   }
+  items.length = count
 }
 
 const malformed = (what: string) => new TypeError(`Malformed list: ${what}`)
@@ -83,8 +96,15 @@ class Reader {
     const nameless = new Set<number>()
     /** Matrices that are open outside the lines. */
     let open = 0
+    /** What the matrices amount to. Each line starts anew. */
+    let matrix = identity
+    let saved: Matrix[] = []
+    let outside = { matrix, saved }
+    let count = 0
+    let drawn = 0
 
     for (;;) {
+      if (++count > maxRecords) throw malformed("too many records")
       this.end = this.at + 5
       this.need(5)
       const tag = view.getUint8(this.at)
@@ -115,9 +135,12 @@ class Reader {
           break
         case tags.line: {
           if (line) throw malformed("a line in a line")
+          if (lines.length === maxLines) throw malformed("too many lines")
           // Lines are drawn on their own, so this would not reach them.
           if (open > 0) other.push({ type: "unknown", what: "matrix" })
           this.skip(8)
+          outside = { matrix, saved }
+          ;[matrix, saved] = [identity, []]
           line = {
             x: this.int(),
             baseline: this.int(),
@@ -140,6 +163,7 @@ class Reader {
           lines.push(line)
           line = null
           items = other
+          ;({ matrix, saved } = outside)
           break
         case tags.glyphs:
           items.push(this.glyphs(used))
@@ -148,6 +172,7 @@ class Reader {
           items.push(this.box((box) => ({ type: "rule", ...box })))
           break
         case tags.image: {
+          if (++drawn > maxImages) throw malformed("too many images")
           const index = this.int()
           items.push(this.box((box) => ({ type: "image", index, ...box })))
           break
@@ -178,13 +203,25 @@ class Reader {
           const [x, y, data] = [this.int(), this.int(), this.text()]
           if (operation === 0 || operation === 2) {
             items.push({ type: operation === 0 ? "save" : "restore" })
+            if (operation === 0) saved.push(matrix)
+            else matrix = saved.pop() ?? identity
             if (!line) open = Math.max(0, open + 1 - operation)
           } else if (operation === 1) {
-            const matrix = numbers(data)
-            if (matrix.length === 4) {
-              const [a, b, c, d] = matrix as [number, number, number, number]
-              items.push({ type: "matrix", x, y, matrix: [a, b, c, d] })
-            } else items.push({ type: "unknown", what: "matrix" })
+            const [a, b, c, d, ...more] = numbers(data)
+            if (d === undefined || more.length > 0) {
+              items.push({ type: "unknown", what: "matrix" })
+              break
+            }
+            const item = {
+              type: "matrix",
+              x,
+              y,
+              matrix: [a!, b!, c!, d],
+            } as const
+            matrix = transformed(matrix, item)
+            const isSane = matrix.slice(0, 4).every(isInRange)
+            items.push(isSane ? item : { type: "unknown", what: "matrix" })
+            if (!isSane) matrix = identity
           } else throw malformed("matrix")
           break
         }
@@ -204,11 +241,12 @@ class Reader {
     if (line) throw malformed("a line without an end")
     if (!size || size.width < 0 || size.height < 0) throw malformed("no size")
     for (const id of used) {
-      if (fonts.has(id)) continue
-      if (!nameless.has(id)) throw malformed("a font is missing")
-      for (const items of [other, ...lines.map(({ items }) => items)]) {
-        dropFont(items, id)
-      }
+      if (fonts.has(id)) nameless.delete(id)
+      else if (!nameless.has(id)) throw malformed("a font is missing")
+    }
+    if (nameless.size > 0) {
+      dropFonts(other, nameless)
+      for (const { items } of lines) dropFonts(items, nameless)
     }
     // TeX makes virtual fonts from the glyphs of others, which we get instead.
     for (const id of fonts.keys()) if (!used.has(id)) fonts.delete(id)
@@ -303,11 +341,15 @@ class Reader {
   }
 }
 
+const isInRange = (value: number) => Math.abs(value) <= maxNumber
+
 /** The numbers of a short list of them. Empty if there is anything else. */
 export function numbers(text: string): number[] {
   const words = text.trim().split(/\s+/)
-  const isNumber = (word: string) => /^[+-]?(\d+\.?\d*|\.\d+)$/.test(word)
-  return words.every(isNumber) ? words.map(Number) : []
+  // No digit fits into two places of this, or it would take long to say no.
+  if (!words.every((word) => /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(word))) return []
+  const values = words.map(Number)
+  return values.every(isInRange) ? values : []
 }
 
 /** The fonts that a list needs, by key. */

@@ -77,10 +77,3 @@ export function textLayer(rows: readonly TextRow[]): HTMLElement {
 
 /** Without an exponent, which `calc` allows but other parts of CSS do not. */
 const number = (value: number) => value.toFixed(4)
-
-/**
- * What to copy instead of the text as it is in the rows: words that TeX divided
- * at the end of a line are whole again.
- */
-export const joinWords = (text: string) =>
-  text.replace(/(\p{L})[-\u2010]\r?\n(?=\p{Ll})/gu, "$1")

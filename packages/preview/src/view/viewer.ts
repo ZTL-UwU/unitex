@@ -711,6 +711,8 @@ class Viewer implements PreviewController {
       else {
         this.retries.delete(view)
         this.place(view, drawing, key, area)
+        // Only drawing shows whether the browser can read a picture.
+        this.setState({ incomplete: source.incomplete })
         // So the drawing that was wanted comes next.
         if (drawing !== "same" && drawing.isInterim) this.tried.delete(view)
       }
@@ -809,12 +811,6 @@ class Viewer implements PreviewController {
     scroller.addEventListener("keydown", (event) => this.keyPressed(event))
     this.listenToTouch()
     this.listenToClicks()
-    scroller.addEventListener("copy", (event) => {
-      const copied = this.source?.copied?.(getSelection()?.toString() ?? "")
-      if (!copied) return
-      event.clipboardData?.setData("text/plain", copied)
-      event.preventDefault()
-    })
   }
 
   private keyPressed(event: KeyboardEvent): void {

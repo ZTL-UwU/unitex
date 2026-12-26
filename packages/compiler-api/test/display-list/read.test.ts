@@ -129,6 +129,25 @@ describe("a list that is not well formed is refused", () => {
     expect(() => readDisplayList(change(make))).toThrow(TypeError)
   })
 
+  test("with more than a page can have", () => {
+    const many = (count: number, item: Item) =>
+      writeDisplayList(
+        page({ other: Array.from({ length: count }, () => item) })
+      )
+    expect(() => readDisplayList(many(25_000, { type: "save" }))).toThrow(
+      "records"
+    )
+    const text = write("a".repeat(100), 0, 0)
+    expect(() => readDisplayList(many(700, text))).toThrow("size")
+    const box = { x: 0, y: 0, width: 1, height: 1 }
+    const image = { type: "image", index: 1, ...box } as const
+    expect(() => readDisplayList(many(101, image))).toThrow("images")
+    const lines = Array.from({ length: 3001 }, () => line([], 0))
+    expect(() => readDisplayList(writeDisplayList(page({ lines })))).toThrow(
+      "lines"
+    )
+  })
+
   test("with glyphs of a font that is not there", () => {
     const list = page({ other: [write("a", 0, 0, { id: 9 })] })
     expect(() => readDisplayList(writeDisplayList(list))).toThrow("font")
@@ -175,4 +194,73 @@ test("a matrix around lines needs the PDF", () => {
 
 test("sizes are in points of the page", () => {
   expect(points(72)).toBe(Math.round(72.27 * 65536))
+})
+
+test("matrices that enlarge too much need the PDF", () => {
+  const withMatrices = (...factors: (number | bigint)[]) =>
+    readDisplayList(
+      writeDisplayList(
+        page({
+          lines: [
+            line(
+              factors.map((factor) => ({
+                type: "matrix",
+                x: 1,
+                y: 1,
+                // Written with all of its digits.
+                matrix: [factor as number, 0, 0, 1],
+              })),
+              50
+            ),
+          ],
+        })
+      )
+    )
+  expect(isDrawable(withMatrices(100, 100))).toBe(true)
+  for (const list of [
+    withMatrices(10n ** 400n),
+    withMatrices(-(10n ** 400n)),
+    withMatrices(2_000_000),
+    withMatrices(...Array<number>(400).fill(1000)),
+  ]) {
+    expect(isDrawable(list)).toBe(false)
+    const { items } = list.lines[0]!
+    const numbers = items.flatMap((item) =>
+      item.type === "matrix" ? item.matrix : []
+    )
+    expect(numbers.every((number) => Number.isFinite(number))).toBe(true)
+  }
+  expect(readColor(`${10n ** 400n} g`)).toBeNull()
+})
+
+describe("a list that is made to take long is read quickly", () => {
+  const timeOf = (list: DisplayList) => {
+    const bytes = writeDisplayList(list)
+    const start = Date.now()
+    isDrawable(readDisplayList(bytes))
+    return Date.now() - start
+  }
+  // Each takes a few milliseconds, and once took from one to several seconds.
+  const enough = 250
+
+  test("with many fonts without a name", () => {
+    const nameless = font({ size: 0, filename: "", name: "" })
+    const ids = Array.from({ length: 10_000 }, (_, id) => id)
+    const empty = { type: "glyphs", baseline: 0, expansion: 0 } as const
+    const glyphs = new Int32Array()
+    const items = ids.map((id): Item => ({ ...empty, font: id, glyphs }))
+    const fonts = new Map(ids.map((id) => [id, nameless]))
+    expect(timeOf(page({ fonts, other: items }))).toBeLessThan(enough)
+  })
+
+  test("with long numbers that are none", () => {
+    const data = `${"1".repeat(4000)}x` as unknown as number
+    const items = Array.from({ length: 250 }, (): Item => ({
+      type: "matrix",
+      x: 0,
+      y: 0,
+      matrix: [data, 0, 0, 1],
+    }))
+    expect(timeOf(page({ other: items }))).toBeLessThan(enough)
+  })
 })

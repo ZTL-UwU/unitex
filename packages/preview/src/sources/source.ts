@@ -27,8 +27,6 @@ export interface Source {
   settle?(): void
   /** The reader has scrolled, so there is no earlier place to return to. */
   readerMoved?(): void
-  /** What to copy for a selection, if not the text as it is on the page. */
-  copied?(text: string): string
   /** Where a link leads. Null if that is not on any page. */
   find(
     to: Exclude<PageLink["to"], { url: string }>
