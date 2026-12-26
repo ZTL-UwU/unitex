@@ -518,14 +518,14 @@ describe("work that nobody waits for", () => {
   ] as const)(
     "is no reason to give up a preamble that needs long: %s",
     async ([, isLater], { open }) => {
-      const main = (preamble: string) =>
-        article(`Text\\ref{a}\n\nMore\\label{a}`, preamble)
-      const slow = main(
+      // With a new label, so that more than one layout comes.
+      const slow = article(
+        "Text\\ref{a}\n\nMore\\label{a}",
         "\\directlua{start = os.clock()}\\loop\\ifnum\\directlua{tex.print(os.clock() - start < 13 and 1 or 0)}=1 \\repeat"
       )
       // Six of the seconds are for a live engine if the last one was quick.
       const bench = await open(
-        { "main.tex": isLater ? main("") : slow },
+        { "main.tex": isLater ? article("Text") : slow },
         { timeoutMs: 36_000 }
       )
       const { last } = await bench.compile()
