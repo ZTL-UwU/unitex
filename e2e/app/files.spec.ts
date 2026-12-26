@@ -332,11 +332,11 @@ test("builds from another main file", async ({ page }) => {
   ).toEqual([4, 4])
   await page.getByRole("option", { name: "main.tex" }).click()
   await settings.getByRole("combobox", { name: "Compiler" }).click()
-  await page.getByRole("option", { name: "LuaLaTeX" }).click()
+  await page.getByRole("option", { name: "XeLaTeX" }).click()
   await settings.getByRole("button", { name: "Save" }).click()
   await expect(page.getByText("/ 1")).toBeVisible()
   await expect(
-    page.getByText("No exact engine for LuaLaTeX, TeX Live 2026")
+    page.getByText("No exact engine for XeLaTeX, TeX Live 2026")
   ).toBeVisible()
 })
 

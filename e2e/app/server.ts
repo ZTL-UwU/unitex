@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -87,7 +87,14 @@ export const test = base.extend<
       process.env.UNITEX_TYPST_REGISTRY = `http://127.0.0.1:${port}`
       process.env.UNITEX_TEXYON_PACKAGES = `http://127.0.0.1:${port}`
       process.env.UNITEX_ENGINE_CACHE = cacheDir
-      process.env.UNITEX_TEXLIVE_FOLDER ??= texliveFolder
+      if (!process.env.UNITEX_TEXLIVE_FOLDER) {
+        const folder = join(cacheDir, "texlive")
+        await cp(texliveFolder, folder, { recursive: true })
+        await cp(join(import.meta.dirname, "article-fonts"), folder, {
+          recursive: true,
+        })
+        process.env.UNITEX_TEXLIVE_FOLDER = folder
+      }
       const server = await preview({
         root: web,
         logLevel: "error",

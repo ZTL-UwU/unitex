@@ -20,8 +20,7 @@ type Setup =
 
 const setup = (localStorage.getItem("sample-engines") ?? "exact") as Setup
 
-const lualatexOnly: Partial<EngineInfo> = {
-  name: "Texyon",
+const exact: Partial<EngineInfo> = {
   provides: [{ language: "latex", engine: "lualatex", texlive: "2026" }],
 }
 const toolchain = { kind: "toolchain", name: "latexmk" } as const
@@ -49,13 +48,14 @@ const texyon: AvailableEngine = {
   place: "browser",
   driver: lazy("texyon", {
     name: "Texyon",
-    ...(setup === "approximate" || setup === "several" ? lualatexOnly : {}),
+    ...(setup === "approximate" || setup === "several" ? {} : exact),
   }),
 }
 const latexmk: AvailableEngine = {
   name: "TeX Live",
   place: "local",
   driver: lazy("latexmk", {
+    ...exact,
     name: "TeX Live",
     missing: setup === "not-installed" ? [toolchain] : [],
   }),

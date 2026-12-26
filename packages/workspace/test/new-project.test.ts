@@ -15,7 +15,13 @@ import * as Y from "yjs"
 
 import { openIndexedDbStorage } from "../src/indexeddb.ts"
 import { openCopies } from "../src/server/copies.ts"
-import { copyToServer } from "../src/server/new-project.ts"
+import { createFromTemplate } from "../src/projects.ts"
+import {
+  copyToServer,
+  createOnServer,
+  fillOnServer,
+  importToServer,
+} from "../src/server/new-project.ts"
 import type { ServerHome } from "../src/server/server-document.ts"
 
 /** Writes down what happens. `fail` can refuse any of it. */
@@ -66,6 +72,46 @@ function serverWith(fail: (what: string, count: number) => void = () => {}) {
   }
   return { home, calls, sent, id, document: () => document }
 }
+
+test("creates, fills and imports LuaLaTeX projects on the server", async () => {
+  const created = serverWith()
+  await createOnServer(created.home, "Article", "latex")
+  const filled = serverWith()
+  await fillOnServer(filled.home, { id: filled.id, name: "Article" }, "latex")
+  const imported = serverWith()
+  const file = new File([""], "main.tex")
+  Object.defineProperty(file, "webkitRelativePath", { value: "Paper/main.tex" })
+  await importToServer(imported.home, { kind: "folder", files: [file] })
+  for (const server of [created, filled, imported]) {
+    const opened = openStoredProject([server.document()!])
+    expect(opened.ok && opened.project.view.target).toMatchObject({
+      engine: "lualatex",
+    })
+  }
+})
+
+test("keeps a saved project's compiler on this device and on upload", async () => {
+  const storage = openIndexedDbStorage(crypto.randomUUID())
+  const id = await createFromTemplate(storage, "Article", "latex")
+  const opened = openStoredProject((await storage.documents.load(id)).updates)
+  if (!opened.ok) return expect.fail("Damaged")
+  const target = {
+    language: "latex",
+    engine: "xelatex",
+    texlive: "2024",
+  } as const
+  opened.project.setTarget(target)
+  await storage.documents.append(id, Y.encodeStateAsUpdate(opened.project.doc))
+  const server = serverWith()
+  await copyToServer(server.home, storage, id)
+  for (const updates of [
+    (await storage.documents.load(id)).updates,
+    [server.document()!],
+  ]) {
+    const copy = openStoredProject(updates)
+    expect(copy.ok && copy.project.view.target).toEqual(target)
+  }
+})
 
 async function localProject() {
   const storage = openIndexedDbStorage(crypto.randomUUID())

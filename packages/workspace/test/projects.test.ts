@@ -88,18 +88,52 @@ test.each([
 })
 
 test.each([
-  ["\\documentclass{article}", "pdflatex"],
+  ["\\documentclass{article}", "lualatex"],
   ["% !TeX program = LuaLaTeX\n\\documentclass{article}", "lualatex"],
   ["%!TEX TS-program = xelatex\n\\documentclass{article}", "xelatex"],
   ["\\documentclass{article}\n\\usepackage{amsmath, fontspec}", "xelatex"],
   ["\\documentclass{ctexart}", "xelatex"],
   ["\\documentclass{article}\n\\usepackage{luacode}", "lualatex"],
-  ["\\documentclass{article}\n% \\usepackage{fontspec}", "pdflatex"],
+  ["\\documentclass{article}\n% \\usepackage{fontspec}", "lualatex"],
 ])("reads from the document what it needs: %s", (text, engine) => {
   expect(guessMain(files({ "main.tex": text }))?.target).toMatchObject({
     language: "latex",
     engine,
   })
+})
+
+test.each([
+  ["latexmkrc", "$pdf_mode = 1;", "", "pdflatex"],
+  [".latexmkrc", "$pdf_mode=5;", "", "xelatex"],
+  ["latexmkrc", "$pdf_mode=4;", "\\usepackage{fontspec}", "lualatex"],
+  ["latexmkrc", "$pdf_mode=1;", "% !TeX program = xelatex", "xelatex"],
+  ["latexmkrc", "# $pdf_mode = 5;", "", "lualatex"],
+])("imports %s with %s and %s", async (path, config, text, engine) => {
+  const storage = newStorage()
+  const result = await importProject(storage, {
+    kind: "zip",
+    file: zipFile("Paper.zip", { "main.tex": text, [path]: config }),
+  })
+  if (!result.ok) return expect.fail(result.problem)
+  expect((await openIn(storage, result.id)).view.target).toMatchObject({
+    engine,
+  })
+})
+
+test("starts articles and imported folders with LuaLaTeX", async () => {
+  const storage = newStorage()
+  const id = await createFromTemplate(storage, "Paper", "latex")
+  const file = new File(["\\documentclass{article}"], "main.tex")
+  Object.defineProperty(file, "webkitRelativePath", { value: "Paper/main.tex" })
+  const folder = await importProject(storage, { kind: "folder", files: [file] })
+  if (!folder.ok) return expect.fail(folder.problem)
+  for (const project of [id, folder.id]) {
+    expect((await openIn(storage, project)).view.target).toEqual({
+      language: "latex",
+      engine: "lualatex",
+      texlive: "2026",
+    })
+  }
 })
 
 test("writes a title that cannot break the template", () => {

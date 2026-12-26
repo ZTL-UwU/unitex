@@ -296,6 +296,35 @@ async function png(color: string, width = 4, height = 2) {
 }
 
 describe("what the lists do not show", () => {
+  test.concurrent(
+    "keeps shell escape warnings from other packages and errors for EPS files",
+    async ({ open }) => {
+      const graphicx = "\\usepackage{graphicx}"
+      const bench = await open({
+        "main.tex": article(
+          "\\PackageWarningNoLine{other}{Shell escape feature is not enabled}Text",
+          graphicx
+        ),
+        "figure.eps": binary(
+          bytesOf(
+            "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 10 10\nshowpage\n"
+          )
+        ),
+      })
+      const first = await bench.compile()
+      expect(first.last).toEqual(done(true))
+      expect(first.messages.join()).toContain(
+        "Package other Warning: Shell escape feature is not enabled"
+      )
+      expect(first.messages.join()).not.toContain("Package epstopdf Warning")
+      const eps = await bench.compile({
+        "main.tex": article("\\includegraphics{figure.eps}", graphicx),
+      })
+      expect(eps.last).toEqual(done(false))
+      expect(eps.messages.join()).toContain("figure")
+    }
+  )
+
   test.concurrent("images come beside the page", async ({ open }) => {
     const canvas = new OffscreenCanvas(4, 2)
     canvas.getContext("2d")!.fillRect(0, 0, 4, 2)

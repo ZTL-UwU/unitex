@@ -39,7 +39,6 @@ def richardson(n2, shear):
 `
 
 const main = String.raw`\documentclass[11pt, a4paper]{article}
-\usepackage[utf8]{inputenc}
 \usepackage{graphicx, minted}
 \usepackage{estuary}
 

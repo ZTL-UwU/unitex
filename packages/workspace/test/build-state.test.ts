@@ -10,6 +10,7 @@ const stateOf = (status: SchedulerState["status"]): CompileState => ({
   problem: null,
   choice: null,
   finalChoice: null,
+  luaMismatch: false,
   fileProblems: [],
   live: {
     status,

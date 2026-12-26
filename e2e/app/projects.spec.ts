@@ -51,9 +51,15 @@ for (const [language, main, title] of [
       .not.toBe(before)
     await isBuilt(page)
 
-    const pdf = await download(page, () =>
-      fromMenu(page, "File", "Download PDF")
-    )
+    const pdf = await download(page, async () => {
+      await fromMenu(page, "File", "Download PDF")
+      if (language === "LaTeX") {
+        await page
+          .getByRole("alertdialog")
+          .getByRole("button", { name: "Download PDF" })
+          .click()
+      }
+    })
     expect(pdf.name).toBe("Short paper.pdf")
     expect(pdf.content.subarray(0, 5).toString()).toBe("%PDF-")
     expect(pdf.content.toString("latin1")).toContain("%%EOF")

@@ -2,12 +2,9 @@ import type { NewProject, Target } from "@unitex/project-model"
 
 export type Language = Target["language"]
 
-/**
- * What new projects need: the engines that run in the browser, so that anyone
- * can build them exactly.
- */
+/** Only for new projects. A stored project has its own target. */
 const targets: Record<Language, Target> = {
-  latex: { language: "latex", engine: "xelatex", texlive: "2026" },
+  latex: { language: "latex", engine: "lualatex", texlive: "2026" },
   typst: { language: "typst", version: "0.15.1" },
 }
 

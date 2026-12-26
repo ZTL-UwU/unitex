@@ -1,3 +1,4 @@
+import { latexmkPreset } from "@unitex/compiler-node"
 import {
   existsSync,
   mkdirSync,
@@ -30,7 +31,11 @@ import { standIn } from "./manifest.ts"
 import { requests, events } from "../src/messages.ts"
 import { connectCompilers } from "../src/page/compiler-client.ts"
 import { createCompilerHost } from "../src/main/compilers.ts"
-import { findToolchains, listCompilers } from "../src/main/toolchains.ts"
+import {
+  installedLatexmk,
+  findToolchains,
+  listCompilers,
+} from "../src/main/toolchains.ts"
 
 // Not where other programs delete files all the time: TeX lists the folders
 // above the project.
@@ -338,3 +343,46 @@ test("a description of the person's own replaces ours", async () => {
   expect(JSON.stringify(list)).not.toContain("compiler.mjs")
   expect(requests.getCompilers.output.parse(list)).toEqual(list)
 })
+
+test.each(["lualatex", "pdflatex", "xelatex"])(
+  "offers only the installed %s to latexmk",
+  async (engine) => {
+    const dir = join(folder, engine)
+    await mkdir(dir)
+    await writeFile(
+      join(dir, process.platform === "win32" ? engine + ".exe" : engine),
+      "",
+      { mode: 0o755 }
+    )
+    vi.stubEnv("PATH", dir)
+    try {
+      const manifest = await installedLatexmk([])
+      expect(manifest.probe[0]).toBe(engine)
+      expect(Object.keys(manifest.engineArgs!)).toEqual([engine])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  }
+)
+
+test.skipIf(process.platform !== "linux")(
+  "the compiler host probes latexmk with only LuaLaTeX installed",
+  async () => {
+    const dir = mkdtempSync(join(cache, "unitex-lua-"))
+    try {
+      for (const name of ["latexmk", "lualatex"])
+        await writeFile(join(dir, name), "#!/bin/sh\necho 'TeX Live 2026'\n", {
+          mode: 0o755,
+        })
+      vi.stubEnv("PATH", dir)
+      const { driverOf, compilers } = connect([latexmkPreset])
+      const info = await driverOf(newId(), compilers[0]!).probe()
+      expect(info.provides).toEqual([
+        { language: "latex", engine: "lualatex", texlive: "2026" },
+      ])
+    } finally {
+      vi.unstubAllEnvs()
+      await rm(dir, { recursive: true })
+    }
+  }
+)

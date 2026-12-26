@@ -718,6 +718,8 @@ export const english = {
   },
   missingKind: { package: "Package", font: "Font", toolchain: "Program" },
   checkAgain: "Check again",
+  luaPreview: "Preview made with LuaLaTeX. The final PDF may differ.",
+  luaRequirement: "This document asks for another compiler than LuaLaTeX.",
   noExactEngine: (target: string) => `No exact engine for ${target}`,
   noExactEngineDetail: (engine: string) =>
     `${engine} shows an approximate preview. Line and page breaks can differ.`,

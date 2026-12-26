@@ -53,6 +53,9 @@ const noise = [
   // The driver does.
   /^Package imakeidx Warning: Remember to run/,
   /^Rerun to get|\. Rerun to get|run LaTeX again|[Rr]erun LaTeX/,
+  // graphicx loads epstopdf even for projects without EPS images. The
+  // browser never enables shell escape. Keep actual conversion errors.
+  /^Package epstopdf Warning: Shell escape feature is not enabled\.$/,
 ]
 function isNoise({ message, file }: Diagnostic) {
   if (file?.in === "toolchain" && /^rtex-/.test(file.name)) return true
