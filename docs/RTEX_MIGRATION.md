@@ -100,7 +100,7 @@ While scrolling that fast, no page of the first document was blank at any time, 
 
 ### Driver
 
-`packages/compiler-rtex`. In the app it is an experiment that people turn on in the menu *Engine*, each on their own device. While it is off, a project that remembers the engine uses another one. A LuaLaTeX project then uses it by itself, because it is the exact engine for that. Others can choose it, and get an approximate preview.
+`packages/compiler-rtex`. In the app it is an experiment that people turn on in the menu *Engine*, each on their own device. With the experiment off, Texyon previews new LuaLaTeX projects approximately. With it on, automatic selection prefers realtime-tex for LuaLaTeX. Other projects can choose it for an approximate preview.
 
 **Two workers** run the same script. One has the session: the core and the live engine. The other makes the full runs. They pass each other the files that changed.
 
@@ -187,7 +187,7 @@ They run one after the other, and each ends with a report in `docs/spikes/`. For
 
 **R9.** *Done when:* the licence check fails if the engine or its source offer is missing.
 
-**R10.** Existing projects keep their setting.
+**R10.** New LaTeX projects ask for LuaLaTeX. Imports keep the engine named by the main file or latexmkrc when supported, then use the preamble to guess. Existing projects keep their setting. When realtime-tex previews a project written for another engine, a dismissible notice explains the difference. Editors can open the project settings from there. See [Choosing an engine](ARCHITECTURE.md#choosing-an-engine).
 
 **R11.** *Done when:* S2's marks pass on all three documents: median under 100 ms, p95 under 300 ms, a tab under 1 GB, and no crash in 500 edits.
 
@@ -199,6 +199,5 @@ The desktop app gets the same engine. Running native rtex with the installed TeX
 
 | Question | Suggestion |
 |---|---|
-| May new projects ask for LuaLaTeX? | Yes, because it is the engine that the browser would match |
 | Who hosts the TeX Live bundle? | Whoever runs the server chooses: a folder, a bucket with the S3 interface or a web address. Ours is on Cloudflare R2, decided on 25 December 2026 |
 | May we offer the core without threads to rtex's author? | Yes, after the trials. Nobody contacts them before that is decided |

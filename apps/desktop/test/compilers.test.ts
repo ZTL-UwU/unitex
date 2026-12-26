@@ -30,7 +30,11 @@ import { standIn } from "./manifest.ts"
 import { requests, events } from "../src/messages.ts"
 import { connectCompilers } from "../src/page/compiler-client.ts"
 import { createCompilerHost } from "../src/main/compilers.ts"
-import { findToolchains, listCompilers } from "../src/main/toolchains.ts"
+import {
+  installedLatexmk,
+  findToolchains,
+  listCompilers,
+} from "../src/main/toolchains.ts"
 
 // Not where other programs delete files all the time: TeX lists the folders
 // above the project.
@@ -338,3 +342,24 @@ test("a description of the person's own replaces ours", async () => {
   expect(JSON.stringify(list)).not.toContain("compiler.mjs")
   expect(requests.getCompilers.output.parse(list)).toEqual(list)
 })
+
+test.each(["lualatex", "pdflatex", "xelatex"])(
+  "offers only the installed %s to latexmk",
+  async (engine) => {
+    const dir = join(folder, engine)
+    await mkdir(dir)
+    await writeFile(
+      join(dir, process.platform === "win32" ? engine + ".exe" : engine),
+      "",
+      { mode: 0o755 }
+    )
+    vi.stubEnv("PATH", dir)
+    try {
+      const manifest = await installedLatexmk([])
+      expect(manifest.probe[0]).toBe(engine)
+      expect(Object.keys(manifest.engineArgs!)).toEqual([engine])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  }
+)

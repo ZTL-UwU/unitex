@@ -10,6 +10,7 @@ import {
 import type { ToolchainManifest } from "@unitex/compiler-api/toolchain"
 import {
   createToolchainDriver,
+  latexmkPreset,
   type ToolchainSession,
 } from "@unitex/compiler-node"
 
@@ -20,6 +21,7 @@ import {
   type Projects,
 } from "../project-key.ts"
 import { buildFiles, type BuildFiles } from "./build-files.ts"
+import { installedLatexmk } from "./toolchains.ts"
 import { text } from "./text.ts"
 
 export interface CompilerHostOptions {
@@ -66,11 +68,15 @@ export function createCompilerHost({
     if (!manifest) {
       throw new CompilerError({ reason: "usage", detail: "No such compiler" })
     }
+    const forbiddenFolders = [folder, ...projectFolders()]
     return createToolchainDriver({
-      manifest,
+      manifest:
+        manifest === latexmkPreset
+          ? await installedLatexmk(forbiddenFolders)
+          : manifest,
       folder: filesOf(project),
       outputFolder: join(folder, project, "output"),
-      forbiddenFolders: [folder, ...projectFolders()],
+      forbiddenFolders,
     })
   }
 

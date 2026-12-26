@@ -367,7 +367,11 @@ type Requirement =
 | Live preview | User's override, browser, local toolchain, server |
 | Final build | User's override, matching local toolchain, matching browser engine, server |
 
-If nothing matches exactly, the app offers what is available and labels the result **approximate**. Texyon is based on XeTeX, so its preview of a pdfLaTeX or LuaLaTeX project is always approximate. realtime-tex builds LuaLaTeX exactly. It is an experiment, so the list of engines has it only after someone turns it on in the menu *Engine*, on each device. The app never switches engines silently. New LaTeX projects therefore ask for XeLaTeX, which the browser builds exactly. An imported document counts as pdfLaTeX unless its first lines or its packages say otherwise.
+If nothing matches exactly, the app offers what is available and labels the result **approximate**. Texyon is based on XeTeX, so its preview of a pdfLaTeX or LuaLaTeX project is always approximate. realtime-tex builds LuaLaTeX exactly. It is an experiment, so the list of engines has it only after someone turns it on in the menu *Engine*, on each device. The app never switches engines silently. New LaTeX projects ask for LuaLaTeX. Existing projects keep their settings. With the experiment off, Texyon gives an approximate preview. With it on, a preview made by realtime-tex for another engine carries a notice, even if the final PDF can be built exactly. Only people who can edit get a link to the project settings.
+
+On import, a supported `!TeX program` comment in the main file takes precedence over a literal `$pdf_mode` assignment in a root `latexmkrc` or `.latexmkrc` (1 for pdfLaTeX, 4 for LuaLaTeX, 5 for XeLaTeX). Otherwise the app looks at the class, packages and engine checks in the preamble, then falls back to LuaLaTeX. It never runs the configuration file.
+
+On desktop, the built-in latexmk preset offers only the TeX engines found on the program search path. If just one is installed it can build an approximate preview for another, with a way to change the project settings.
 
 `chooseEngine` applies these rules, in `@unitex/compiler-api/choose-engine`:
 
@@ -895,7 +899,7 @@ This structure is not legal advice. Whether shipping Texyon with the app puts th
 1. **Core:** shadcn workspace, project format, Monaco binding, compiler API, typst.ts and Texyon in a simple web editor.
 2. **Collaboration:** accounts, sync and the two-container install.
 3. **Desktop:** local projects, local toolchains and sharing to a server.
-4. **Server LaTeX:** the sandboxed worker. Until then, web users cannot get exact pdfLaTeX or LuaLaTeX builds.
+4. **Server LaTeX:** the sandboxed worker. Until then, web users cannot get exact pdfLaTeX builds.
 5. **Later:** comments, version history, two-way folder sync.
 
 ## Open risks

@@ -305,12 +305,40 @@ export function SomethingMissing({
   )
 }
 
+/** The live preview differs even when another engine can make the final PDF. */
+export function LuaPreview({
+  onSettings,
+  onClose,
+}: {
+  onSettings?: () => void
+  onClose: () => void
+}) {
+  const text = useText()
+  return (
+    <Message
+      layout="bar"
+      icon={<EqualApproximatelyIcon className="text-approximate!" />}
+      title={text.luaPreview}
+      actions={
+        onSettings && (
+          <Button size="xs" variant="outline" onClick={onSettings}>
+            {text.projectSettings}
+          </Button>
+        )
+      }
+      onClose={onClose}
+    />
+  )
+}
+
 /** A bar over an approximate preview, when no engine here builds it exactly. */
 export function NoExactEngine({
   target,
   engine,
+  onSettings,
   onClose,
 }: {
+  onSettings?: () => void
   /** What the project needs, such as "pdfLaTeX, TeX Live 2026". */
   target: string
   /** The engine in use. */
@@ -324,6 +352,13 @@ export function NoExactEngine({
       icon={<EqualApproximatelyIcon className="text-approximate!" />}
       title={text.noExactEngine(target)}
       detail={text.noExactEngineDetail(engine)}
+      actions={
+        onSettings && (
+          <Button size="xs" variant="outline" onClick={onSettings}>
+            {text.projectSettings}
+          </Button>
+        )
+      }
       onClose={onClose}
     />
   )

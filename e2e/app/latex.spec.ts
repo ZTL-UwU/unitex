@@ -29,20 +29,22 @@ const article = (preamble: string, body: string) =>
 const problems = (page: Page) =>
   page.getByRole("region", { name: "Problems" }).getByRole("list")
 
-test("builds new projects exactly, and loads only what LaTeX needs", async ({
+test("previews new LuaLaTeX projects approximately, and loads only what LaTeX needs", async ({
   page,
 }) => {
   const loaded: string[] = []
   page.context().on("request", (request) => loaded.push(request.url()))
-  await createProject(page, "Exact", "LaTeX")
+  await createProject(page, "Article", "LaTeX")
   await expect(drawing(page)).toBeVisible({ timeout: 30_000 })
   await isBuilt(page)
   await expect(
     page
       .getByRole("banner")
-      .getByRole("button", { name: "Engine Texyon Exact" })
+      .getByRole("button", { name: "Engine Texyon Approximate" })
   ).toBeVisible()
-  // The bibliography too.
+  await expect(
+    page.getByText("No exact engine for LuaLaTeX, TeX Live 2026")
+  ).toBeVisible()
   await expect(page.getByText("No problems")).toBeVisible()
   expect(loaded.some((url) => /texyon_wasm.*\.wasm$/.test(url))).toBe(true)
   expect(loaded.some((url) => /typst.*\.wasm$/.test(url))).toBe(false)
@@ -275,7 +277,12 @@ test("calls Texyon approximate for a project that needs pdfLaTeX", async ({
     {
       name: "Old.zip",
       mimeType: "application/zip",
-      buffer: zipOf({ "main.tex": article("", "A document from elsewhere.") }),
+      buffer: zipOf({
+        "main.tex": article(
+          "% !TeX program = pdflatex",
+          "A document from elsewhere."
+        ),
+      }),
     }
   )
   await expect(
