@@ -56,6 +56,11 @@ const share = 0.9
 const exportPath = `${buildFolder}/export.pdf`
 const commandFiles = 400
 
+/** Between two tries to load BibTeX or MakeIndex in ms, while someone types. */
+const retryTime = 30_000
+/** The run found a mistake in an auxiliary file, which it wrote itself. */
+const auxError = /^\/w\/build\/.*\.aux:\d+: /m
+
 /** Files that a document reads while it starts, besides its own text. */
 const isStyle = (path: string) =>
   /\.(?:sty|cls|clo|def|cfg|ldf|fd|lua)$/i.test(path)
@@ -153,6 +158,9 @@ export class RtexSession {
   #links: PdfLinks | null = null
   #exceeded: Exceeded | "silence" | null = null
   #reports: Diagnostic[] = []
+  #reportedAt = 0
+  /** It was opened again because of its .aux files, and they are still broken. */
+  #hasReopened = false
   /** The log of the last run that ended. */
   #lastLog: string | null = null
   #log = ""
@@ -429,6 +437,7 @@ export class RtexSession {
     if (log !== null) {
       this.#lastLog = log
       this.#reports = message.reports
+      this.#reportedAt = awake()
     }
     this.#stayActive()
   }
@@ -505,8 +514,12 @@ export class RtexSession {
     if (needsNew) this.#open()
     else {
       for (const path of edited) this.#edit(path)
-      // The connection may be back.
-      if (this.#reports.some(({ message }) => message === text.unreachable))
+      // The connection may be back. Each word that someone types would ask too.
+      const isDue = last.size === 0 || awake() - this.#reportedAt > retryTime
+      if (
+        isDue &&
+        this.#reports.some(({ message }) => message === text.unreachable)
+      )
         needsLayout = true
       if (needsLayout) this.#requestLayout()
     }
@@ -659,6 +672,17 @@ export class RtexSession {
       this.#isOutdated = false
       this.#requestLayout()
       return
+    }
+    // After a change of packages the core can stay with .aux files that the new
+    // ones do not understand. This makes it start without them, once.
+    if (!isStale && !isProvisional) {
+      const isBroken = auxError.test(this.#log)
+      if (isBroken && !this.#hasReopened) {
+        this.#hasReopened = true
+        this.#open()
+        return
+      }
+      this.#hasReopened = isBroken
     }
     if (compile.state === "Failed") {
       this.#addReason()

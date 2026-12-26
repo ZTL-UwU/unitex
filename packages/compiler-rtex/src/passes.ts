@@ -167,14 +167,25 @@ export class PassRunner {
 
   /**
    * LaTeX writes the .aux file of `parts/one.tex` into the same folder beside its
-   * PDF, and cannot make that. The core did, but only files come from there.
+   * PDF, and cannot make that. The core did, but only files come from there. It
+   * finds that file from the folder of the main file too.
    */
-  #makeFolders({ folder, root }: Pick<Job, "folder" | "root">) {
+  #makeFolders({ folder, root, main }: Pick<Job, "folder" | "root" | "main">) {
     const { store } = this.#options
     const folders = new Set<string>()
     for (const [path] of store.files(root))
       folders.add(path.slice(root.length, path.lastIndexOf("/")))
-    for (const path of folders) store.makeFolder(folder + path)
+    const home = ("/" + main).slice(0, main.lastIndexOf("/") + 1)
+    if (home)
+      for (const path of [...folders])
+        if (path.startsWith(home + "/")) folders.add(path.slice(home.length))
+    for (const path of folders) {
+      try {
+        store.makeFolder(folder + path)
+      } catch {
+        // The document has written a file with that name.
+      }
+    }
   }
 
   #start(id: number, spec: ProcessSpec) {
@@ -187,7 +198,7 @@ export class PassRunner {
     const main = /\\input\{([^{}]*)\}$/.exec(spec.args.at(-1) ?? "")?.[1] ?? ""
     store.makeFolder(folder)
     store.makeFolder(spec.cwd)
-    this.#makeFolders({ folder, root: spec.cwd })
+    this.#makeFolders({ folder, root: spec.cwd, main })
     // Those for the preview start before the core needs them, and then wait.
     const waits = spec.args.at(-1)?.includes("rtex-bg") ?? false
     const ready = engineSpec(spec)
@@ -252,7 +263,10 @@ export class PassRunner {
       )
     this.#heart.beat("loads")
     // LuaTeX ends with 1 after any mistake, also if it has all the pages.
-    const isWhole = (work.code === 0 || work.code === 1) && !work.exceeded
+    const isWhole =
+      (work.code === 0 || work.code === 1) &&
+      !work.exceeded &&
+      !work.output.includes("Fatal error occurred, no output PDF")
     const reports = isWhole
       ? await this.#references.update(store, job, stopped)
       : []

@@ -74,9 +74,10 @@ test.concurrent(
     const { compile } = await open(
       {
         "my paper/the main.tex": article(
-          "A \\cite{key}\\index{Apple}.\\include{the end}\\printindex",
+          "A \\cite{key}\\index{Apple}.\\include{parts/two}\\include{the end}\\printindex",
           "\\usepackage{imakeidx}\\makeindex[options=-s mine]"
         ),
+        "my paper/parts/two.tex": "Two.",
         "my paper/the end.tex":
           "\\bibliographystyle{plain.bst}\\bibliography{refs.bib,../more}",
         "my paper/refs.bib": book("key", "Zebra"),
@@ -89,6 +90,7 @@ test.concurrent(
     )
     const first = await compile()
     expect(first.shown, first.messages.join("\n")).toContain("A[1]")
+    expect(first.shown).toContain("Two.")
     expect(first.shown).toContain("Zebra")
     expect(first.shown).toContain("Apple...1")
     expect(first.messages).toEqual([])
@@ -272,6 +274,80 @@ test.concurrent("a .bbl that Biber made elsewhere", async ({ open }) => {
   expect(messages.join("\n")).toContain("needs Biber")
 })
 
+test.concurrent("a change of the bibliography package", async ({ open }) => {
+  const main = (options: string) =>
+    article(
+      "A \\cite{key}.\\printbibliography",
+      `\\usepackage[${options}]{biblatex}\\addbibresource{refs.bib}`
+    )
+  const { compile } = await open({
+    "main.tex": main(""),
+    "refs.bib": book("key", "Zebra"),
+  })
+  const biber = await compile()
+  expect(biber.messages.join("\n")).toContain("needs Biber")
+
+  const bibtex = await compile({ "main.tex": main("backend=bibtex") })
+  expect(bibtex.shown).toContain("A[1]")
+  expect(bibtex.messages).toEqual([
+    expect.stringContaining("Using fall-back bibtex backend"),
+  ])
+
+  // LaTeX does not know what biblatex wrote into the .aux file.
+  const plain = await compile({
+    "main.tex": article(`A \\cite{key}.${bibliography()}`),
+  })
+  expect(plain.shown).toContain("A[1]")
+  expect(plain.messages).toEqual([])
+})
+
+test.concurrent(
+  "a .bbl that the document reads, and a run that stops",
+  async ({ open }) => {
+    const { compile } = await open({
+      "main.tex": article(`A \\cite{key}.\n\n${bibliography()}`),
+      "refs.bib": book("key", "Zebra"),
+    })
+    expect((await compile()).shown).toContain("Zebra")
+    const shipped = await compile({
+      "main.tex": article("A \\cite{key}.\n\n\\input{main.bbl}"),
+      "main.bbl":
+        "\\begin{thebibliography}{1}\\bibitem{key} Shipped.\\end{thebibliography}",
+    })
+    expect(shipped.shown).toContain("Shipped")
+    expect(shipped.messages).toEqual([])
+
+    const stopped = await compile({
+      "main.tex": article(
+        "A \\cite{key}.\n\n\\bibliography{refs}\\input{gone}\\bibliographystyle{plain}"
+      ),
+    })
+    expect(stopped.messages.join("\n")).toContain("gone.tex' not found")
+    expect(stopped.messages.join("\n")).not.toContain("bibstyle")
+  }
+)
+
+test.concurrent(
+  "an index without entries, and a folder named like an output",
+  async ({ open }) => {
+    const main = (word: string) =>
+      article(
+        `${word}\\printindex\\directlua{local file = io.open(status.output_directory .. "/data", "w") if file then file:close() end}`,
+        "\\usepackage{imakeidx}\\makeindex"
+      )
+    const { compile } = await open({ "main.tex": main("One.") })
+    const first = await compile()
+    expect(first.messages).toEqual([])
+    expect(first.ok).toBe(true)
+    const next = await compile({
+      "main.tex": main("Two."),
+      "data/one.csv": "1",
+    })
+    expect(next.shown).toContain("Two.")
+    expect(next.ok).toBe(true)
+  }
+)
+
 test.concurrent(
   "tags of splitidx, and many auxiliary files",
   async ({ open }) => {
@@ -294,15 +370,22 @@ test.concurrent(
 
 test("a program that loads slowly, or not at first", async ({ open }) => {
   let change = (_: string) => "/nothing-here"
-  watchPrograms((url) => change(url))
+  const started = watchPrograms((url) => change(url))
+  const main = (word: string) =>
+    article(`${word}\n\nA \\cite{key}.\n\n${bibliography()}`)
   const { compile } = await open({
-    "main.tex": article(`A \\cite{key}.${bibliography()}`),
+    "main.tex": main("One."),
     "refs.bib": book("key", "Zebra"),
   })
   const without = await compile()
   expect(without.messages).toContain(
     "LaTeX files could not be loaded. Check your connection and build again."
   )
+  // While someone types, it is not tried again with each word.
+  started.length = 0
+  const typed = await compile({ "main.tex": main("Two.") })
+  expect(typed.shown).toContain("Two.")
+  expect(started).toEqual([])
   // Longer than the program itself may take.
   change = (url) => `/slow?${encodeURIComponent(url)}`
   const { shown, messages } = await compile()

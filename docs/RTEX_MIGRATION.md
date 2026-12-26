@@ -111,10 +111,11 @@ While scrolling that fast, no page of the first document was blank at any time, 
 - **An edit to a citation, an index entry or a bibliography command** asks for a full run, because the core typesets it live like any other text. This only sees the usual commands, those with `cite` or `index` in their name and `\bibliography`, `\bibliographystyle` and `\addbibresource`, and not macros of the document around them.
 - **Several bibliographies.** The core makes another run if `<main>.bbl` or an `.ind` file beside it changed, but does not look at other `.bbl` files. So the driver writes their hashes to `<main>.rtex-others.ind`.
 - **Commands in an included file** are for the whole document's bibliography. With chapterbib they are for the file's own. The log says which `.bbl` LaTeX wanted.
-- **A `.bbl` of the project** is used if none of its databases can be found, or if the document needs Biber.
-- **After a TeX error** both programs still run, as with latexmk, but not after a run that was stopped.
+- **A `.bbl` of the project** is used if none of its databases can be found, if the document needs Biber, or if the document reads the file itself.
+- **After a TeX error** both programs still run, as with latexmk, but not after a run that was stopped or that made no PDF.
+- **After a change of packages** the `.aux` files of earlier runs can have commands that the new ones do not know, and the core stays with them. If a run reports a mistake in such a file, the driver opens the document in the core again, without them. It does so once, until a run has no such mistake.
 
-Each program runs in a worker of its own. The page ends it five seconds after it was loaded, or on cancellation. Loading may take 20 seconds, and is tried again with the next build. Each has 128 MiB of WebAssembly memory and can write 4 MiB. A pass allows 16 new jobs, 1,024 auxiliary files, 1,024 styles and databases, and 16 MiB of files and logs for them. If a document needs more jobs, the next pass goes on with the rest, and there are at most five. An auxiliary file visited twice in the same bibliography is read once.
+Each program runs in a worker of its own. The page ends it five seconds after it was loaded, or on cancellation. Loading may take 20 seconds, and is tried again with the next build, but while someone types at most every 30 seconds. Each has 128 MiB of WebAssembly memory and can write 4 MiB. A pass allows 16 new jobs, 1,024 auxiliary files, 1,024 styles and databases, and 16 MiB of files and logs for them. If a document needs more jobs, the next pass goes on with the rest, and there are at most five. An auxiliary file visited twice in the same bibliography is read once.
 
 **Errors** come from the logs, read by the same code as for latexmk, and while typing from the live engine. A missing `\input` file ends a run without a PDF, as with native LuaLaTeX.
 

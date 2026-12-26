@@ -210,6 +210,18 @@ export class References {
       store.removePath(folder + "/" + out)
       store.put(folder + "/" + out, data.slice())
     }
+    /**
+     * Whether the project has this .bbl. LaTeX finds it by itself, but not behind an
+     * earlier one of ours.
+     */
+    const usesOwn = (out: string) => {
+      const own = read(`${projectFolder}/${home}${out}`)
+      if (store.find(folder + "/" + out)) {
+        if (own) put(out, own)
+        else store.removePath(folder + "/" + out)
+      }
+      return own !== null
+    }
     /** `names` tells which file of the project the program knows as what. */
     const run = async (
       out: string,
@@ -259,7 +271,8 @@ export class References {
         })
       }
       // Without a word about a mistake, an empty file is no result.
-      if (!data?.length && !reports.length)
+      const isEmpty = log.includes("Nothing written in")
+      if (!data?.length && !reports.length && !isEmpty)
         report(says("error", text.programStopped(job.name)))
       if (data) put(out, data)
     }
@@ -296,10 +309,8 @@ export class References {
         })
         return "\\bibdata{" + databases.join(",") + "}"
       })
-      // Without a database, a .bbl in the project is all there is. LaTeX would
-      // find it by itself, but not behind an earlier one of ours.
-      const own = hasDatabase ? null : read(`${projectFolder}/${home}${out}`)
-      if (own) return put(out, own)
+      // Without a database, a .bbl in the project is all there is.
+      if (!hasDatabase && usesOwn(out)) return
       for (const style of missing)
         report(says("error", text.missingBibStyle(style.slice(0, 512))))
       if (missing.length) return
@@ -321,6 +332,10 @@ export class References {
           program = "BibTeX"
         }
       }
+      // The core keeps this for Biber when a document no longer needs that.
+      const control = `${folder}/${name}.bcf`
+      if (store.find(control) && !texLog().includes(name + ".bcf"))
+        store.removePath(control)
       const whole = aux.tree(name + ".aux")
       /**
        * Commands in an included file are for the document's bibliography, or with
@@ -331,14 +346,6 @@ export class References {
       for (const file of aux.paths) {
         if (stopped()) return []
         const out = file.slice(0, -3) + "bbl"
-        if (store.find(folder + "/" + file.slice(0, -3) + "bcf")) {
-          // Only Biber could make it, but the project may have it. An earlier one
-          // of BibTeX must not hide that.
-          const own = read(`${projectFolder}/${home}${out}`)
-          if (own) put(out, own)
-          else store.removePath(folder + "/" + out)
-          continue
-        }
         const isMain = file === name + ".aux"
         const tree = isMain ? whole : aux.tree(file)
         const isNeeded = isMain
@@ -346,7 +353,11 @@ export class References {
           : tree.isOwn &&
             has(tree, "bibstyle") &&
             (whole.isOwn || !isWhole || !whole.files.has(file))
-        if (!isNeeded) continue
+        if (!isNeeded) {
+          // Only Biber could make it, or the document itself reads one.
+          if (isMain) usesOwn(out)
+          continue
+        }
         if (auxCount > auxFiles)
           report(says("error", text.tooManyFiles(program)))
         await bibliography(out, tree)
