@@ -1,5 +1,5 @@
 import { existsSync, globSync, readFileSync, realpathSync } from "node:fs"
-import { dirname, join, relative } from "node:path"
+import { dirname, join, relative, sep } from "node:path"
 import parse from "spdx-expression-parse"
 
 const allowed = new Set([
@@ -97,7 +97,7 @@ export function packages(root: string) {
     const id = pkg.name + "@" + pkg.version
     const chain = parent ? parent + " -> " + id : id
     checked.set(dir, chain)
-    const external = relative(root, dir).includes("node_modules/")
+    const external = relative(root, dir).split(sep).includes("node_modules")
     const reason = refused.get(id)
     if (reason) throw new Error(`${chain}: ${reason}.`)
     const isEngine = dir === wasm || dir === rtexEngine
@@ -119,12 +119,12 @@ export function packages(root: string) {
         if (
           !file.isFile() ||
           !/(?:^|[._/-])(?:licen[cs]es?|copying|notice|third[-_]?party[-_]?notices?)/i.test(
-            relative(dir, join(file.parentPath, file.name))
+            relative(dir, join(file.parentPath, file.name)).split(sep).join("/")
           )
         )
           continue
         const path = join(file.parentPath, file.name)
-        const local = relative(dir, path)
+        const local = relative(dir, path).split(sep).join("/")
         if (
           reviewed.has(id + "/" + local) ||
           ([engine, rtex].includes(dir) && local === "THIRD_PARTY_NOTICES.txt")
@@ -168,6 +168,16 @@ export function packages(root: string) {
       ...Object.fromEntries(peers.map((peer) => [peer, ""])),
     })) {
       const child = dependency(dir, name)
+      // A hoisted copy can have several parents. Check every edge, even
+      // when we already visited the engine through its approved driver.
+      if (
+        child &&
+        ((child === rtexEngine && dir !== rtex) ||
+          (child === wasm && dir !== engine))
+      )
+        throw new Error(
+          `${chain} -> ${name}: only its driver may depend on this engine.`
+        )
       if (child) visit(child, chain)
       else if (pkg.dependencies?.[name] && !pkg.optionalDependencies?.[name])
         throw new Error(

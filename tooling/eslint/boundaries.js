@@ -18,6 +18,7 @@ const rtexLoader = "apps/web/src/load-rtex.ts"
 const refersTo = (name) => new RegExp(`(^|/)${name}(?=[@/?#]|$)`)
 const monacoEditor = refersTo("monaco-editor(-core)?")
 const texyonEngine = /@texyon\/wasm/
+const rtexDriver = refersTo("@unitex/compiler-rtex")
 const rtexEngine = /@unitex\/rtex-engine/
 
 /** "packages/editor/src/a.ts" -> "packages/editor" */
@@ -27,6 +28,7 @@ function ownerOf(file) {
 
 /** The workspace package a specifier points at, such as "packages/editor". */
 function workspaceTarget(file, specifier) {
+  if (rtexDriver.test(specifier)) return "packages/compiler-rtex"
   if (specifier.startsWith(scope)) {
     const name = specifier.slice(scope.length).split("/")[0]
     return `${appNames.includes(name) ? "apps" : "packages"}/${name}`
@@ -84,7 +86,7 @@ function checkImport(file, specifier, isDynamic) {
     // Our own code without the engine.
     specifier !== "@unitex/compiler-rtex/policy" &&
     specifier !== "@unitex/compiler-rtex/storage" &&
-    !(file === rtexLoader && isDynamic)
+    !(file === rtexLoader && isDynamic && specifier === "@unitex/compiler-rtex")
   ) {
     return `Only ${rtexLoader} may load compiler-rtex, with a dynamic import().`
   }

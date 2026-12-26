@@ -22,7 +22,7 @@ export default defineConfig({
     tailwindcss(),
     policies(),
     engineFiles(),
-    offline(),
+    offline(manifest.workerSources),
     inApp,
     manifest.app,
   ],

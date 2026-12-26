@@ -15,7 +15,7 @@ const isFirst = (path: string) =>
   /\.(?:js|css|woff2)$|\/codicon-[^/]*\.ttf$/.test(path)
 
 /** Writes the service worker, which knows all files of the build. */
-export function offline(): Plugin {
+export function offline(workerSources: (name: string) => string[]): Plugin {
   return {
     name: "unitex:offline",
     apply: "build",
@@ -30,12 +30,38 @@ export function offline(): Plugin {
           .filter((name) => name.startsWith("assets/"))
           .map((name) => `/${name}`)
           .sort()
+        // Drivers can both have names like src-<hash>.js. Workers are
+        // assets here, and Texyon also emits a script from its npm package.
+        const engines: Record<string, string[]> = { rtex: [], texyon: [] }
+        const first = all.filter((path) => {
+          const file = bundle[path.slice(1)]!
+          const ids =
+            file.type === "chunk"
+              ? Object.keys(file.modules)
+              : [...workerSources(path.slice(1)), ...file.originalFileNames]
+          const engine = ids.some((id) =>
+            /\/(?:compiler-rtex\/src\/(?!storage\.ts|policy\.ts)|@unitex\/rtex-engine\/)/.test(
+              id
+            )
+          )
+            ? "rtex"
+            : ids.some((id) =>
+                  /\/(?:compiler-texyon\/|@texyon\/wasm\/)/.test(id)
+                )
+              ? "texyon"
+              : null
+          if (!engine) return isFirst(path)
+          engines[engine]!.push(path)
+          return false
+        })
         const list = (paths: string[]) =>
           paths.map((path) => JSON.stringify(path)).join(",")
         // The page or the worker can change while all other files stay the same.
         const version = createHash("sha256")
           .update(source)
           .update(all.join())
+          .update(first.join())
+          .update(JSON.stringify(engines))
           .update(page.source)
           .digest("hex")
         this.emitFile({
@@ -44,7 +70,8 @@ export function offline(): Plugin {
           originalFileName: path,
           source: source
             .replace("__VERSION__", version.slice(0, 12))
-            .replace('"__FIRST__"', () => list(all.filter(isFirst)))
+            .replace('"__FIRST__"', () => list(first))
+            .replace('"__ENGINES__"', () => JSON.stringify(engines))
             .replace('"__ALL__"', () => list(all)),
         })
       },

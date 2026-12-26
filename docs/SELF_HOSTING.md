@@ -4,7 +4,7 @@ Run unitex on your own Linux server with Docker Compose.
 
 ## What you need
 
-- **Machine:** any Linux server (`x86_64` or `arm64`). Browsers compile Typst and LaTeX (Texyon) locally in WebAssembly, so the server only handles accounts, projects, file storage, and package caching.
+- **Machine:** any Linux server (`x86_64` or `arm64`). Browsers compile Typst and LaTeX (Texyon or LuaLaTeX) locally in WebAssembly, so the server only handles accounts, projects, file storage, and package caching.
 - **Memory:** at least 2 GB RAM. At idle, the server container uses about 70 MiB and Postgres about 28 MiB; under load, eight concurrent 50 MiB uploads bring the server to 800–920 MiB, so do not cap the server container at 1 GB.
 - **Disk:**
   - Container images: about 940 MB (487 MB for the server image and 449 MB for `postgres:18.7-alpine`), plus temporary build cache while building.
@@ -235,6 +235,73 @@ At startup, unitex writes, reads, lists, and deletes a small test object and ref
 
 Moving existing files between local disk and S3 is not automatic. On disk, files are sharded under `files/<first-2-hex-chars>/<sha256>`; in S3, objects are stored flat under `<prefix><sha256>`.
 
+## Licences and source downloads
+
+This is our reading of the licences, not legal advice.
+
+### The engines in the web app
+
+The default image serves both LaTeX engines to browsers, even if you never
+configure a TeX Live folder. Keep `/third-party-notices.txt` accessible. Open
+the notices from About as a visitor and check that the source downloads work
+without extra payment or a separate account. If you pass the image on, give
+recipients the same notices and directions with it.
+
+- LuaHBTeX as built here is GPL 3 or later because it includes MetaPost's
+  library. The realtime-tex core uses MIT and BSD licences. Offer the exact
+  `-source.tar` archive named at the top of the notices, from the release
+  linked there.
+  It contains our changes and build scripts. GitHub's automatic source archives
+  of the unitex repository alone do not contain them all.
+- Texyon is AGPL 3 or later. Keep its separate source link to the exact
+  revision in the notices.
+
+Under [GPL 3, section 6(d)](https://www.gnu.org/licenses/gpl-3.0.html#section6)
+you can point to another server with equivalent access. You remain responsible
+for availability. Keep a copy for each version you distribute and provide
+your own download if users cannot reach the release. If you change an engine,
+include the changes, their dates and the scripts needed to rebuild it in the
+corresponding source. Update the directions beside the download.
+
+To build and start the Compose image without either engine, put
+`UNITEX_RTEX=off` and `UNITEX_TEXYON=off` in your Compose environment file
+and run `docker compose up -d --build`. Compose passes them as build arguments.
+To omit only one engine, set only its switch to `off`. For a standalone web
+build, use the same switches:
+
+```sh
+UNITEX_RTEX=off UNITEX_TEXYON=off bun run --cwd apps/web build
+```
+
+Each switch defaults to `on`. Setting either on a running container leaves the
+files in that image unchanged.
+
+### The TeX Live files you serve separately
+
+By default the server also passes on ranges of Texyon's TeX Live file at
+`/texlive-packages/texlive2026.ttb`. Keep the notices and corresponding
+sources for that distribution available too. The build switches control
+the web app. They do not turn off the server's package routes.
+
+The LuaLaTeX bundle below is outside the app and image. Whether you use a
+folder, a private bucket or an HTTPS address, **your server passes files on**.
+Keep the package list, copyright notices, licence texts and matching original
+release available to users. Check the terms of the packages you serve.
+For example, provide complete works or directions to obtain them as required by
+the [LaTeX Project Public License](https://www.latex-project.org/lppl/lppl-1-3c/),
+retain font notices and offer corresponding source for GPL binaries. The
+bundle omits documentation and source trees. Keep the original archives named
+in [source.sh](../tooling/texlive/source.sh) and any additional sources needed.
+The engine source archive alone does not cover these packages.
+
+To find the list, read `/api/v1/texlive/<version>` with the hash from the
+bundle's `version` file. Read the JSON field `licences` and download
+`/api/v1/texlive/<licences>` using that hash. Decompress it with gzip. It maps
+package names to TeX Live's licence labels. On a page of your own linked from
+your site, publish the list with links to the texts and sources for that
+version. Keep those links working for older files
+you still serve. The list alone contains neither the texts nor the sources.
+
 ## Optional TeX Live files for LuaLaTeX
 
 The new LaTeX engine is an experiment. People turn it on in the menu *Engine* of
@@ -336,7 +403,8 @@ Look at the prices for storage, requests and traffic first.
 Put the folder on any web server or behind a public bucket's own domain, by hand
 or with `upload.mjs`, whose second argument may be any destination of rclone.
 Then set `UNITEX_TEXLIVE_URL` to the HTTPS address of the folder and
-`UNITEX_TEXLIVE_VERSION` to the content of its file `version`.
+`UNITEX_TEXLIVE_VERSION` to the hash from the local `version` file. The upload
+script prints that hash and uploads only the objects named by hashes.
 
 ## Backup and restore
 

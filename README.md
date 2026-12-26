@@ -15,7 +15,7 @@ bun install
 bun run --filter @unitex/web dev   # web app at http://localhost:5173
 bun run build                      # build everything
 bun run licences                   # check dependencies and the last shell builds
-bun run licences:off               # build and check the web app without Texyon
+bun run licences:off               # build and check the web app without either LaTeX engine
 bun run verify                     # all CI checks, including both builds
 ```
 
