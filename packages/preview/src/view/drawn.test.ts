@@ -369,6 +369,15 @@ describe("jumps", () => {
   })
 })
 
+test("the state tells whether all pages are there", async () => {
+  const { start } = await fetchSample("article")
+  const isComplete = () => preview.getState().complete
+  preview.show({ ...start, complete: false })
+  await expect.poll(isComplete).toBe(false)
+  preview.show(start)
+  await expect.poll(isComplete).toBe(true)
+})
+
 describe("data that is broken", () => {
   test("a font that the browser refuses leaves its text out", async () => {
     const { start } = await fetchSample("article")

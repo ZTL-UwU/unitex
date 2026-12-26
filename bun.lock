@@ -149,6 +149,10 @@
         "@types/react-dom": "catalog:",
       },
     },
+    "packages/bibtex": {
+      "name": "@unitex/bibtex",
+      "version": "0.0.0",
+    },
     "packages/compiler-api": {
       "name": "@unitex/compiler-api",
       "version": "0.0.0",
@@ -172,6 +176,7 @@
       "name": "@unitex/compiler-rtex",
       "version": "0.0.0",
       "dependencies": {
+        "@unitex/bibtex": "workspace:*",
         "@unitex/compiler-api": "workspace:*",
         "@unitex/compiler-node": "workspace:*",
         "@unitex/project-model": "workspace:*",
@@ -185,6 +190,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@texyon/wasm": "catalog:",
+        "@unitex/bibtex": "workspace:*",
         "@unitex/compiler-api": "workspace:*",
         "@unitex/compiler-node": "workspace:*",
         "@unitex/project-model": "workspace:*",
@@ -878,6 +884,8 @@
     "@ungap/structured-clone": ["@ungap/structured-clone@1.4.0", "", {}, "sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ=="],
 
     "@unitex/app-ui": ["@unitex/app-ui@workspace:packages/app-ui"],
+
+    "@unitex/bibtex": ["@unitex/bibtex@workspace:packages/bibtex"],
 
     "@unitex/compile-worker": ["@unitex/compile-worker@workspace:apps/compile-worker"],
 

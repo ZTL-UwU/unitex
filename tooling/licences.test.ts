@@ -353,13 +353,19 @@ function rtexBuild() {
     },
   }
   for (const file of Object.keys(files)) put("apps/web/dist/" + file, file)
-  for (const name of ["host.wasm", "core.wasm", "hash.wasm"]) {
-    put(engine + "/" + name, name)
+  for (const name of [
+    "host.wasm",
+    "core.wasm",
+    "hash.wasm",
+    "makeindex.wasm",
+  ]) {
+    const owner = name === "makeindex.wasm" ? driver + "/makeindex" : engine
+    put(owner + "/" + name, name)
     put("apps/web/dist/" + name, name)
     files[name] = {
       entry: false,
       imports: [],
-      sources: ["../../" + engine + "/" + name],
+      sources: ["../../" + owner + "/" + name],
     }
     files["driver.js"]!.imports.push(name)
   }
@@ -370,7 +376,7 @@ function rtexBuild() {
   return { check, files, notices, dir }
 }
 
-test("requires the driver, its worker and all three binaries", () => {
+test("requires the driver, its worker and all four binaries", () => {
   const { dir, check } = rtexBuild()
   check()
   for (const name of [
@@ -379,6 +385,7 @@ test("requires the driver, its worker and all three binaries", () => {
     "host.wasm",
     "core.wasm",
     "hash.wasm",
+    "makeindex.wasm",
     "third-party-notices.txt",
   ]) {
     const path = join(dir, name)

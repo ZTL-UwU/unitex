@@ -1,3 +1,4 @@
+import type { FullRun, References } from "./references.ts"
 import type { Blocks } from "./blocks.ts"
 import { Book, type Run } from "./book.ts"
 import {
@@ -49,19 +50,19 @@ export function nextJob<
     )[0]
 }
 
-interface Job {
+interface Job extends FullRun {
   id: number
-  /** Where it writes. */
-  folder: string
-  /** Its PDF and log have this name. A document can write others. */
-  name: string
   /** A run for the preview, or one of its own for an export. */
   work: Run | Engine
   isReleased: boolean
+  /** How many pages it has, and when the session heard of new ones. */
+  pages: number
+  toldAt: number
 }
 
 /** The full runs of a session, one at a time. */
 export class PassRunner {
+  readonly #references: References
   readonly #options: EngineOptions
   readonly #book: Book
   readonly #jobs = new Map<number, Job>()
@@ -72,6 +73,7 @@ export class PassRunner {
   /** Messages that came while an engine ran. See `Session`. */
   readonly #inbox: PassRequest[] = []
   #isRunning = false
+  #opening: number | null = null
   #isInside = false
   #suspendedAt: number | null = null
 
@@ -81,13 +83,15 @@ export class PassRunner {
     send: (response: PassResponse, moved: ArrayBuffer[]) => void,
     /** Lets the worker read its messages. */
     turn: () => Promise<void>,
-    heart: Heart
+    heart: Heart,
+    references: References
   ) {
     this.#options = options
     this.#book = new Book(options, blocks)
     this.#send = send
     this.#turn = turn
     this.#heart = heart
+    this.#references = references
   }
 
   receive(message: PassRequest) {
@@ -117,7 +121,7 @@ export class PassRunner {
       if (job) {
         this.#isInside = true
         try {
-          this.#work(job)
+          await this.#work(job)
         } finally {
           this.#isInside = false
         }
@@ -140,8 +144,10 @@ export class PassRunner {
         applyChanges(this.#known, store, message.changes)
         const job = this.#jobs.get(message.id)
         if (!job) return
+        this.#makeFolders(job)
         job.isReleased = true
         if (job.work instanceof Engine) return
+        if (message.opening) this.#opening = message.id
         job.work.isReleased = true
         if (job.work.state === "ready") job.work.state = "new"
         return
@@ -164,21 +170,57 @@ export class PassRunner {
     }
   }
 
+  /**
+   * LaTeX writes the .aux file of `parts/one.tex` into the same folder beside its
+   * PDF, and cannot make that. The core did, but only files come from there. It
+   * finds that file from the folder of the main file too.
+   */
+  #makeFolders({ folder, root, main }: Pick<Job, "folder" | "root" | "main">) {
+    const { store } = this.#options
+    const folders = new Set<string>()
+    for (const [path] of store.files(root))
+      folders.add(path.slice(root.length, path.lastIndexOf("/")))
+    const home = ("/" + main).slice(0, main.lastIndexOf("/") + 1)
+    if (home)
+      for (const path of [...folders])
+        if (path.startsWith(home + "/")) folders.add(path.slice(home.length))
+    for (const path of folders) {
+      try {
+        store.makeFolder(folder + path)
+      } catch {
+        // The document has written a file with that name.
+      }
+    }
+  }
+
   #start(id: number, spec: ProcessSpec) {
     const { store } = this.#options
     const flag = (name: string) =>
       spec.args.find((arg) => arg.startsWith(name))?.slice(name.length)
     const folder = flag("--output-directory=") ?? spec.cwd
     const name = flag("--jobname=") ?? "texput"
+    // The core ends each command with it.
+    const main = /\\input\{([^{}]*)\}$/.exec(spec.args.at(-1) ?? "")?.[1] ?? ""
     store.makeFolder(folder)
     store.makeFolder(spec.cwd)
+    this.#makeFolders({ folder, root: spec.cwd, main })
     // Those for the preview start before the core needs them, and then wait.
     const waits = spec.args.at(-1)?.includes("rtex-bg") ?? false
     const ready = engineSpec(spec)
     const work = waits
       ? this.#book.request(id, ready)
       : new Engine({ ...this.#options }, ready)
-    this.#jobs.set(id, { id, folder, name, work, isReleased: !waits })
+    this.#jobs.set(id, {
+      id,
+      folder,
+      root: spec.cwd,
+      main,
+      name,
+      work,
+      isReleased: !waits,
+      pages: 0,
+      toldAt: -Infinity,
+    })
   }
 
   #suspend(isSuspended: boolean) {
@@ -193,10 +235,10 @@ export class PassRunner {
     for (const { work } of this.#jobs.values()) work.latest += pause
   }
 
-  #work(job: Job) {
+  async #work(job: Job) {
     if (job.work instanceof Engine) {
       job.work.go(slice)
-      if (job.work.state === "ended") this.#end(job, job.work)
+      if (job.work.state === "ended") await this.#end(job, job.work)
       return
     }
     const book = this.#book
@@ -215,12 +257,66 @@ export class PassRunner {
       this.#send({ type: "preamble", ms: run.preambleTime }, [])
       run.preambleTime = null
     }
-    if (run.state === "ended") this.#end(job, run)
+    if (run.state === "ended") await this.#end(job, run)
+    else if (job.isReleased) this.#turnPages(job)
   }
 
-  #end({ id, folder, name }: Job, work: Run | Engine) {
+  #hasPage({ folder, name }: Job, page: number) {
+    const path = `${folder}/${name}.rtex-page${page}.bin`
+    return this.#options.store.find(path) !== null
+  }
+
+  #turnPages(job: Job) {
+    if (this.#opening === job.id) this.#firstPages(job)
+    const now = awake()
+    if (now - job.toldAt < 1000 || !this.#hasPage(job, job.pages + 1)) return
+    while (this.#hasPage(job, job.pages + 1)) job.pages++
+    job.toldAt = now
+    this.#send({ type: "pages", id: job.id, isLast: false }, [])
+  }
+
+  /**
+   * Capture closes each page before starting the next. Only borrow the first
+   * three, once. The ordinary layout still takes all pages from the core.
+   */
+  #firstPages({ id, folder, name }: Job) {
     const { store } = this.#options
+    const path = (n: number) => `${folder}/${name}.rtex-page${n}.bin`
+    if (!store.find(path(4))) return
+    this.#opening = null
+    const lists: Uint8Array<ArrayBuffer>[] = []
+    let left = 2 ** 20
+    for (let n = 1; n <= 3; n++) {
+      const file = store.find(path(n))
+      if (!file || file.kids || file.size > left) break
+      left -= file.size
+      lists.push(store.copy(file) as Uint8Array<ArrayBuffer>)
+    }
+    this.#send(
+      { type: "opening", id, lists },
+      lists.map((list) => list.buffer)
+    )
+  }
+
+  async #end(job: Job, work: Run | Engine) {
+    const { store } = this.#options
+    const { id, folder, name } = job
     this.#jobs.delete(id)
+    const stopped = () =>
+      this.#inbox.some(
+        (message) => message.type === "kill" && message.id === id
+      )
+    this.#heart.beat("loads")
+    // LuaTeX ends with 1 after any mistake, also if it has all the pages.
+    const isWhole =
+      (work.code === 0 || work.code === 1) &&
+      !work.exceeded &&
+      !work.output.includes("Fatal error occurred, no output PDF")
+    this.#send({ type: "pages", id, isLast: true }, [])
+    const reports = isWhole
+      ? await this.#references.update(store, job, stopped)
+      : []
+    this.#heart.beat("works")
     const all = changesFor(this.#known, store, resultBytes)
     // Not what a run that gets ready has written meanwhile, but its caches.
     const isShown = (path: string) =>
@@ -245,6 +341,7 @@ export class PassRunner {
         code,
         output,
         exceeded,
+        reports,
         log: fileOf(".log")?.path ?? null,
         links: pdf?.data ? readPdfLinks(pdf.data) : null,
         changes,

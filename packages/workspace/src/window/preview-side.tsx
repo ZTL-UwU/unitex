@@ -11,6 +11,7 @@ import {
   NotArrived,
   NothingToPreview,
   OldPreview,
+  PartOfPreview,
   PreviewPanel,
   SomethingMissing,
   targetName,
@@ -61,6 +62,7 @@ export function PreviewSide(props: Props) {
   const state = useStore(compile)
   const hasPages = usePreviewValue(preview, ({ kind }) => kind !== null)
   const failed = usePreviewValue(preview, (state) => state.failed)
+  const complete = usePreviewValue(preview, (state) => state.complete)
   const incomplete = usePreviewValue(preview, (state) => state.incomplete)
   const [isApproximateSeen, setApproximateSeen] = useState(false)
   const [hasSeenLua, setSeenLua] = useState(false)
@@ -92,6 +94,11 @@ export function PreviewSide(props: Props) {
     // It can be the reason for the errors.
     if (props.notArrived.length > 0) {
       return <NotArrived paths={props.notArrived} isOnline={props.isOnline} />
+    }
+    if (!complete && hasFailedSince(state)) {
+      return (
+        <PartOfPreview errors={countOf(live!.diagnostics.items, "error")} />
+      )
     }
     if (isOld(state)) {
       return <OldPreview errors={countOf(live!.diagnostics.items, "error")} />
@@ -132,6 +139,15 @@ export function PreviewSide(props: Props) {
     >
       {instead ?? <PreviewPages preview={preview} />}
     </PreviewPanel>
+  )
+}
+
+/** The last build has errors, and nothing newer has come since. */
+function hasFailedSince({ live }: CompileState): boolean {
+  return (
+    live?.result?.ok === false &&
+    live.previewRevision !== null &&
+    live.previewRevision <= live.result.revision
   )
 }
 

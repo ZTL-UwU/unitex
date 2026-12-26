@@ -11,6 +11,7 @@ COPY apps/desktop/package.json ./apps/desktop/
 COPY apps/server/package.json ./apps/server/
 COPY apps/web/package.json ./apps/web/
 COPY packages/app-ui/package.json ./packages/app-ui/
+COPY packages/bibtex/package.json ./packages/bibtex/
 COPY packages/compiler-api/package.json ./packages/compiler-api/
 COPY packages/compiler-node/package.json ./packages/compiler-node/
 COPY packages/compiler-rtex/package.json ./packages/compiler-rtex/

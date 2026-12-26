@@ -682,6 +682,10 @@ export const english = {
   firstPreview: "Preparing the first preview",
   buildStopped: "You stopped the build",
   buildStoppedDetail: "It starts again when the text changes.",
+  partOfPreview: (errors: number) =>
+    errors === 1
+      ? "An error keeps the rest of the pages from showing"
+      : `${errors} errors keep the rest of the pages from showing`,
   oldPreview: (errors: number) =>
     errors === 1
       ? "This preview is from before the error"

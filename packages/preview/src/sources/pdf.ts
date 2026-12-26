@@ -21,6 +21,7 @@ import type {
 /** A PDF, drawn by PDF.js. */
 export class PdfSource implements Source {
   readonly kind = "pdf"
+  readonly complete = true
   readonly incomplete = false
   readonly drawsParts = true
   readonly hasText = true

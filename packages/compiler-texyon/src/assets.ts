@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import bibtexUrl from "../assets/bibtex.wasm?url&no-inline"
+import bibtexUrl from "../node_modules/@unitex/bibtex/assets/bibtex.wasm?url&no-inline"
 // By path, because the package does not export them.
 import packUrl from "../node_modules/@texyon/wasm/dist/texyon-pack.tar.gz?url&no-inline"
 import moduleUrl from "../node_modules/@texyon/wasm/dist/texyon_wasm.wasm?url&no-inline"

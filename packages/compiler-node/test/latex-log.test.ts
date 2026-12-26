@@ -207,6 +207,15 @@ test("auxiliary logs", () => {
     },
   ])
   expect(
+    parseBibtexLog(
+      "I found no \\citation commands---while reading file main.aux\nI found no \\bibstyle command---while reading file main.aux",
+      { files }
+    )
+  ).toMatchObject([
+    { severity: "warning", message: "I found no \\citation commands" },
+    { severity: "error", message: "I found no \\bibstyle command" },
+  ])
+  expect(
     parseBiberLog(
       "[0] Biber.pm:12> ERROR - BibTeX subsystem: file 'base.bib', line 2, syntax error\nWARN - missing key",
       { files }

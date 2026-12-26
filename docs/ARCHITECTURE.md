@@ -52,6 +52,7 @@ packages/
   project-model      project format, file tree, storage interface
   compiler-api       interfaces, engine selection, scheduling
   compiler-typst     typst.ts driver
+  bibtex             BibTeX as WebAssembly for both browser drivers
   compiler-rtex      driver for realtime-tex and LuaTeX (see Licensing)
   compiler-texyon    Texyon driver (see Licensing)
   compiler-node      runs command-line compilers and language servers; used by desktop and compile-worker
@@ -915,7 +916,7 @@ Prototype these first, because the results could change the plan:
 Also watch:
 
 - **The desktop app** has run only on Linux, in Electron 45.8.2. macOS and Windows are untested.
-- **Texyon and bibliographies.** BibTeX runs in the browser, beside Texyon. Documents that need Biber or MakeIndex need a local or server build at first.
+- **Bibliographies and indexes.** Texyon and realtime-tex share the MIT BibTeX module. The [realtime-tex driver](RTEX_MIGRATION.md#driver) runs BibTeX and MakeIndex in short-lived workers between full LuaLaTeX passes. It reuses their results while the inputs agree. The page can stop either program without closing the session. Biber still needs a local or server build.
 - **Texyon's worker runs documents of other people.** The page's own policy is enough for it. The server and the desktop app still send its two scripts with a narrower one, from `@unitex/compiler-texyon/policy`. It lets them read only the app's assets and the package bundle, which has to be on the app's origin and answer range requests.
 - **realtime-tex runs documents of other people** too, as programs in Lua. See [RTEX_MIGRATION.md](RTEX_MIGRATION.md#driver) for what holds them.
 - **typst.ts is a release candidate.** Move to 0.8.0 when it is out. It needs `'unsafe-eval'`, which only its worker gets. The server and the desktop app send that one script with its own policy, from `@unitex/compiler-typst/policy`. The worker may then connect to nothing, and the page hands it everything. Tinymist's worker gets a policy in the same way, from `@unitex/language-typst/policy`, without `'unsafe-eval'`. Jumps between source and page are still open, because its bindings do not have them.
