@@ -291,7 +291,7 @@ test("what someone may do changes while they are there", async ({
   const name = page.getByRole("textbox", { name: "New file" })
   await name.fill("notes.tex")
   await ann.call("PATCH", member, { role: "viewer" })
-  await expect(name).toHaveAccessibleDescription(/^You can read this project/)
+  await expect(name).toHaveAccessibleDescription(/Ask an owner for edit access/)
   await page.keyboard.press("Enter")
   await expect(name).toHaveValue("notes.tex")
   await page.keyboard.press("Escape")

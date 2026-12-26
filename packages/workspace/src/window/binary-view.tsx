@@ -72,7 +72,7 @@ export function BinaryView({
       <Message
         icon={<ImageOffIcon />}
         title={text.notArrived([baseName(file.path)])}
-        detail={text.notArrivedHere(isOnline)}
+        detail={text.notArrivedDetail(isOnline)}
       />
     ) : (
       <Message

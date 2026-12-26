@@ -129,7 +129,7 @@ test("what one account allowed does not hold for the next one", async ({
     await replaceAll(page, "\\shell\n% Ben")
     await expect(sheet(page, 1)).toContainText("Ben")
     await openSettings()
-    await expect(settings).toContainText("The project is in the app")
+    await expect(settings).toContainText("Choose a folder to use project files")
     await expect(settings).toContainText("Not allowed.")
     await page.keyboard.press("Escape")
     expect(await written()).toBe("\\shell\n% Ann")

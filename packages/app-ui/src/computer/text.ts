@@ -12,10 +12,9 @@ export const englishOfComputer = {
   // Settings on this computer
   thisProject: "This project",
   projectFolder: "Folder",
-  noFolder:
-    "The project is in the app. It can also be written to a folder, for other programs.",
+  noFolder: "Choose a folder to use project files in other programs.",
   folderDetail:
-    "Every change is written here. Nothing comes back into the project unless you say so.",
+    "Changes are written here automatically. You approve outside changes.",
   chooseFolder: "Choose folder",
   changeFolder: "Choose another",
   leaveFolder: "Stop writing",
@@ -62,12 +61,12 @@ export const englishOfComputer = {
   forgetSite: (site: string) => `Forget ${site}`,
   texlab: "More suggestions for LaTeX",
   texlabDetail:
-    "TexLab adds commands and packages to the suggestions while you type. It is a separate program by other people, under the GPL, version 3.0.",
+    "TexLab suggests commands and packages. It is a separate program under the GPL, version 3.0.",
   texlabState: {
-    missing: "The download has about 10 MB and comes from github.com.",
+    missing: "About 10 MB from github.com.",
     installed:
-      "One is installed on this computer, and is used if it is version 5.21 or later. You can also download one for this app only: about 10 MB, from github.com.",
-    downloaded: "It is downloaded and in use.",
+      "The app uses the installed TexLab if it is 5.21 or later. A separate copy for this app is about 10 MB from github.com.",
+    downloaded: "In use.",
   } satisfies Record<Exclude<TexlabState["is"], "unsupported">, string>,
   texlabProblem: {
     offline:
@@ -85,7 +84,7 @@ export const englishOfComputer = {
   aboutTexlab: "About TexLab",
   texyon: "Texyon",
   texyonDetail:
-    "Builds LaTeX inside the app, without a compiler on this computer. It is by other people, has another licence than this app, and is downloaded separately.",
+    "Build LaTeX without a local compiler. Texyon is a separate download with its own licence.",
   texyonAgreed: "You agreed to download it.",
   downloadTexyon: "Download Texyon",
 
@@ -247,11 +246,9 @@ export const englishOfComputer = {
 
   // Servers
   servers: "Servers",
-  serversDetail:
-    "On a unitex server, you can work on a project with others and open it on other computers. You do not need one.",
+  serversDetail: "Add a server to work with others or use several computers.",
   addServer: "Add a server",
-  addServerDetail:
-    "Enter its address, or paste a link that someone sent you to invite you.",
+  addServerDetail: "You can also paste an invitation link.",
   serverAddress: "Address",
   serverAddressHint: "Such as latex.example.org",
   add: "Add",
@@ -311,7 +308,7 @@ export const englishOfComputer = {
   },
   continueInBrowser: "Continue in your browser",
   continueInBrowserDetail: (server: string) =>
-    `Sign in to ${server} there. This window goes on by itself once you are done.`,
+    `Sign in to ${server}. This window resumes automatically.`,
 
   // Links that do not open
   linkRefused: "This link was not opened",

@@ -246,7 +246,7 @@ export function useFileActions(
         open={replace.open}
         destructive
         title={text.replaceFiles(replace.about?.paths ?? [])}
-        detail={text.replaceFilesDetail(replace.about?.paths ?? [])}
+        detail={text.replaceFilesDetail}
         confirm={text.replace}
         cancel={text.keepExisting}
         onConfirm={() => {

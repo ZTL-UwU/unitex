@@ -393,7 +393,7 @@ export function NotArrived({
       layout="bar"
       icon={<ImageOffIcon className="text-warning!" />}
       title={text.notArrived(paths)}
-      detail={text.notArrivedDetail(isOnline)}
+      detail={text.notArrivedDetail(isOnline, paths.length)}
     />
   )
 }

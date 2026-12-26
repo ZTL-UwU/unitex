@@ -76,10 +76,7 @@ export const english = {
     paths.length === 1
       ? `Replace ${paths[0]}?`
       : `Replace ${paths.length} files?`,
-  replaceFilesDetail: (paths: readonly string[]) =>
-    paths.length === 1
-      ? "The project already has this file. What is in it now is lost."
-      : "The project already has these files. What is in them now is lost.",
+  replaceFilesDetail: "The existing contents will be lost.",
   replace: "Replace",
   keepExisting: "Keep existing",
   notText: "This file is not text",
@@ -92,7 +89,7 @@ export const english = {
   addAgain: "Add it again",
   closeWithoutKeeping: "Close",
   editorFailed: "The editor could not be loaded",
-  editorFailedDetail: "Check your connection and try again. Your text is safe.",
+  editorFailedDetail: "Check your connection.",
   textMissing: (path: string) => `The content of ${path} is missing`,
   sharedPath: (path: string) =>
     `Two files want the path ${path}, so this one is shown under another name`,
@@ -159,7 +156,7 @@ export const english = {
   engineMissing: "Not installed",
   engineBroken: "Did not start",
   projectSettings: "Project settings",
-  projectSettingsDetail: "These apply to everyone who works on the project.",
+  projectSettingsDetail: "Applies to everyone.",
   mainFile: "Main file",
   noMainFile: "None",
   compiler: "Compiler",
@@ -207,11 +204,10 @@ export const english = {
   peopleNamed: (names: readonly string[]) =>
     `${listPeople(names)} ${names.length === 1 ? "is" : "are"} here`,
   offline: "Offline",
-  offlineDetail:
-    "Your changes are saved on this device. They sync when you are back online.",
+  offlineDetail: "Saved on this device. Changes sync when you are online.",
   reconnecting: "Reconnecting",
   reconnectingDetail:
-    "Your changes are saved on this device. They sync when the server answers.",
+    "Saved on this device. Changes sync when the server responds.",
   viewOffline: "You see the project as it was last on this device.",
   unstoredDetail:
     "The browser does not store your changes. Keep this window open until they are sent, or download the project.",
@@ -220,16 +216,14 @@ export const english = {
   notTakenOffline:
     "Your last changes are only on this device. You can only read this project now, so they are not sent.",
   sending: "Sending changes",
-  sendingDetail:
-    "Your latest changes are saved on this device, and not on the server yet.",
+  sendingDetail: "Saved on this device. Waiting for the server.",
   readOnly: "Read only",
-  readOnlyDetail:
-    "You can read this project. To change it, ask one of its owners.",
+  readOnlyDetail: "Ask an owner for edit access.",
 
   // A project on the server
   needsConnection: "This project needs a connection",
   needsConnectionDetail:
-    "It was never open on this device. After the first time, it also opens offline.",
+    "Open it online once on this device to use it offline.",
   notFilled: "This project has no files yet",
   notFilledWait: "Someone who can edit it has to open it first.",
   start: "Start",
@@ -249,7 +243,7 @@ export const english = {
   stuck: "Some of your changes cannot be added to the project",
   /** `hasText`: there is something to download. */
   stuckDetail: (hasText: boolean) =>
-    `They build on changes that are missing here, probably because a window closed too early. If this project is open in another window, look there first. Otherwise, ${hasText ? "download their text and add it again" : "make them again"}.`,
+    `Check other open windows first. Otherwise, ${hasText ? "download the text and add it again" : "make the changes again"}.`,
   downloadText: "Download the text",
   discardStuck: "Discard these changes",
   discardStuckTitle: "Discard these changes?",
@@ -276,14 +270,14 @@ export const english = {
       ? `${paths[0]} is not here yet`
       : `${paths.length} files are not here yet`,
   /** `isOnline`: whoever reads this. */
-  notArrivedDetail: (isOnline: boolean) =>
+  notArrivedDetail: (isOnline: boolean, count = 1) =>
     isOnline
-      ? "The person who added it may be offline. The preview shows it as soon as it arrives."
-      : "It was never on this device. The preview shows it once you are back online.",
-  notArrivedHere: (isOnline: boolean) =>
-    isOnline
-      ? "The person who added it may be offline. It shows as soon as it arrives."
-      : "It was never on this device. It shows once you are back online.",
+      ? count === 1
+        ? "Waiting for the file to upload."
+        : "Waiting for the files to upload."
+      : count === 1
+        ? "Reconnect to load this file."
+        : "Reconnect to load these files.",
 
   // Signing out while something is unsent
   unsentTitle: "Some changes are not on the server yet",
@@ -301,7 +295,7 @@ export const english = {
   // Projects
   projects: "Projects",
   projectsDetail:
-    "Projects are stored only in this browser. Clearing its site data deletes them, so download a copy of what you want to keep.",
+    "Projects are stored only in this browser. Clearing site data deletes them. Download a backup.",
   noProjects: "No projects yet",
   import: "Import",
   importFolder: "Folder",
@@ -326,7 +320,7 @@ export const english = {
   inThisBrowser: "In this browser",
   onTheServer: "On the server",
   localProjectsDetail:
-    "Projects marked “In this browser” are stored only here. Clearing this site’s data deletes them, so copy them to the server or download them.",
+    "Clearing site data deletes projects marked “In this browser”. Copy them to the server or download them.",
   notHere: "Needs a connection",
   notSent: "Changes not sent yet",
   onlyHere: "Changes only on this device",
@@ -343,12 +337,11 @@ export const english = {
   copyFailed: "The project was not copied",
   copiedToServer: (name: string, server = "the server") =>
     `${name} is on ${server} now`,
-  copiedToServerDetail:
-    "The one in this browser is still there. Changes in one do not show up in the other.",
+  copiedToServerDetail: "The two copies do not sync.",
   deleteOriginal: "Delete the one in this browser",
   keepBoth: "Keep both",
   signedOutDetail: (hasLocal: boolean) =>
-    `Sign in to see your projects on the server.${hasLocal ? " Those below are stored only in this browser, and clearing its site data deletes them." : ""}`,
+    `Sign in to see your projects on the server.${hasLocal ? " Projects below are only in this browser. Clearing site data deletes them." : ""}`,
   noAccountYet:
     "Nobody has an account on this server yet. The first one becomes its administrator.",
   createFirstAccount: "Create the first account",
@@ -360,13 +353,13 @@ export const english = {
   nameNotAllowed: "Use a name without line breaks or invisible characters.",
   deleteSharedDetail: (others: readonly string[]) =>
     others.length === 0
-      ? "Nobody else has access. All its files are deleted for good."
+      ? "All files will be permanently deleted."
       : `${listPeople(others)} ${others.length === 1 ? "loses" : "lose"} access, and all its files are deleted for good.`,
   leaveProject: (name: string) => `Leave ${name}?`,
   leaveProjectDetail: "You can come back only if an owner invites you again.",
   onlyOwner: (name: string) => `You are the only owner of ${name}`,
   onlyOwnerDetail:
-    "A project always needs an owner. Before you leave, make someone else an owner. You can also delete the project.",
+    "Make someone else an owner before leaving, or delete the project.",
   importFailed: "Nothing was imported",
   importProblem: {
     "too-many-entries": "It has more than 5,000 files and folders.",
@@ -416,7 +409,7 @@ export const english = {
   storageProblem: {
     newer: {
       title: "Your projects need a newer version of the app",
-      detail: "Nothing is lost. Reload the page to get it.",
+      detail: "Reload the page.",
     },
     damaged: {
       title: "What is stored of your projects is damaged",
@@ -424,7 +417,7 @@ export const english = {
     },
     full: {
       title: "There is no space left to open your projects",
-      detail: "Nothing is lost. Free some space on this device, then reload.",
+      detail: "Free some space, then reload.",
     },
     limit: {
       title: "This is more than the app can read at once",
@@ -521,7 +514,7 @@ export const english = {
     `It becomes the administrator of ${server}, who can invite others.`,
   setupCode: "Setup code",
   setupCodeDetail:
-    "It shows that this server is yours. The server wrote it to its log when it started. With Docker Compose, “docker compose logs” shows the log.",
+    "Find the code in the server’s startup log. With Docker Compose, run “docker compose logs”.",
   setupCodeNeeded: "Enter the code from the server’s log.",
   /** By the code in the address that the provider's sign-in ends at. */
   providerProblem: (provider: string): Record<string, string> => ({
@@ -547,7 +540,7 @@ export const english = {
   useOtherAccount: "Use another account",
   invitationInvalid: "This invitation does not work any more",
   invitationInvalidDetail:
-    "Each one lets one person in. It was used or taken back, or has expired. If you used it yourself, sign in. If not, ask for a new one.",
+    "This link was used, revoked or expired. If you used it, sign in. Otherwise, ask for a new one.",
   invitationMissing: "The invitation is not in this address",
   invitationMissingDetail: "Open the whole link that you were sent once more.",
   invitationNotNeeded: "You already have an account here",
@@ -588,7 +581,7 @@ export const english = {
   members: "Members",
   you: "You",
   roleOf: (name: string) => `Role of ${name}`,
-  onlyOwnerHere: "The only owner. A project always needs one.",
+  onlyOwnerHere: "Last owner.",
   remove: "Remove",
   removeMember: (name: string) => `Remove ${name}`,
   removeMemberTitle: (name: string) => `Remove ${name}?`,
@@ -611,7 +604,7 @@ export const english = {
   copyLink: "Copy link",
   copied: "Copied",
   notCopied: "Select the link and copy it.",
-  linkDetail: "Send it to one person. It lets one in, and is shown only now.",
+  linkDetail: "Single-use link. Copy it now.",
   openInvitations: "Open links",
   invitationFor: (role: Role | null) =>
     ({
@@ -693,7 +686,7 @@ export const english = {
     })[reason],
   engineOffline: (engine: string) => `${engine} could not be loaded`,
   engineOfflineDetail:
-    "You are offline. Your text is saved on this device. The preview starts when you are back online.",
+    "You are offline. Text is saved on this device. Preview starts when you reconnect.",
   switchEngine: (engine: string) => `Use ${engine}`,
   tryAgain: "Try again",
   missingTitle: (items: readonly MissingItem[]) => {
@@ -732,18 +725,15 @@ export const englishOnDesktop: Text = {
     failed:
       "The app cannot store them. Download the project now. Closing this window loses the changes.",
   },
-  projectsDetail:
-    "Projects are stored only on this computer. Download a copy of what you want to keep safe.",
+  projectsDetail: "Projects are stored only on this computer.",
   unstoredDetail:
     "The app cannot store your changes. Keep this window open until they are sent, or download the project.",
   inThisBrowser: "On this computer",
   localProjectsDetail:
-    "Projects marked “On this computer” are stored only here. Upload them to a server, or download a copy of what you want to keep safe.",
+    "Projects marked “On this computer” are stored only here. Upload or download them for a backup.",
   copyToServer: "Upload to a server",
   copying: "Uploading",
   copyFailed: "The project was not uploaded",
-  copiedToServerDetail:
-    "The one on this computer is still there. Changes in one do not show up in the other.",
   deleteOriginal: "Delete the one on this computer",
   serverUnreachableDetail:
     "Check your connection. Projects on this computer still work.",
@@ -760,8 +750,7 @@ export const englishOnDesktop: Text = {
     ...english.storageProblem,
     newer: {
       title: english.storageProblem.newer.title,
-      detail:
-        "A newer version has changed how they are stored. Nothing is lost. Update the app to open them.",
+      detail: "Update the app.",
     },
     damaged: {
       title: "The file with your projects is damaged",
@@ -770,7 +759,7 @@ export const englishOnDesktop: Text = {
     },
     full: {
       title: english.storageProblem.full.title,
-      detail: "Nothing is lost. Free some space on the disk, then try again.",
+      detail: "Free some disk space, then try again.",
     },
     failed: {
       title: "The app cannot read its projects",

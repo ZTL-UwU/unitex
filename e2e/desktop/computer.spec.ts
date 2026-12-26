@@ -421,7 +421,7 @@ test("downloads TexLab only when asked, and stops when asked", async ({
   await writeFile(join(folder, name), "", { mode: 0o755 })
   await page.keyboard.press("Escape")
   await openSettings(page)
-  await expect(section).toContainText("It is downloaded and in use")
+  await expect(section).toContainText("In use.")
   await expect(download).toBeHidden()
 })
 
