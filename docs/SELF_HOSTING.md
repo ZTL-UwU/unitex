@@ -247,7 +247,11 @@ TMPDIR=/path/on/disk bash tooling/texlive/build.sh /path/to/engine /srv/texlive
 
 The first folder contains `host.mjs` and `host.wasm`. The second must be new.
 Allow 2 GB on the server for about 22,200 objects.
-Keep its `version` file with the engine. Set `UNITEX_TEXLIVE_FOLDER=/srv/texlive`
+Keep its `version` file with the engine.
+
+### Serve a local copy
+
+Set `UNITEX_TEXLIVE_FOLDER=/srv/texlive`
 in `.env` and restart the server. For Compose, add this mount to the server's
 volumes in `compose.override.yaml` and run `docker compose up -d`:
 
@@ -263,12 +267,52 @@ After an engine change build again, copy new objects alongside the old ones
 and update the version with the engine. Old tabs still need the old objects.
 See [the bundle report](spikes/R5-texlive.md) for sizes, licences and checks.
 
+### Serve from a mirror
+
+Instead of setting `UNITEX_TEXLIVE_FOLDER`, set `UNITEX_TEXLIVE_URL` to the
+HTTPS folder containing the objects and `UNITEX_TEXLIVE_VERSION` to the hash
+in `version`. Restart the server. Any plain HTTPS host works. Only the server
+contacts it. The server checks each hash and keeps the most recently used
+files under `texlive-cache` in its data folder, up to
+`UNITEX_TEXLIVE_CACHE_MB` (2048 MB by default). Keep this folder separate
+from the package cache. Change the pin together with the engine.
+
+### Publish to Cloudflare R2
+
+1. [Create a Standard bucket](https://developers.cloudflare.com/r2/buckets/create-buckets/)
+   just for these public files. Under Settings, [connect a custom domain](https://developers.cloudflare.com/r2/buckets/public-buckets/)
+   in your Cloudflare zone. Leave `r2.dev` off. It has rate limits and no cache.
+2. [Add a Cache Rule](https://developers.cloudflare.com/cache/how-to/cache-rules/examples/cache-everything/)
+   matching just that hostname. Make all files eligible for cache and respect
+   the origin's cache headers. The hash names have no extension and are missed
+   by the default rules.
+3. [Create an R2 API token](https://developers.cloudflare.com/r2/api/tokens/)
+   with Object Read & Write for this bucket alone. Use the access key, secret
+   and S3 endpoint in [rclone config](https://developers.cloudflare.com/r2/examples/rclone/).
+   Name the S3 remote `r2` and choose Cloudflare as provider. Keep credentials
+   in rclone's configuration outside the repository or in its environment.
+   The unitex server needs none of them.
+4. From the repository root, replace `bucket` with the bucket name and run
+
+   ```sh
+   node tooling/texlive/upload.mjs /srv/texlive r2:bucket
+   ```
+
+   This checks the files, skips existing objects and copies the manifest last.
+   Repeat after an interruption. Versions share unchanged objects. Set the
+   server URL to the custom domain with `https://` and pin the printed hash.
+
+[R2 Standard includes](https://developers.cloudflare.com/r2/pricing/) 10 GB-month
+of storage, one million Class A operations (including writes) and ten million
+Class B operations (including reads) per month. Usage above these amounts is
+billed. Egress is free.
+
 ## Backup and restore
 
 Back up three things:
 
 1. **Postgres** (accounts, projects, permissions, and file records).
-2. **Uploaded files** in `/data/files` inside the `unitex_data` volume (or your S3 bucket if using S3). `/data/packages` is only a cache and does not need to be backed up.
+2. **Uploaded files** in `/data/files` inside the `unitex_data` volume (or your S3 bucket if using S3). The caches in `/data/packages` and `/data/texlive-cache` need no backup.
 3. **`.env`**, which holds `POSTGRES_PASSWORD` and `UNITEX_SECRET` (losing `UNITEX_SECRET` signs every user out).
 
 **Order while the server is running:** dump Postgres first, then archive `files/`. Because unitex writes an uploaded file before inserting its row in Postgres, every file referenced in the database dump is already on disk; any extra file uploaded while archiving `files/` is harmless and removed by the daily clean-up once it is over 24 hours old.
