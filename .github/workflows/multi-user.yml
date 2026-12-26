@@ -19,6 +19,7 @@ on:
       - e2e/build.ts
       - e2e/menus.ts
       - Dockerfile
+      - tooling/**
       - compose.yaml
       - .dockerignore
       - patches/**

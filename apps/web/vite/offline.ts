@@ -32,18 +32,27 @@ export function offline(workerSources: (name: string) => string[]): Plugin {
           .sort()
         // Drivers can both have names like src-<hash>.js. Workers are
         // assets here, and Texyon also emits a script from its npm package.
+        const engines: Record<string, string[]> = { rtex: [], texyon: [] }
         const first = all.filter((path) => {
-          if (!isFirst(path)) return false
           const file = bundle[path.slice(1)]!
           const ids =
             file.type === "chunk"
               ? Object.keys(file.modules)
               : [...workerSources(path.slice(1)), ...file.originalFileNames]
-          return !ids.some((id) =>
-            /\/(?:compiler-(?:rtex|texyon)\/src\/(?!storage\.ts|policy\.ts)|@texyon\/wasm\/|@unitex\/rtex-engine\/)/.test(
+          const engine = ids.some((id) =>
+            /\/(?:compiler-rtex\/src\/(?!storage\.ts|policy\.ts)|@unitex\/rtex-engine\/)/.test(
               id
             )
           )
+            ? "rtex"
+            : ids.some((id) =>
+                  /\/(?:compiler-texyon\/|@texyon\/wasm\/)/.test(id)
+                )
+              ? "texyon"
+              : null
+          if (!engine) return isFirst(path)
+          engines[engine]!.push(path)
+          return false
         })
         const list = (paths: string[]) =>
           paths.map((path) => JSON.stringify(path)).join(",")
@@ -52,6 +61,7 @@ export function offline(workerSources: (name: string) => string[]): Plugin {
           .update(source)
           .update(all.join())
           .update(first.join())
+          .update(JSON.stringify(engines))
           .update(page.source)
           .digest("hex")
         this.emitFile({
@@ -61,6 +71,7 @@ export function offline(workerSources: (name: string) => string[]): Plugin {
           source: source
             .replace("__VERSION__", version.slice(0, 12))
             .replace('"__FIRST__"', () => list(first))
+            .replace('"__ENGINES__"', () => JSON.stringify(engines))
             .replace('"__ALL__"', () => list(all)),
         })
       },

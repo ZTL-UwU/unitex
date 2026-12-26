@@ -248,9 +248,9 @@ without extra payment or a separate account. If you pass the image on, give
 recipients the same notices and directions with it.
 
 - LuaHBTeX as built here is GPL 3 or later because it includes MetaPost's
-  library. The realtime-tex core uses MIT and BSD licences. For this build,
-  offer **rtex-engine-0.0.11-unitex.2-source.tar** from
-  [the matching release](https://github.com/ZTL-UwU/unitex/releases/tag/rtex-engine-0.0.11-unitex.2).
+  library. The realtime-tex core uses MIT and BSD licences. Offer the exact
+  `-source.tar` archive named at the top of the notices, from the release
+  linked there.
   It contains our changes and build scripts. GitHub's automatic source archives
   of the unitex repository alone do not contain them all.
 - Texyon is AGPL 3 or later. Keep its separate source link to the exact
@@ -263,7 +263,11 @@ your own download if users cannot reach the release. If you change an engine,
 include the changes, their dates and the scripts needed to rebuild it in the
 corresponding source. Update the directions beside the download.
 
-To build the web app without either engine, set both switches **at build time**:
+To build and start the Compose image without either engine, put
+`UNITEX_RTEX=off` and `UNITEX_TEXYON=off` in your Compose environment file
+and run `docker compose up -d --build`. Compose passes them as build arguments.
+To omit only one engine, set only its switch to `off`. For a standalone web
+build, use the same switches:
 
 ```sh
 UNITEX_RTEX=off UNITEX_TEXYON=off bun run --cwd apps/web build
@@ -273,6 +277,11 @@ Each switch defaults to `on`. Setting either on a running container leaves the
 files in that image unchanged.
 
 ### The TeX Live files you serve separately
+
+By default the server also passes on ranges of Texyon's TeX Live file at
+`/texlive-packages/texlive2026.ttb`. Keep the notices and corresponding
+sources for that distribution available too. The build switches control
+the web app. They do not turn off the server's package routes.
 
 The LuaLaTeX bundle below is outside the app and image. Whether you use a
 folder, a private bucket or an HTTPS address, **your server passes files on**.
@@ -288,8 +297,9 @@ The engine source archive alone does not cover these packages.
 To find the list, read `/api/v1/texlive/<version>` with the hash from the
 bundle's `version` file. Read the JSON field `licences` and download
 `/api/v1/texlive/<licences>` using that hash. Decompress it with gzip. It maps
-package names to TeX Live's licence labels. Publish the list with links to the
-texts and sources for that version. Keep those links working for older files
+package names to TeX Live's licence labels. On a page of your own linked from
+your site, publish the list with links to the texts and sources for that
+version. Keep those links working for older files
 you still serve. The list alone contains neither the texts nor the sources.
 
 ## Optional TeX Live files for LuaLaTeX

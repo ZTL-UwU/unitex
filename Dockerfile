@@ -37,6 +37,8 @@ RUN bun install --frozen-lockfile --production --omit peer \
 FROM manifests AS build
 RUN bun install --frozen-lockfile
 COPY . .
+ARG UNITEX_RTEX=on
+ARG UNITEX_TEXYON=on
 RUN bun run --cwd apps/web build && bun run --cwd apps/server build \
  && node tooling/licences.ts --server
 

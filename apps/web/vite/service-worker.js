@@ -12,6 +12,9 @@ const FIRST = ["__FIRST__"]
 /** Everything in `/assets/`. Names have a hash of the content. */
 const ALL = ["__ALL__"]
 
+const ENGINES = "__ENGINES__"
+const ENGINE_LIST = "/.unitex-engine-files"
+
 const PAGE = "/index.html"
 /** In our page, and not in that of a network that wants a sign-in first. */
 const MARK = 'name="application-name" content="unitex"'
@@ -51,7 +54,33 @@ async function install() {
 }
 
 async function fill(cache) {
+  // Hashed names can all change together. Remember the previous groups so
+  // even a cached driver with an anonymous chunk name counts as use.
   const waiting = [...FIRST]
+  const used = new Set()
+  for (const name of await caches.keys()) {
+    if (name === NAME || !name.startsWith("unitex-app ")) continue
+    const old = await caches.open(name)
+    const paths = new Set(
+      (await old.keys()).map((request) => new URL(request.url).pathname)
+    )
+    const list = await old.match(ENGINE_LIST)
+    const groups = list ? await list.json() : {}
+    for (const engine of Object.keys(ENGINES)) {
+      // Older builds have no list, but their workers have stable prefixes.
+      if (
+        list
+          ? groups[engine]?.some((path) => paths.has(path))
+          : [...paths].some((path) =>
+              path.startsWith("/assets/" + engine + "-worker-")
+            )
+      )
+        used.add(engine)
+    }
+  }
+  for (const engine of used)
+    waiting.push(...ENGINES[engine].filter((path) => path.endsWith(".js")))
+  await cache.put(ENGINE_LIST, new Response(JSON.stringify(ENGINES)))
   const loadSome = async () => {
     try {
       while (waiting.length > 0) await load(waiting.shift())

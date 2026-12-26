@@ -66,7 +66,7 @@ function licenceFiles(folder: string): string[] {
 }
 
 export function textOf(file: string): string {
-  const text = readFileSync(file, "utf8")
+  const text = readFileSync(file, "utf8").replace(/\r\n?/g, "\n")
   return (file.endsWith(".html") ? withoutTags(text) : text).trim()
 }
 
@@ -76,6 +76,28 @@ const withoutTags = (html: string): string =>
     .replace(/<(style|title)\b[^]*?<\/\1>|<[^>]*>/g, "")
     .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(+code))
     .replace(/(?:[ \t]*\n){3,}/g, "\n\n")
+
+/** Keep directions before the thousands of lines of licence texts. */
+export function sourceOffers(rtex?: string, texyon?: string) {
+  const offers = []
+  if (rtex) {
+    const link =
+      /^https:\/\/github\.com\/ZTL-UwU\/unitex\/releases\/tag\/rtex-engine-\S+\nas \S+-source\.tar$/m.exec(
+        textOf(rtex)
+      )
+    if (!link) throw new Error("Missing LuaHBTeX source offer")
+    offers.push("LuaHBTeX and realtime-tex source\n" + link[0])
+  }
+  if (texyon) {
+    const link =
+      /^https:\/\/github\.com\/texyon-org\/texyon\/tree\/[a-f0-9]{40}$/m.exec(
+        textOf(texyon)
+      )
+    if (!link) throw new Error("Missing Texyon source offer")
+    offers.push("Texyon source\n" + link[0])
+  }
+  return offers.join("\n\n")
+}
 
 /** The licence texts of the packages in these folders, as one text. */
 export function noticesOf(
@@ -105,6 +127,12 @@ export function noticesOf(
   }
   const line = `\n\n${"=".repeat(80)}\n\n`
   return [
+    ...[
+      sourceOffers(
+        hasRtex ? rtexList : undefined,
+        hasTexyon ? texyonList : undefined
+      ),
+    ].filter(Boolean),
     "unitex contains the following software and fonts.",
     ...[...sections].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, s]) => s),
     ...writtenLists.map(textOf),

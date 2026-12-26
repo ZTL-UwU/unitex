@@ -225,3 +225,27 @@ test.each(["rtex", "texyon"])(
     expect(await worker.get(path)).toBe(`of ${path}`)
   }
 )
+
+test.each(["rtex", "texyon"])(
+  "updates only previously used %s scripts for offline use",
+  async (name) => {
+    const caches = fakeCaches()
+    const network = { fetch: serve(ourPage) }
+    const files = (version: number) =>
+      ["rtex", "texyon"].map(
+        (engine) => `/assets/${engine}-worker-${version}.js`
+      )
+    const old = run(workerOf(ourPage, files(1)), caches, network)
+    await old.install()
+    await old.activate()
+    await old.get(`/assets/${name}-worker-1.js`)
+    const next = run(workerOf(ourPage, files(2)), caches, network)
+    await next.install()
+    await next.activate()
+    network.fetch = () => new Response("offline", { status: 502 })
+    for (const path of files(2))
+      expect(await next.get(path)).toBe(
+        path.includes(name) ? `of ${path}` : "offline"
+      )
+  }
+)

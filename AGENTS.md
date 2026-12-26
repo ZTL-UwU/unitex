@@ -18,7 +18,7 @@ Needs the Bun version from `packageManager` in `package.json` and the Node versi
 | `bun run test:e2e`                          | Playwright against the last `bun run build`; downloads Chromium once       |
 | `bun run test:multi-user`                   | Browser tests against isolated Docker Compose containers                   |
 | `bun run licences`                          | Check production dependencies and the last shell builds                    |
-| `bun run licences:off`                      | Build and check the web app without Texyon                                 |
+| `bun run licences:off`                      | Build and check the web app without either LaTeX engine                    |
 | `bun run --filter @unitex/web dev`          | Web app with live reload                                                   |
 | `bun run --filter @unitex/desktop dev`      | Desktop app with live reload                                               |
 | `bun run --filter @unitex/desktop start`    | Desktop app from the last `bun run build`                                  |

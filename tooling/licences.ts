@@ -10,7 +10,9 @@ import {
 import { basename, join, relative, resolve, sep } from "node:path"
 import type { Output } from "./licence-manifest.ts"
 import { packageFolder } from "./notices.ts"
-import { checkRtex } from "./licence-rtex.ts"
+import { brotliDecompressSync, gunzipSync } from "node:zlib"
+import { hasEngine } from "../apps/web/vite/engine-switch.ts"
+import { checkOffers, checkRtex } from "./licence-rtex.ts"
 import { packages } from "./licence-packages.ts"
 
 // Bare "gpl" also occurs as a language extension in Typst and as three
@@ -48,7 +50,7 @@ function startup(files: Record<string, Output>, dir: string) {
   const html = join(dir, "index.html")
   if (existsSync(html)) {
     for (const link of readFileSync(html, "utf8").matchAll(
-      /<(?:script|link)\b[^>]*?\b(?:src|href)=["'](?:\.\/|\/)?([^"'?#]+)/gi
+      /(?:<(?:script|link)\b[^>]*?\b(?:src|href)\s*=\s*["']?|\bimport\s*\(\s*["'`])(?:\.\/|\/)?([^"'\s>`?#]+)/gi
     ))
       add(link[1]!)
   }
@@ -100,6 +102,18 @@ function copies(
       ?.find((name) => data.equals(readFileSync(join(root, name))))
 }
 
+// Static hosts also serve precompressed files. Brotli has no magic number.
+function unpack(name: string, data: Buffer) {
+  const options = { maxOutputLength: 64 * 1024 * 1024 }
+  if (data[0] === 31 && data[1] === 139) return gunzipSync(data, options)
+  if (/\.br$/i.test(name)) return brotliDecompressSync(data, options)
+  return data
+}
+
+// Allow tiny feature probes. Even hash.wasm, the smallest engine binary,
+// occupies over 1,100 base64 characters.
+const inlineWasm = /AGFzbQ[A-Za-z0-9+/_-]{1000}/
+
 export function checkOutput(
   root: string,
   shell: string,
@@ -115,6 +129,7 @@ export function checkOutput(
     throw new Error(`${dir}: missing output. Rebuild the shell.`)
   const initial = startup(files, dir)
   const copied = copies(root, graph)
+  let hasTexyon = false
   const rtexOutputs = new Set<string>()
   const chunks = new Map<string, string[]>()
   const scanned = new Set<string>()
@@ -132,12 +147,14 @@ export function checkOutput(
     const data = readFileSync(path)
     const digest = createHash("sha256").update(data).digest("hex")
     chunks.set(digest, [...(chunks.get(digest) ?? []), name])
-    const text = data.toString("latin1")
+    const content = unpack(name, data)
+    const text = content.toString("latin1")
     const notice =
       name === "third-party-notices.txt" &&
       !initial.has(name) &&
       !data.includes(0)
-    const from = copied(data)
+    const from =
+      copied(data) ?? (content !== data ? copied(content) : undefined)
     const rtexCopy =
       from &&
       graph.rtexEngine &&
@@ -222,6 +239,7 @@ export function checkOutput(
               " -> " +
               source
           )
+        hasTexyon = true
         texyon = true
       }
       if (scanned.has(real)) continue
@@ -235,11 +253,15 @@ export function checkOutput(
           join(root, "packages/editor/THIRD_PARTY_NOTICES.txt"),
           "utf8"
         )
-        if (!list.split("\n").includes("Grammar: " + basename(real, ".json")))
+        if (
+          !list.split(/\r?\n/).includes("Grammar: " + basename(real, ".json"))
+        )
           fail(chain + " -> unreviewed grammar " + source)
       }
       if (!isEngine && !notice) {
-        const bytes = readFileSync(real)
+        const bytes = unpack(real, readFileSync(real))
+        if (inlineWasm.test(bytes.toString("latin1")))
+          fail(source + " contains inline WebAssembly")
         const copy = !from && copied(bytes)
         if (copy && real !== resolve(root, copy))
           fail(source + " copies " + copy)
@@ -251,6 +273,7 @@ export function checkOutput(
       fail("changed engine script")
     if (rtex && texyon) fail("mixed LaTeX engines")
     const approved = rtex || texyon
+    if (!approved && inlineWasm.test(text)) fail("inline WebAssembly")
     if (from && (!approved || !attributed)) fail("unattributed copy " + from)
     const hit = text.match(marker)
     if (hit && !notice && !approved) fail("GPL-family marker " + hit[0])
@@ -260,6 +283,25 @@ export function checkOutput(
       throw new Error("Duplicate engine output: " + names.join(", "))
   if (rtexEnabled)
     checkRtex(shell, dir, files, graph.rtex, graph.rtexEngine, rtexOutputs)
+  if (rtexEnabled || hasTexyon)
+    checkOffers(
+      dir,
+      graph.rtex,
+      rtexEnabled ? graph.rtexEngine : undefined,
+      hasTexyon ? join(graph.engine, "THIRD_PARTY_NOTICES.txt") : undefined
+    )
+}
+
+export function checkWeb(root: string, off: boolean, graph = packages(root)) {
+  const web = join(root, "apps/web")
+  checkOutput(
+    root,
+    web,
+    join(web, off ? "node_modules/.cache/without-latex" : "dist"),
+    off || !hasEngine("UNITEX_TEXYON"),
+    graph,
+    !off && hasEngine("UNITEX_RTEX")
+  )
 }
 
 if (import.meta.main) {
@@ -279,14 +321,7 @@ if (import.meta.main) {
       }
     }
   }
-  const web = join(root, "apps/web")
-  checkOutput(
-    root,
-    web,
-    join(web, off ? "node_modules/.cache/without-latex" : "dist"),
-    off,
-    graph
-  )
+  checkWeb(root, off, graph)
   console.log(
     off
       ? "Web output without either LaTeX engine passed."
