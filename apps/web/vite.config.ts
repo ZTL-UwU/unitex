@@ -8,10 +8,10 @@ import { notices } from "../../tooling/notices.ts"
 import { policies } from "../../tooling/policies.ts"
 import packageJson from "./package.json" with { type: "json" }
 import { engineFiles } from "./vite/engine-files.ts"
+import { hasEngine } from "./vite/engine-switch.ts"
 import { offline } from "./vite/offline.ts"
-import { texyonEnabled } from "./vite/texyon.ts"
 
-const hasTexyon = texyonEnabled()
+const hasTexyon = hasEngine("UNITEX_TEXYON")
 const { inApp, inWorkers } = notices({ hasTexyon })
 const manifest = licenceManifest()
 
@@ -30,6 +30,7 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(packageJson.version),
     __TEXYON__: hasTexyon,
+    __RTEX__: hasEngine("UNITEX_RTEX"),
   },
   build: {
     // Vite would put small fonts into the CSS as data: URLs, which the content

@@ -876,7 +876,7 @@ Rules for Texyon:
 4. The desktop build never contains it. `UNITEX_TEXYON=off bun run --filter @unitex/web build` leaves it out. The default is `on`. Other values fail.
 5. CI runs `bun run licences` after the build. Then `bun run licences:off` builds just the web app under `node_modules/.cache/without-texyon` and checks it. Browser tests use the first build.
 
-The same rules, except 4, hold for `@unitex/rtex-engine`, which only `compiler-rtex` refers to and only `apps/web/src/load-rtex.ts` loads. Two parts of that package are ours and free of the engine, so others may import them: `policy`, and `storage`, which clears up when the app starts. The notices link to the source of the version in use. A build without Texyon still contains it.
+The same rules hold for `@unitex/rtex-engine`, which only `compiler-rtex` refers to and only `apps/web/src/load-rtex.ts` loads. Two parts of that package are ours and free of the engine, so others may import them: `policy`, and `storage`, which clears up when the app starts. The notices link to the source of the version in use. The desktop app does not have it, and `UNITEX_RTEX=off` leaves it out of the web app. A build without Texyon still contains it.
 
 The check follows installed production dependencies and reads package metadata and licence files. It accepts MIT, ISC, 0BSD, BSD-2-Clause, BSD-3-Clause, Apache-2.0, OFL-1.1, BlueOak-1.0.0, CC-BY-4.0 and CC0-1.0. One permitted alternative suffices for OR. AND requires both. Missing or unknown terms need a review in `tooling/licence-packages.ts` with the exact version, file and reason.
 
