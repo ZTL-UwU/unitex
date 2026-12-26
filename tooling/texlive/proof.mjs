@@ -35,6 +35,8 @@ const cases = [
   "latex-bibliography-biber",
   "latex-warning-undefined-reference",
   "fontspec",
+  // Macros of MetaPost, and Lua modules under `scripts`.
+  "lua-packages",
 ]
 function prepare(name) {
   const project = join(work, name)
@@ -49,6 +51,17 @@ function prepare(name) {
 \usepackage{fontspec}
 \setmainfont{Latin Modern Roman}
 \begin{document}With a package.\end{document}`
+    )
+  } else if (name === "lua-packages") {
+    writeFileSync(
+      join(project, "main.tex"),
+      String.raw`\documentclass{article}
+\usepackage{luamplib,citation-style-language}
+\begin{document}
+Drawn: \begin{mplibcode}
+beginfig(1); draw btex Label etex; draw fullcircle scaled 2cm; endfig;
+\end{mplibcode}
+\end{document}`
     )
   } else cpSync("samples/" + name, project, { recursive: true })
   const native = join(work, "native-" + name)

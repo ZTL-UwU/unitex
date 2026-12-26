@@ -255,6 +255,23 @@ test("the server does not start without what it is told to use", async ({
   await writeFile(join(cacheFolder, "version"), version + "\n")
   await writeFile(join(cacheFolder, version), "{}")
   await checkTexlive({ texliveFolder: cacheFolder })
+  for (const text of ["", ".", "../"]) {
+    await writeFile(join(cacheFolder, "version"), text + "\n")
+    await expect(checkTexlive({ texliveFolder: cacheFolder })).rejects.toThrow(
+      "UNITEX_TEXLIVE_FOLDER"
+    )
+  }
+  const from = {
+    endpoint: "http://127.0.0.1:9000",
+    bucket: "tex",
+    region: "auto",
+    accessKeyId: "reader",
+    secretAccessKey: "hidden-key",
+    forcePathStyle: false,
+  }
+  await expect(
+    checkTexlive({ texliveSource: { ...data.source, from } })
+  ).rejects.toThrow("UNITEX_TEXLIVE_S3_ENDPOINT")
   const texliveSource = {
     ...data.source,
     cacheFolder: join(cacheFolder, version),

@@ -134,9 +134,12 @@ export function createFileCache(root: string, maxBytes: number, log: Log) {
     writeVersion: (version: TexliveVersion) =>
       write(versionPath, JSON.stringify(version)),
 
-    async storeWhole(key: string, data: Uint8Array) {
+    /** `isChecked` if the hash of `data` is known to be right. */
+    async storeWhole(key: string, data: Uint8Array, isChecked = false) {
       const size = data.byteLength
-      if (await store(wholePath(key, size), data)) wholeFiles.set(key, size)
+      if (!(await store(wholePath(key, size), data))) return
+      wholeFiles.set(key, size)
+      if (isChecked) checked.add(key)
     },
 
     /** `sha256` is checked if there is one. */

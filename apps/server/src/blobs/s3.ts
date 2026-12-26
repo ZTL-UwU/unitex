@@ -267,10 +267,17 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
 export function createS3Reader(options: S3BlobStoreOptions) {
   const { baseUrl, bucket, prefix, forcePathStyle } = validateOptions(options)
   const client = createClient(options)
-  return (hash: string): Promise<Request> =>
-    client.sign(buildUrl(baseUrl, bucket, forcePathStyle, prefix + hash).href, {
-      headers: { "X-Amz-Content-Sha256": EMPTY_SHA256 },
-    })
+  return async (hash: string): Promise<Request> => {
+    const url = buildUrl(baseUrl, bucket, forcePathStyle, prefix + hash)
+    try {
+      return await client.sign(url.href, {
+        headers: { "X-Amz-Content-Sha256": EMPTY_SHA256 },
+      })
+    } catch {
+      // Whatever went wrong could name the key.
+      throw new Error("S3 get failed: request signing failed")
+    }
+  }
 }
 
 const createClient = (options: S3BlobStoreOptions) =>

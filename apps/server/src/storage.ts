@@ -1,14 +1,14 @@
 import { randomBytes } from "node:crypto"
-import { constants } from "node:fs"
-import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import type { BlobStore } from "@unitex/project-model"
+import { contentHashSchema, type BlobStore } from "@unitex/project-model"
 import { eq, sql } from "drizzle-orm"
 
 import {
   createDiskBlobStore,
   createS3BlobStore,
+  createS3Reader,
   deleteUnusedBlobs,
 } from "./blobs/index.ts"
 import { ConfigError, type Config } from "./config.ts"
@@ -60,6 +60,15 @@ export async function checkTexlive({
   texliveSource,
 }: Pick<Config, "texliveFolder" | "texliveSource">) {
   if (texliveSource) {
+    try {
+      // Refuses an address that cannot be made from the settings.
+      if (typeof texliveSource.from !== "string")
+        createS3Reader(texliveSource.from)
+    } catch (error) {
+      throw new ConfigError(
+        `Cannot start:\n  UNITEX_TEXLIVE_S3_ENDPOINT, _BUCKET and _ADDRESSING don't fit together: ${reasonOf(error)}`
+      )
+    }
     await checkCache(
       texliveSource.cacheFolder,
       "TeX Live's files",
@@ -68,8 +77,10 @@ export async function checkTexlive({
   }
   if (!texliveFolder) return
   try {
-    const version = await readFile(join(texliveFolder, "version"), "utf8")
-    await access(join(texliveFolder, version.trim()), constants.R_OK)
+    const text = await readFile(join(texliveFolder, "version"), "utf8")
+    const version = contentHashSchema.safeParse(text.trim())
+    if (!version.success) throw new Error("its file version has no hash")
+    await readFile(join(texliveFolder, version.data))
   } catch (error) {
     throw new ConfigError(
       `Cannot start:\n  There is no TeX Live bundle in ${texliveFolder}, which is UNITEX_TEXLIVE_FOLDER: ${reasonOf(error)}`

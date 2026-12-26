@@ -37,7 +37,7 @@ export function createTexliveMirror(
     if (createHash("sha256").update(data).digest("hex") !== hash) {
       throw new UpstreamError(502, "Wrong object")
     }
-    await cache.storeWhole(keyOf(hash), data)
+    await cache.storeWhole(keyOf(hash), data, true)
     return data
   }
 
