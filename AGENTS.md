@@ -57,6 +57,7 @@ tooling                   lint rules, licence checks and notices for both apps
 
 ## Conventions
 
+- **Commits and pull request titles** follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `feat(editor): complete citations`. Types are `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci` and `chore`. The scope is a package without `@unitex/`, or an area such as `spikes`, and may be left out. Write the subject as an order, without a capital or a full stop, in at most 72 characters. The title of a pull request becomes the commit on `main`.
 - **Packages export TypeScript source.** Apps bundle it with Vite. A package's own `build` only checks that it bundles; nothing reads its `dist/`.
 - **Dependencies:** `bun add --filter @unitex/<package> --catalog <name>`. The exact version goes into `catalog` in the root `package.json`, and the package refers to it as `catalog:`. Never write `^` or `~`. Tools used everywhere (Vite, Vitest, Playwright) are installed at the root only. Install scripts of packages never run.
 - **TypeScript:** extend `tsconfig.browser.json` for browser code, or `tsconfig.base.json` otherwise, which has no DOM or Node types. Relative imports include the extension: `./file.ts`.
