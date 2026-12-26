@@ -17,7 +17,9 @@ const marker =
 const notices = [
   "compiler-typst/fonts/LICENSES.txt",
   "compiler-api/src/display-list/LICENSE-realtime-tex.txt",
+  "compiler-rtex/THIRD_PARTY_NOTICES.txt",
   "compiler-texyon/THIRD_PARTY_NOTICES.txt",
+  "compiler-rtex/test/texlive/LICENSES.txt",
   "editor/THIRD_PARTY_NOTICES.txt",
   "preview/fonts/LICENSES.txt",
   "preview/samples/drawn/LICENSES.txt",
@@ -50,21 +52,26 @@ function startup(files: Record<string, Output>, dir: string) {
 }
 
 // Check copied files too, even if someone renames them or puts them in public/.
-function copies(root: string, engine: string, wasm?: string) {
+function copies(
+  root: string,
+  { engine, wasm, rtexEngine }: ReturnType<typeof packages>
+) {
   const bySize = new Map<number, string[]>()
-  for (const cwd of [engine, wasm]) {
+  for (const [cwd, names] of [
+    [
+      engine,
+      [
+        "assets/**/*",
+        "test/packages.ttb",
+        "src/**/*",
+        "THIRD_PARTY_NOTICES.txt",
+      ],
+    ],
+    [wasm, ["dist/*", "src/**/*"]],
+    [rtexEngine, ["*", "tex/**/*"]],
+  ] as const) {
     if (!cwd || !existsSync(cwd)) continue
-    for (const name of globSync(
-      cwd === engine
-        ? [
-            "assets/**/*",
-            "test/packages.ttb",
-            "src/**/*",
-            "THIRD_PARTY_NOTICES.txt",
-          ]
-        : ["dist/*", "src/**/*"],
-      { cwd }
-    )) {
+    for (const name of globSync(names, { cwd })) {
       const path = join(cwd, name)
       const stat = statSync(path)
       if (stat.isFile())
@@ -93,7 +100,7 @@ export function checkOutput(
   if (!existsSync(dir))
     throw new Error(`${dir}: missing output. Rebuild the shell.`)
   const initial = startup(files, dir)
-  const copied = copies(root, graph.engine, graph.wasm)
+  const copied = copies(root, graph)
   const scanned = new Set<string>()
   for (const file of globSync("**/*", { cwd: dir, withFileTypes: true })) {
     if (file.isSymbolicLink())
@@ -128,7 +135,7 @@ export function checkOutput(
       fail("GPL PDF.js Liberation font")
     if (
       off &&
-      (from ||
+      ((from && !from.includes("rtex-engine")) ||
         /texyon|bibtex.*\.wasm/i.test(name) ||
         /texyon_wasm|texyon-pack|@texyon\/wasm|createTexyonDriver|bibtex[-\w]*\.wasm/i.test(
           text
@@ -151,9 +158,19 @@ export function checkOutput(
       }
       const real = realpathSync(absolute)
       const owner = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(real)?.[1]
-      const isEngine =
+      const isTexyon =
         real.startsWith(graph.engine + sep) || (!!owner && owner === graph.wasm)
-      if (isEngine) {
+      // The driver itself is ours, but only this file of it may load early.
+      const isRtex =
+        (!!owner && owner === graph.rtexEngine) ||
+        (real.startsWith(graph.rtex + sep) &&
+          relative(graph.rtex, real) !== join("src", "storage.ts"))
+      const isEngine = isTexyon || isRtex
+      if (isRtex) {
+        if (atStartup) fail("realtime-tex in static imports -> " + source)
+        approved = true
+      }
+      if (isTexyon) {
         if (off || atStartup)
           fail(
             (off ? "Texyon disabled" : "Texyon in static imports") +
@@ -181,7 +198,7 @@ export function checkOutput(
         if (match) fail(chain + " -> " + source + " contains " + match[0])
       }
     }
-    if (from && !approved) fail("unattributed Texyon copy " + from)
+    if (from && !approved) fail("unattributed copy " + from)
     const hit = text.match(marker)
     if (hit && !notice && !approved) fail("GPL-family marker " + hit[0])
   }

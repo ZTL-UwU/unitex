@@ -1,0 +1,25 @@
+THIRD-PARTY NOTICES OF @unitex/compiler-rtex
+
+================================================================================
+Overview
+================================================================================
+
+This package's own code is MIT, like the rest of unitex. What it loads into the
+browser is not. The app works without this package.
+
+  LuaHBTeX from TeX Live 2026    GPL-3.0-or-later   host-*.wasm, and its script,
+                                                    part of rtex-worker-*.js
+  The core of realtime-tex       MIT, BSD           core-*.wasm, and its TeX and
+                                                    Lua files, in rtex-*.js
+  A checksum                     MIT                hash-*.wasm
+
+unitex changed LuaTeX and realtime-tex. The complete source of these files, with
+the changes and the scripts that build them:
+https://github.com/ZTL-UwU/unitex/releases/tag/rtex-engine-0.0.11-unitex.2
+as rtex-engine-0.0.11-unitex.2-source.tar
+Whoever serves the engine has to offer users this link or a copy, and this file.
+
+All notices and licences of what is inside are in the section "@unitex/rtex-engine".
+
+The files of TeX Live that a document loads are not part of unitex. Each has its
+own licence, and most use the LaTeX Project Public License.

@@ -24,7 +24,12 @@ beforeAll(async () => {
   mkdirSync(join(folder, "web/assets"), { recursive: true })
   writeFileSync(join(folder, "private.txt"), "outside")
   writeFileSync(join(folder, "web/index.html"), "<title>unitex</title>")
-  for (const name of ["index-Ab1", "typst-worker-Ab1", "texyon-worker-Ab1"]) {
+  for (const name of [
+    "index-Ab1",
+    "typst-worker-Ab1",
+    "texyon-worker-Ab1",
+    "rtex-worker-Ab1",
+  ]) {
     writeFileSync(join(folder, `web/assets/${name}.js`), "run()")
   }
   server = await startServer({ webFolder: join(folder, "web") })
@@ -51,6 +56,11 @@ test("each script gets the policy that it needs, and no other", async () => {
   expect(await policyOf("/assets/texyon-worker-Ab1.js")).toContain(
     "connect-src https://unitex.test/assets/ https://unitex.test/texlive-packages/;"
   )
+  const rtex = await policyOf("/assets/rtex-worker-Ab1.js")
+  expect(rtex).toContain(
+    "connect-src https://unitex.test/assets/ https://unitex.test/api/v1/texlive/;"
+  )
+  expect(rtex).toContain("script-src 'wasm-unsafe-eval';")
 })
 
 test("addresses in the app get its page, and missing files do not", async () => {

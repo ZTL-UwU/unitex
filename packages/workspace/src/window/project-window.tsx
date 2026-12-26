@@ -45,7 +45,12 @@ import {
 
 import type { AvailableEngine } from "../compile-session.ts"
 import { fileNameOf, saveFile } from "../device-files.ts"
-import { readLayout, writeLayout } from "../device-state.ts"
+import {
+  hasExperiments,
+  readLayout,
+  setExperiments as keepExperiments,
+  writeLayout,
+} from "../device-state.ts"
 import type { DocumentSession, SaveProblem } from "../document-session.ts"
 import type { OpenFiles } from "../open-files.ts"
 import { exportProject, onProjectsChanged } from "../projects.ts"
@@ -380,6 +385,23 @@ function OpenProject({
     workbench.memory.set({ engine })
     compile.setOverride(engine)
   }
+  const [experiments, setExperiments] = useState(hasExperiments)
+  const { target } = view
+  const experimental = engines.filter(
+    ({ isExperimental, driver }) =>
+      isExperimental && driver.language === target?.language
+  )
+  const allowExperiments = (isOn: boolean) => {
+    keepExperiments(isOn)
+    setExperiments(isOn)
+    compile.setExperiments(isOn)
+  }
+  const { engine: remembered } = workbench.memory.state
+  const rememberedKey = remembered && keyOf(remembered)
+  // It stays remembered, for when experiments are on again.
+  const isOff =
+    !experiments &&
+    experimental.some((engine) => keyOf(refOf(engine)) === rememberedKey)
   const downloadProject = async () => {
     try {
       const { zip, problems } = await exportProject(
@@ -416,7 +438,6 @@ function OpenProject({
   const active = open.files.find(({ id }) => id === open.activeId)
   const activeFile = active && project.file(active.id)
   const { choice } = state
-  const { target } = view
   const canDownloadPdf =
     hasPages && !pdf.isMaking && !state.problem && Boolean(choice?.chosen)
 
@@ -457,12 +478,16 @@ function OpenProject({
                 <EnginePicker
                   engines={engineOptions(engines, choice, text)}
                   activeId={choice.chosen && keyOf(refOf(choice.chosen))}
-                  choice={
-                    workbench.memory.state.engine &&
-                    keyOf(workbench.memory.state.engine)
-                  }
+                  choice={isOff ? null : rememberedKey}
                   target={targetName(target)}
                   onChoose={chooseEngine}
+                  experiment={
+                    experimental[0] && {
+                      name: experimental[0].name,
+                      isOn: experiments,
+                      onChange: allowExperiments,
+                    }
+                  }
                   onSettings={showSettings}
                   onComputerSettings={app.onComputerSettings}
                 />

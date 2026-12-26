@@ -1,3 +1,4 @@
+import { isRtexWorker, rtexWorkerPolicy } from "@unitex/compiler-rtex/policy"
 import {
   isTexyonWorker,
   texyonWorkerPolicy,
@@ -22,7 +23,9 @@ const devWorkerPolicy = (scripts: string) =>
 const devPolicy = (path: string) =>
   path.endsWith("/typst-worker.ts")
     ? devWorkerPolicy("'unsafe-eval' 'wasm-unsafe-eval'")
-    : /\/(?:texyon-(?:worker|engine)|tinymist-worker)\.ts$/.test(path)
+    : /\/(?:texyon-(?:worker|engine)|rtex-worker|tinymist-worker)\.ts$/.test(
+          path
+        )
       ? devWorkerPolicy("'wasm-unsafe-eval'")
       : devPagePolicy
 
@@ -31,9 +34,11 @@ const policy = (path: string, origin: string) =>
     ? typstWorkerPolicy
     : isTexyonWorker(path)
       ? texyonWorkerPolicy([`${origin}/assets/`, `${origin}/texlive-packages/`])
-      : isTinymistWorker(path)
-        ? tinymistWorkerPolicy
-        : pagePolicy
+      : isRtexWorker(path)
+        ? rtexWorkerPolicy([`${origin}/assets/`, `${origin}/api/v1/texlive/`])
+        : isTinymistWorker(path)
+          ? tinymistWorkerPolicy
+          : pagePolicy
 
 /**
  * Sends the content security policies, so that what they forbid already fails

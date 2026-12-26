@@ -44,6 +44,8 @@ const layoutSchema = z
 
 const projectKey = (id: ProjectId) => `unitex-project-${id}`
 const LAYOUT_KEY = "unitex-layout"
+const EXPERIMENTS_KEY = "unitex-experiments"
+const experimentsSchema = z.object({ engines: z.boolean().catch(false) })
 
 /**
  * Small things that make the app look as it was left. None of it is worth an
@@ -68,6 +70,11 @@ function write(key: string, value: object | null): void {
 
 export const readLayout = () => layoutSchema.parse(read(LAYOUT_KEY))
 export const writeLayout = (layout: FrameLayout) => write(LAYOUT_KEY, layout)
+/** Whether this person wants engines that are experimental, on this device. */
+export const hasExperiments = (): boolean =>
+  experimentsSchema.parse(read(EXPERIMENTS_KEY)).engines
+export const setExperiments = (engines: boolean) =>
+  write(EXPERIMENTS_KEY, engines ? { engines } : null)
 export const forgetProjectState = (id: ProjectId) => write(projectKey(id), null)
 
 export interface ProjectMemory {

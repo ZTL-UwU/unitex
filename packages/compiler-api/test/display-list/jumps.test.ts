@@ -92,6 +92,25 @@ describe("from the source to the page", () => {
     expect(jumps.sourceToPage({ path: other, line: 1 })).toEqual([])
   })
 
+  test("a unit can have several paragraphs on several pages", () => {
+    const jumps = jumpsOf({
+      units: new Map([[1, { path: main, first: 1, last: 3 }]]),
+      same: new Map([[7, 1]]),
+      text: () => "One page.\n\\newpage\nOther page.",
+      pages: [
+        { parts: [partOf([row("One page.", 40, 1)])] },
+        { parts: [partOf([row("Other page.", 40, 7)])] },
+      ],
+    })
+    expect(to(jumps, 1)).toEqual([[0, 20, 32]])
+    expect(to(jumps, 3)).toEqual([[1, 20, 32]])
+    expect(jumps.pageToSource({ page: 1, x: 25, y: 38 })).toEqual({
+      path: main,
+      line: 3,
+      column: 1,
+    })
+  })
+
   test("without the text of the file, the line's share of the unit counts", () => {
     const jumps = jumpsOf({ text: () => undefined })
     expect(to(jumps, 2)).toEqual([[0, 20, 52]])

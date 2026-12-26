@@ -32,6 +32,8 @@ export interface AppServer {
 
 /** The packages of TeX Live that the tests need, in one file. */
 const texlive = resolve(web, "../../packages/compiler-texyon/test/packages.ttb")
+/** Those that realtime-tex needs. */
+const texliveFolder = resolve(web, "../../packages/compiler-rtex/test/texlive")
 
 /**
  * Serves one package of Typst's and some of TeX Live's, and answers everything
@@ -85,6 +87,7 @@ export const test = base.extend<
       process.env.UNITEX_TYPST_REGISTRY = `http://127.0.0.1:${port}`
       process.env.UNITEX_TEXYON_PACKAGES = `http://127.0.0.1:${port}`
       process.env.UNITEX_ENGINE_CACHE = cacheDir
+      process.env.UNITEX_TEXLIVE_FOLDER ??= texliveFolder
       const server = await preview({
         root: web,
         logLevel: "error",

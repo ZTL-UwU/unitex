@@ -32,7 +32,10 @@ const approximate = () =>
   })
 
 let session: CompileSession
-function open(drivers: Partial<Record<AvailableEngine["place"], FakeDriver>>) {
+function open(
+  drivers: Partial<Record<AvailableEngine["place"], FakeDriver>>,
+  more: readonly AvailableEngine[] = []
+) {
   const created = createProject({
     target: { language: "latex", engine: "pdflatex", texlive: "2026" },
     main: "main.tex",
@@ -43,13 +46,17 @@ function open(drivers: Partial<Record<AvailableEngine["place"], FakeDriver>>) {
   session = createCompileSession({
     project,
     blobs: new MemoryBlobStore(),
-    engines: Object.entries(drivers).map(([place, driver]) => ({
-      name: driver.id,
-      driver,
-      place: place as AvailableEngine["place"],
-    })),
+    engines: [
+      ...Object.entries(drivers).map(([place, driver]) => ({
+        name: driver.id,
+        driver,
+        place: place as AvailableEngine["place"],
+      })),
+      ...more,
+    ],
     override: null,
     shellEscape: false,
+    hasExperiments: false,
     onPageClick: () => {},
     onOpenLink: () => {},
   })
@@ -99,6 +106,45 @@ test("starts again with other options when programs may run, and once", async ()
     { options: { shellEscape: false } },
     { options: { shellEscape: true } },
   ])
+})
+
+test("uses an experimental engine only while that is turned on", async () => {
+  const driver = exact()
+  open({ browser: approximate() }, [
+    { name: "New", driver, place: "browser", isExperimental: true },
+  ])
+  const chosen = () => session.getState().choice?.chosen?.driver.id
+  await isBuilt()
+  expect(chosen()).toBe("approximate")
+  // Also not for the PDF, although it would be the better one for that.
+  expect((await session.exportPdf()).engine.driver.id).toBe("approximate")
+  expect(session.getState().choice!.alternatives).toEqual([])
+  expect(callsOf(driver, "probe")).toHaveLength(0)
+
+  session.setExperiments(true)
+  await vi.waitFor(() => expect(chosen()).toBe("exact"))
+  session.setExperiments(false)
+  await vi.waitFor(() => expect(chosen()).toBe("approximate"))
+  await vi.waitFor(() => expect(callsOf(driver, "close")).toHaveLength(1))
+})
+
+test("ignores an experimental engine that was chosen while that was on", async () => {
+  const driver = exact()
+  open({ local: approximate() }, [
+    { name: "New", driver, place: "browser", isExperimental: true },
+  ])
+  const ref = { id: "exact", place: "browser" as const }
+  session.setOverride(ref)
+  await isBuilt()
+  expect(session.getState().choice).toMatchObject({
+    chosen: { driver: { id: "approximate" } },
+    problem: null,
+  })
+  // It is still remembered.
+  session.setExperiments(true)
+  await vi.waitFor(() =>
+    expect(session.getState().choice?.chosen?.driver.id).toBe("exact")
+  )
 })
 
 test("makes the PDF with the preview's engine if that is the same", async () => {

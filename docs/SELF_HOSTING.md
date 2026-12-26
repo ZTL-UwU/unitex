@@ -237,7 +237,10 @@ Moving existing files between local disk and S3 is not automatic. On disk, files
 
 ## Optional TeX Live files for LuaLaTeX
 
-Texyon works as before without these files. The new engine needs its own bundle.
+The new LaTeX engine is an experiment. People turn it on in the menu *Engine* of
+a LaTeX project, each on their own device. It needs the files below. Without them
+the menu says that TeX Live is not on the server, and Texyon works as before.
+
 Build on Linux with 15 GB free, Node from `.node-version`, Python 3.13 or later,
 Bash, curl, xz, GNU coreutils and GnuPG with `--assert-signer`.
 Use a disk for temporary files. The download alone is 5 GB.
@@ -246,7 +249,10 @@ Use a disk for temporary files. The download alone is 5 GB.
 TMPDIR=/path/on/disk bash tooling/texlive/build.sh /path/to/engine /srv/texlive
 ```
 
-The first folder contains `host.mjs` and `host.wasm`. The second must be new.
+The first folder contains `host.mjs` and `host.wasm`. After `bun install`, it is
+`packages/compiler-rtex/node_modules/@unitex/rtex-engine`. The second must be new.
+Its file `version` has to say the same as `texliveVersion` in
+`packages/compiler-rtex/src/pinned.ts`, because the app asks for exactly that one.
 Allow 2 GB on the server for about 22,400 objects.
 Keep its `version` file with the engine.
 

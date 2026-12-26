@@ -17,6 +17,11 @@ export interface SourceUnit {
 export interface JumpSource {
   /** By the number that lines have. */
   units: ReadonlyMap<number, SourceUnit>
+  /**
+   * TeX makes several paragraphs of some units, each with a number of its own.
+   * This leads from their numbers to the one in `units`.
+   */
+  same?: ReadonlyMap<number, number>
   /** The text of a file as the last compile saw it. */
   text(path: ProjectPath): string | undefined
   /** The lists of every page, as in `drawnPageSchema`. */
@@ -197,11 +202,14 @@ export class Jumps {
   private rowsIn(part: JumpPart, page: number): Row[] {
     const list = readDisplayList(part.list)
     const hidden = new Set(part.hidden)
+    const { same } = this.source
+    const unitOf = ({ unit }: Line) =>
+      part.unit ?? (unit === null ? null : (same?.get(unit) ?? unit))
     const row = (line: Line, dx: number, dy: number): Row => {
       let words: Word[] | undefined
       const row: Row = {
         page,
-        unit: part.unit ?? line.unit,
+        unit: unitOf(line),
         x: (line.x + dx) / spPerPoint,
         y: (line.baseline + dy - line.height) / spPerPoint,
         width: line.width / spPerPoint,

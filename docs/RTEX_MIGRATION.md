@@ -1,6 +1,6 @@
 # Moving LaTeX in the browser from Texyon to realtime-tex
 
-Written 25 December 2026. Status: the trials [R1](spikes/R1-luatex-wasm.md), [R2](spikes/R2-snapshots.md) and [R3](spikes/R3-core-without-threads.md) passed. Typing is fast enough. [R3b](spikes/R3b-memory.md) brought memory to about 1 GB or less in Chromium and Firefox, but not in WebKit. That, and the edits that wait for a full run, are what R6 has to solve first.
+Written 25 December 2026. Status: the trials [R1](spikes/R1-luatex-wasm.md), [R2](spikes/R2-snapshots.md) and [R3](spikes/R3-core-without-threads.md) passed. Typing is fast enough. [R3b](spikes/R3b-memory.md) brought memory to about 1 GB or less in Chromium and Firefox, but not in WebKit. In the real Safari the prototype stayed below 1 GB, so [R6](#driver) could begin: the app has the new engine as an experiment, which is off by default.
 
 [realtime-tex](https://github.com/HenryXiaoYang/realtime-tex) (rtex) keeps LuaLaTeX running with the preamble loaded and typesets only the paragraph that changed. A full run in the background then corrects the pages. It has no WebAssembly support, so we would build our own version for the web.
 
@@ -57,7 +57,7 @@ rtex sends lists of glyphs, rules and images per page. We draw them ourselves an
 | That rtex cannot describe | Its page in the PDF | None |
 | The same, with a live paragraph | Its page in the PDF, with the old lines as `covered` boxes | The paragraph's list with `rows` |
 
-**What the driver (R6) sends:**
+**What the driver sends:**
 
 - **Fonts,** once, before or with the first page that needs them. `fontPreparer` makes them from TeX's files: it takes CFF and TrueType outlines as they are, also out of collections, and converts Type 1 with code from rtex's [VS Code extension](https://github.com/HenryXiaoYang/realtime-tex-vsc-plugin), which is MIT. It needs a function that reads files and the text of `pdftex.map`. A Type 1 font takes 5 to 15 ms.
 - **Images,** once, with their bytes: PNG, JPEG and PDF. Live lists do not name their files. rtex says them in the message around the list.
@@ -98,6 +98,50 @@ While scrolling that fast, no page of the first document was blank at any time, 
 
 **Recordings.** `packages/preview/samples/drawn` has lists, fonts and PDFs of the sample projects, of a few documents made for this, and of two edits. `record.ts` there makes them with a native rtex and the Lua files of [our fork](https://github.com/ZTL-UwU/realtime-tex/tree/unitex), and shows in a few lines what a driver has to do. The tests draw them and compare them with the PDF.
 
+### Driver
+
+`packages/compiler-rtex`. In the app it is an experiment that people turn on in the menu *Engine*, each on their own device. While it is off, a project that remembers the engine uses another one. A LuaLaTeX project then uses it by itself, because it is the exact engine for that. Others can choose it, and get an approximate preview.
+
+**Two workers** run the same script. One has the session: the core and the live engine. The other makes the full runs. They pass each other the files that changed.
+
+**A compile** sends the pages with live paragraphs first, usually within one frame, and goes on until the full run agrees with the text. Pages in view come before the others. `cancel` ends the wait and leaves the engine as it is.
+
+**Errors** come from the logs, read by the same code as for latexmk, and while typing from the live engine. A missing `\input` file ends a run without a PDF, as with native LuaLaTeX.
+
+**What holds a document.** Everyone who can edit a project writes programs that run here, because LuaTeX runs Lua.
+
+- **Network and files:** the engine has no network and sees only the project, TeX Live and what it wrote itself. The policy of the workers lets them read only the app's assets and the TeX Live files. The hash of every file is checked before use.
+- **Amounts:** `limits.ts` limits the memory of an engine, the files it writes, what it prints and sends, the snapshots, and what we read from its PDF. A write that does not fit ends the engine.
+- **Time:** the engine asks its host now and then whether to go on. That ends most endless loops. For the rest, each worker gives a sign of life, and one that is silent for a quarter of the time that a build may take is replaced. If that was the live engine, the session is over and the app opens a new one. A run that only gets ready stops after 30 seconds until its pages are needed, and the live engine may read a preamble for about three times as long as the last one took, with at least a sixth of the time. When a document opens, it has two thirds of the time. If it does not start, full runs show the edits. Time in which the computer slept does not count.
+- **On disk:** files that do not fit into memory and snapshots go into a folder of the session in the browser's private file system. They take at most three quarters of the space that is left, so that projects can still be saved, and what does not fit stays in memory. The folder is deleted when the session closes, and when the app starts next if the browser ended first. Signing out closes the sessions.
+
+**What does not work yet:**
+
+- BibTeX, Biber and MakeIndex: the problem list names the missing program (R8).
+- A paragraph that grows covers what follows it until the full run is done. An image in a paragraph that is being edited appears then too.
+- Every full run starts from the preamble, and a changed preamble starts the engine again.
+- `export` makes a clean run with all its repetitions, so it takes as long as the first full build.
+- The bundle has no caches for luaotfload, so the first use of a font in a session is slow.
+- The desktop app does not have the engine. It has no source of TeX Live files for it, and its pages load from another kind of address.
+
+**Measured** on 26 December 2026 with the documents of R2: a book about FPGAs, a thesis and the HoTT book. In each, 75 edits in three places, one every 120 ms. The computer was otherwise quiet and had all files of TeX Live at hand. The times end when the page has the new list. [Drawing it](#pages) comes on top.
+
+| Document, browser | First pages | Settled | Edit, median / p95 / longest | Settled after edits | Memory, most / after |
+| --- | --- | --- | --- | --- | --- |
+| FPGA book, 263 pages, Chromium | 18 s | 44 s | 12 / 15 / 19 ms | 9 s | 1049 / 627 MB |
+| The same, Firefox | 22 s | 52 s | 12 / 16 / 19 ms | 11 s | 966 / 858 MB |
+| The same, WebKit | 17 s | 42 s | 12 / 15 / 16 ms | 9 s | 1538 / 1538 MB |
+| Thesis, 177 pages, Chromium | 29 s | 78 s | 15 / 19 / 34 ms | 13 s | 1057 / 527 MB |
+| The same, Firefox | 30 s | 79 s | 16 / 21 / 36 ms | 15 s | 934 / 788 MB |
+| The same, WebKit | 29 s | 76 s | 16 / 35 / 40 ms | 15 s | 1254 / 1247 MB |
+| HoTT book, 462 pages, Chromium | 27 s | 67 s | 14 / 19 / 53 ms | 13 s | 1086 / 713 MB |
+| The same, Firefox | 33 s | 77 s | 15 / 21 / 60 ms | 15 s | 1085 / 1007 MB |
+| The same, WebKit | 27 s | 64 s | 13 / 19 / 59 ms | 19 s | 1537 / 1415 MB |
+
+- Every edit was shown live, before a full run. The memory is that of the tab's own process, without the viewer. The most is reached while a document opens, in WebKit also during later runs.
+- **Safari frees more than this WebKit,** which is a test version for Linux. The prototype of R3b with the released engine reached 911 MB in Safari 27.2 on a Mac, with 555 edits in nine places of the FPGA book, a median of 9 ms and a p95 of 36 ms. The driver itself has not run there yet.
+- A document of one page is there after about 2 s, and its PDF after 1 s more.
+
 ### Files
 
 A bundle of our own with TeX Live 2026, the LuaLaTeX format made by our WebAssembly build, and the font index. The browser downloads only what a document needs. Servers pass it on as they do Texyon's now.
@@ -135,7 +179,7 @@ They run one after the other, and each ends with a report in `docs/spikes/`. For
 
 **R5.** [Bundle and server route](spikes/R5-texlive.md). *Done when:* the sample projects build with only our server reachable.
 
-**R6.** Live edits, background runs, errors, export and stopping, behind a setting while Texyon is the default. It starts from the prototype of [R3b](spikes/R3b-memory.md), which has the files outside of memory and the snapshots for full runs. Safari's memory comes first: R3b measured up to 2.1 GB in WebKit, and R11 allows 1 GB. Then faster opening, second runs that do not start from the beginning, and documents with `\begin{document}` in an included file. *Done when:* it passes the driver tests in `compiler-api`.
+**R6.** Live edits, background runs, errors, export and stopping, behind a setting while Texyon is the default. *Done when:* it passes the driver tests in `compiler-api`. [Done](#driver). Still to do: faster opening, second runs that do not start from the beginning, and documents with `\begin{document}` in an included file.
 
 **R7.** *Done when:* live pages match the PDF within one pixel on the sample projects, and text can be selected and searched.
 

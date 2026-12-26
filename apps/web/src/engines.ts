@@ -1,8 +1,9 @@
 import { lazyDriver, type AvailableEngine } from "@unitex/workspace"
 
+import { loadRtex } from "./load-rtex.ts"
 import { loadTexyon } from "./load-texyon.ts"
 
-/** Not in every build: see Licensing in docs/ARCHITECTURE.md. */
+/** These two are not in every build: see Licensing in docs/ARCHITECTURE.md. */
 const texyon = (load: NonNullable<typeof loadTexyon>): AvailableEngine => ({
   name: "Texyon",
   place: "browser",
@@ -11,6 +12,16 @@ const texyon = (load: NonNullable<typeof loadTexyon>): AvailableEngine => ({
     return createTexyonDriver({
       bundleUrl: "/texlive-packages/texlive2026.ttb",
     })
+  }),
+})
+
+const rtex = (load: NonNullable<typeof loadRtex>): AvailableEngine => ({
+  name: "realtime-tex",
+  place: "browser",
+  isExperimental: true,
+  driver: lazyDriver({ id: "rtex", language: "latex" }, async () => {
+    const { createRtexDriver } = await load()
+    return createRtexDriver({ texliveUrl: "/api/v1/texlive/" })
   }),
 })
 
@@ -28,4 +39,5 @@ export const engines: readonly AvailableEngine[] = [
     }),
   },
   ...(loadTexyon ? [texyon(loadTexyon)] : []),
+  ...(loadRtex ? [rtex(loadRtex)] : []),
 ]

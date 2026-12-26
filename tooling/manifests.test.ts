@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { globSync, readFileSync } from "node:fs"
 import { basename, dirname } from "node:path"
 
@@ -54,8 +55,10 @@ describe.each(["package.json", ...files])("%s", (file) => {
 test("the catalog pins exact versions", () => {
   const { catalog } = workspace.workspaces
   expect(Object.keys(catalog).length).toBeGreaterThan(20)
-  // A package that we built, in this repository, with its checksum in the lockfile.
-  const built = /^file:(tooling\/\S+-\d+\.\d+\.\d+-[\w.]+\.tgz)$/
+  // A package that we built, in this repository or in a release of it, with its
+  // checksum in the lockfile.
+  const built =
+    /^(?:file:)?((?:tooling|https:\/\/github\.com\/ZTL-UwU\/unitex\/releases\/download)\/\S+-\d+\.\d+\.\d+-[\w.]+\.tgz)$/
   const lockfile = read("bun.lock")
   for (const [name, version] of Object.entries(catalog)) {
     const [, file] = built.exec(version) ?? []
@@ -66,6 +69,23 @@ test("the catalog pins exact versions", () => {
       expect(resolved, name).toMatch(/^\{\}, "sha512-[\w+/]{86}=="\],/)
     } else expect(version, name).toMatch(/^\d+\.\d+\.\d+(-[\w.]+)?$/)
   }
+})
+
+test("the driver for LuaLaTeX names the engine that is installed", () => {
+  const folder = "packages/compiler-rtex/"
+  const engine = `${folder}node_modules/@unitex/rtex-engine/`
+  const { version } = JSON.parse(read(`${engine}package.json`)) as {
+    version: string
+  }
+  const host = readFileSync(`${root}${engine}host.wasm`)
+  const pinned = read(`${folder}src/pinned.ts`)
+  expect(pinned).toContain(`engineVersion = "${version}"`)
+  expect(pinned).toContain(createHash("sha256").update(host).digest("hex"))
+  const { catalog } = workspace.workspaces
+  expect(catalog["@unitex/rtex-engine"]).toContain(`-${version}.tgz`)
+  expect(read(`${folder}THIRD_PARTY_NOTICES.txt`)).toContain(
+    `rtex-engine-${version}-source.tar`
+  )
 })
 
 test("the container image installs the same packages and versions", () => {
@@ -80,7 +100,7 @@ test("the container image installs the same packages and versions", () => {
   expect(dockerfile).toContain(`COPY --from=oven/${bun}-slim@sha256:`)
 })
 
-test("only the approved packages depend on Monaco and Texyon", () => {
+test("only the approved packages depend on Monaco and the LaTeX engines", () => {
   const without = (name: string, ...allowed: string[]) =>
     users(name, (m) => ({ ...runtime(m), ...m.devDependencies })).filter(
       (folder) => !allowed.includes(folder)
@@ -93,11 +113,15 @@ test("only the approved packages depend on Monaco and Texyon", () => {
   expect(without("@unitex/compiler-texyon", "apps/web", "apps/server")).toEqual(
     []
   )
-  // For the policy of its scripts, which is ours. The build contains that, so
-  // installing the server does not bring the engine along.
-  expect(runtime(load("apps/server/package.json"))).not.toHaveProperty(
-    "@unitex/compiler-texyon"
+  expect(without("@unitex/rtex-engine", "packages/compiler-rtex")).toEqual([])
+  expect(without("@unitex/compiler-rtex", "apps/web", "apps/server")).toEqual(
+    []
   )
+  // For the policy of their scripts, which is ours. The build contains that, so
+  // installing the server does not bring the engines along.
+  const server = runtime(load("apps/server/package.json"))
+  expect(server).not.toHaveProperty("@unitex/compiler-texyon")
+  expect(server).not.toHaveProperty("@unitex/compiler-rtex")
 
   const binding = runtime(load("packages/monaco-yjs/package.json"))
   expect(binding).not.toHaveProperty("monaco-editor")

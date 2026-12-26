@@ -2,6 +2,7 @@ import type { EnginePlace } from "@unitex/compiler-api/choose-engine"
 import { Button } from "@unitex/ui/components/button"
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -45,6 +46,7 @@ export function EnginePicker({
   choice,
   target,
   onChoose,
+  experiment,
   onSettings,
   onComputerSettings,
 }: {
@@ -56,6 +58,12 @@ export function EnginePicker({
   /** What the project needs, such as "pdfLaTeX, TeX Live 2026". */
   target: string
   onChoose: (id: string | null) => void
+  /** Adds the experimental engine to the list, on this device. */
+  experiment?: {
+    name: string
+    isOn: boolean
+    onChange: (isOn: boolean) => void
+  }
   /** Opens what the project needs, which is the same for everyone. */
   onSettings?: () => void
   /** Opens what is on this computer. */
@@ -117,6 +125,24 @@ export function EnginePicker({
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
+        {experiment && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem
+              checked={experiment.isOn}
+              onCheckedChange={experiment.onChange}
+            >
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate">
+                  {text.tryEngine(experiment.name)}
+                </span>
+                <span className="text-xs text-muted-foreground!">
+                  {text.experimentalEngineDetail}
+                </span>
+              </span>
+            </DropdownMenuCheckboxItem>
+          </>
+        )}
         {(onSettings || onComputerSettings) && <DropdownMenuSeparator />}
         {onSettings && (
           <DropdownMenuItem onClick={onSettings}>

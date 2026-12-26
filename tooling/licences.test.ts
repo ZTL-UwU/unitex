@@ -153,6 +153,46 @@ test("only a lazy engine is allowed, including through nested static imports", (
   files["shared.js"].imports.push("lazy.js")
   expect(() => output(files)).toThrow(/lazy.js.*static imports/)
 })
+test("the driver for LuaLaTeX is only allowed on demand, with or without Texyon", () => {
+  put("packages/compiler-rtex/src/driver.ts", "// GPL-3.0")
+  put("packages/compiler-rtex/src/storage.ts", "")
+  put("apps/web/main.ts", "")
+  put("apps/web/dist/app.js", "")
+  put("apps/web/dist/lazy.js", "// GPL-3.0")
+  const files = {
+    "app.js": {
+      ...main,
+      sources: ["main.ts", "../../packages/compiler-rtex/src/storage.ts"],
+      imports: [] as string[],
+    },
+    "lazy.js": {
+      sources: ["../../packages/compiler-rtex/src/driver.ts"],
+      entry: false,
+      imports: [],
+    },
+  }
+  output(files)
+  output(files, true)
+  files["app.js"].imports.push("lazy.js")
+  expect(() => output(files)).toThrow(/lazy.js.*realtime-tex in static imports/)
+})
+test("the driver for LuaLaTeX may depend on its engine", () => {
+  const engine = "@unitex/rtex-engine"
+  put(
+    `packages/compiler-rtex/node_modules/${engine}/package.json`,
+    JSON.stringify({ name: engine, version: "1", license: "GPL-3.0-or-later" })
+  )
+  put(
+    "packages/compiler-rtex/package.json",
+    JSON.stringify({
+      name: "@unitex/compiler-rtex",
+      version: "1",
+      license: "MIT",
+      dependencies: { [engine]: "1" },
+    })
+  )
+  packages(root).check()
+})
 test("identifies the renamed TeX fixture and GPL Liberation fonts by content", () => {
   for (const path of [
     "compiler-texyon/test/packages.ttb",
