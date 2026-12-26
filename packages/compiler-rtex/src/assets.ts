@@ -1,6 +1,6 @@
 // Keep the URL in this lazy driver. Sharing the URL module with Texyon
 // creates a third script that the offline build would preload.
-import bibtexUrl from "../node_modules/@unitex/bibtex/assets/bibtex.wasm?no-inline&url"
+import bibtexUrl from "../node_modules/@unitex/bibtex/assets/bibtex.wasm?url"
 import indexUrl from "../makeindex/makeindex.wasm?url&no-inline"
 import type { Setup } from "./messages.ts"
 // By path, so that Vite gives the addresses of files and not their contents.
