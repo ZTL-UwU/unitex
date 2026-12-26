@@ -1,0 +1,23 @@
+% The second page has a picture that only the PDF shows.
+\documentclass{article}
+\usepackage[paperwidth=120mm,paperheight=90mm,margin=14mm]{geometry}
+\usepackage{tikz}
+\begin{document}
+The first page has only text, so it is drawn from its glyphs.
+
+Another paragraph follows it.
+\newpage
+Here is a picture, and this paragraph above it can change.
+
+\begin{center}
+\begin{tikzpicture}
+  \draw[thick,blue] (0,0) circle (1);
+  \draw[->] (-1.5,0) -- (2,0) node[right] {axis};
+  \shade[left color=red,right color=yellow] (3,-1) rectangle (4.5,1);
+\end{tikzpicture}
+\end{center}
+
+This paragraph is below the picture.
+\newpage
+The third page has only text again.
+\end{document}

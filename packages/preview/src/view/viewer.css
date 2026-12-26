@@ -39,6 +39,18 @@
   transform: rotate(var(--rotate)) scaleX(var(--scale-x))
     scale(calc(1 / var(--min-font-size, 1)));
 }
+/* Our own text layer: a row for each line, with its words after each other. */
+.preview-row {
+  position: absolute;
+  font-family: sans-serif;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  transform-origin: 0 0.8em;
+  white-space: pre;
+}
+.preview-row > span {
+  position: static;
+}
 .preview-text ::selection {
   background: color-mix(in srgb, AccentColor, transparent 60%);
 }

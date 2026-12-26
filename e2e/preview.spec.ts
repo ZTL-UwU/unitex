@@ -72,8 +72,8 @@ for (const kind of kinds) {
 }
 
 // How the viewer scrolls and zooms does not depend on the format, so these use
-// the two that the engines in the browser send.
-for (const kind of ["bitmap", "typst"] as const) {
+// the three that the engines in the browser send.
+for (const kind of ["bitmap", "drawn", "typst"] as const) {
   test.describe(kind, () => {
     test("editing page 1 does not move a reader on page 60", async ({
       openPreview,
@@ -237,7 +237,7 @@ const openBitmaps = ({ page }: PreviewPage) =>
 
 test.describe("on a sharp screen", () => {
   test.use({ deviceScaleFactor: 3 })
-  for (const kind of ["bitmap", "typst"] as const) {
+  for (const kind of ["bitmap", "drawn", "typst"] as const) {
     test(`${kind} stays within its memory at the highest zoom`, async ({
       openPreview,
     }) => {
@@ -255,7 +255,7 @@ test.describe("on a sharp screen", () => {
       const total = pixels.reduce((a, b) => a + b, 0)
       expect(total).toBeLessThanOrEqual(2 ** 26 * 1.01)
       // It draws the part in view alone. An engine's bitmaps cannot.
-      if (kind === "typst") {
+      if (kind !== "bitmap") {
         await expect.poll(() => density(preview)).toBeCloseTo(3, 1)
       }
     })
@@ -432,30 +432,32 @@ test("a PDF without its fonts gets ours", async ({ openPreview }) => {
   ])
 })
 
-test("text in a PDF can be selected, which is not a jump", async ({
-  openPreview,
-}) => {
-  const preview = await openPreview("pdf")
-  const { page } = preview
-  const line = preview.sheet(1).getByText("Mixing was strongest")
-  const { x, y, width, height } = (await line.boundingBox())!
-  await page.mouse.move(x + 1, y + height / 2)
-  await page.mouse.down()
-  await page.mouse.move(x + width / 2, y + height / 2, { steps: 5 })
-  // Below the last line there is no text. The selection must not jump.
-  await page.mouse.move(x + width - 1, y + height / 2 + 1, { steps: 5 })
-  await page.mouse.up()
-  const selected = () => page.evaluate(() => String(getSelection()))
-  expect(await selected()).toContain("strongest on the late ebb")
-  expect(await selected()).not.toContain("Tidal")
-  // This click only takes the selection away.
-  await page.mouse.click(x, y + 150)
-  expect(await selected()).toBe("")
-  await page.mouse.dblclick(x + 10, y + height / 2)
-  expect((await selected()).trim()).toBe("Mixing")
-  await page.waitForTimeout(400)
-  expect(await page.evaluate(() => samplePreview.clicks)).toEqual([])
-})
+for (const kind of ["pdf", "drawn"] as const) {
+  test(`text of ${kind} can be selected, which is not a jump`, async ({
+    openPreview,
+  }) => {
+    const preview = await openPreview(kind)
+    const { page } = preview
+    const line = preview.sheet(1).getByText("Mixing was strongest")
+    const { x, y, width, height } = (await line.boundingBox())!
+    await page.mouse.move(x + 1, y + height / 2)
+    await page.mouse.down()
+    await page.mouse.move(x + width / 2, y + height / 2, { steps: 5 })
+    // Below the last line there is no text. The selection must not jump.
+    await page.mouse.move(x + width - 1, y + height / 2 + 1, { steps: 5 })
+    await page.mouse.up()
+    const selected = () => page.evaluate(() => String(getSelection()))
+    expect(await selected()).toContain("strongest on the late ebb")
+    expect(await selected()).not.toContain("Tidal")
+    // This click only takes the selection away.
+    await page.mouse.click(x, y + 150)
+    expect(await selected()).toBe("")
+    await page.mouse.dblclick(x + 10, y + height / 2)
+    expect((await selected()).trim()).toBe("Mixing")
+    await page.waitForTimeout(400)
+    expect(await page.evaluate(() => samplePreview.clicks)).toEqual([])
+  })
+}
 
 test("shows a place and marks it for a moment", async ({ openPreview }) => {
   const preview = await openPreview("typst")

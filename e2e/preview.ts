@@ -38,7 +38,7 @@ declare global {
   var look: (height: number) => string
 }
 
-export const kinds = ["svg", "bitmap", "typst", "pdf"] as const
+export const kinds = ["svg", "bitmap", "drawn", "typst", "pdf"] as const
 export type Kind = (typeof kinds)[number]
 
 export class PreviewPage {

@@ -187,6 +187,8 @@ class Reader {
     for (const id of used) {
       if (!fonts.has(id)) throw malformed("a font is missing")
     }
+    // TeX makes virtual fonts from the glyphs of others, which we get instead.
+    for (const id of fonts.keys()) if (!used.has(id)) fonts.delete(id)
     return { ...size, isPage, fonts, images, flags, other, lines }
   }
 

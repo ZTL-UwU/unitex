@@ -1,0 +1,34 @@
+% Two columns, footnotes, hyphenation and microtype's expansion, with ligatures
+% and accents. The fonts are Latin Modern.
+\documentclass[twocolumn]{article}
+\usepackage[paperwidth=150mm,paperheight=120mm,margin=14mm]{geometry}
+\usepackage{microtype}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhead[L]{\textsc{Small Capitals}}
+\fancyhead[R]{A running head}
+\begin{document}
+\section{Of rivers}
+The river leaves the mountains at an unremarkable village and crosses the
+extraordinarily fertile floodplain in wide, unhurried curves.\footnote{A
+surveyor measured them twice and found different figures.} Its difficult
+waterfalls were circumnavigated by specialists only.
+
+Afterwards the affluent merchants financed a sufficiently straightforward
+canal. Café, naïve, Übermut and Łódź have accents; \emph{italic letters} and
+\textbf{bold ones} have their own fonts.
+
+\section{Of bridges}
+Internationalization and counterrevolutionaries are words that have to be
+divided somewhere in narrow columns, whatever the typographer
+thinks.\footnote{Nobody asked them.} An offshore office offers efficient
+fjords: \textsl{slanted}, \texttt{typewriter}, \textsf{sans serif}.
+
+\begin{itemize}
+  \item The first bridge was wooden.
+  \item The second bridge was not.
+\end{itemize}
+The last paragraph is long enough to reach the second column, where it goes on
+for a few more lines about foundations, scaffolding, craftsmanship and the
+weather, which was indescribably bad throughout the construction.
+\end{document}

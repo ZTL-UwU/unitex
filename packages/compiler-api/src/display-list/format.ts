@@ -11,6 +11,7 @@ export interface DisplayList {
   readonly width: number
   readonly height: number
   readonly isPage: boolean
+  /** Those that glyphs in the list have. */
   readonly fonts: ReadonlyMap<number, ListFont>
   /** Where the images come from, by index. Only pages say this themselves. */
   readonly images: ReadonlyMap<number, { file: string; page: number }>

@@ -1,0 +1,12 @@
+% Every letter on a keyboard, one by one. The sample page in apps/web writes its
+% own pages with them.
+\documentclass{article}
+\usepackage[paperwidth=150mm,paperheight=70mm,margin=14mm]{geometry}
+\pagestyle{empty}
+\newcommand{\letters}{%
+  \directlua{for i = 33, 126 do tex.sprint("\string\\char" .. i .. "\string\\allowbreak ") end}}
+\begin{document}
+\letters
+
+\textbf{\letters}
+\end{document}
