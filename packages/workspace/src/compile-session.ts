@@ -245,6 +245,16 @@ export function createCompileSession({
     )
   }
 
+  /** An engine that is remembered, but not offered now. */
+  const isOff = ({ id, place }: EngineRef) =>
+    !hasExperiments &&
+    engines.some(
+      (engine) =>
+        engine.isExperimental &&
+        engine.driver.id === id &&
+        engine.place === place
+    )
+
   async function choose(project: ProjectSnapshot) {
     const { requirement } = project
     const probed = await probeAll(requirement.language)
@@ -254,7 +264,7 @@ export function createCompileSession({
       requirement,
       slot: "live",
       engines: probed,
-      override,
+      override: override && isOff(override) ? null : override,
     })
     const finalChoice = chooseEngine({
       requirement,

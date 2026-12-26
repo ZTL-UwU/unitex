@@ -59,7 +59,11 @@ export function EnginePicker({
   target: string
   onChoose: (id: string | null) => void
   /** Adds the experimental engine to the list, on this device. */
-  experiment?: { isOn: boolean; onChange: (isOn: boolean) => void }
+  experiment?: {
+    name: string
+    isOn: boolean
+    onChange: (isOn: boolean) => void
+  }
   /** Opens what the project needs, which is the same for everyone. */
   onSettings?: () => void
   /** Opens what is on this computer. */
@@ -129,7 +133,9 @@ export function EnginePicker({
               onCheckedChange={experiment.onChange}
             >
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{text.experimentalEngine}</span>
+                <span className="truncate">
+                  {text.tryEngine(experiment.name)}
+                </span>
                 <span className="text-xs text-muted-foreground!">
                   {text.experimentalEngineDetail}
                 </span>
