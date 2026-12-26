@@ -100,5 +100,7 @@ export type PassResponse =
       /** Of the PDF that it wrote. Null if there is none that can be read. */
       links: PdfLinks | null
     }
+  /** How long an engine took to read the preamble. */
+  | { type: "preamble"; ms: number }
   | { type: "beat"; beat: Beat }
   | { type: "crash"; detail: string }

@@ -45,6 +45,8 @@ export interface Run {
   exceeded: Exceeded | null
   /** How long it takes from the start of the document, without the pauses. */
   time: number
+  /** How long the preamble took, if this run has read it and nobody was told. */
+  preambleTime: number | null
   /** When a copy was not possible, by `time`. */
   tried: number
   /** Changed places. A copy just before one is worth more than others. */
@@ -140,6 +142,7 @@ export class Book {
       code: -1,
       exceeded: null,
       time: 0,
+      preambleTime: null,
       tried: 0,
       near: [],
     }
@@ -433,7 +436,10 @@ export class Book {
       return
     }
     if (state === "waits") {
-      if (this.#copies.length === 0) this.#keep(run)
+      if (this.#copies.length === 0) {
+        run.preambleTime = run.time
+        this.#keep(run)
+      }
       run.state = run.isReleased ? "paused" : "waits"
       return
     }

@@ -145,6 +145,7 @@ async function openSession(setup: Setup, input: Calls["open"]["input"]) {
         session?.passStarted()
       },
       limit: (id) => send({ type: "limit", id, ms: session!.limit() }),
+      left: () => session!.limit(),
       kill: (id) => send({ type: "kill", id }),
     },
     sleep,

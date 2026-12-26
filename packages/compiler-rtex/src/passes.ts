@@ -211,6 +211,10 @@ export class PassRunner {
     }
     const run = job.work as Run
     book.go(run, slice)
+    if (run.preambleTime !== null) {
+      this.#send({ type: "preamble", ms: run.preambleTime }, [])
+      run.preambleTime = null
+    }
     if (run.state === "ended") this.#end(job, run)
   }
 

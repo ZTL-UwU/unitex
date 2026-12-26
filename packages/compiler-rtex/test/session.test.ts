@@ -2,6 +2,8 @@ import { readDisplayList } from "@unitex/compiler-api/display-list"
 import { projectPath, type ContentHash } from "@unitex/project-model"
 import { describe, expect, test as base, vi } from "vitest"
 
+import type { LayoutEvent } from "../src/core.ts"
+import { Pages } from "../src/pages.ts"
 import {
   article,
   binary,
@@ -43,6 +45,7 @@ const lettersOf = (page: DrawnPages["pages"][number]) =>
         .join("")
     })
     .join("|")
+const bytesOf = (text: string) => new TextEncoder().encode(text)
 const lastPage = (previews: DrawnPages[]) =>
   previews.flatMap(({ pages }) => pages).at(-1)!
 /** For a preamble: the runs take so many seconds longer, but not the paragraphs. */
@@ -224,6 +227,52 @@ describe("what the lists do not show", () => {
     expect(images.map(({ data }) => data)).toEqual([blue.bytes])
     expect(lastPage(previews).parts[0]!.images[0]!.id).toBe(images[0]!.id)
   })
+
+  test.concurrent("an image that is gone is missed", async ({ open }) => {
+    const main = article("\\includegraphics{dot.png}", "\\usepackage{graphicx}")
+    const bench = await open({ "main.tex": main, "dot.png": await png("red") })
+    expect((await bench.compile()).last).toEqual(done(true))
+    const { last, messages } = await bench.compile({ "dot.png": null })
+    expect(last).toEqual(done(false))
+    expect(messages.join()).toContain("dot.png")
+    const back = await bench.compile({ "dot.png": await png("blue") })
+    expect(back.last).toEqual(done(true))
+  })
+
+  test.concurrent(
+    "a page needs the PDF only while something is missing",
+    async ({ open }) => {
+      const main = article(
+        "\\pagestyle{empty}\\includegraphics{dot.png}",
+        "\\usepackage{graphicx}"
+      )
+      const red = await png("red")
+      const bench = await open({ "main.tex": main, "dot.png": red })
+      const { list } = lastPage((await bench.compile()).previews).parts[0]!
+      let isThere = false
+      const pages = new Pages({
+        // Every PDF is another one.
+        read: (path) => (path.endsWith("png") ? red.bytes : bytesOf(path)),
+        find: (path) => (isThere ? { path, stamp: 1 } : null),
+        search: () => null,
+      })
+      const layout = async (version: number, isChanged: boolean) => {
+        const event = {
+          pages_changed: isChanged ? [{ page: 1 }] : [],
+          pages_total: 1,
+          placements: [],
+        } as unknown as LayoutEvent
+        pages.layout(event, [list], null, `${version}.pdf`, version)
+        return pages.next(undefined, true)
+      }
+      const without = await layout(1, true)
+      expect(without!.pages[0]!.pdf).not.toBeNull()
+      isThere = true
+      const next = await layout(2, false)
+      expect(next!.pages[0]!.pdf).toBeNull()
+      expect(next!.images).toHaveLength(1)
+    }
+  )
 
   test.concurrent(
     "a file that changes during a run is in the next one",
@@ -460,6 +509,31 @@ describe("work that nobody waits for", () => {
       })
       expect(last.type).toBe("cancelled")
       expect(performance.now() - cancelledAt).toBeLessThan(12_000)
+    }
+  )
+
+  test.concurrent.for([
+    ["when the document opens", false],
+    ["when somebody writes it", true],
+  ] as const)(
+    "is no reason to give up a preamble that needs long: %s",
+    async ([, isLater], { open }) => {
+      const main = (preamble: string) =>
+        article(`Text\\ref{a}\n\nMore\\label{a}`, preamble)
+      const slow = main(
+        "\\directlua{start = os.clock()}\\loop\\ifnum\\directlua{tex.print(os.clock() - start < 13 and 1 or 0)}=1 \\repeat"
+      )
+      // Six of the seconds are for a live engine if the last one was quick.
+      const bench = await open(
+        { "main.tex": isLater ? main("") : slow },
+        { timeoutMs: 36_000 }
+      )
+      const { last } = await bench.compile()
+      expect(last).toEqual(done(true))
+      if (!isLater) return
+      const { last: end, previews } = await bench.compile({ "main.tex": slow })
+      expect(end).toEqual(done(true))
+      expect(previews.length).toBeGreaterThan(0)
     }
   )
 

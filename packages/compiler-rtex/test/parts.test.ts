@@ -232,13 +232,19 @@ describe("a browser with little space", () => {
 
   test("that cannot open a file works in memory", async () => {
     const warn = vi.spyOn(console, "warn").mockReturnValue()
-    check(await scratchFile("a", 1e6, () => Promise.reject(full())))
+    const file = await scratchFile("a", 1e6, () => Promise.reject(full()))
+    check(file)
+    // So that nobody puts as much there as on a disk.
+    expect(file.isMemory).toBe(true)
     expect(warn).toHaveBeenCalledOnce()
     warn.mockRestore()
   })
 
   test("goes on in memory, also when it had more at first", async () => {
-    check(await scratchFile("a", 1e6, () => Promise.resolve(handle(24_000))))
+    const open = () => Promise.resolve(handle(24_000))
+    const file = await scratchFile("a", 1e6, open)
+    check(file)
+    expect(file.isMemory).toBeUndefined()
   })
 
   test("keeps some of it for the projects", async () => {
@@ -327,7 +333,7 @@ describe("full runs", () => {
     const nothing = () => {}
     const processes = new Processes(
       {} as never,
-      { start: nothing, go: nothing, limit: nothing, kill },
+      { start: nothing, go: nothing, limit: nothing, left: () => 60_000, kill },
       nothing,
       60_000
     )
@@ -576,6 +582,37 @@ describe("links in a PDF", () => {
     expect(bomb(`1 0 [${"<<>>".repeat(800_000)}]`)).toBeNull()
     expect(bomb(`1 0 ${" ".repeat(70 * 2 ** 20)}<< >>`)).toBeNull()
     expect(bomb(`1 0 [${"[]".repeat(1000)}]`)).not.toBeNull()
+  })
+
+  test("one long text that is read again and again is refused", () => {
+    const size = 2 ** 20
+    const texts = [`(${"a".repeat(size)})`, `%${"a".repeat(size)}\n1`]
+    texts.push(`<${"61".repeat(size / 2)}>`)
+    /** Every annotation is an object of its own, in the same place. */
+    const read = (text: string, count: number) => {
+      const refs = Array.from({ length: count }, (_, i) => `${i + 4} 0 R`)
+      const objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Kids [3 0 R] >>",
+        `<< /MediaBox [0 0 9 9] /Annots [${refs.join(" ")}] >>`,
+        text,
+      ]
+      let file = "%PDF-1.7\n"
+      const places = objects.map((object, i) => {
+        const at = file.length
+        file += `${i + 1} 0 obj\n${object}\nendobj\n`
+        return at
+      })
+      for (let i = 1; i < count; i++) places.push(places[3]!)
+      const at = file.length
+      const table = places.map((at) => `${at} 00000 n \n`).join("")
+      file += `xref\n1 ${places.length}\n${table}trailer\n<< /Root 1 0 R >>\n`
+      return readPdfLinks(bytes(`${file}startxref\n${at}\n%%EOF\n`))
+    }
+    for (const text of texts) {
+      expect(read(text, 5)).not.toBeNull()
+      expect(read(text, 100)).toBeNull()
+    }
   })
 
   test("a tree of pages that leads back to itself ends", () => {

@@ -409,6 +409,9 @@ export class RtexSession {
   #take(message: PassResponse) {
     if (message.type === "beat") return this.#tools.watch.hear(message.beat)
     if (message.type === "crash") throw new Error(message.detail)
+    if (message.type === "preamble") {
+      return this.#tools.processes.learn(message.ms)
+    }
     const { store, known, processes } = this.#tools
     const { id, output, changes, links, log } = message
     let { code, exceeded } = message
@@ -501,9 +504,6 @@ export class RtexSession {
     return this.#isOpen && this.#tools.core.spans(path).length > 0
   }
 
-  #write(path: ProjectPath, content: FileContent) {
-    const data =
-      content.kind === "text"
   #delete(path: ProjectPath) {
     const { store } = this.#tools
     store.removePath(`${projectFolder}/${path}`)
@@ -516,6 +516,9 @@ export class RtexSession {
     }
   }
 
+  #write(path: ProjectPath, content: FileContent) {
+    const data =
+      content.kind === "text"
         ? new TextEncoder().encode(content.text)
         : content.bytes.slice()
     this.#tools.store.put(`${projectFolder}/${path}`, data)
