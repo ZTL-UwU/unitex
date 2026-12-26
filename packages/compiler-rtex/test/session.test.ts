@@ -1,4 +1,3 @@
-import { readDisplayList } from "@unitex/compiler-api/display-list"
 import { projectPath, type ContentHash } from "@unitex/project-model"
 import { describe, expect, test as base, vi } from "vitest"
 
@@ -8,6 +7,7 @@ import {
   article,
   binary,
   createDriver,
+  lettersOf,
   projectOf,
   Workbench,
   write,
@@ -28,23 +28,6 @@ const test = base.extend<{ open: typeof Workbench.open }>({
 })
 
 const done = (ok: boolean) => expect.objectContaining({ type: "done", ok })
-/** The characters of a part, which is enough to find words in these fonts. */
-const lettersOf = (page: DrawnPages["pages"][number]) =>
-  page.parts
-    .map(({ list, rows, hidden }) => {
-      const { lines } = readDisplayList(list)
-      const shown = rows
-        ? rows.map(({ line }) => lines[line]!)
-        : lines.filter((_, i) => !hidden.includes(i))
-      return shown
-        .flatMap(({ items }) => items)
-        .flatMap((item) => (item.type === "glyphs" ? [item.glyphs] : []))
-        .map((glyphs) =>
-          String.fromCodePoint(...glyphs.filter((_, i) => i % 4 === 0))
-        )
-        .join("")
-    })
-    .join("|")
 const bytesOf = (text: string) => new TextEncoder().encode(text)
 const lastPage = (previews: DrawnPages[]) =>
   previews.flatMap(({ pages }) => pages).at(-1)!
@@ -152,6 +135,24 @@ describe("files", () => {
     expect(lettersOf(pages.at(-1)!)).toContain("second")
     const gone = await bench.compile({ "part.tex": null })
     expect(gone.last).toEqual(done(false))
+  })
+
+  test.concurrent("can be included from folders", async ({ open }) => {
+    const main = (names: string[]) =>
+      article(names.map((name) => `\\include{${name}}`).join(""))
+    const bench = await open({
+      "main.tex": main(["parts/one"]),
+      "parts/one.tex": "One.",
+    })
+    const { last, previews } = await bench.compile()
+    expect(last).toEqual(done(true))
+    expect(lettersOf(lastPage(previews))).toBe("One.")
+    const more = await bench.compile({
+      "main.tex": main(["parts/one", "new/more/two"]),
+      "new/more/two.tex": "Two.",
+    })
+    expect(more.last).toEqual(done(true))
+    expect(lettersOf(lastPage(more.previews))).toContain("Two.")
   })
 
   test.concurrent(

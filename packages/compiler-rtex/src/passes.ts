@@ -145,6 +145,7 @@ export class PassRunner {
         applyChanges(this.#known, store, message.changes)
         const job = this.#jobs.get(message.id)
         if (!job) return
+        this.#makeFolders({ folder: job.folder, root: job.cwd })
         job.isReleased = true
         if (job.work instanceof Engine) return
         job.work.isReleased = true
@@ -169,6 +170,18 @@ export class PassRunner {
     }
   }
 
+  /**
+   * LaTeX writes the .aux file of `parts/one.tex` into the same folder beside its
+   * PDF, and cannot make that. The core did, but only files come from there.
+   */
+  #makeFolders({ folder, root }: { folder: string; root: string }) {
+    const { store } = this.#options
+    const folders = new Set<string>()
+    for (const [path] of store.files(root))
+      folders.add(path.slice(root.length, path.lastIndexOf("/")))
+    for (const path of folders) store.makeFolder(folder + path)
+  }
+
   #start(id: number, spec: ProcessSpec) {
     const { store } = this.#options
     const flag = (name: string) =>
@@ -177,6 +190,7 @@ export class PassRunner {
     const name = flag("--jobname=") ?? "texput"
     store.makeFolder(folder)
     store.makeFolder(spec.cwd)
+    this.#makeFolders({ folder, root: spec.cwd })
     // Those for the preview start before the core needs them, and then wait.
     const waits = spec.args.at(-1)?.includes("rtex-bg") ?? false
     const ready = engineSpec(spec)
