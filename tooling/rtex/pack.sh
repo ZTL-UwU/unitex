@@ -31,17 +31,17 @@ cat >package.json <<JSON
   "name": "@unitex/rtex-engine",
   "version": "$VERSION",
   "description": "LuaHBTeX and the core of realtime-tex as WebAssembly, for unitex",
-  "license": "GPL-3.0-or-later AND MIT",
+  "license": "GPL-3.0-or-later AND MIT AND BSD-2-Clause AND BSD-3-Clause",
   "type": "module",
   "exports": { "./*": "./*" }
 }
 JSON
-# Nothing in the package is a program, whatever the files were before.
+# Nothing in them is a program, whatever the files were before.
 archive --mode=a-x,u=rwX,go=rX -C /work package >/work/package.tar
 gzip -n -9 </work/package.tar >"/work/out/rtex-engine-$VERSION.tgz"
 
 mkdir /work/source
 cp "/work/sources/$TEXLIVE" /work/sources/realtime-tex.tar /work/source/
 cp -R /recipe /work/source/recipe
-archive --mode=u=rwX,go=rX -C /work --transform="s,^source,rtex-engine-$VERSION-source," source \
+archive --mode=a-x,u=rwX,go=rX -C /work --transform="s,^source,rtex-engine-$VERSION-source," source \
   >"/work/out/rtex-engine-$VERSION-source.tar"

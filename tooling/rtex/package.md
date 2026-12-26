@@ -3,7 +3,7 @@
 | File                    | Is                                                     | Licence        |
 | ----------------------- | ------------------------------------------------------ | -------------- |
 | `host.wasm`, `host.mjs` | LuaHBTeX from TeX Live 2026, changed by `luatex.patch` | GPL 3 or later |
-| `core.wasm`, `tex/`     | The core of realtime-tex, changed by `rtex.patch`      | MIT            |
+| `core.wasm`, `tex/`     | The core of realtime-tex, changed by `rtex.patch`      | MIT, BSD       |
 | `hash.wasm`             | A checksum of the engine's memory                      | MIT            |
 
 LuaTeX itself is under the GPL 2 or later, but the library of MetaPost in it needs

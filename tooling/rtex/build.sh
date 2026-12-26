@@ -33,20 +33,30 @@ mkdir -p "$1"
 work=$(cd "$1" && pwd)
 [ -z "$(ls -A "$work")" ] || { echo "$work is not empty" >&2; exit 1; }
 
-# The containers see only the work folder and this one, and act as you.
+# The containers see only the work folder and this one, and act as you. The shell
+# handles a signal at once only while it waits for something in the background.
 within() {
   image=$1 network=$2 name=$3
   shift 3
   docker run --rm --name "$name" --network "$network" \
     --user "$(id -u):$(id -g)" --env HOME=/tmp --env VERSION=$version \
     --env TEXLIVE=$texlive --env RTEX_COMMIT=$rtex_commit \
-    --volume "$work:/work" --volume "$recipe:/recipe:ro" "$image" "$@"
+    --volume "$work:/work" --volume "$recipe:/recipe:ro" "$image" "$@" &
+  step=$!
+  wait $step
 }
 id=unitex-rtex-$$
+step='' core=''
 stop() {
   status=$?
-  trap - EXIT
-  docker rm --force $id-engine $id-core >/dev/null 2>&1 || true
+  trap - EXIT INT TERM
+  # Until they have ended, because a container may only come after a while.
+  for each in $step $core; do
+    while kill -0 "$each" 2>/dev/null; do
+      docker rm --force $id-engine $id-core >/dev/null 2>&1 || true
+      sleep 1
+    done
+  done
   exit $status
 }
 trap stop EXIT
@@ -75,13 +85,14 @@ tar -xJf "$work/sources/rust-std.tar.xz" -C "$work/rust-std" --strip-components=
   rust-std-$rust_version-wasm32-wasip1/rust-std-wasm32-wasip1
 
 if [ "${RTEX_SOURCE:-}" ]; then
-  get realtime-tex.tar "" $rtex_sha256 "$RTEX_SOURCE" 256
+  cp "$RTEX_SOURCE" "$work/sources/realtime-tex.tar"
 else
   git init --quiet --bare "$work/rtex.git"
   git -C "$work/rtex.git" fetch --quiet --depth 1 "$rtex_url" "$rtex_commit"
   git -C "$work/rtex.git" archive --format=tar --prefix=realtime-tex/ "$rtex_commit" \
     >"$work/sources/realtime-tex.tar"
 fi
+echo "$rtex_sha256  $work/sources/realtime-tex.tar" | sha256sum --check --quiet
 tar -xf "$work/sources/realtime-tex.tar" -C "$work/rtex" --strip-components=1 --no-same-owner
 patch --silent --strip=1 --directory="$work/rtex" <"$recipe/rtex.patch"
 within "$rust" bridge $id-core sh /recipe/core.sh fetch

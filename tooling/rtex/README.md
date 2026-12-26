@@ -4,7 +4,7 @@
 
     sh tooling/rtex/build.sh <empty folder outside the repository>
 
-It needs Linux on x86-64, Docker, curl, git, patch, tar with xz and the checksum programs of coreutils, about 5 GB, and 5 to 20 minutes. The files are then in `out/`:
+It needs Linux on x86-64, Docker, curl, git, patch, tar with xz and the checksum programs of coreutils, about 7 GB, and 5 to 20 minutes. The files are then in `out/`:
 
 | File                               | Is                                                                               |
 | ---------------------------------- | -------------------------------------------------------------------------------- |
@@ -21,6 +21,7 @@ After a change, run it, look at what changed, and put the checksums that it prin
 
 `rtex-engine-<version>-source.tar` contains this folder as `recipe/`, and both sources beside it. Then only the containers, Rust's standard library and the crates are downloaded:
 
+    tar -xf rtex-engine-<version>-source.tar && cd rtex-engine-<version>-source
     TEXLIVE_SOURCE=texlive-20260301-source.tar.xz RTEX_SOURCE=realtime-tex.tar sh recipe/build.sh <empty folder>
 
 ## Publishing

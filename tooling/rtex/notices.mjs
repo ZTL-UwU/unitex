@@ -54,7 +54,7 @@ ${read(`${texlive}/texk/dvipng/dvipng-src/COPYING.LESSER`)}`,
   ],
   [
     "decNumber, in MetaPost's library",
-    "Copyright (c) IBM Corporation, 2000, 2009. All rights reserved. Under the ICU License:",
+    "Copyright (c) IBM Corporation, 2000-2010. All rights reserved. Under the ICU License:",
     excerpt(
       `${texlive}/libs/icu/icu-src/LICENSE`,
       "ICU License - ICU 1.8.1",
@@ -96,7 +96,7 @@ ${read(`${texlive}/texk/dvipng/dvipng-src/COPYING.LESSER`)}`,
     `${excerpt(`${texlive}/libs/pplib/pplib-src/src/util/utilmd5.c`, "Copyright (C) 1999", "ghost@aladdin.com")}\n\n${excerpt(`${texlive}/libs/pplib/pplib-src/src/util/utilsha.c`, "Copyright (c) 2000-2001", "SUCH DAMAGE.")}`,
   ],
   ["luaharfbuzz", "", read(`${luatex}/luaharfbuzz/LICENSE`)],
-  ["LuaSocket", "", read(`${luatex}/luasocket/LICENSE`)],
+  ["LuaSocket", "", readFileSync(`${luatex}/luasocket/LICENSE`, "latin1")],
   ["LuaFileSystem", "", read(`${luatex}/luafilesystem/LICENSE`)],
   ["luaffi", "", read(`${luatex}/luaffi/LICENSE`)],
   [
