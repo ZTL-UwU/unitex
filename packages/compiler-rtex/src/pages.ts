@@ -84,8 +84,11 @@ export class Pages {
   #pages: Page[] = []
   #placements = new Map<number, Fragment[]>()
   readonly #live = new Map<number, LiveUnit>()
+  /** The pages are from before the core started again, and so are their units. */
+  #isOld = false
   /** Of the latest layout. The number tells it from the ones before. */
   #pdf: { path: string; version: number } | null = null
+  #pdfCount = 0
   #lastVersion = 0
   #sent = {
     versions: new Map<number, number>(),
@@ -128,6 +131,16 @@ export class Pages {
     this.#isFull = true
   }
 
+  /**
+   * The core starts again. The pages stay until its first layout, but it numbers
+   * units and revisions anew, so nothing that comes now belongs to them.
+   */
+  restart() {
+    this.#isOld = true
+    this.#live.clear()
+    this.#placements.clear()
+  }
+
   #touch(number: number) {
     const page = this.#pages[number]
     if (page) page.version = ++this.#lastVersion
@@ -135,13 +148,14 @@ export class Pages {
 
   /** Takes over a finished run, which has read the text of `revision`. */
   layout(
-    { pages_changed, pages_total, placements, versions }: LayoutEvent,
+    { pages_changed, pages_total, placements }: LayoutEvent,
     lists: Uint8Array<ArrayBuffer>[],
     links: PdfLinks | null,
     pdf: string,
     revision: number
   ) {
     const before = this.#livePages()
+    this.#isOld = false
     this.#pages.length = Math.min(this.#pages.length, pages_total)
     for (const [i, { page }] of pages_changed.entries()) {
       this.#pages[page - 1] = {
@@ -155,14 +169,24 @@ export class Pages {
     const isNewPdf = !this.#hasSent(pdf)
     this.#pdf = {
       path: pdf,
-      version: isNewPdf ? versions.layout_version : this.#sent.pdf,
+      version: isNewPdf ? ++this.#pdfCount : this.#sent.pdf,
+    }
+    const stamps = new Map<string, boolean>()
+    const isThere = ({ id }: DrawnPart["images"][number]) => {
+      if (!stamps.has(id)) stamps.set(id, this.#hasImage(id))
+      return stamps.get(id)!
     }
     for (const [number, page] of this.#pages.entries()) {
       const now = links?.get(number)
       const isSame = JSON.stringify(now) === JSON.stringify(page.links)
       page.links = now
+      // A list only has the name of an image, so it stays the same with a new one.
+      const isStale = page.look && !page.look.images.every(isThere)
+      if (isStale) page.look = undefined
       // The new PDF replaces the one that shows this page.
-      if (!isSame || (isNewPdf && page.look === null)) this.#touch(number)
+      if (!isSame || isStale || (isNewPdf && page.look === null)) {
+        this.#touch(number)
+      }
     }
 
     this.#placements = new Map(
@@ -176,6 +200,12 @@ export class Pages {
     for (const page of new Set([...before, ...this.#livePages()])) {
       this.#touch(page)
     }
+  }
+
+  /** Whether the file is still the one that an image was made from. */
+  #hasImage(id: string): boolean {
+    const at = id.lastIndexOf("#")
+    return this.#files.find(id.slice(0, at))?.stamp === Number(id.slice(at + 1))
   }
 
   /** Whether the viewer has just this PDF, and needs it. */
@@ -229,6 +259,8 @@ export class Pages {
       revision,
       fragments,
     })
+    // They will come with their own pages.
+    if (this.#isOld) return true
     for (const page of new Set([...before, ...this.#pagesOf(par_id)])) {
       this.#touch(page)
     }
@@ -303,6 +335,7 @@ export class Pages {
   #over(number: number) {
     const hidden: number[] = []
     const parts: (DrawnPart & { unit: number })[] = []
+    if (this.#isOld) return { hidden, parts }
     for (const [unit, { list, look, fragments }] of this.#live) {
       hidden.push(...this.#linesOf(unit, number))
       const rows = fragments

@@ -2,7 +2,9 @@ import { gzipSync, zlibSync } from "fflate"
 import { afterEach, describe, expect, test, vi } from "vitest"
 
 import { Frames } from "../src/frames.ts"
-import { Heart, Watch, type Beat } from "../src/heartbeat.ts"
+import { awake, AwakeClock, Heart, Watch, type Beat } from "../src/heartbeat.ts"
+import { nextJob } from "../src/passes.ts"
+import { Processes } from "../src/processes.ts"
 import type { FsNode } from "../src/host-module.ts"
 import {
   frameBytes,
@@ -12,7 +14,13 @@ import {
 } from "../src/limits.ts"
 import { readPdfLinks } from "../src/pdf-links.ts"
 import { sha256 } from "../src/sha256.ts"
-import { memoryFile, Scratch, withOverflow } from "../src/scratch.ts"
+import { scratchFile } from "../src/scratch-file.ts"
+import {
+  memoryFile,
+  Scratch,
+  withOverflow,
+  type ScratchFile,
+} from "../src/scratch.ts"
 import { Content, StorageFull, Store } from "../src/store.ts"
 import { applyChanges, changesFor, type Known } from "../src/sync.ts"
 import { fetchFrom, Texlive } from "../src/texlive.ts"
@@ -195,6 +203,52 @@ test("a file goes on in memory when the browser has no more room", () => {
   expect(read(12_287, 2)).toEqual(Uint8Array.from([3, 2]))
 })
 
+describe("a browser with little space", () => {
+  const handle = (size: number) => {
+    const file = memoryFile()
+    return {
+      read: (to: Uint8Array, { at }: { at: number }) => (
+        file.read(at, to),
+        to.length
+      ),
+      write(from: Uint8Array, { at }: { at: number }) {
+        if (at + from.length > size) throw full()
+        file.write(at, from)
+        return from.length
+      },
+    }
+  }
+  const full = () => new DOMException("No space", "QuotaExceededError")
+  const check = (file: ScratchFile) => {
+    const data = new Uint8Array(20_000).map((_, i) => i % 251)
+    file.write(0, data, true)
+    file.write(20_480, data, true)
+    for (const at of [0, 20_480]) {
+      const to = new Uint8Array(20_000)
+      file.read(at, to)
+      expect(to).toEqual(data)
+    }
+  }
+
+  test("that cannot open a file works in memory", async () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue()
+    check(await scratchFile("a", 1e6, () => Promise.reject(full())))
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
+  })
+
+  test("goes on in memory, also when it had more at first", async () => {
+    check(await scratchFile("a", 1e6, () => Promise.resolve(handle(24_000))))
+  })
+
+  test("keeps some of it for the projects", async () => {
+    const file = handle(1e6)
+    const write = vi.spyOn(file, "write")
+    check(await scratchFile("a", 30_000, () => Promise.resolve(file)))
+    expect(write).toHaveBeenCalledOnce()
+  })
+})
+
 describe("signs of life", () => {
   afterEach(() => vi.useRealTimers())
 
@@ -226,6 +280,88 @@ describe("signs of life", () => {
     expect(watch.isStuck).toBe(false)
     vi.advanceTimersByTime(3_600_000)
     expect(watch.isStuck).toBe(false)
+  })
+})
+
+test("time in which the computer slept does not count", () => {
+  let time = 5000
+  const clock = new AwakeClock(2000, () => time)
+  const start = clock.now()
+  time += 1500
+  expect(clock.now() - start).toBe(1500)
+  time += 3_600_000
+  expect(clock.now() - start).toBe(3500)
+})
+
+describe("full runs", () => {
+  const job = (id: number, isReleased: boolean, state: string, time = 0) => ({
+    id,
+    isReleased,
+    work: { state, time },
+  })
+  const next = (...jobs: ReturnType<typeof job>[]) => nextJob(jobs)?.id
+
+  test("go before those that only get ready", () => {
+    expect(next(job(1, false, "new"), job(2, true, "paused"))).toBe(2)
+    expect(next(job(1, false, "waits"), job(2, false, "ready"))).toBeUndefined()
+    expect(next(job(1, true, "waits"))).toBe(1)
+  })
+
+  test("do not get ready for ever", () => {
+    expect(next(job(1, false, "paused", 10_000))).toBe(1)
+    expect(next(job(1, false, "paused", 60_000))).toBeUndefined()
+    expect(next(job(1, true, "paused", 60_000))).toBe(1)
+  })
+
+  test("of an old text are stopped if they take unusually long", () => {
+    let now = 0
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now)
+    const pass = (ms: number) => {
+      // No more at once than a computer that is awake.
+      for (const end = now + ms; now < end;) {
+        now += 1000
+        processes.stopOutdated(-Infinity)
+      }
+    }
+    const kill = vi.fn()
+    const nothing = () => {}
+    const processes = new Processes(
+      {} as never,
+      { start: nothing, go: nothing, limit: nothing, kill },
+      nothing,
+      60_000
+    )
+    const memory = new WebAssembly.Memory({ initial: 1 })
+    processes.use(memory)
+    const start = () => {
+      const spec = { program: "lualatex", args: [], cwd: "/w", env: {} }
+      const data = new TextEncoder().encode(JSON.stringify(spec))
+      new Uint8Array(memory.buffer).set(data)
+      const id = processes.imports.host_spawn(0, data.length)
+      processes.imports.host_write(id, 0, 0)
+      return id
+    }
+    try {
+      const old = start()
+      pass(5000)
+      const editedAt = awake()
+      expect(processes.stopOutdated(editedAt)).toBe(false)
+      pass(6000)
+      // Not if it has the last text.
+      expect(processes.stopOutdated(-Infinity)).toBe(false)
+      expect(processes.stopOutdated(editedAt)).toBe(true)
+      expect(kill).toHaveBeenCalledExactlyOnceWith(old)
+      expect(processes.imports.host_status(old)).not.toBe(-1)
+      // The next one gets longer, so that a long document has its turn.
+      start()
+      const again = awake() + 1
+      pass(15_000)
+      expect(processes.stopOutdated(again)).toBe(false)
+      pass(6000)
+      expect(processes.stopOutdated(again)).toBe(true)
+    } finally {
+      clock.mockRestore()
+    }
   })
 })
 

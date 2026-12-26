@@ -1,6 +1,6 @@
 import { readDisplayList } from "@unitex/compiler-api/display-list"
-import { projectPath } from "@unitex/project-model"
-import { describe, expect, test as base } from "vitest"
+import { projectPath, type ContentHash } from "@unitex/project-model"
+import { describe, expect, test as base, vi } from "vitest"
 
 import {
   article,
@@ -8,6 +8,7 @@ import {
   createDriver,
   projectOf,
   Workbench,
+  write,
   type DrawnPages,
 } from "./setup.ts"
 
@@ -42,6 +43,23 @@ const lettersOf = (page: DrawnPages["pages"][number]) =>
         .join("")
     })
     .join("|")
+const lastPage = (previews: DrawnPages[]) =>
+  previews.flatMap(({ pages }) => pages).at(-1)!
+/** For a preamble: the runs take so many seconds longer, but not the paragraphs. */
+const slowly = (seconds: number) =>
+  `\\AtEndDocument{\\directlua{start = os.clock()}\\loop\\ifnum\\directlua{tex.print(os.clock() - start < ${seconds} and 1 or 0)}=1 \\repeat}`
+/** Compiles an edit, and cancels at the first preview, or after `ms` if given. */
+async function compileAndStop(
+  { session }: Workbench,
+  files: Record<string, string>,
+  ms?: number
+) {
+  session.update(write(files))
+  if (ms) setTimeout(() => session.cancel(), ms)
+  for await (const { type } of session.compile({ revision: 100 })) {
+    if (type === "preview" && !ms) session.cancel()
+  }
+}
 const filler = "Some words that fill a line, and then another one. ".repeat(8)
 
 describe("typing", () => {
@@ -61,6 +79,37 @@ describe("typing", () => {
       expect(first.pages.map(({ page }) => page)).toEqual([0])
       expect(lettersOf(first.pages[0]!)).toContain("zwei")
       expect(lettersOf(first.pages[0]!)).not.toContain("two")
+      // After a new run, nothing lies over the page any more.
+      const next = await bench.compile({
+        "main.tex": body("zwei").replace("Last", "Last\n\n\\newpage\n"),
+      })
+      const page = next.previews
+        .flatMap(({ pages }) => pages)
+        .findLast(({ page }) => page === 0)!
+      expect(lettersOf(page)).toContain("zwei")
+      expect(page.parts).toHaveLength(1)
+    }
+  )
+
+  test.concurrent(
+    "leaves nothing of it when the document starts again",
+    async ({ open }) => {
+      const main = (word: string) =>
+        article(`One ${word} three.`, `\\usepackage{own}${slowly(1.5)}`)
+      const bench = await open({ "main.tex": main("a"), "own.sty": "" })
+      await bench.compile()
+      await bench.compile({ "main.tex": main("bb") })
+      await bench.compile({ "main.tex": main("ccc") })
+      // This one is only typeset on its own.
+      await compileAndStop(bench, { "main.tex": main("zwei") })
+      const { last, previews } = await bench.compile({
+        "own.sty": "\\newcommand{\\own}{}",
+        "main.tex": main("drei"),
+      })
+      expect(last).toEqual(done(true))
+      const letters = lettersOf(lastPage(previews))
+      expect(letters).toContain("drei")
+      expect(letters).not.toContain("zwei")
     }
   )
 
@@ -132,6 +181,16 @@ describe("files", () => {
   )
 })
 
+async function png(color: string, width = 4, height = 2) {
+  const canvas = new OffscreenCanvas(width, height)
+  const context = canvas.getContext("2d")!
+  context.fillStyle = color
+  context.fillRect(0, 0, width, height)
+  const blob = await canvas.convertToBlob()
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  return { ...binary(bytes), bytes, hash: color as ContentHash }
+}
+
 describe("what the lists do not show", () => {
   test.concurrent("images come beside the page", async ({ open }) => {
     const canvas = new OffscreenCanvas(4, 2)
@@ -153,6 +212,36 @@ describe("what the lists do not show", () => {
     expect(first!.pages[0]!.parts[0]!.images).toHaveLength(1)
     expect(first!.pdf).toBeUndefined()
   })
+
+  test.concurrent("a new image of the same size is shown", async ({ open }) => {
+    const main = article("\\includegraphics{dot.png}", "\\usepackage{graphicx}")
+    const [red, blue] = [await png("red"), await png("blue")]
+    const bench = await open({ "main.tex": main, "dot.png": red })
+    await bench.compile()
+    const { last, previews } = await bench.compile({ "dot.png": blue })
+    expect(last).toEqual(done(true))
+    const images = previews.flatMap(({ images }) => images)
+    expect(images.map(({ data }) => data)).toEqual([blue.bytes])
+    expect(lastPage(previews).parts[0]!.images[0]!.id).toBe(images[0]!.id)
+  })
+
+  test.concurrent(
+    "a file that changes during a run is in the next one",
+    async ({ open }) => {
+      const main = (word: string) =>
+        article(
+          `${word}\n\n\\directlua{local f = io.open("data.csv") tex.print(f:read("*a")) f:close()}`,
+          slowly(2)
+        )
+      const bench = await open({ "main.tex": main("One"), "data.csv": "old" })
+      await bench.compile()
+      // This run goes on for a while, and has the old file.
+      await compileAndStop(bench, { "main.tex": main("Two\\\\Three") }, 1200)
+      const { last, previews } = await bench.compile({ "data.csv": "fresh" })
+      expect(last).toEqual(done(true))
+      expect(lettersOf(lastPage(previews))).toContain("fresh")
+    }
+  )
 
   test.concurrent("a drawing comes from the PDF", async ({ open }) => {
     const drawing =
@@ -341,6 +430,61 @@ test.concurrent(
     )
   }
 )
+
+test.concurrent("a compile after an export ends", async ({ open }) => {
+  const bench = await open({ "main.tex": article("Text") })
+  await bench.compile()
+  const { data } = await bench.session.export("pdf")
+  expect(data).not.toBeNull()
+  const { last } = await bench.compile()
+  expect(last).toEqual(done(true))
+})
+
+describe("work that nobody waits for", () => {
+  test.concurrent(
+    "leaves a cancel its turn while the preamble is read",
+    async ({ open }) => {
+      // This has 7 seconds, and the whole compile 38.
+      const bench = await open(
+        { "main.tex": article("Text") },
+        { timeoutMs: 42_000 }
+      )
+      await bench.compile()
+      let cancelledAt = Infinity
+      setTimeout(() => {
+        cancelledAt = performance.now()
+        bench.session.cancel()
+      }, 3000)
+      const { last } = await bench.compile({
+        "main.tex": article("Text", "\\loop\\iftrue\\repeat"),
+      })
+      expect(last.type).toBe("cancelled")
+      expect(performance.now() - cancelledAt).toBeLessThan(12_000)
+    }
+  )
+
+  test("is ended when it is stuck", async ({ open }) => {
+    const started: string[] = []
+    const { postMessage } = Worker.prototype
+    const spy = vi
+      .spyOn(Worker.prototype, "postMessage")
+      .mockImplementation(function (this: Worker, message, options) {
+        const { prefix } = message as { prefix?: string }
+        if (prefix) started.push(prefix)
+        postMessage.call(this, message, options as object)
+      })
+    const body = "Text\\AtEndDocument{\\def\\again{\\again}\\again}"
+    const bench = await open(
+      { "main.tex": article(body) },
+      { timeoutMs: 16_000 }
+    )
+    setTimeout(() => bench.session.cancel(), 2500)
+    expect((await bench.compile()).last.type).toBe("cancelled")
+    // The worker cannot hear that it has to stop, so another one comes.
+    await expect.poll(() => started, { timeout: 12_000 }).toContain("passes2")
+    spy.mockRestore()
+  })
+})
 
 describe("the driver", () => {
   test("leaves nothing in the browser's storage", async () => {
