@@ -60,6 +60,19 @@ const pixels = (page: Page, number = 1) =>
     element instanceof HTMLCanvasElement ? element.toDataURL() : ""
   )
 
+test("builds the new article with LuaLaTeX without changing settings", async ({
+  page,
+}) => {
+  test.slow()
+  await createProject(page, "Article", "LaTeX")
+  await turnOn(page)
+  await page.keyboard.press("Escape")
+  await expect(engine(page, "Engine realtime-tex Exact")).toBeVisible()
+  await expect(drawing(page)).toBeVisible({ timeout: 60_000 })
+  await isBuilt(page, { timeout: 60_000 })
+  await expect(page.getByText("No problems")).toBeVisible()
+})
+
 test("types, finds an error, jumps and exports with the new engine", async ({
   page,
 }) => {
@@ -72,11 +85,6 @@ test("types, finds an error, jumps and exports with the new engine", async ({
     /\/(?:host|core|hash)-[\w-]+\.wasm$|\/rtex-worker-[\w-]+\.js$|\/texlive\//
   expect(loaded.filter((url) => ofEngine.test(url))).toEqual([])
 
-  await fromMenu(page, "File", "Project settings")
-  const settings = page.getByRole("dialog", { name: "Project settings" })
-  await settings.getByRole("combobox", { name: "Compiler" }).click()
-  await page.getByRole("option", { name: "LuaLaTeX" }).click()
-  await settings.getByRole("button", { name: "Save" }).click()
   await expect(engine(page, "Engine Texyon Approximate")).toBeVisible()
   await turnOn(page)
   await page.keyboard.press("Escape")
@@ -161,6 +169,36 @@ test.describe("without TeX Live on the server", () => {
       "TeX Live is not on the server"
     )
     await page.keyboard.press("Escape")
-    await expect(engine(page, "Engine Texyon Exact")).toBeVisible()
+    await expect(engine(page, "Engine Texyon Approximate")).toBeVisible()
   })
+})
+
+test("offers project settings once when the preview uses a different engine", async ({
+  page,
+}) => {
+  test.slow()
+  await openThreePages(page, "Article")
+  await fromMenu(page, "File", "Project settings")
+  const settings = page.getByRole("dialog", { name: "Project settings" })
+  const compiler = settings.getByRole("combobox", { name: "Compiler" })
+  await expect(compiler).toContainText("LuaLaTeX")
+  await compiler.click()
+  await page.getByRole("option", { name: "XeLaTeX" }).click()
+  await settings.getByRole("button", { name: "Save" }).click()
+  await turnOn(page)
+  const notice = page
+    .getByRole("status")
+    .filter({ hasText: "This preview uses LuaLaTeX" })
+  await expect(choice(page, "Automatic")).toBeChecked()
+  await expect(notice).toHaveCount(0)
+  await choice(page, "realtime-tex").click()
+  await expect(notice).toBeVisible({ timeout: 60_000 })
+  await isBuilt(page, { timeout: 60_000 })
+  await notice.getByRole("button", { name: "Project settings" }).click()
+  await expect(compiler).toContainText("XeLaTeX")
+  await page.keyboard.press("Escape")
+  await notice.getByRole("button", { name: "Close" }).click()
+  await replaceAll(page, threePages.replace("First", "Changed"))
+  await isBuilt(page, { timeout: 30_000 })
+  await expect(notice).toHaveCount(0)
 })
