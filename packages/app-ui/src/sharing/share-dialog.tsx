@@ -85,7 +85,7 @@ export function ShareDialog({
   isBusy: boolean
   onChangeRole: (member: ProjectMember, role: Role) => void
   onRemove: (member: ProjectMember, revoke: readonly OpenInvitation[]) => void
-  onInvite: (role: Role, days: number) => void
+  onInvite: (role: Role, days: number | null) => void
   onRevoke: (invitation: OpenInvitation) => void
   onClose: () => void
 }) {
@@ -331,7 +331,7 @@ export function InviteToServerDialog({
   problem: string | null
   link: string | null
   isBusy: boolean
-  onInvite: (days: number) => void
+  onInvite: (days: number | null) => void
   onRevoke: (invitation: OpenInvitation) => void
   onClose: () => void
 }) {

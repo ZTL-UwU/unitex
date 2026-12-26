@@ -803,7 +803,7 @@ In the container image, the server runs as the non-root `node` user with a read-
 ### Accounts and roles
 
 - **The first account** becomes the administrator, and needs a setup code. The server prints the code when it starts without any account, and makes a new one at each start. The administrator has no access to projects of others.
-- **Invitations** are links to a project. Each lets one person in, and expires after 7 days unless the owner chooses otherwise. They also allow creating an account. Everyone can own a project, so every member can bring people to the server. When someone stops being an owner, their open invitations end.
+- **Invitations** are links to a project. Each lets one person in, and expires after 7 days unless the owner chooses otherwise. One that never expires works until it is used or revoked. They also allow creating an account. Everyone can own a project, so every member can bring people to the server. When someone stops being an owner, their open invitations end.
 - **Invitations without a project** only allow creating an account. The administrator makes them, and sees and revokes all of them.
 - **Removing someone** does not end the open links, and nobody can tell which of them that person has. So the app shows them and revokes them too, unless the owner unticks it.
 - **Sign-in providers** use Better Auth’s generic OAuth plugin. Both apps start with `POST /api/v1/sign-in/oidc` or `POST /api/v1/sign-in/google`. Older servers omit `google` from the sign-in options, so the apps leave out that button. Neither provider holds up startup. The Google logo ships with the app and discovery at `https://accounts.google.com` waits for a sign-in. The browser follows a link, so `form-action 'none'` stays in force.

@@ -168,8 +168,11 @@ test("a revoked link lets nobody in", async ({
 }) => {
   await signIn(page, "ann")
   await createProject(page, "Lab report")
-  await share(page, "Lab report")
+  const dialog = await share(page, "Lab report")
+  await dialog.getByRole("combobox", { name: "Expires after" }).click()
+  await page.getByRole("option", { name: "Never" }).click()
   const link = await createLink(page)
+  await expect(dialog).toContainText("never expires")
   await button(page, /^Revoke/).click()
   await expect(button(page, /^Revoke/)).toHaveCount(0)
   await expect(page.getByRole("heading", { name: "Members" })).toBeFocused()

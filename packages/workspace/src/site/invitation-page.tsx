@@ -67,7 +67,10 @@ function Invitation({
     () =>
       client.viewInvitation({ body: { token } }).then(
         ({ expiresAt, ...rest }) => {
-          setInvitation({ ...rest, expiresAt: new Date(expiresAt) })
+          setInvitation({
+            ...rest,
+            expiresAt: expiresAt === null ? null : new Date(expiresAt),
+          })
           setError(null)
         },
         (error: unknown) => setError(error)

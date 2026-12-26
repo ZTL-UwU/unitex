@@ -9,7 +9,7 @@ import {
   type Project,
   type Role,
 } from "@unitex/server-api"
-import { and, eq, gt, isNull, lte, ne, not } from "drizzle-orm"
+import { and, eq, gt, isNull, lte, ne, not, or } from "drizzle-orm"
 
 import type { Database } from "./database.ts"
 import { noProject, RequestError } from "./http.ts"
@@ -251,11 +251,11 @@ export const leaveProject = (
 const hashToken = (token: string) =>
   createHash("sha256").update(token).digest("hex")
 
+const hasNotExpired = () =>
+  or(isNull(invitation.expiresAt), gt(invitation.expiresAt, new Date()))
+
 const isUsable = (token: string) =>
-  and(
-    eq(invitation.tokenHash, hashToken(token)),
-    gt(invitation.expiresAt, new Date())
-  )
+  and(eq(invitation.tokenHash, hashToken(token)), hasNotExpired())
 
 /** Of a project, or those that are only for an account. */
 const isFor = (projectId: ProjectId | null) =>
@@ -266,7 +266,7 @@ const toInvitation = (row: typeof invitation.$inferSelect) =>
     id: row.id,
     role: row.role,
     createdAt: row.createdAt.getTime(),
-    expiresAt: row.expiresAt.getTime(),
+    expiresAt: row.expiresAt?.getTime() ?? null,
   }) as Invitation
 
 export async function listInvitations(
@@ -276,7 +276,7 @@ export async function listInvitations(
   const rows = await db
     .select()
     .from(invitation)
-    .where(and(isFor(projectId), gt(invitation.expiresAt, new Date())))
+    .where(and(isFor(projectId), hasNotExpired()))
     .orderBy(invitation.createdAt)
   return rows.map(toInvitation)
 }
@@ -289,7 +289,7 @@ async function addInvitation(
     role: Invitation["role"] | null
     createdBy: string
   },
-  days: number
+  days: number | null
 ) {
   await tx
     .delete(invitation)
@@ -303,7 +303,10 @@ async function addInvitation(
       ...values,
       tokenHash: hashToken(token),
       createdAt,
-      expiresAt: new Date(createdAt.getTime() + days * 24 * 60 * 60 * 1000),
+      expiresAt:
+        days === null
+          ? null
+          : new Date(createdAt.getTime() + days * 24 * 60 * 60 * 1000),
     })
     .returning()
   return { invitation: toInvitation(row!), token }
@@ -313,7 +316,7 @@ export const createInvitation = (
   db: Database,
   projectId: ProjectId,
   actorId: string,
-  { role, days }: { role: Invitation["role"]; days: number }
+  { role, days }: { role: Invitation["role"]; days: number | null }
 ) =>
   changeAccess(db, projectId, actorId, "manage", (tx) =>
     addInvitation(tx, { projectId, role, createdBy: actorId }, days)
@@ -338,7 +341,7 @@ export const listServerInvitations = (db: Database) => listInvitations(db, null)
 export const createServerInvitation = (
   db: Database,
   actorId: string,
-  days: number
+  days: number | null
 ) =>
   addInvitation(db, { projectId: null, role: null, createdBy: actorId }, days)
 

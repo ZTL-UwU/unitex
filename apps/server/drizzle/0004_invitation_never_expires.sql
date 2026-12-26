@@ -1,0 +1,1 @@
+ALTER TABLE "invitation" ALTER COLUMN "expires_at" DROP NOT NULL;

@@ -139,6 +139,36 @@ describe("invitations", () => {
     await isRefused(revoked)
   })
 
+  test("can last until someone uses or revokes them", async () => {
+    const params = await sharedProject()
+    const create = () =>
+      ann.client.createInvitation({
+        params,
+        body: { role: "editor", days: null },
+      })
+    const { token, invitation: kept } = await create()
+    expect(kept.expiresAt).toBeNull()
+    // Making another one deletes those that have expired, and not this one.
+    const revoked = await create()
+    expect(await ann.client.listInvitations({ params })).toEqual([
+      kept,
+      revoked.invitation,
+    ])
+    await ann.client.revokeInvitation({
+      params: { ...params, invitation: revoked.invitation.id },
+    })
+    await expect(
+      cem.client.acceptInvitation({ body: { token: revoked.token } })
+    ).rejects.toMatchObject({ code: "invitation-invalid" })
+    expect(await cem.client.viewInvitation({ body: { token } })).toMatchObject({
+      expiresAt: null,
+    })
+    expect(
+      await cem.client.acceptInvitation({ body: { token } })
+    ).toMatchObject({ role: "editor" })
+    expect(await ann.client.listInvitations({ params })).toEqual([])
+  })
+
   test("do not change the role of a member, and stay for someone else", async () => {
     const params = await sharedProject()
     const token = await invite(ann, params)

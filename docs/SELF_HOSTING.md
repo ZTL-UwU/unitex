@@ -159,7 +159,7 @@ server {
 
 Control who can create accounts with `UNITEX_SIGN_UP` in `.env`:
 
-- `invitation` (default): project owners can create single-use project invitation links (valid for 7 days by default, up to 30 days) that let the recipient create an account and join the project. The administrator can create server-wide invitation links that grant an account without a project.
+- `invitation` (default): project owners can create single-use project invitation links (valid for 7 days by default, or for 1 day, 30 days or until used or revoked) that let the recipient create an account and join the project. The administrator can create server-wide invitation links that grant an account without a project.
 - `open` lets anyone create an account with Google, your OpenID Connect provider, or an email address and password (at least 10 characters).
 - `oidc` lets people from the provider configured with `UNITEX_OIDC_ISSUER` create an account without an invitation. It requires that provider. People using the Google button or a password still need an invitation.
 

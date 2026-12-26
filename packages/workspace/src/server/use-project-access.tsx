@@ -69,7 +69,7 @@ export function useProjectAccess({
       invitations: invitations.map(({ createdAt, expiresAt, ...rest }) => ({
         ...rest,
         createdAt: new Date(createdAt),
-        expiresAt: new Date(expiresAt),
+        expiresAt: expiresAt === null ? null : new Date(expiresAt),
       })),
     }
   }

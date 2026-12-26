@@ -603,6 +603,7 @@ export const english = {
   inviteRole: "Role",
   expiresAfter: "Expires after",
   days: (count: number) => (count === 1 ? "1 day" : `${count} days`),
+  never: "Never",
   createLink: "Create link",
   invitationLink: "Invitation link",
   copyLink: "Copy link",
@@ -618,8 +619,8 @@ export const english = {
       viewer: "For a viewer",
       account: "For an account",
     })[role ?? "account"],
-  invitationTimes: (createdAt: Date, expiresAt: Date, now: Date) =>
-    `Made ${timeAgo(createdAt, now, "en")}, works until ${day(expiresAt)}`,
+  invitationTimes: (createdAt: Date, expiresAt: Date | null, now: Date) =>
+    `Made ${timeAgo(createdAt, now, "en")}, ${expiresAt ? `works until ${day(expiresAt)}` : "never expires"}`,
   revoke: "Revoke",
   revokeInvitation: (what: string, times: string) =>
     `Revoke the link ${what.toLowerCase()}, ${times.toLowerCase()}`,

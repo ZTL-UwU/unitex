@@ -15,7 +15,8 @@ export interface OpenedInvitation {
   invitedBy: string
   /** Null if it only creates an account. */
   project: { name: string; role: Role } | null
-  expiresAt: Date
+  /** Null if it never expires. */
+  expiresAt: Date | null
 }
 
 /** A valid invitation, with what someone has to do to accept it. */
@@ -57,7 +58,9 @@ export function InvitationScreen({
             {text.role[project.role]}
           </Fact>
         )}
-        <Fact label={text.worksUntil}>{text.date(expiresAt)}</Fact>
+        {expiresAt && (
+          <Fact label={text.worksUntil}>{text.date(expiresAt)}</Fact>
+        )}
         {account && (
           <Fact label={text.signedInAs} detail={account.email}>
             {account.name}

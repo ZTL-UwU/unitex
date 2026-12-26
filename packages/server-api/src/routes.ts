@@ -123,7 +123,8 @@ export const invitationSchema = z.object({
   id: z.uuid(),
   role: invitedRoleSchema,
   createdAt: z.int(),
-  expiresAt: z.int(),
+  /** Null if it works until someone uses or revokes it. */
+  expiresAt: z.int().nullable(),
 })
 export type Invitation = z.infer<typeof invitationSchema>
 
@@ -131,8 +132,8 @@ export type Invitation = z.infer<typeof invitationSchema>
 export const serverInvitationSchema = invitationSchema.omit({ role: true })
 export type ServerInvitation = z.infer<typeof serverInvitationSchema>
 
-/** How many days an invitation lasts. */
-const invitationDays = z.int().min(1).max(30).default(7)
+/** How many days an invitation lasts. Null if it never expires. */
+const invitationDays = z.int().min(1).max(30).nullable().default(7)
 
 const inProject = z.object({ project: projectIdSchema })
 const inFile = inProject.extend({ hash: contentHashSchema })
@@ -383,7 +384,7 @@ export const routes = {
       project: z
         .object({ name: z.string(), role: invitedRoleSchema })
         .nullable(),
-      expiresAt: z.int(),
+      expiresAt: z.int().nullable(),
     }),
   },
   /**

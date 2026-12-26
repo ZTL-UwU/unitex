@@ -24,7 +24,7 @@ export function useServerInvitations() {
         id,
         role: null,
         createdAt: new Date(createdAt),
-        expiresAt: new Date(expiresAt),
+        expiresAt: expiresAt === null ? null : new Date(expiresAt),
       }))
     )
   }

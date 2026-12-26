@@ -148,7 +148,8 @@ export const invitation = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     createdAt: time("created_at").notNull(),
-    expiresAt: time("expires_at").notNull(),
+    /** Null if it works until someone uses or revokes it. */
+    expiresAt: time("expires_at"),
   },
   (table) => [
     index().on(table.projectId),

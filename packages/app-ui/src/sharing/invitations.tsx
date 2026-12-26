@@ -34,10 +34,13 @@ export interface OpenInvitation {
   /** Null if it only creates an account. */
   role: Role | null
   createdAt: Date
-  expiresAt: Date
+  /** Null if it never expires. */
+  expiresAt: Date | null
 }
 
-const lifetimes = [1, 7, 30]
+/** Days. The select takes null for no choice, so it cannot stand for never. */
+const lifetimes = [1, 7, 30, "never"] as const
+type Lifetime = (typeof lifetimes)[number]
 
 /** Makes a link, which is shown once. */
 export function InviteByLink({
@@ -51,19 +54,23 @@ export function InviteByLink({
   /** The one just made. */
   link: string | null
   isBusy: boolean
-  onCreate: (days: number, role: Role | null) => void
+  /** Without days, the link never expires. */
+  onCreate: (days: number | null, role: Role | null) => void
 }) {
   const text = useText()
   const id = useId()
   const [role, setRole] = useState<Role>("editor")
-  const [days, setDays] = useState(7)
+  const [lifetime, setLifetime] = useState<Lifetime>(7)
+  const label = (value: Lifetime) =>
+    value === "never" ? text.never : text.days(value)
   return (
     <div className="flex flex-col gap-4">
       <form
         className="flex flex-wrap items-end gap-3"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!isBusy) onCreate(days, roles ? role : null)
+          if (isBusy) return
+          onCreate(lifetime === "never" ? null : lifetime, roles ? role : null)
         }}
       >
         {roles && (
@@ -80,21 +87,18 @@ export function InviteByLink({
         )}
         <Field className="w-32 gap-2 max-sm:flex-1">
           <FieldLabel htmlFor={`${id}-days`}>{text.expiresAfter}</FieldLabel>
-          <Select
-            items={lifetimes.map((days) => ({
-              value: days,
-              label: text.days(days),
-            }))}
-            value={days}
-            onValueChange={(days) => days !== null && setDays(days)}
+          <Select<Lifetime>
+            items={lifetimes.map((value) => ({ value, label: label(value) }))}
+            value={lifetime}
+            onValueChange={(value) => value !== null && setLifetime(value)}
           >
             <SelectTrigger id={`${id}-days`} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent alignItemWithTrigger={false}>
-              {lifetimes.map((days) => (
-                <SelectItem key={days} value={days}>
-                  {text.days(days)}
+              {lifetimes.map((value) => (
+                <SelectItem key={value} value={value}>
+                  {label(value)}
                 </SelectItem>
               ))}
             </SelectContent>
