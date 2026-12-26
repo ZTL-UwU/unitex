@@ -216,7 +216,7 @@ export function createServers(options: ServersOptions) {
     const isVersion = method === "GET" && path === "/api/version"
     const found = matchRoute(method, path)
     // That one is for `signInWithBrowser`, which knows where it leads.
-    if (!isVersion && (!found || found.name === "signInWithOidc")) {
+    if (!isVersion && (!found || found.name === "signInWithProvider")) {
       throw new Error("No such request")
     }
     const turn = turns.get(server)

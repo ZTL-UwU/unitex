@@ -58,6 +58,7 @@ test("only one of several first accounts gets in, as the administrator", async (
   expect(await client.getSignInOptions()).toEqual({
     signUp: "first",
     oidc: null,
+    google: false,
   })
 
   const results = await outcomes(

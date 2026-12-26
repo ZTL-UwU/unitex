@@ -42,14 +42,19 @@ const ProblemContext = createContext<FormProblem | null>(null)
 export function ServerForm({
   submit,
   onSubmit,
-  other,
+  others = [],
   children,
 }: {
   /** The name of the button. */
   submit: string
   onSubmit: SubmitForm
-  /** Another way to do the same, below the button. */
-  other?: { label: string; onSubmit: SubmitForm }
+  /** Other ways to do the same, below the button. */
+  others?: {
+    id: string
+    icon?: ReactNode
+    label: string
+    onSubmit: SubmitForm
+  }[]
   children: ReactNode
 }) {
   const text = useText()
@@ -90,7 +95,7 @@ export function ServerForm({
       }}
     >
       <ProblemContext value={problem}>
-        <FieldGroup>
+        <FieldGroup className={others.length > 1 ? "gap-5" : undefined}>
           {children}
           <Field>
             {problem && !isAtField && (
@@ -100,17 +105,25 @@ export function ServerForm({
               {submit}
             </Button>
           </Field>
-          {other && (
+          {others.length > 0 && (
             <>
               <FieldSeparator>{text.or}</FieldSeparator>
-              <Button
-                variant="outline"
-                disabled={isBusy}
-                focusableWhenDisabled
-                onClick={() => void send(other.onSubmit)}
-              >
-                <span className="truncate">{other.label}</span>
-              </Button>
+              <Field>
+                {others.map(({ id, label, icon, onSubmit }) => (
+                  <Button
+                    key={id}
+                    type="button"
+                    variant="outline"
+                    className={icon ? "gap-2.5" : undefined}
+                    disabled={isBusy}
+                    focusableWhenDisabled
+                    onClick={() => void send(onSubmit)}
+                  >
+                    {icon}
+                    <span className="truncate">{label}</span>
+                  </Button>
+                ))}
+              </Field>
             </>
           )}
         </FieldGroup>

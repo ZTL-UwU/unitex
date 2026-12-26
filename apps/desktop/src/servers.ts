@@ -1,5 +1,9 @@
 import { bytesSchema, projectIdSchema } from "@unitex/project-model"
-import { MAX_DOCUMENT_BYTES, MAX_FILE_BYTES } from "@unitex/server-api"
+import {
+  MAX_DOCUMENT_BYTES,
+  MAX_FILE_BYTES,
+  signInProviderSchema,
+} from "@unitex/server-api"
 import { z } from "zod"
 
 import { projectKeySchema, serverIdSchema } from "./project-key.ts"
@@ -79,6 +83,7 @@ export const serverRequests = {
   signInWithBrowser: {
     input: z.strictObject({
       server,
+      provider: signInProviderSchema,
       invitation: z.string().max(100).optional(),
       setupCode: z.string().max(100).optional(),
     }),

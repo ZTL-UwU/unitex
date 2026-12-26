@@ -6,7 +6,14 @@ import { routes, type RouteName } from "./routes.ts"
 
 const id = "0190b6a5-6d5c-7a3e-9b57-0d5a7c1e4f21"
 const hash = "a".repeat(64)
-const params = { user: id, project: id, invitation: id, version: id, hash }
+const params = {
+  provider: "oidc",
+  user: id,
+  project: id,
+  invitation: id,
+  version: id,
+  hash,
+}
 
 test("finds the route of every request that the client makes", async () => {
   const seen: Record<string, string> = {}
@@ -41,6 +48,7 @@ test.each([
   ["get", "/api/v1/session"],
   ["GET", "/api/version"],
   ["GET", "/api/v1/sign-in/oidc/callback"],
+  ["POST", "/api/v1/sign-in/unknown"],
   ["GET", "https://other.example/api/v1/session"],
   ["GET", "//other.example/api/v1/session"],
   ["GET", ""],

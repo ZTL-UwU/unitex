@@ -26,7 +26,7 @@ export function useAccountActions({
   const { signOut, dialog } = useSignOut({ onSignedOut, onProblem })
   const { site, account } = settings.about ?? {}
   const state = site?.connection.getState()
-  const oidc = state?.status === "ready" ? state.options.oidc : null
+  const { google, oidc } = state?.status === "ready" ? state.options : {}
   return {
     showAccount: (site: Site, account: Account) =>
       settings.show({ site, account }),
@@ -39,7 +39,13 @@ export function useAccountActions({
           <AccountDialog
             open={settings.open}
             account={account}
-            providerName={oidc ?? undefined}
+            providerName={
+              google
+                ? oidc
+                  ? text.googleOr(oidc)
+                  : "Google"
+                : (oidc ?? undefined)
+            }
             onChangePassword={async ({ current = "", next = "" }) => {
               try {
                 const { client } = site.connection

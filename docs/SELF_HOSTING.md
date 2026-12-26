@@ -160,8 +160,20 @@ server {
 Control who can create accounts with `UNITEX_SIGN_UP` in `.env`:
 
 - `invitation` (default): project owners can create single-use project invitation links (valid for 7 days by default, up to 30 days) that let the recipient create an account and join the project. The administrator can create server-wide invitation links that grant an account without a project.
-- `open`: anyone can register with an email address and password (at least 10 characters).
-- `oidc`: anyone who signs in through your OpenID Connect provider can create an account without an invitation; email/password registration still requires an invitation.
+- `open` lets anyone create an account with Google, your OpenID Connect provider, or an email address and password (at least 10 characters).
+- `oidc` lets people from the provider configured with `UNITEX_OIDC_ISSUER` create an account without an invitation. It requires that provider. People using the Google button or a password still need an invitation.
+
+The first account always needs the setup code from the server log. Once someone has an account, they can sign in again without an invitation. An address already in use belongs to the original sign-in method. Use that method to sign in.
+
+### Google
+
+You can offer Google on its own or alongside OpenID Connect. With `invitation` or `oidc`, new Google accounts need an invitation. With `open`, anyone with a verified Google address can join.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), select or create a project. Open **Google Auth platform → Branding** and choose **Get started** if prompted. Configure the [consent screen](https://developers.google.com/workspace/guides/configure-oauth-consent) with an app name, support email, audience and contact address. For an external app in testing, add test users under **Audience**. When ready, publish it for your intended audience. unitex requests only `openid`, `email` and `profile`.
+2. Under **Clients**, choose **Create client** and select **Web application**. Both the web and desktop apps use this client. Under **Authorized redirect URIs**, add exactly `<UNITEX_URL>/api/v1/auth/callback/google`, replacing `<UNITEX_URL>` with the public address, for example `https://unitex.example/api/v1/auth/callback/google`. Include the port if there is one and leave off the trailing slash. [Google requires HTTPS except on localhost](https://developers.google.com/identity/protocols/oauth2/web-server#uri-validation).
+3. Create the client. Copy its ID and secret to `UNITEX_GOOGLE_CLIENT_ID` and `UNITEX_GOOGLE_CLIENT_SECRET` in the server’s `.env`. Keep the secret on the server. Run `docker compose up -d` to apply the change.
+
+If you already use Google as `UNITEX_OIDC_ISSUER`, keep that configuration for existing accounts. The new button uses a separate identity and cannot open those accounts. The `oidc` policy still trusts everyone admitted by your configured issuer, including Google if you set it there.
 
 ### OpenID Connect
 
@@ -177,7 +189,7 @@ Set these variables in `.env` (the first three are required together):
 UNITEX_OIDC_ISSUER=https://idp.example
 UNITEX_OIDC_CLIENT_ID=<client-id>
 UNITEX_OIDC_CLIENT_SECRET=<client-secret>
-UNITEX_OIDC_NAME=Sign in with SSO
+UNITEX_OIDC_NAME=SSO
 ```
 
 Recreate the container (`docker compose up -d`) to apply changes.

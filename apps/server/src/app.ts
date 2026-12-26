@@ -4,13 +4,14 @@ import {
   type BlobStore,
   type ServerVersion,
 } from "@unitex/project-model"
+import { callbackPath, signInProviderSchema } from "@unitex/server-api"
 import { getConnInfo } from "@hono/node-server/conninfo"
 import { sql } from "drizzle-orm"
 import { Hono } from "hono"
 
 import packageJson from "../package.json" with { type: "json" }
 import { createAccountRoutes } from "./account-routes.ts"
-import { AUTH_PATH, OIDC_CALLBACK, sessionOf, type Auth } from "./accounts.ts"
+import { sessionOf, type Auth } from "./accounts.ts"
 import { createApi, type Guard } from "./api.ts"
 import type { Config } from "./config.ts"
 import { logError, type Database } from "./database.ts"
@@ -135,10 +136,12 @@ export function createApp(parts: Parts): Hono {
     return context.json({ ok }, ok ? 200 : 503)
   })
   app.get(VERSION_ROUTE, (context) => context.json(version))
-  if (config.oidc) {
-    app.get(AUTH_PATH + OIDC_CALLBACK, ({ req }) =>
-      accounts.oidcCallback(req.raw)
-    )
+  for (const provider of signInProviderSchema.options) {
+    if (config[provider]) {
+      app.get(callbackPath(provider), ({ req }) =>
+        accounts.callback(req.raw, provider)
+      )
+    }
   }
   app.route(
     "/",

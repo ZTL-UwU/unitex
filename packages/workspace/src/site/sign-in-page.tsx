@@ -30,6 +30,7 @@ export interface SignInSearch {
    * that a link cannot send people to another site.
    */
   project?: ProjectId
+  provider?: "google"
   /** Why the sign-in provider sent someone back. */
   error?: string
 }
@@ -40,26 +41,31 @@ export const readSignInSearch = (
   const { project, error } = search
   return {
     project: projectIdSchema.safeParse(project).data,
+    provider: search["provider"] === "google" ? "google" : undefined,
     error: typeof error === "string" ? error : undefined,
   }
 }
 
-/** The other way to sign in, if the server has one. */
-export function providerOf(
+/** The other ways to sign in, in button order. */
+export function providersOf(
   site: Site,
-  { oidc }: SignInOptions,
+  { google, oidc }: SignInOptions,
   text: Text,
   request: ProviderRequest = {},
   /** The browser is on another page by then, so this is for the desktop app. */
   onSignedIn?: () => Promise<void>
-): Provider | undefined {
-  if (oidc === null) return undefined
-  return {
-    name: oidc,
+): Provider[] {
+  const offer = (id: Provider["id"], name: string): Provider => ({
+    id,
+    name,
     async onContinue({ setupCode }) {
       let refused: string | undefined
       const problem = await attempt(text, async () => {
-        const result = await site.signInWithProvider({ ...request, setupCode })
+        const result = await site.signInWithProvider({
+          ...request,
+          provider: id,
+          setupCode,
+        })
         if (result === "cancelled") return
         if (result !== "done") return void (refused = result.error)
         await onSignedIn?.()
@@ -67,9 +73,13 @@ export function providerOf(
       })
       return refused === undefined
         ? problem
-        : { message: whyProviderFailed(oidc, refused, text) }
+        : { message: whyProviderFailed(name, refused, text) }
     },
-  }
+  })
+  const providers = []
+  if (google) providers.push(offer("google", "Google"))
+  if (oidc) providers.push(offer("oidc", oidc))
+  return providers
 }
 
 interface PageProps extends SignInSearch {
@@ -82,7 +92,13 @@ const Leave = ({ site, project }: { site: Site; project?: ProjectId }) => (
   <GoTo address={project ? site.pages.project(project) : home} />
 )
 
-export function SignInPage({ site, menu, project, error }: PageProps) {
+export function SignInPage({
+  site,
+  menu,
+  project,
+  provider,
+  error,
+}: PageProps) {
   const text = useText()
   const { connection, copies, pages } = site
   const [isWaiting, setWaiting] = useState(false)
@@ -97,8 +113,10 @@ export function SignInPage({ site, menu, project, error }: PageProps) {
       {({ account, options }) => {
         if (account) return <Leave site={site} project={project} />
         const mode = signUpMode(options)
+        const name =
+          provider === "google" && options.google ? "Google" : options.oidc
         const problem =
-          error && whyProviderFailed(options.oidc ?? "", error, text)
+          error && name ? whyProviderFailed(name, error, text) : undefined
         if (mode === "first") {
           return (
             <CreateAccount
@@ -113,7 +131,7 @@ export function SignInPage({ site, menu, project, error }: PageProps) {
           <SignInScreen
             server={site.name}
             mode={mode}
-            provider={providerOf(site, options, text, { project })}
+            providers={providersOf(site, options, text, { project })}
             problem={problem}
             isWaiting={isWaiting}
             signUpLink={(label, className) => (
@@ -180,7 +198,7 @@ function CreateAccount({
     <SignUpScreen
       server={site.name}
       isFirst={isFirst}
-      provider={providerOf(site, options, text, { project })}
+      providers={providersOf(site, options, text, { project })}
       problem={problem}
       signInLink={(label, className) => (
         <PageLink address={pages.signIn({ project })} className={className}>

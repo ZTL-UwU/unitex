@@ -8,10 +8,11 @@ import { createBrowserSignIn } from "./browser-sign-in.ts"
 import { NoAnswer, type Ask } from "./server-answer.ts"
 
 const server = serverIdSchema.parse(crypto.randomUUID())
+const input = { server, provider: "oidc" } as const
 const origin = "https://a.example"
 const provider = "https://login.example/authorize?client_id=1&state=secret"
 
-const begin = vi.fn<Client["signInWithOidc"]>()
+const begin = vi.fn<Client["signInWithProvider"]>()
 const ask = vi.fn<Ask>()
 const openLink = vi.fn<(address: string) => Promise<boolean>>()
 const storeCookies = vi.fn(() => Promise.resolve())
@@ -21,7 +22,7 @@ const create = () =>
   createBrowserSignIn({
     ...{ ask, openLink, changedAccount, storeCookies, showWindow },
     originOf: () => origin,
-    clientOf: () => ({ signInWithOidc: begin }) as unknown as Client,
+    clientOf: () => ({ signInWithProvider: begin }) as unknown as Client,
   })
 
 const visit = (url: string, host?: string) =>
@@ -71,7 +72,7 @@ test("takes the provider's answer from the browser to the server", async () => {
     expect(text).not.toContain("secret")
     return true
   })
-  const result = await create().signIn({ server, invitation: "token" })
+  const result = await create().signIn({ ...input, invitation: "token" })
   expect(result).toEqual({ error: null })
   expect(begin.mock.calls[0]![0].body).toMatchObject({ invitation: "token" })
   expect(ask).toHaveBeenCalledExactlyOnceWith(
@@ -98,10 +99,10 @@ test("says what the provider or the server refused", async () => {
     location: `${origin}/?error=access_denied`,
   })
   const { signIn } = create()
-  expect(await signIn({ server })).toEqual({ error: "access_denied" })
+  expect(await signIn(input)).toEqual({ error: "access_denied" })
 
   begin.mockRejectedValue(new ApiError(403, "invitation-needed", "Ask"))
-  expect(await signIn({ server })).toEqual({
+  expect(await signIn(input)).toEqual({
     refused: { status: 403, code: "invitation-needed", message: "Ask" },
   })
 })
@@ -113,12 +114,12 @@ test("someone else can be signed in although the server's answer broke off", asy
   })
   ask.mockRejectedValue(new NoAnswer("unreachable", "Broken off"))
   const { signIn } = create()
-  expect(await signIn({ server })).toEqual({ problem: "unreachable" })
+  expect(await signIn(input)).toEqual({ problem: "unreachable" })
   expect(changedAccount).toHaveBeenCalledExactlyOnceWith(server)
 
   // Nothing was sent, so nothing changed.
   openLink.mockResolvedValue(false)
-  await signIn({ server })
+  await signIn(input)
   expect(changedAccount).toHaveBeenCalledTimes(1)
 })
 
@@ -129,7 +130,7 @@ test("ends when the person does not want it, and closes the port", async () => {
     return true
   })
   const { signIn, cancel } = create()
-  const first = signIn({ server })
+  const first = signIn(input)
   await vi.waitFor(() => expect(home).not.toBe(""))
   cancel()
   expect(await first).toEqual({ isCancelled: true })
@@ -137,7 +138,7 @@ test("ends when the person does not want it, and closes the port", async () => {
 
   // They say no in the question before the browser opens.
   openLink.mockResolvedValue(false)
-  expect(await signIn({ server })).toEqual({ isCancelled: true })
+  expect(await signIn(input)).toEqual({ isCancelled: true })
   expect(ask).not.toHaveBeenCalled()
 })
 
@@ -148,14 +149,14 @@ test("does not open the browser after it was cancelled", async () => {
     return { url: provider }
   })
   openLink.mockResolvedValue(false)
-  await signIn({ server })
+  await signIn(input)
   expect(openLink).toHaveBeenCalledTimes(1)
   // The server answers just as the person changes their mind.
   begin.mockImplementation(async () => {
     cancel(server)
     return { url: provider }
   })
-  expect(await signIn({ server })).toEqual({ isCancelled: true })
+  expect(await signIn(input)).toEqual({ isCancelled: true })
   expect(openLink).toHaveBeenCalledTimes(1)
 })
 
@@ -171,7 +172,7 @@ test("takes only one answer", async () => {
     expect((await Promise.all(both)).sort()).toEqual([200, 404])
     return true
   })
-  expect(await create().signIn({ server })).toEqual({ error: null })
+  expect(await create().signIn(input)).toEqual({ error: null })
   expect(ask).toHaveBeenCalledTimes(1)
 })
 
@@ -181,7 +182,7 @@ test.each([
   "https://login.example/",
 ])("does not open %s for a server", async (url) => {
   begin.mockResolvedValue({ url })
-  expect(await create().signIn({ server })).toEqual({
+  expect(await create().signIn(input)).toEqual({
     error: "provider-unavailable",
   })
   expect(openLink).not.toHaveBeenCalled()

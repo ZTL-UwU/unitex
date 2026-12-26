@@ -17,7 +17,7 @@ import { fromMenu } from "../menus.ts"
 import { openGate } from "../server/gate.ts"
 import { people, startUnitexServer } from "../server/server.ts"
 import { answerDialogs, askedIn, expect, test as base } from "./desktop.ts"
-import { startProvider } from "./oidc.ts"
+import { startProvider } from "../server/oidc.ts"
 import {
   act,
   addServer,
@@ -240,38 +240,43 @@ test("goes on writing while the server is away, and sends it later", async ({
   await waitForEditor(page)
 })
 
-test("signs in with the person's own browser", async ({
-  later,
-  start,
-}, info) => {
-  const provider = await startProvider(people.ben)
-  later(provider.stop)
-  const server = await startUnitexServer(
-    4270 + info.parallelIndex,
-    provider.settings
-  )
-  later(server.stop)
-  const { app, page } = await start()
-  await answerDialogs(app, { button: "Connect" })
-  await addServer(page, server.url)
-  await field(page, "Setup code").fill(server.setupCode)
-  // In place of the browser.
-  await answerDialogs(app, { button: "Open" })
-  await app.evaluate(({ shell }) => {
-    shell.openExternal = (address) => {
-      ;(globalThis as { opened?: string }).opened = address
-      return Promise.resolve()
-    }
-  })
-  const opened = () =>
-    app.evaluate(() => (globalThis as { opened?: string }).opened ?? "")
-  await button(page, "Continue with Lab").click()
-  await expect(page.getByText("Continue in your browser")).toBeVisible()
-  await expect.poll(opened).toContain(provider.settings.UNITEX_OIDC_ISSUER)
-  expect(await findProblems(page, { isDesktop: true })).toEqual([])
+for (const name of ["Lab", "Google"]) {
+  test(`signs in with ${name} in the person's own browser`, async ({
+    later,
+    start,
+  }, info) => {
+    const provider = await startProvider(people.ben)
+    later(provider.stop)
+    const server = await startUnitexServer(
+      4270 + info.parallelIndex,
+      name === "Google" ? provider.google : provider.settings
+    )
+    later(server.stop)
+    const { app, page } = await start()
+    await answerDialogs(app, { button: "Connect" })
+    await addServer(page, server.url)
+    await field(page, "Setup code").fill(server.setupCode)
+    // In place of the browser.
+    await answerDialogs(app, { button: "Open" })
+    await app.evaluate(({ shell }) => {
+      shell.openExternal = (address) => {
+        ;(globalThis as { opened?: string }).opened = address
+        return Promise.resolve()
+      }
+    })
+    const opened = () =>
+      app.evaluate(() => (globalThis as { opened?: string }).opened ?? "")
+    await button(page, `Continue with ${name}`).click()
+    await expect(page.getByText("Continue in your browser")).toBeVisible()
+    await expect.poll(opened).toContain(provider.issuer)
+    expect(new URL(await opened()).origin).toBe(provider.issuer)
+    expect(await findProblems(page, { isDesktop: true })).toEqual([])
 
-  const answer = await fetch(await opened())
-  expect(answer.url).toMatch(/^http:\/\/127\.0\.0\.1:/)
-  expect(await answer.text()).toContain("unitex")
-  await expect(servers(page)).toContainText(`Signed in as ${people.ben.email}`)
-})
+    const answer = await fetch(await opened())
+    expect(answer.url).toMatch(/^http:\/\/127\.0\.0\.1:/)
+    expect(await answer.text()).toContain("unitex")
+    await expect(servers(page)).toContainText(
+      `Signed in as ${people.ben.email}`
+    )
+  })
+}

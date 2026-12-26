@@ -21,10 +21,14 @@ export const server: Site = {
     signUp: (search) => ({ to: "/sign-up", search: { ...search } }),
     project: (id) => ({ to: `/server/projects/${id}` }),
   },
-  async signInWithProvider({ project, invitation, setupCode }) {
-    const { url } = await connection.client.signInWithOidc({
+  async signInWithProvider({ provider, project, invitation, setupCode }) {
+    const search = new URLSearchParams()
+    if (project) search.set("project", project)
+    if (provider === "google") search.set("provider", provider)
+    const { url } = await connection.client.signInWithProvider({
+      params: { provider },
       body: {
-        returnTo: project ? `/sign-in?project=${project}` : "/sign-in",
+        returnTo: search.size ? `/sign-in?${search}` : "/sign-in",
         invitation,
         setupCode,
       },

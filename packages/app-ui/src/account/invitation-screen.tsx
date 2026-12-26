@@ -23,7 +23,7 @@ export function InvitationScreen({
   server,
   invitation: { invitedBy, project, expiresAt },
   account,
-  provider,
+  providers,
   onSignIn,
   onSignUp,
   onJoin,
@@ -34,7 +34,7 @@ export function InvitationScreen({
   invitation: OpenedInvitation
   /** Whoever is signed in. */
   account: { name: string; email: string } | null
-  provider?: Provider
+  providers: Provider[]
   /** These two also accept the invitation. */
   onSignIn: SubmitForm
   onSignUp: SubmitForm
@@ -88,13 +88,13 @@ export function InvitationScreen({
           {way === "signUp" ? (
             <SignUpForm
               submit={project ? text.createAccountAndJoin : undefined}
-              provider={provider}
+              providers={providers}
               onSignUp={onSignUp}
             />
           ) : (
             <SignInForm
               submit={project ? text.signInAndJoin : undefined}
-              provider={provider}
+              providers={providers}
               onSignIn={onSignIn}
             />
           )}

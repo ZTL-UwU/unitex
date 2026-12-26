@@ -59,6 +59,7 @@ async function startServer(
   })
   const app = createApp({ config, db, auth, blobs, packages, sync })
   const isNew = !(await hasAccounts(db))
+  // Only probe the configured issuer. Contact Google when someone chooses it.
   if (config.oidc) void checkProvider(config.oidc)
 
   const server = serve({

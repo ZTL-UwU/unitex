@@ -1,7 +1,9 @@
 import {
   accountSchema,
+  callbackPath,
   readStateOfApp,
   type ErrorCode,
+  type SignInProvider,
 } from "@unitex/server-api"
 import { and, eq, ne } from "drizzle-orm"
 
@@ -9,7 +11,6 @@ import {
   AUTH_PATH,
   ADDRESS_HEADER,
   hasAccounts,
-  OIDC_CALLBACK,
   type Auth,
 } from "./accounts.ts"
 import type { Handlers } from "./api.ts"
@@ -45,7 +46,7 @@ const codes: Record<string, [ErrorCode, string]> = {
     "There is an account with this address",
   ],
   INVALID_CALLBACK_URL: ["invalid-request", "body.returnTo: Not a safe path"],
-  // The only one there is did not say how to use it, see `signInProvider`.
+  // Discovery failed, see `signInProviders`.
   PROVIDER_NOT_FOUND: [
     "provider-unavailable",
     "The sign-in provider cannot be reached",
@@ -144,6 +145,7 @@ export function createAccountRoutes(options: {
       return {
         signUp: (await hasAccounts(db)) ? config.signUp : "first",
         oidc: config.oidc?.name ?? null,
+        google: !!config.google,
       }
     },
 
@@ -191,8 +193,8 @@ export function createAccountRoutes(options: {
       return reply(cookies)
     },
 
-    async signInWithOidc({ request, body }) {
-      if (!config.oidc) {
+    async signInWithProvider({ request, params: { provider }, body }) {
+      if (!config[provider]) {
         throw new RequestError("not-found", "There is no sign-in provider")
       }
       const { returnTo, invitation, setupCode } = body
@@ -201,11 +203,12 @@ export function createAccountRoutes(options: {
         "/sign-in/social",
         "POST",
         {
-          provider: "oidc",
+          provider,
           callbackURL: returnTo,
           errorCallbackURL: returnTo,
           disableRedirect: true,
-          additionalData: { invitation, setupCode },
+          // Only the checked path selects the provider in the encrypted state.
+          additionalData: { provider, invitation, setupCode },
         }
       )
       if (refusal) return refusal
@@ -241,7 +244,7 @@ export function createAccountRoutes(options: {
     handlers,
 
     /** Where the provider sends the browser back to, which is a plain link. */
-    async oidcCallback(request: Request) {
+    async callback(request: Request, provider: SignInProvider) {
       const headers = new Headers(request.headers)
       headers.set(ADDRESS_HEADER, addressOf(request))
       const { search, searchParams } = new URL(request.url)
@@ -250,17 +253,26 @@ export function createAccountRoutes(options: {
         return new Response(null, { status: 302, headers: { location } })
       }
       // This is a person looking at a page, so take them back to ours.
-      const failed = (code: ErrorCode) => {
-        const location = `${config.origin}/?error=${code}`
+      const failed = (code: string) => {
+        const search = new URLSearchParams({ error: code, provider })
+        const location = `${config.origin}/?${search}`
         return new Response(null, { status: 302, headers: { location } })
       }
       try {
         const response = await auth.handler(
-          new Request(config.origin + AUTH_PATH + OIDC_CALLBACK + search, {
+          new Request(config.origin + callbackPath(provider) + search, {
             headers,
           })
         )
-        if (response.status === 302) return response
+        if (response.status === 302) {
+          // Without a valid state it does not know where someone came from.
+          const back = new URL(
+            response.headers.get("location") ?? "",
+            config.origin
+          )
+          const code = back.pathname === "/" && back.searchParams.get("error")
+          return code ? failed(code) : response
+        }
         return failed(
           response.status === 429 ? "too-many-requests" : "invalid-request"
         )

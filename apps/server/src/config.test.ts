@@ -23,6 +23,7 @@ test("starts with only the required settings, empty ones left out", () => {
     signUp: "invitation",
     trustedProxies: 0,
     oidc: null,
+    google: null,
   })
 })
 
@@ -42,6 +43,8 @@ test.each([
   ["UNITEX_PORT", "http"],
   ["UNITEX_SIGN_UP", "everyone"],
   ["UNITEX_SIGN_UP", "oidc"],
+  ["UNITEX_GOOGLE_CLIENT_ID", "only-the-id"],
+  ["UNITEX_GOOGLE_CLIENT_SECRET", "only-the-secret"],
   ["UNITEX_OIDC_CLIENT_SECRET", "oidc-s3cret"],
   ["UNITEX_S3_SECRET_ACCESS_KEY", "s3 key with spaces"],
   ["UNITEX_S3_ENDPOINT", "https://user:pg-pass@s3.test"],
@@ -51,7 +54,32 @@ test.each([
 ])("refuses %s=%s without repeating it", (name, value) => {
   const message = refusal({ ...good, [name]: value })
   expect(message).toContain(name)
-  if (/SECRET|DATABASE/.test(name)) expect(message).not.toContain(value)
+  if (/SECRET|DATABASE|CLIENT_ID/.test(name))
+    expect(message).not.toContain(value)
   expect(message).not.toContain("pg-pass")
   expect(message).not.toContain(good.UNITEX_SECRET)
+})
+
+test("Google has its own fixed issuer, even without another provider", () => {
+  const google = {
+    UNITEX_GOOGLE_CLIENT_ID: "test-id",
+    UNITEX_GOOGLE_CLIENT_SECRET: "test-only",
+  }
+  expect(
+    readConfig({
+      ...good,
+      ...google,
+      UNITEX_GOOGLE_ISSUER: "https://other.test",
+    })
+  ).toMatchObject({
+    oidc: null,
+    google: {
+      issuer: "https://accounts.google.com",
+      clientId: "test-id",
+      clientSecret: "test-only",
+    },
+  })
+  expect(refusal({ ...good, ...google, UNITEX_SIGN_UP: "oidc" })).toContain(
+    "UNITEX_OIDC_ISSUER is missing"
+  )
 })

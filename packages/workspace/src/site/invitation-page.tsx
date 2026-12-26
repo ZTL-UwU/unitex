@@ -15,7 +15,7 @@ import { useCallback, useEffect, useState } from "react"
 
 import type { ShellMenu } from "../shell/shell-menu.tsx"
 import { ServerPage, type ReadyServer } from "./server-page.tsx"
-import { providerOf } from "./sign-in-page.tsx"
+import { providersOf } from "./sign-in-page.tsx"
 import { useSignOut } from "./sign-out.tsx"
 import { attempt, home, useGo, type Site } from "./site.tsx"
 
@@ -127,7 +127,7 @@ function Invitation({
         server={site.name}
         invitation={invitation}
         account={account}
-        provider={providerOf(
+        providers={providersOf(
           site,
           state.options,
           text,

@@ -70,11 +70,12 @@ function createSite(server: AddedServer): DesktopSite {
     projects: createProjectList(connection, copies),
     unreachable: englishOfComputer.serverUnreachableBecause,
     pages: pagesOf(id),
-    async signInWithProvider({ invitation, setupCode }) {
+    async signInWithProvider({ provider, invitation, setupCode }) {
       inBrowser.set({ server: name })
       try {
         const result = await desktop.signInWithBrowser({
           server: id,
+          provider,
           invitation,
           setupCode,
         })

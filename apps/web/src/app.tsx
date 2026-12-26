@@ -35,8 +35,8 @@ const projects = createRoute({
   path: "/",
   beforeLoad({ search }) {
     // The server sends people here if it does not know where they came from.
-    const { error } = readSignInSearch(search)
-    if (error) throw redirect({ to: "/sign-in", search: { error } })
+    const { error, provider } = readSignInSearch(search)
+    if (error) throw redirect({ to: "/sign-in", search: { error, provider } })
   },
   component: ProjectsPage,
 })

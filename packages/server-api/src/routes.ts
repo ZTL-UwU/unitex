@@ -37,6 +37,9 @@ export interface Route {
   answer?: z.ZodType | typeof BYTES
 }
 
+export const signInProviderSchema = z.enum(["oidc", "google"])
+export type SignInProvider = z.infer<typeof signInProviderSchema>
+
 const userIdSchema = z.uuid()
 
 export const accountSchema = z.object({
@@ -145,12 +148,14 @@ export const routes = {
       /**
        * Who can create an account now. `first` means that there is none yet,
        * and that the next one becomes the administrator. It has to send the
-       * `setupCode` from the server's log, in either way. With `oidc`, people
-       * without an invitation have to come through the provider.
+       * `setupCode` from the server's log for every method. With `oidc`, only
+       * the configured OpenID Connect provider can waive invitations.
        */
       signUp: z.enum(["first", "invitation", "oidc", "open"]),
-      /** The name of the sign-in provider, or null if there is none. */
+      /** The name of the configured OpenID Connect provider, if any. */
       oidc: z.string().nullable(),
+      /** Older servers omit this and have only the generic provider. */
+      google: z.boolean().optional(),
     }),
   },
   getSession: {
@@ -181,13 +186,14 @@ export const routes = {
   },
   /**
    * Answers with the provider's address, for the browser to go to. It comes
-   * back to `returnTo`, with `?error=<code>` if signing in failed. A new
-   * account needs an invitation or the setup code here as in `signUp`. For
-   * someone who has an account, this accepts the invitation.
+   * back to `returnTo`, with `?error=<code>` if signing in failed. Sign-up
+   * follows `getSignInOptions`. For someone who already has an account,
+   * this accepts the invitation.
    */
-  signInWithOidc: {
+  signInWithProvider: {
     method: "POST",
-    path: "/sign-in/oidc",
+    path: "/sign-in/:provider",
+    params: z.object({ provider: signInProviderSchema }),
     access: "anyone",
     body: z.object({
       returnTo: returnToSchema,

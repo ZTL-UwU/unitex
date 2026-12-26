@@ -1,8 +1,10 @@
+import type { SignInProvider } from "@unitex/server-api"
 import { Alert, AlertDescription } from "@unitex/ui/components/alert"
 import { CloudAlertIcon, TriangleAlertIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { FormPage } from "../frame/page.tsx"
+import type { FormProblem } from "../server-problem.ts"
 import { useText } from "../text.ts"
 import { checkForm } from "./check-form.ts"
 import {
@@ -13,9 +15,10 @@ import {
   type FormValues,
   type SubmitForm,
 } from "./form.tsx"
+import googleLogo from "./google.svg"
 
-/** The sign-in provider of a server. */
 export interface Provider {
+  id: SignInProvider
   name: string
   /** Leaves the page if it works. */
   onContinue: SubmitForm
@@ -27,17 +30,29 @@ export interface Provider {
  */
 export type SignUpMode = "first" | "invitation" | "provider" | "open"
 
-const otherWay = (label: (name: string) => string, provider?: Provider) =>
-  provider && { label: label(provider.name), onSubmit: provider.onContinue }
+const otherWays = (
+  providers: Provider[],
+  label: (name: string) => string,
+  check?: (values: FormValues) => FormProblem | null
+) =>
+  providers.map(({ id, name, onContinue }) => ({
+    id,
+    label: label(name),
+    icon: id === "google" && (
+      <img src={googleLogo} width="20" height="20" alt="" />
+    ),
+    onSubmit: async (values: FormValues) =>
+      check?.(values) ?? onContinue(values),
+  }))
 
 export function SignInForm({
   submit,
-  provider,
+  providers,
   autoFocus,
   onSignIn,
 }: {
   submit?: string
-  provider?: Provider
+  providers: Provider[]
   autoFocus?: boolean
   onSignIn: SubmitForm
 }) {
@@ -48,7 +63,7 @@ export function SignInForm({
       onSubmit={async (values) =>
         checkForm("signIn", values, text) ?? (await onSignIn(values))
       }
-      other={otherWay(text.continueWith, provider)}
+      others={otherWays(providers, text.continueWith)}
     >
       <EmailField autoFocus={autoFocus} />
       <PasswordField
@@ -63,13 +78,13 @@ export function SignInForm({
 export function SignUpForm({
   submit,
   needsSetupCode = false,
-  provider,
+  providers,
   autoFocus,
   onSignUp,
 }: {
   submit?: string
   needsSetupCode?: boolean
-  provider?: Provider
+  providers: Provider[]
   autoFocus?: boolean
   onSignUp: SubmitForm
 }) {
@@ -84,14 +99,7 @@ export function SignUpForm({
       onSubmit={async (values) =>
         checkForm("signUp", values, text) ?? (await onSignUp(values))
       }
-      other={otherWay(
-        text.continueWith,
-        provider && {
-          name: provider.name,
-          onContinue: async (values) =>
-            checkCode(values) ?? (await provider.onContinue(values)),
-        }
-      )}
+      others={otherWays(providers, text.continueWith, checkCode)}
     >
       {needsSetupCode && (
         <TextField
@@ -140,7 +148,7 @@ const linkClasses =
 export function SignInScreen({
   server,
   mode,
-  provider,
+  providers,
   problem,
   isWaiting = false,
   signUpLink,
@@ -149,7 +157,7 @@ export function SignInScreen({
   /** Its address, where people use several. */
   server?: string
   mode: SignUpMode
-  provider?: Provider
+  providers: Provider[]
   /** From the provider. */
   problem?: string
   /** This device has changes that need someone to sign in again. */
@@ -158,6 +166,7 @@ export function SignInScreen({
   onSignIn: SubmitForm
 }) {
   const text = useText()
+  const provider = providers.find(({ id }) => id === "oidc")
   return (
     <FormPage title={text.signIn} detail={server}>
       <ProviderProblem>{problem}</ProviderProblem>
@@ -167,7 +176,7 @@ export function SignInScreen({
           <AlertDescription>{text.unsentWaiting}</AlertDescription>
         </Alert>
       )}
-      <SignInForm autoFocus provider={provider} onSignIn={onSignIn} />
+      <SignInForm autoFocus providers={providers} onSignIn={onSignIn} />
       {mode === "open" ? (
         signUpLink(text.createAccount, linkClasses)
       ) : (
@@ -184,7 +193,7 @@ export function SignInScreen({
 export function SignUpScreen({
   server,
   isFirst,
-  provider,
+  providers,
   problem,
   signInLink,
   onSignUp,
@@ -193,7 +202,7 @@ export function SignUpScreen({
   server?: string
   /** The first account of a server. Nobody can sign in yet. */
   isFirst: boolean
-  provider?: Provider
+  providers: Provider[]
   problem?: string
   signInLink: (label: string, className: string) => ReactNode
   onSignUp: SubmitForm
@@ -208,7 +217,7 @@ export function SignUpScreen({
       <SignUpForm
         autoFocus
         needsSetupCode={isFirst}
-        provider={provider}
+        providers={providers}
         onSignUp={onSignUp}
       />
       {!isFirst && signInLink(text.signIn, linkClasses)}

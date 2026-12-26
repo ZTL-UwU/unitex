@@ -1,4 +1,4 @@
-import { API_PREFIX } from "./routes.ts"
+import { API_PREFIX, type SignInProvider } from "./routes.ts"
 
 /**
  * How the desktop app signs in with a server's provider. It opens the provider
@@ -6,9 +6,10 @@ import { API_PREFIX } from "./routes.ts"
  * the `state` in the provider's address, the app puts the port on which it
  * listens on this computer. The provider sends the browser to the server, and
  * the server sees the port and sends it on to the app. The app then asks the
- * server at `OIDC_CALLBACK_PATH` itself, with its cookies and the old `state`.
+ * server at the same callback itself, with its cookies and the old `state`.
  */
-export const OIDC_CALLBACK_PATH = `${API_PREFIX}/auth/callback/oidc`
+export const callbackPath = (provider: SignInProvider) =>
+  `${API_PREFIX}/auth/callback/${provider}`
 
 const STATE_OF_APP = /^app\.(\d{4,5})\.([\w-]{1,200})$/
 

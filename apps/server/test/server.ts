@@ -80,6 +80,7 @@ export const testConfig: Config = {
   // So that each person can have an address, and with it rate limits.
   trustedProxies: 1,
   oidc: null,
+  google: null,
 }
 
 export const PASSWORD = "correct horse battery"

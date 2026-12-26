@@ -738,7 +738,7 @@ Its warnings, "Go to Definition" and formatting are not used. Only Linux was tri
 The default install is a Docker Compose file with two containers: our server and Postgres. Files go on local disk. Typst and Texyon run in the browser, so this is enough for editing, collaboration and preview.
 
 - **Compile worker:** an optional third container for LaTeX and Typst CLI builds.
-- **Sign-in:** email and password, plus OIDC.
+- **Sign-in:** email and password, plus Google and a configurable OpenID Connect provider.
 - **HTTPS:** needed except on localhost, because browsers offer the hashing we use for files and the service worker only there.
 - **Packages and fonts:** the app contains the text and maths fonts that Typst needs, 17 files of 9.6 MB. They are those of the Typst 0.15.1 command line, except New Computer Modern Regular, which is an older version because the newer one is under the GPL. Fonts for Chinese, Japanese and Korean are extra. A project can bring its own fonts: the browser finds every `.ttf`, `.otf`, `.ttc` and `.otc` file in it, and the Typst command line does the same with `--font-path` set to the project's folder. The server fetches and caches Texyon's files and Typst's packages and fonts, so browsers never contact another site. A full mirror of Texyon's files is about 1.9 GB.
 - **No required cloud services.**
@@ -783,9 +783,10 @@ The server reads these environment variables. It does not start if one is wrong,
 | `UNITEX_PACKAGES_FOLDER` | `packages/` in the data folder | Can be deleted at any time, and needs no backup. |
 | `UNITEX_PACKAGES_MAX_GB` | `4` | What was used longest ago is deleted first. All of TeX Live is 1.9 GB. |
 | `UNITEX_TYPST_REGISTRY`, `UNITEX_TEXYON_PACKAGES` | `https://packages.typst.org/preview`, `https://bundles.texyon.org` | Mirrors of the packages. HTTPS except on localhost. |
-| `UNITEX_SIGN_UP` | `invitation` | Who can create an account: people with an invitation, also everyone from the sign-in provider (`oidc`), or everyone (`open`). With `invitation`, any member can still bring in people, by inviting them to a project of their own, and the administrator can invite people without a project. |
+| `UNITEX_SIGN_UP` | `invitation` | Who can create an account: people with an invitation, also everyone from `UNITEX_OIDC_ISSUER` (`oidc`), or everyone (`open`). With `invitation`, any member can still bring in people, by inviting them to a project of their own, and the administrator can invite people without a project. |
 | `UNITEX_TRUSTED_PROXIES` | `0` | How many reverse proxies in front add to `X-Forwarded-For`. Too few, and all people share one rate limit. With `0`, the log warns once if a request has that header. Too many, and anyone can evade it. |
 | `UNITEX_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | none | A sign-in provider. It has to allow `<UNITEX_URL>/api/v1/auth/callback/oidc`. If it is down, the server still runs and passwords still work. |
+| `UNITEX_GOOGLE_CLIENT_ID`, `_CLIENT_SECRET` | none | Set both to offer Google. Register `<UNITEX_URL>/api/v1/auth/callback/google` for both apps. |
 
 It updates its tables when it starts. It also stores, lists and deletes a small file, writes to the folder for packages, and stops if one of these fails.
 
@@ -805,7 +806,9 @@ In the container image, the server runs as the non-root `node` user with a read-
 - **Invitations** are links to a project. Each lets one person in, and expires after 7 days unless the owner chooses otherwise. They also allow creating an account. Everyone can own a project, so every member can bring people to the server. When someone stops being an owner, their open invitations end.
 - **Invitations without a project** only allow creating an account. The administrator makes them, and sees and revokes all of them.
 - **Removing someone** does not end the open links, and nobody can tell which of them that person has. So the app shows them and revokes them too, unless the owner unticks it.
-- **No mail server is needed,** and so nobody checks that an address belongs to an account. Therefore signing in through the provider never opens an account that was made with a password, even with the same address.
+- **Sign-in providers** use Better Auth’s generic OAuth plugin. Both apps start with `POST /api/v1/sign-in/oidc` or `POST /api/v1/sign-in/google`. Older servers omit `google` from the sign-in options, so the apps leave out that button. Neither provider holds up startup. The Google logo ships with the app and discovery at `https://accounts.google.com` waits for a sign-in. The browser follows a link, so `form-action 'none'` stays in force.
+- **The encrypted state cookie** carries the chosen provider, invitation and setup code. The provider that answers must match before an account or session is created. Only the configured `oidc` provider can waive invitations under `UNITEX_SIGN_UP=oidc`. Google needs an invitation under both `invitation` and `oidc`, and none under `open`. The setup code still comes first.
+- **No mail server is needed.** Password accounts have no address check, so equal addresses never link accounts. Google must return a verified address and a signed ID token. The provider ID and subject (`sub`) identify the account even after an address change. The server discards tokens and signing out ends only the unitex session.
 - **Forgotten passwords:** `node dist/main.js reset-password <email>` prints a new one and ends all sessions of the account.
 
 | | Owner | Editor | Commenter | Viewer |

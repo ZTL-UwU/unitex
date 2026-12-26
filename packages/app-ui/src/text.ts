@@ -518,8 +518,11 @@ export const english = {
   setupCodeNeeded: "Enter the code from the server’s log.",
   /** By the code in the address that the provider's sign-in ends at. */
   providerProblem: (provider: string): Record<string, string> => ({
-    account_not_linked: `There is an account with your address that was not made with ${provider}. Sign in with its password.`,
-    "email-taken": `There is an account with your address that was not made with ${provider}. Sign in with its password.`,
+    account_not_linked:
+      "This address already has an account. Sign in the way you created it.",
+    "email-taken":
+      "This address already has an account. Sign in the way you created it.",
+    "email-unverified": "Verify your email address with Google and try again.",
     access_denied: `${provider} did not let you in.`,
     email_not_found: `${provider} did not tell your email address, and an account needs one.`,
   }),
@@ -552,6 +555,7 @@ export const english = {
   accountOf: (name: string, initials: string) =>
     `${initials}, account of ${name}`,
   changePassword: "Change password",
+  googleOr: (provider: string) => `Google or ${provider}`,
   noPasswordWith: (provider: string) =>
     `If you sign in with ${provider}, you change your password there.`,
   currentPassword: "Current password",

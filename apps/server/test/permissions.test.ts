@@ -113,7 +113,7 @@ const table: Record<Exclude<RouteName, "signOut">, [Call, ...string[]]> = {
   signIn:           [(c) => c.signIn({ body: { email: people.viewer.email, password: "wrong" } }),
                                                               "wrong-credentials", "wrong-credentials", "wrong-credentials", "wrong-credentials", "wrong-credentials", "wrong-credentials", "wrong-credentials"],
   // This server has no provider. See oidc.test.ts.
-  signInWithOidc:   [(c) => c.signInWithOidc({ body: { returnTo: "/" } }), gone, gone, gone, gone, gone, gone, gone],
+  signInWithProvider:   [(c) => c.signInWithProvider({ params: { provider: "oidc" }, body: { returnTo: "/" } }), gone, gone, gone, gone, gone, gone, gone],
   changePassword:   [(c) => c.changePassword({ body: { current: PASSWORD, next: PASSWORD } }),
                                                               ok,   ok,    ok,       ok,    ok,     ok,      out],
   listProjects:     [(c) => c.listProjects(),                 ok,   ok,    ok,       ok,    ok,     ok,      out],

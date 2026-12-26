@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net"
 
 import {
   ApiError,
-  OIDC_CALLBACK_PATH,
+  callbackPath,
   stateForApp,
   type Client,
 } from "@unitex/server-api"
@@ -51,13 +51,14 @@ export function createBrowserSignIn({
   let current: { controller: AbortController; server: ServerId } | null = null
 
   async function run(
-    { server, invitation, setupCode }: Input<"signInWithBrowser">,
+    { server, provider, invitation, setupCode }: Input<"signInWithBrowser">,
     signal: AbortSignal
   ): Promise<Result> {
     const listener = createServer()
     try {
       const port = await listen(listener)
-      const { url } = await clientOf(server, signal).signInWithOidc({
+      const { url } = await clientOf(server, signal).signInWithProvider({
+        params: { provider },
         body: { returnTo: "/", invitation, setupCode },
       })
       const address = URL.parse(url)
@@ -75,7 +76,7 @@ export function createBrowserSignIn({
       showWindow()
       const { status, location } = await ask(server, {
         method: "GET",
-        url: originOf(server) + OIDC_CALLBACK_PATH + search,
+        url: originOf(server) + callbackPath(provider) + search,
         redirect: "answer",
         signal,
         // The cookies come before the end of an answer that broke off.

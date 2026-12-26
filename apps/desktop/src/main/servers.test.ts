@@ -145,6 +145,7 @@ test.each([
   ["GET", "/"],
   ["POST", "/api/version"],
   ["POST", "/api/v1/sign-in/oidc"],
+  ["POST", "/api/v1/sign-in/google"],
 ])("makes no request but those of the API: %s %s", async (method, path) => {
   const servers = create()
   const server = await added(servers, a)

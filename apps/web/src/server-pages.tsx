@@ -14,9 +14,10 @@ const signUp = getRouteApi("/sign-up")
 
 export function SignInPage() {
   const menu = useShellMenu(__APP_VERSION__)
-  const { project, error } = signIn.useSearch()
+  const { project, error, provider } = signIn.useSearch()
   return (
     <SharedSignInPage
+      provider={provider}
       site={server}
       menu={menu}
       project={project}

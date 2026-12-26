@@ -1,7 +1,7 @@
 import type { FormProblem, SignUpMode, Text } from "@unitex/app-ui"
 import { whyFormRefused } from "@unitex/app-ui"
 import type { ProjectId } from "@unitex/project-model"
-import type { Account } from "@unitex/server-api"
+import type { Account, SignInProvider } from "@unitex/server-api"
 import {
   Link,
   Navigate,
@@ -55,7 +55,7 @@ export interface Site {
    * `error` is the provider's code, for `whyProviderFailed`.
    */
   signInWithProvider: (
-    request: ProviderRequest
+    request: ProviderRequest & { provider: SignInProvider }
   ) => Promise<"done" | "cancelled" | { error: string }>
 }
 

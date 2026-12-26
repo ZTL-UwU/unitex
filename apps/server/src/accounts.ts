@@ -10,8 +10,8 @@ import {
   accountSchema,
   API_PREFIX,
   personNameSchema,
+  signInProviderSchema,
   UNSAFE_IN_NAMES,
-  OIDC_CALLBACK_PATH,
 } from "@unitex/server-api"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { APIError, getOAuthState } from "better-auth/api"
@@ -27,7 +27,6 @@ import * as schema from "./schema.ts"
 
 /** Where Better Auth lives. The provider sends browsers back to a path in it. */
 export const AUTH_PATH = `${API_PREFIX}/auth`
-export const OIDC_CALLBACK = OIDC_CALLBACK_PATH.slice(AUTH_PATH.length)
 /** Set in `account-routes.ts`, never by a client. */
 export const ADDRESS_HEADER = "x-unitex-client-address"
 
@@ -75,29 +74,39 @@ export async function checkProvider({ issuer }: NonNullable<Config["oidc"]>) {
  * a limit of 10 seconds when someone signs in through the provider. So start
  * as if it had failed. Then only they depend on the provider.
  */
-function signInProvider({
-  issuer,
-  clientId,
-  clientSecret,
-}: NonNullable<Config["oidc"]>) {
-  const provider: GenericOAuthConfig = {
-    providerId: "oidc",
-    discoveryUrl: discoveryUrl(issuer),
-    clientId,
-    clientSecret,
-    scopes: ["openid", "email", "profile"],
-    requireIdTokenVerification: true,
-    disableProviderLogout: true,
+function signInProviders(config: Config) {
+  const providers: GenericOAuthConfig[] = []
+  for (const providerId of signInProviderSchema.options) {
+    const settings = config[providerId]
+    if (!settings) continue
+    providers.push({
+      providerId,
+      discoveryUrl: discoveryUrl(settings.issuer),
+      clientId: settings.clientId,
+      clientSecret: settings.clientSecret,
+      scopes: ["openid", "email", "profile"],
+      requireIdTokenVerification: true,
+      disableProviderLogout: true,
+      // Google must supply a signed ID token. The plugin also supports
+      // providers that only return an access token and a userinfo endpoint.
+      ...(providerId === "google" && {
+        accountSubject: ({ tokens, profile }) =>
+          tokens.idToken && typeof profile.sub === "string" ? profile.sub : "",
+      }),
+    })
   }
-  const plugin = genericOAuth({ config: [provider] })
+  if (!providers.length) return []
+  const plugin = genericOAuth({ config: providers })
   const init: typeof plugin.init = ({ socialProviders }) =>
     Promise.resolve({
       context: {
         socialProviders,
-        genericOAuthPendingDiscovery: new Map([["oidc", provider]]),
+        genericOAuthPendingDiscovery: new Map(
+          providers.map((p) => [p.providerId, p])
+        ),
       },
     })
-  return { ...plugin, init }
+  return [{ ...plugin, init }]
 }
 
 /** The errors of OAuth 2.0, which say what is wrong with our settings. */
@@ -169,6 +178,23 @@ export function createAuth(
     },
     session: { expiresIn: 30 * 24 * 60 * 60 },
     user: {
+      // Applies to returning users too, before a session can be issued.
+      async validateUserInfo({ source }) {
+        if (source.method !== "oauth") return
+        if (!source.oauth) return { error: "invalid-request" }
+        const { providerId, profile } = source.oauth
+        const state = await getOAuthState()
+        if (state?.["provider"] !== providerId) {
+          return { error: "state_mismatch" }
+        }
+        if (providerId === "google") {
+          const verified = profile?.["email_verified"]
+          if (verified !== true && verified !== "true") {
+            return { error: "email-unverified" }
+          }
+        }
+        return
+      },
       additionalFields: { isAdmin: { type: "boolean", input: false } },
     },
     emailAndPassword: {
@@ -198,7 +224,7 @@ export function createAuth(
         "/get-session": false,
       },
     },
-    plugins: config.oidc ? [signInProvider(config.oidc)] : [],
+    plugins: signInProviders(config),
     onAPIError: {
       errorURL: `${config.origin}/`,
       // It would print a failed query with its values. `app.ts` logs those that
@@ -219,10 +245,12 @@ export function createAuth(
             // One at a time, so that only one account can be the first.
             await lockForTransaction(tx, "createUser")
             const isFirst = !(await hasAccounts(tx))
-            const viaOidc = context?.path === "/callback/:id"
-            const { invitation, setupCode: code } = ((viaOidc
-              ? await getOAuthState()
-              : context?.body) ?? {}) as Record<string, unknown>
+            // validateUserInfo has matched the encrypted state to the provider.
+            const state =
+              context?.path === "/callback/:id" ? await getOAuthState() : null
+            const { invitation, setupCode: code } = (state ??
+              context?.body ??
+              {}) as Record<string, unknown>
             if (isFirst) {
               if (!setupCode || !isSame(String(code), setupCode)) {
                 throw refuse("setup-code-wrong", "Look in the server's log")
@@ -236,7 +264,7 @@ export function createAuth(
               }
             } else if (
               config.signUp !== "open" &&
-              !(viaOidc && config.signUp === "oidc")
+              !(state?.["provider"] === "oidc" && config.signUp === "oidc")
             ) {
               throw refuse("invitation-needed", "Ask for an invitation")
             }

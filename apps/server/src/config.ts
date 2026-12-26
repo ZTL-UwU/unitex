@@ -92,6 +92,8 @@ const environment = z.object({
     })
     .default("invitation"),
   UNITEX_TRUSTED_PROXIES: number(0, 10).default(0),
+  UNITEX_GOOGLE_CLIENT_ID: noSpaces.optional(),
+  UNITEX_GOOGLE_CLIENT_SECRET: noSpaces.optional(),
   UNITEX_OIDC_ISSUER: httpUrl.optional(),
   UNITEX_OIDC_CLIENT_ID: z.string().optional(),
   UNITEX_OIDC_CLIENT_SECRET: z.string().optional(),
@@ -104,6 +106,17 @@ const S3_SETTINGS = [
   "UNITEX_S3_ACCESS_KEY_ID",
   "UNITEX_S3_SECRET_ACCESS_KEY",
 ] as const
+
+interface Provider {
+  issuer: string
+  clientId: string
+  clientSecret: string
+}
+
+interface NamedProvider extends Provider {
+  /** What the sign-in button says. */
+  name: string
+}
 
 export interface Config {
   /** The address in the browser, without a slash at the end. */
@@ -129,13 +142,8 @@ export interface Config {
   signUp: "invitation" | "oidc" | "open"
   /** How many reverse proxies in front add to `X-Forwarded-For`. */
   trustedProxies: number
-  oidc: {
-    /** What the sign-in button says. */
-    name: string
-    issuer: string
-    clientId: string
-    clientSecret: string
-  } | null
+  google: Provider | null
+  oidc: NamedProvider | null
 }
 
 export function readConfig(env: Record<string, string | undefined>): Config {
@@ -164,6 +172,15 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     } else if (data?.UNITEX_SIGN_UP === "oidc") {
       problems.push("UNITEX_SIGN_UP is oidc, but UNITEX_OIDC_ISSUER is missing")
     }
+  }
+
+  if (
+    Boolean(set["UNITEX_GOOGLE_CLIENT_ID"]) !==
+    Boolean(set["UNITEX_GOOGLE_CLIENT_SECRET"])
+  ) {
+    problems.push(
+      "UNITEX_GOOGLE_CLIENT_ID and UNITEX_GOOGLE_CLIENT_SECRET only work together"
+    )
   }
 
   const s3Given = Object.keys(set).some((name) => name.startsWith("UNITEX_S3_"))
@@ -213,6 +230,13 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     },
     signUp: data.UNITEX_SIGN_UP,
     trustedProxies: data.UNITEX_TRUSTED_PROXIES,
+    google: data.UNITEX_GOOGLE_CLIENT_ID
+      ? {
+          issuer: "https://accounts.google.com",
+          clientId: data.UNITEX_GOOGLE_CLIENT_ID,
+          clientSecret: data.UNITEX_GOOGLE_CLIENT_SECRET!,
+        }
+      : null,
     oidc: data.UNITEX_OIDC_ISSUER
       ? {
           name: data.UNITEX_OIDC_NAME,

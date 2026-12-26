@@ -87,7 +87,15 @@ export async function startProvider(person: { name: string; email: string }) {
   http.listen(0, "127.0.0.1")
   await once(http, "listening")
   const issuer = `http://127.0.0.1:${(http.address() as AddressInfo).port}`
+  const preload = new URL("./google-discovery.ts", import.meta.url)
+  preload.searchParams.set("issuer", issuer)
   return {
+    issuer,
+    google: {
+      UNITEX_GOOGLE_CLIENT_ID: clientId,
+      UNITEX_GOOGLE_CLIENT_SECRET: "only-for-this-test",
+      NODE_OPTIONS: `--import=${preload.href}`,
+    },
     /** For the server. */
     settings: {
       UNITEX_OIDC_NAME: "Lab",
