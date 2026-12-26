@@ -390,6 +390,12 @@ export function parseBibtexLog(log: string, context: LogContext): Diagnostic[] {
         Number(at[1])
       )
     else if (text.startsWith("Warning--")) reports.add("warning", text.slice(9))
+    else {
+      const all = /^(I found no .+)---while reading file (.+)$/.exec(text)
+      // Without citations, there is still a bibliography, only an empty one.
+      const severity = all?.[1]!.includes("\\citation") ? "warning" : "error"
+      if (all) reports.add(severity, all[1]!, resolve(all[2]!))
+    }
     previous = text
   }
   return reports.finish()
