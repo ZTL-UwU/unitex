@@ -52,10 +52,10 @@ export const says = (
 /** What a run says about itself, or about the next one. */
 const noise = [
   /^No file .*\.(?:aux|toc|lof|lot|out|bbl)\b/,
+  /^Rerun to get|\. Rerun to get|run LaTeX again|[Rr]erun LaTeX/,
   // graphicx loads epstopdf even for projects without EPS images. The
   // browser never enables shell escape. Keep actual conversion errors.
   /^Package epstopdf Warning: Shell escape feature is not enabled\.$/,
-  /^Rerun to get|\. Rerun to get|run LaTeX again|[Rr]erun LaTeX/,
 ]
 function isNoise({ message, file }: Diagnostic) {
   if (file?.in === "toolchain" && /^rtex-/.test(file.name)) return true
