@@ -469,6 +469,27 @@ describe("documents that never end or take too much", () => {
     expect(after.last).toEqual(done(true))
   })
 
+  test.concurrent(
+    "a new paragraph that is slow is typeset only once",
+    async ({ open }) => {
+      const bench = await open({ "main.tex": good })
+      await bench.compile()
+      // Longer than the session waits for a paragraph alone. Luaotfload's folder
+      // outlives a run, so the runs can be counted there.
+      const slow = article(
+        `Text.\n\n\\directlua{start = os.clock()}\\loop\\ifnum\\directlua{tex.print(os.clock() - start < 7 and 1 or 0)}=1 \\repeat Slow.\\directlua{if status.output_directory:find("/bg/") then local file = io.open("/var/lib/texmf/runs", "a") file:write("x") file:close() end}`
+      )
+      const { last } = await bench.compile({ "main.tex": slow })
+      expect(last).toEqual(done(true))
+      const { previews } = await bench.compile({
+        "main.tex": article(
+          `Runs: \\directlua{local file = io.open("/var/lib/texmf/runs") if file then tex.sprint(string.len(file:read("*a"))) file:close() end}`
+        ),
+      })
+      expect(lettersOf(lastPage(previews))).toContain("Runs:1")
+    }
+  )
+
   // LuaTeX does not ask for the time while it only expands macros.
   test.concurrent("so does one that nobody can interrupt", async ({ open }) => {
     const loop = "\\AtEndDocument{\\def\\again{\\again}\\again}"

@@ -149,6 +149,8 @@ export class RtexSession {
   /** One was asked for since the latest run began, which cannot have it all. */
   #isRequested = false
   #editedAt = 0
+  /** When the latest full run began. */
+  #passedAt = -Infinity
   /** The run that ends next was stopped for an edit. */
   #isOutdated = false
   /** How long the core has worked since something that can start a run. */
@@ -476,6 +478,7 @@ export class RtexSession {
   passStarted(id: number): boolean {
     this.#expectsLayout = true
     this.#isRequested = false
+    this.#passedAt = awake()
     const isEarly = this.#compile !== null && this.#canOpenEarly(this.#compile)
     this.#opening = isEarly ? { id, lists: null } : null
     return isEarly
@@ -772,7 +775,8 @@ export class RtexSession {
     for (const [unit, { since }] of this.#waiting) {
       if (now - since < unitLimit) continue
       this.#waiting.delete(unit)
-      this.#requestLayout()
+      // A run that began after the edit has it already, and may just be long.
+      if (since > this.#passedAt) this.#requestLayout()
     }
     const hasUnits = this.#waiting.size === 0
     const isSettled =
