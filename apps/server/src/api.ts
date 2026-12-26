@@ -1,3 +1,5 @@
+import type { ServerResponse } from "node:http"
+
 import type { Bytes, ProjectId } from "@unitex/project-model"
 import {
   API_PREFIX,
@@ -26,6 +28,7 @@ const MAX_JSON_BYTES_OF_ANYONE = 16 * 1024
  */
 export type Input<R extends Route> = {
   request: Request
+  outgoing?: ServerResponse
   params: R extends { params: infer P } ? z.output<P> : unknown
   body: R extends { body: infer B extends z.ZodType } ? z.output<B> : unknown
   /** Reads the body of an upload, up to a size. */
@@ -100,6 +103,8 @@ export function createApi(handlers: Handlers, guard: Guard): Hono {
 
       const answer = await handle({
         request,
+        outgoing: (context.env as { outgoing?: ServerResponse } | undefined)
+          ?.outgoing,
         params,
         body:
           route.body && route.body !== BYTES

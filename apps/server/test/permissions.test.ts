@@ -106,6 +106,8 @@ const out = "signed-out"
 // prettier-ignore
 const table: Record<Exclude<RouteName, "signOut">, [Call, ...string[]]> = {
   //                                                          owner editor commenter viewer removed stranger signedOut
+  getTexliveObject: [(c) => c.getTexliveObject({ params: { hash } }),
+                                                              gone, gone, gone, gone, gone, gone, gone],
   getSignInOptions: [(c) => c.getSignInOptions(),             ok,   ok,    ok,       ok,    ok,     ok,      ok],
   getSession:       [(c) => c.getSession(),                   ok,   ok,    ok,       ok,    ok,     ok,      ok],
   signUp:           [(c) => c.signUp({ body: { name: "New", email: `${randomUUID()}@example.org`, password: PASSWORD } }),

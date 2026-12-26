@@ -5,9 +5,9 @@ const MAX_RUNNING = 8
 const MAX_WAITING = 32
 
 export class UpstreamError extends Error {
-  readonly status: 404 | 416 | 502 | 503
+  readonly status: 404 | 416 | 429 | 502 | 503
 
-  constructor(status: 404 | 416 | 502 | 503, message: string) {
+  constructor(status: 404 | 416 | 429 | 502 | 503, message: string) {
     super(message)
     this.status = status
   }
@@ -26,6 +26,9 @@ export interface ByteRange {
   start: number
   end: number
 }
+
+/** An address, or a request that is only signed when its turn comes. */
+export type Target = string | (() => Promise<Request>)
 
 export interface Download {
   data: Buffer<ArrayBuffer>
@@ -61,19 +64,22 @@ export function createDownloader(timeouts: Timeouts) {
     else running -= 1
   }
 
-  async function fetchAll(url: string, range?: ByteRange): Promise<Download> {
+  async function fetchAll(target: Target, range?: ByteRange) {
     const controller = new AbortController()
     const abortAfter = (ms: number, reason: string) =>
       setTimeout(() => controller.abort(new Error(reason)), ms)
     const totalTimer = abortAfter(timeouts.totalMs, "Took too long")
     let quietTimer = abortAfter(timeouts.startMs, "No answer")
     try {
-      const response = await fetch(url, {
-        // Compressed on the way, the length would not be that of the file.
-        headers: {
-          "accept-encoding": "identity",
-          ...(range && { range: `bytes=${range.start}-${range.end}` }),
-        },
+      const request = new Request(
+        typeof target === "string" ? target : await target()
+      )
+      // Compressed on the way, the length would not be that of the file.
+      request.headers.set("accept-encoding", "identity")
+      if (range) {
+        request.headers.set("range", `bytes=${range.start}-${range.end}`)
+      }
+      const response = await fetch(request, {
         // It could lead anywhere, such as into the server's own network.
         redirect: "error",
         signal: controller.signal,
@@ -119,10 +125,13 @@ export function createDownloader(timeouts: Timeouts) {
     }
   }
 
-  return async function download(url: string, range?: ByteRange) {
+  return async function download(
+    target: Target,
+    range?: ByteRange
+  ): Promise<Download> {
     await takePlace()
     try {
-      return await fetchAll(url, range)
+      return await fetchAll(target, range)
     } finally {
       leavePlace()
     }
@@ -131,6 +140,7 @@ export function createDownloader(timeouts: Timeouts) {
 
 /** Throws unless it is the answer to what was asked. */
 function checkHeaders({ status, headers }: Response, range?: ByteRange) {
+  if (status === 429) throw new UpstreamError(429, "Rate limited")
   if (status === 404) throw new UpstreamError(404, "Not found")
   if (range && status === 416) {
     throw new UpstreamError(416, "Outside the file")

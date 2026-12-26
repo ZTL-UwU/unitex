@@ -83,7 +83,7 @@ They run one after the other, and each ends with a report in `docs/spikes/`. For
 
 **R4.** *Done when:* CI builds the same engine from the pinned sources and patches.
 
-**R5.** *Done when:* the sample projects build with only our server reachable.
+**R5.** [Bundle and server route](spikes/R5-texlive.md). *Done when:* the sample projects build with only our server reachable.
 
 **R6.** Live edits, background runs, errors, export and stopping, behind a setting while Texyon is the default. It starts from the prototype of [R3b](spikes/R3b-memory.md), which has the files outside of memory and the snapshots for full runs. Safari's memory comes first: R3b measured up to 2.1 GB in WebKit, and R11 allows 1 GB. Then faster opening, second runs that do not start from the beginning, and documents with `\begin{document}` in an included file. *Done when:* it passes the driver tests in `compiler-api`.
 
@@ -106,5 +106,5 @@ The desktop app gets the same engine. Running native rtex with the installed TeX
 | Question | Suggestion |
 |---|---|
 | May new projects ask for LuaLaTeX? | Yes, because it is the engine that the browser would match |
-| Who hosts the TeX Live bundle, probably 2 to 3 GB? | Our own server or file storage |
+| Who hosts the TeX Live bundle? | Whoever runs the server chooses: a folder, a bucket with the S3 interface or a web address. Ours is on Cloudflare R2, decided on 25 December 2026 |
 | May we offer the core without threads to rtex's author? | Yes, after the trials. Nobody contacts them before that is decided |

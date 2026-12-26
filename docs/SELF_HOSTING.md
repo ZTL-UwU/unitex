@@ -9,6 +9,7 @@ Run unitex on your own Linux server with Docker Compose.
 - **Disk:**
   - Container images: about 940 MB (487 MB for the server image and 449 MB for `postgres:18.7-alpine`), plus temporary build cache while building.
   - Package cache: up to 4 GB by default (`UNITEX_PACKAGES_MAX_GB=4`; a full Texyon TeX Live mirror is about 1.9 GB).
+  - TeX Live's files for LuaLaTeX, if you [add them](#optional-tex-live-files-for-lualatex): 2 GB.
   - Uploaded project files (up to 50 MiB each), Postgres data, and backups.
 - **Docker:** Docker Engine with the Compose plugin (`docker compose`).
 - **Domain:** a domain name pointing to your server. HTTPS is required for every address except `localhost`, because browsers only allow Web Crypto hashing in secure contexts and unitex refuses non-HTTPS addresses elsewhere.
@@ -234,12 +235,109 @@ At startup, unitex writes, reads, lists, and deletes a small test object and ref
 
 Moving existing files between local disk and S3 is not automatic. On disk, files are sharded under `files/<first-2-hex-chars>/<sha256>`; in S3, objects are stored flat under `<prefix><sha256>`.
 
+## Optional TeX Live files for LuaLaTeX
+
+Texyon works as before without these files. The new engine needs its own bundle.
+Build on Linux with 15 GB free, Node from `.node-version`, Python 3.13 or later,
+Bash, curl, xz, GNU coreutils and GnuPG with `--assert-signer`.
+Use a disk for temporary files. The download alone is 5 GB.
+
+```sh
+TMPDIR=/path/on/disk bash tooling/texlive/build.sh /path/to/engine /srv/texlive
+```
+
+The first folder contains `host.mjs` and `host.wasm`. The second must be new.
+Allow 2 GB on the server for about 22,400 objects.
+Keep its `version` file with the engine.
+
+### Choose where the files lie
+
+The server takes them from one of three places. The files are public and the
+same everywhere, so you can move them later by changing the settings.
+
+| Place | Settings |
+|---|---|
+| A folder on the server | `UNITEX_TEXLIVE_FOLDER` |
+| Any bucket with the S3 interface, such as Cloudflare R2, Backblaze B2, Garage or MinIO. It can stay private | `UNITEX_TEXLIVE_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY` |
+| Any folder on the web that answers over HTTPS | `UNITEX_TEXLIVE_URL` |
+
+Browsers only talk to your server. With a bucket or a web address, the server
+fetches a file when somebody first needs it, checks its hash and keeps it under
+`texlive-cache` in its data folder. `UNITEX_TEXLIVE_CACHE_MB` limits that folder,
+2048 by default. The files used least recently go first.
+
+Run `docker compose up -d` after a change. After an engine change build again,
+add the new files to the old ones and change the version together with the engine.
+With a folder, open tabs go on with the old files. With a bucket or a web address,
+the server gives only the files of its version, so open tabs have to be reloaded.
+See [the bundle report](spikes/R5-texlive.md) for sizes, licences and checks.
+
+### A folder on the server
+
+Set `UNITEX_TEXLIVE_FOLDER=/srv/texlive` in `.env`. For Compose, add this mount
+to the server's volumes in `compose.override.yaml` and run `docker compose up -d`:
+
+```yaml
+services:
+  server:
+    volumes:
+      - /srv/texlive:/srv/texlive:ro
+```
+
+### A bucket
+
+1. Create a bucket just for these files. It needs no public access.
+2. Create two access keys for this bucket alone: one that may write, for the
+   upload, and one that may only read objects, for the server.
+3. Install [rclone](https://rclone.org/s3/) and add the bucket's service with
+   `rclone config`, here under the name `tex`. Give it the key that may write.
+   Rclone keeps it in its own configuration, outside of the repository.
+4. From the repository root, with the name of your bucket:
+
+   ```sh
+   node tooling/texlive/upload.mjs /srv/texlive tex:bucket
+   ```
+
+   It checks the files, copies those that are missing or damaged in the bucket,
+   and the manifest last. Repeat it after an interruption. It prints the version.
+5. Set this in `.env`:
+
+   ```
+   UNITEX_TEXLIVE_S3_ENDPOINT=https://s3.example
+   UNITEX_TEXLIVE_S3_BUCKET=bucket
+   UNITEX_TEXLIVE_S3_ACCESS_KEY_ID=<key that may read>
+   UNITEX_TEXLIVE_S3_SECRET_ACCESS_KEY=<its secret>
+   UNITEX_TEXLIVE_VERSION=<version>
+   ```
+
+`UNITEX_TEXLIVE_S3_REGION`, `_PREFIX` and `_ADDRESSING` work as in
+[Files on S3](#files-on-s3). To copy into a folder of the bucket, write
+`tex:bucket/folder` and set the prefix to `folder`.
+
+**Cloudflare R2:** the endpoint is `https://<account id>.r2.cloudflarestorage.com`
+and the region `auto`. [Create the keys](https://developers.cloudflare.com/r2/api/tokens/)
+as R2 API tokens with *Object Read & Write* and *Object Read only*.
+[Free each month](https://developers.cloudflare.com/r2/pricing/) are 10 GB of
+storage, one million writes and ten million reads. More is billed. Traffic
+costs nothing.
+
+**Other services** count differently. The upload writes about 22,400 files and
+1.8 GB, which is more than some free plans allow, and some charge for traffic.
+Look at the prices for storage, requests and traffic first.
+
+### An address on the web
+
+Put the folder on any web server or behind a public bucket's own domain, by hand
+or with `upload.mjs`, whose second argument may be any destination of rclone.
+Then set `UNITEX_TEXLIVE_URL` to the HTTPS address of the folder and
+`UNITEX_TEXLIVE_VERSION` to the content of its file `version`.
+
 ## Backup and restore
 
 Back up three things:
 
 1. **Postgres** (accounts, projects, permissions, and file records).
-2. **Uploaded files** in `/data/files` inside the `unitex_data` volume (or your S3 bucket if using S3). `/data/packages` is only a cache and does not need to be backed up.
+2. **Uploaded files** in `/data/files` inside the `unitex_data` volume (or your S3 bucket if using S3). The caches in `/data/packages` and `/data/texlive-cache` need no backup.
 3. **`.env`**, which holds `POSTGRES_PASSWORD` and `UNITEX_SECRET` (losing `UNITEX_SECRET` signs every user out).
 
 **Order while the server is running:** dump Postgres first, then archive `files/`. Because unitex writes an uploaded file before inserting its row in Postgres, every file referenced in the database dump is already on disk; any extra file uploaded while archiving `files/` is harmless and removed by the daily clean-up once it is over 24 hours old.

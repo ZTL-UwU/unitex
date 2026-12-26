@@ -1,3 +1,5 @@
+import { resolve } from "node:path"
+
 import { expect, test } from "vitest"
 
 import { readConfig } from "./config.ts"
@@ -25,6 +27,15 @@ test("starts with only the required settings, empty ones left out", () => {
     oidc: null,
     google: null,
   })
+})
+
+test("TeX Live is optional and has a folder independent of the cache", () => {
+  expect(
+    readConfig({ ...good, UNITEX_TEXLIVE_FOLDER: "" }).texliveFolder
+  ).toBeUndefined()
+  expect(
+    readConfig({ ...good, UNITEX_TEXLIVE_FOLDER: "bundle" }).texliveFolder
+  ).toBe(resolve("bundle"))
 })
 
 test("names everything that is missing at once", () => {
@@ -82,4 +93,79 @@ test("Google has its own fixed issuer, even without another provider", () => {
   expect(refusal({ ...good, ...google, UNITEX_SIGN_UP: "oidc" })).toContain(
     "UNITEX_OIDC_ISSUER is missing"
   )
+})
+
+test("a TeX Live mirror requires a pinned version and a clean HTTPS base", () => {
+  const remote = {
+    ...good,
+    UNITEX_TEXLIVE_URL: "https://files.example.org/tex/",
+    UNITEX_TEXLIVE_VERSION: "a".repeat(64),
+  }
+  expect(readConfig(remote).texliveSource).toMatchObject({
+    from: "https://files.example.org/tex",
+    version: remote.UNITEX_TEXLIVE_VERSION,
+  })
+  for (const url of [
+    "",
+    "http://files.example.org",
+    "https://name@files.example.org",
+    "https://files.example.org/?key=x",
+    "https://files.example.org/#fragment",
+  ]) {
+    expect(refusal({ ...remote, UNITEX_TEXLIVE_URL: url })).toContain(
+      "UNITEX_TEXLIVE_URL"
+    )
+  }
+  for (const size of ["63", "100001", "much"]) {
+    expect(refusal({ ...remote, UNITEX_TEXLIVE_CACHE_MB: size })).toContain(
+      "UNITEX_TEXLIVE_CACHE_MB"
+    )
+  }
+  for (const version of ["a", "A".repeat(64), "../version"]) {
+    expect(refusal({ ...remote, UNITEX_TEXLIVE_VERSION: version })).toContain(
+      "UNITEX_TEXLIVE_VERSION"
+    )
+  }
+  expect(refusal({ ...remote, UNITEX_TEXLIVE_VERSION: "" })).toContain(
+    "UNITEX_TEXLIVE_VERSION"
+  )
+  expect(refusal({ ...remote, UNITEX_TEXLIVE_FOLDER: "files" })).toContain(
+    "UNITEX_TEXLIVE_FOLDER"
+  )
+})
+
+test("TeX Live's files can lie in a bucket other than the uploads", () => {
+  const bucket = {
+    ...good,
+    UNITEX_TEXLIVE_S3_ENDPOINT: "https://s3.example.org",
+    UNITEX_TEXLIVE_S3_BUCKET: "tex",
+    UNITEX_TEXLIVE_S3_ACCESS_KEY_ID: "reader",
+    UNITEX_TEXLIVE_S3_SECRET_ACCESS_KEY: "hidden-key",
+    UNITEX_TEXLIVE_VERSION: "a".repeat(64),
+  }
+  const config = readConfig(bucket)
+  expect(config.s3).toBeNull()
+  expect(config.texliveSource).toMatchObject({
+    from: {
+      endpoint: "https://s3.example.org",
+      bucket: "tex",
+      region: "us-east-1",
+    },
+    version: "a".repeat(64),
+  })
+  expect(refusal({ ...bucket, UNITEX_TEXLIVE_S3_ENDPOINT: "" })).toContain(
+    "Missing: UNITEX_TEXLIVE_S3_ENDPOINT"
+  )
+  expect(refusal({ ...bucket, UNITEX_TEXLIVE_VERSION: "" })).toContain(
+    "UNITEX_TEXLIVE_VERSION"
+  )
+  expect(
+    refusal({ ...bucket, UNITEX_TEXLIVE_URL: "https://files.example.org" })
+  ).toContain("UNITEX_TEXLIVE_URL and UNITEX_TEXLIVE_S3_BUCKET")
+  const spaced = refusal({
+    ...bucket,
+    UNITEX_TEXLIVE_S3_SECRET_ACCESS_KEY: "hidden key",
+  })
+  expect(spaced).toContain("UNITEX_TEXLIVE_S3_SECRET_ACCESS_KEY")
+  expect(spaced).not.toContain("hidden")
 })

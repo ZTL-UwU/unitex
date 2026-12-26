@@ -10,7 +10,7 @@ import {
 } from "./cache.ts"
 import type { Log, TexliveVersion } from "./cache.ts"
 import { createDownloader, MAX_BYTES, UpstreamError } from "./download.ts"
-import type { Timeouts } from "./download.ts"
+import type { ByteRange, Timeouts } from "./download.ts"
 
 const MAX_RUN_BLOCKS = MAX_BYTES / BLOCK_SIZE
 /** Each takes a file and a megabyte while it is written. */
@@ -100,9 +100,7 @@ export function createPackageProxy(options: PackageProxyOptions) {
   })
 
   /** A typing error in a name must not ask upstream on every build. */
-  async function downloadUnlessNotFound(
-    ...[url, range]: Parameters<typeof download>
-  ) {
+  async function downloadUnlessNotFound(url: string, range?: ByteRange) {
     if (Date.now() < (notFound.get(url) ?? 0)) {
       throw new UpstreamError(404, "Not found a moment ago")
     }

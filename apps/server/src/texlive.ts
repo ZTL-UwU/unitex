@@ -1,0 +1,71 @@
+import { constants } from "node:fs"
+import { open } from "node:fs/promises"
+import { join } from "node:path"
+
+import type { Handlers } from "./api.ts"
+import type { Config } from "./config.ts"
+import { errorResponse } from "./http.ts"
+import { createPackageSender } from "./package-routes.ts"
+import { MAX_BYTES } from "./packages/download.ts"
+import { createTexliveMirror } from "./packages/texlive.ts"
+
+export const TEXLIVE_CACHE = "public, max-age=31536000, immutable"
+
+export function createTexliveRoute(
+  { texliveFolder: folder, texliveSource }: Config,
+  addressOf: (request: Request) => string
+): Handlers["getTexliveObject"] {
+  const mirror = texliveSource && createTexliveMirror(texliveSource)
+  const send = createPackageSender(addressOf)
+  return async ({ request, outgoing, params: { hash } }) => {
+    if (!folder && !mirror)
+      return errorResponse("not-found", "TeX Live is not installed")
+    return send(request, outgoing, async () => {
+      if (mirror) {
+        const result = await mirror(hash)
+        if (result instanceof Response) return result
+        return objectResponse(result.body, result.size)
+      }
+      // Only the checked SHA-256 reaches the disk. Never follow a link.
+      const file = await open(
+        join(folder!, hash),
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+      ).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT" || error.code === "ELOOP") return null
+        throw error
+      })
+      const missing = () =>
+        errorResponse("not-found", "No such TeX Live object")
+      if (!file) return missing()
+      try {
+        const stat = await file.stat()
+        if (!stat.isFile() || stat.size > MAX_BYTES) {
+          await file.close()
+          return missing()
+        }
+        return objectResponse(
+          file.readableWebStream({
+            autoClose: true,
+          }) as ReadableStream<Uint8Array>,
+          stat.size
+        )
+      } catch (error) {
+        await file.close()
+        throw error
+      }
+    })
+  }
+}
+
+function objectResponse(
+  body: ReadableStream<Uint8Array> | Uint8Array<ArrayBuffer>,
+  size: number
+) {
+  return new Response(body, {
+    headers: {
+      "content-type": "application/octet-stream",
+      "content-length": String(size),
+      "cache-control": TEXLIVE_CACHE,
+    },
+  })
+}

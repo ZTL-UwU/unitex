@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { createReadStream } from "node:fs"
 import {
   mkdir,
+  open as openFile,
   readdir,
   readFile,
   rename,
@@ -9,6 +10,7 @@ import {
   stat,
   utimes,
   writeFile,
+  type FileHandle,
 } from "node:fs/promises"
 import { dirname, join, relative, sep } from "node:path"
 import { Readable } from "node:stream"
@@ -22,6 +24,8 @@ export interface TexliveVersion {
 export type Log = (message: string, error?: unknown) => void
 
 const HOUR_MS = 3_600_000
+/** How much of the cache is left after making room. */
+const FULL = 0.9
 const VERSION_FILE = "version.json"
 
 /**
@@ -31,6 +35,8 @@ const VERSION_FILE = "version.json"
 export function createFileCache(root: string, maxBytes: number, log: Log) {
   /** By key. A whole file's name ends in its size, to notice a cut one. */
   const wholeFiles = new Map<string, number>()
+  /** Keys whose content was checked since the start. */
+  const checked = new Set<string>()
   let totalBytes = 0
   let evicting: Promise<void> | null = null
   let lastLogMs = -Infinity
@@ -59,7 +65,9 @@ export function createFileCache(root: string, maxBytes: number, log: Log) {
   }
 
   async function store(path: string, data: Uint8Array) {
-    if (data.byteLength > maxBytes || !(await write(path, data))) return false
+    // Making room for one that fills the cache would delete it, too.
+    if (data.byteLength > maxBytes * FULL) return false
+    if (!(await write(path, data))) return false
     totalBytes += data.byteLength
     await makeRoom()
     return true
@@ -81,7 +89,7 @@ export function createFileCache(root: string, maxBytes: number, log: Log) {
       files.sort((a, b) => a.mtimeMs - b.mtimeMs)
       let kept = sumOfSizes(files)
       for (const file of files) {
-        if (kept <= maxBytes * 0.9) break
+        if (kept <= maxBytes * FULL) break
         await remove(file.path)
         kept -= file.size
       }
@@ -111,7 +119,7 @@ export function createFileCache(root: string, maxBytes: number, log: Log) {
     const files = await walk(root)
     for (const { path, size } of files) {
       const name = relative(root, path).replaceAll(sep, "/")
-      const [, key, length] = /^(typst-.+)@(\d+)$/.exec(name) ?? []
+      const [, key, length] = /^((?:typst-|object-).+)@(\d+)$/.exec(name) ?? []
       if (key && Number(length) === size) wholeFiles.set(key, size)
     }
     totalBytes += sumOfSizes(files)
@@ -126,9 +134,12 @@ export function createFileCache(root: string, maxBytes: number, log: Log) {
     writeVersion: (version: TexliveVersion) =>
       write(versionPath, JSON.stringify(version)),
 
-    async storeWhole(key: string, data: Uint8Array) {
+    /** `isChecked` if the hash of `data` is known to be right. */
+    async storeWhole(key: string, data: Uint8Array, isChecked = false) {
       const size = data.byteLength
-      if (await store(wholePath(key, size), data)) wholeFiles.set(key, size)
+      if (!(await store(wholePath(key, size), data))) return
+      wholeFiles.set(key, size)
+      if (isChecked) checked.add(key)
     },
 
     /** `sha256` is checked if there is one. */
@@ -142,6 +153,35 @@ export function createFileCache(root: string, maxBytes: number, log: Log) {
         return null
       }
       return { path, size }
+    },
+
+    /**
+     * The same, but opened, so that it can be read even if it is deleted to make
+     * room. Whoever gets it closes it. `sha256` is checked once per process.
+     */
+    async openWhole(key: string, sha256: string) {
+      const size = wholeFiles.get(key)
+      if (size === undefined) return null
+      const path = wholePath(key, size)
+      const file = await openFile(path).catch(() => null)
+      if (!file) return null
+      try {
+        const isWhole =
+          (await file.stat()).size === size &&
+          (checked.has(key) || (await hashOf(readAll(file))) === sha256)
+        if (isWhole) {
+          checked.add(key)
+          const now = new Date()
+          // Those used last stay.
+          await file.utimes(now, now).catch(() => {})
+          return { file, size }
+        }
+        await remove(path)
+      } catch {
+        // Cannot be read, so it counts as missing.
+      }
+      await file.close()
+      return null
     },
 
     storeBlock: (version: TexliveVersion, index: number, data: Uint8Array) =>
@@ -168,8 +208,16 @@ export const blockLength = (version: TexliveVersion, index: number) =>
   Math.min(BLOCK_SIZE, version.totalSize - index * BLOCK_SIZE)
 
 /** The stream closes the file by itself: at the end, on errors, on `cancel()`. */
-export const streamFile = (path: string) =>
-  Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>
+export const streamFile = (file: string | FileHandle) =>
+  Readable.toWeb(
+    typeof file === "string"
+      ? createReadStream(file)
+      : file.createReadStream({ start: 0 })
+  ) as ReadableStream<Uint8Array>
+
+/** From the start. The file stays open. */
+export const readAll = (file: FileHandle) =>
+  file.createReadStream({ start: 0, autoClose: false })
 
 export function versionOf(
   totalSize: number,
@@ -227,14 +275,11 @@ async function readVersion(path: string): Promise<TexliveVersion | null> {
   }
 }
 
-async function hashFile(path: string): Promise<string | null> {
+const hashFile = (path: string) =>
+  hashOf(createReadStream(path)).catch(() => null)
+
+async function hashOf(stream: Readable) {
   const hash = createHash("sha256")
-  try {
-    for await (const chunk of createReadStream(path)) {
-      hash.update(chunk as Buffer)
-    }
-    return hash.digest("hex")
-  } catch {
-    return null
-  }
+  for await (const chunk of stream) hash.update(chunk as Buffer)
+  return hash.digest("hex")
 }

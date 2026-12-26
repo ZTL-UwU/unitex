@@ -21,6 +21,7 @@ import { createPackageRoutes, type Packages } from "./package-routes.ts"
 import { createProjectRoutes } from "./project-routes.ts"
 import { requireAccess } from "./projects.ts"
 import type { Sync } from "./sync/sync.ts"
+import { createTexliveRoute, TEXLIVE_CACHE } from "./texlive.ts"
 import { createWebApp } from "./web-app.ts"
 
 /** How long a health check waits for Postgres before answering 503. */
@@ -117,7 +118,12 @@ export function createApp(parts: Parts): Hono {
   app.use("/api/*", async (context, next) => {
     await next()
     const { headers } = context.res
-    headers.set("cache-control", "no-store")
+    if (
+      context.res.status !== 200 ||
+      headers.get("cache-control") !== TEXLIVE_CACHE
+    ) {
+      headers.set("cache-control", "no-store")
+    }
     // If a browser shows an answer as a page after all, it can do nothing.
     headers.set(
       "content-security-policy",
@@ -147,6 +153,7 @@ export function createApp(parts: Parts): Hono {
     "/",
     createApi(
       {
+        getTexliveObject: createTexliveRoute(config, addressOf),
         ...accounts.handlers,
         ...createProjectRoutes(db, sync),
         ...createFileRoutes(db, blobs),

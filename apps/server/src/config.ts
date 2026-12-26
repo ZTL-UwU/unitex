@@ -67,21 +67,23 @@ const environment = z.object({
   UNITEX_DATA_FOLDER: z
     .string()
     .default(resolve(import.meta.dirname, "../data")),
-  UNITEX_S3_ENDPOINT: s3Endpoint.optional(),
-  UNITEX_S3_BUCKET: z
-    .string()
-    .regex(/^[\w.-]+$/, "is not the name of a bucket")
+  UNITEX_TEXLIVE_URL: httpUrl
+    .refine(
+      (url) =>
+        !url.username &&
+        !url.password &&
+        !url.href.includes("?") &&
+        !url.href.includes("#"),
+      "must not contain credentials, a query or a fragment"
+    )
+    .transform((url) => url.href.replace(/\/+$/, ""))
     .optional(),
-  UNITEX_S3_ACCESS_KEY_ID: noSpaces.optional(),
-  UNITEX_S3_SECRET_ACCESS_KEY: noSpaces.optional(),
-  UNITEX_S3_REGION: noSpaces.default("us-east-1"),
-  UNITEX_S3_PREFIX: z
+  UNITEX_TEXLIVE_VERSION: z
     .string()
-    .regex(/^[\w-][\w/-]*$/, "may only contain letters, digits, _, - and /")
+    .regex(/^[0-9a-f]{64}$/)
     .optional(),
-  UNITEX_S3_ADDRESSING: z
-    .enum(["path", "host"], { error: "has to be path or host" })
-    .default("path"),
+  UNITEX_TEXLIVE_CACHE_MB: number(64, 100000).default(2048),
+  UNITEX_TEXLIVE_FOLDER: z.string().optional(),
   UNITEX_PACKAGES_FOLDER: z.string().optional(),
   UNITEX_PACKAGES_MAX_GB: number(1, 10_000).default(4),
   UNITEX_TYPST_REGISTRY: folderUrl.optional(),
@@ -100,12 +102,61 @@ const environment = z.object({
   UNITEX_OIDC_NAME: z.string().max(50, "is too long").default("OpenID Connect"),
 })
 
-const S3_SETTINGS = [
-  "UNITEX_S3_ENDPOINT",
-  "UNITEX_S3_BUCKET",
-  "UNITEX_S3_ACCESS_KEY_ID",
-  "UNITEX_S3_SECRET_ACCESS_KEY",
-] as const
+/** Settings of a bucket, after `UNITEX_S3_` or `UNITEX_TEXLIVE_S3_`. */
+const bucket = z.object({
+  ENDPOINT: s3Endpoint,
+  BUCKET: z.string().regex(/^[\w.-]+$/, "is not the name of a bucket"),
+  ACCESS_KEY_ID: noSpaces,
+  SECRET_ACCESS_KEY: noSpaces,
+  REGION: noSpaces.default("us-east-1"),
+  PREFIX: z
+    .string()
+    .regex(/^[\w-][\w/-]*$/, "may only contain letters, digits, _, - and /")
+    .optional(),
+  ADDRESSING: z
+    .enum(["path", "host"], { error: "has to be path or host" })
+    .default("path"),
+})
+
+function readBucket(
+  set: Record<string, unknown>,
+  start: "UNITEX_S3_" | "UNITEX_TEXLIVE_S3_",
+  problems: string[]
+): S3BlobStoreOptions | null {
+  const given = Object.fromEntries(
+    Object.entries(set)
+      .filter(([name]) => name.startsWith(start))
+      .map(([name, value]) => [name.slice(start.length), value])
+  )
+  if (Object.keys(given).length === 0) return null
+  const required = [
+    "ENDPOINT",
+    "BUCKET",
+    "ACCESS_KEY_ID",
+    "SECRET_ACCESS_KEY",
+  ].map((name) => start + name)
+  const missing = required.filter((name) => !(name in set))
+  if (missing.length) {
+    problems.push(
+      `${required.join(", ")} only work together. Missing: ${missing.join(", ")}`
+    )
+  }
+  const { data, error } = bucket.safeParse(given)
+  for (const { path, message } of error?.issues ?? []) {
+    const name = String(path[0])
+    if (name in given) problems.push(`${start}${name} ${message}`)
+  }
+  if (!data) return null
+  return {
+    endpoint: data.ENDPOINT,
+    bucket: data.BUCKET,
+    accessKeyId: data.ACCESS_KEY_ID,
+    secretAccessKey: data.SECRET_ACCESS_KEY,
+    region: data.REGION,
+    prefix: data.PREFIX,
+    forcePathStyle: data.ADDRESSING === "path",
+  }
+}
 
 interface Provider {
   issuer: string
@@ -131,6 +182,15 @@ export interface Config {
   dataFolder: string
   /** Where uploaded files go, or null for the data folder. */
   s3: S3BlobStoreOptions | null
+  /** Read-only objects for the LuaLaTeX engine. */
+  texliveFolder?: string
+  texliveSource?: {
+    /** A folder on the web, or a bucket. */
+    from: string | S3BlobStoreOptions
+    version: string
+    cacheFolder: string
+    maxBytes: number
+  }
   /** The packages that browsers need. They can be fetched again. */
   packages: {
     folder: string
@@ -183,11 +243,22 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     )
   }
 
-  const s3Given = Object.keys(set).some((name) => name.startsWith("UNITEX_S3_"))
-  const s3Missing = S3_SETTINGS.filter((name) => !(name in set))
-  if (s3Given && s3Missing.length) {
+  const s3 = readBucket(set, "UNITEX_S3_", problems)
+  const texliveBucket = readBucket(set, "UNITEX_TEXLIVE_S3_", problems)
+
+  const places = [
+    "UNITEX_TEXLIVE_FOLDER",
+    "UNITEX_TEXLIVE_URL",
+    "UNITEX_TEXLIVE_S3_BUCKET",
+  ].filter((name) => name in set)
+  if (places.length > 1) {
+    problems.push(`Set only one of ${places.join(" and ")}`)
+  }
+  const isRemote =
+    "UNITEX_TEXLIVE_URL" in set || "UNITEX_TEXLIVE_S3_BUCKET" in set
+  if (isRemote !== "UNITEX_TEXLIVE_VERSION" in set) {
     problems.push(
-      `${S3_SETTINGS.join(", ")} only work together. Missing: ${s3Missing.join(", ")}`
+      "UNITEX_TEXLIVE_VERSION only works together with UNITEX_TEXLIVE_URL or UNITEX_TEXLIVE_S3_BUCKET"
     )
   }
 
@@ -195,6 +266,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     throw new ConfigError(["Cannot start:", ...problems].join("\n  "))
   }
   const dataFolder = resolve(data.UNITEX_DATA_FOLDER)
+  const texliveFrom = data.UNITEX_TEXLIVE_URL ?? texliveBucket
   return {
     origin: data.UNITEX_URL.origin,
     secret: data.UNITEX_SECRET,
@@ -203,17 +275,18 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     port: data.UNITEX_PORT,
     webFolder: resolve(data.UNITEX_WEB_FOLDER),
     dataFolder,
-    s3: s3Given
-      ? {
-          endpoint: data.UNITEX_S3_ENDPOINT!,
-          bucket: data.UNITEX_S3_BUCKET!,
-          accessKeyId: data.UNITEX_S3_ACCESS_KEY_ID!,
-          secretAccessKey: data.UNITEX_S3_SECRET_ACCESS_KEY!,
-          region: data.UNITEX_S3_REGION,
-          prefix: data.UNITEX_S3_PREFIX,
-          forcePathStyle: data.UNITEX_S3_ADDRESSING === "path",
-        }
-      : null,
+    s3,
+    ...(texliveFrom && {
+      texliveSource: {
+        from: texliveFrom,
+        version: data.UNITEX_TEXLIVE_VERSION!,
+        cacheFolder: join(dataFolder, "texlive-cache"),
+        maxBytes: data.UNITEX_TEXLIVE_CACHE_MB * 1000000,
+      },
+    }),
+    ...(data.UNITEX_TEXLIVE_FOLDER && {
+      texliveFolder: resolve(data.UNITEX_TEXLIVE_FOLDER),
+    }),
     packages: {
       folder: resolve(
         data.UNITEX_PACKAGES_FOLDER ?? join(dataFolder, "packages")

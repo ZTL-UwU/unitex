@@ -1,13 +1,14 @@
 import { randomBytes } from "node:crypto"
-import { mkdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import type { BlobStore } from "@unitex/project-model"
+import { contentHashSchema, type BlobStore } from "@unitex/project-model"
 import { eq, sql } from "drizzle-orm"
 
 import {
   createDiskBlobStore,
   createS3BlobStore,
+  createS3Reader,
   deleteUnusedBlobs,
 } from "./blobs/index.ts"
 import { ConfigError, type Config } from "./config.ts"
@@ -46,7 +47,48 @@ export async function openBlobStore({
  * Rejects if packages can't be kept. The proxy itself goes on without its
  * cache, so nobody would notice how slow each build is.
  */
-export async function checkPackagesFolder(folder: string) {
+export const checkPackagesFolder = (folder: string) =>
+  checkCache(
+    folder,
+    "Packages",
+    "UNITEX_PACKAGES_FOLDER or in UNITEX_DATA_FOLDER"
+  )
+
+/** Rejects if TeX Live's files can't be read, or not be kept. */
+export async function checkTexlive({
+  texliveFolder,
+  texliveSource,
+}: Pick<Config, "texliveFolder" | "texliveSource">) {
+  if (texliveSource) {
+    try {
+      // Refuses an address that cannot be made from the settings.
+      if (typeof texliveSource.from !== "string")
+        createS3Reader(texliveSource.from)
+    } catch (error) {
+      throw new ConfigError(
+        `Cannot start:\n  UNITEX_TEXLIVE_S3_ENDPOINT, _BUCKET and _ADDRESSING don't fit together: ${reasonOf(error)}`
+      )
+    }
+    await checkCache(
+      texliveSource.cacheFolder,
+      "TeX Live's files",
+      "in UNITEX_DATA_FOLDER"
+    )
+  }
+  if (!texliveFolder) return
+  try {
+    const text = await readFile(join(texliveFolder, "version"), "utf8")
+    const version = contentHashSchema.safeParse(text.trim())
+    if (!version.success) throw new Error("its file version has no hash")
+    await readFile(join(texliveFolder, version.data))
+  } catch (error) {
+    throw new ConfigError(
+      `Cannot start:\n  There is no TeX Live bundle in ${texliveFolder}, which is UNITEX_TEXLIVE_FOLDER: ${reasonOf(error)}`
+    )
+  }
+}
+
+async function checkCache(folder: string, what: string, setting: string) {
   const file = join(folder, `${randomBytes(8).toString("hex")}.tmp`)
   try {
     await mkdir(folder, { recursive: true })
@@ -54,7 +96,7 @@ export async function checkPackagesFolder(folder: string) {
     await rm(file)
   } catch (error) {
     throw new ConfigError(
-      `Cannot start:\n  Packages can't be kept in ${folder}, which is UNITEX_PACKAGES_FOLDER or in UNITEX_DATA_FOLDER: ${reasonOf(error)}`
+      `Cannot start:\n  ${what} can't be kept in ${folder}, which is ${setting}: ${reasonOf(error)}`
     )
   }
 }
