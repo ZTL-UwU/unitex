@@ -15,7 +15,7 @@ import {
   type ProjectPath,
 } from "@unitex/project-model"
 
-import { runBibtex } from "../src/bibtex.ts"
+import { runBibtex } from "@unitex/bibtex"
 import type { PackageState } from "../src/engine.ts"
 import { TexyonSession, type SessionTools } from "../src/session.ts"
 import {
@@ -26,7 +26,9 @@ import {
 } from "./node-engine.ts"
 
 const assets = join(import.meta.dirname, "../assets")
-const bibtex = WebAssembly.compile(readFileSync(join(assets, "bibtex.wasm")))
+const bibtex = WebAssembly.compile(
+  readFileSync(new URL(import.meta.resolve("@unitex/bibtex/bibtex.wasm")))
+)
 
 export type Files = Record<string, string | Uint8Array<ArrayBuffer>>
 

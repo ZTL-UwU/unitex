@@ -4,7 +4,7 @@ import { join } from "node:path"
 import type { Diagnostic } from "@texyon/wasm"
 import { describe, expect, test } from "vitest"
 
-import { runBibtex } from "../src/bibtex.ts"
+import { runBibtex } from "@unitex/bibtex"
 import { convertDiagnostics } from "../src/diagnostics.ts"
 import { findPositions } from "../src/log-positions.ts"
 import { Pages } from "../src/pages.ts"
@@ -219,7 +219,7 @@ describe("diagnostics", () => {
 test("BibTeX writes a bibliography and a log", async () => {
   const assets = join(import.meta.dirname, "../assets")
   const module = await WebAssembly.compile(
-    readFileSync(join(assets, "bibtex.wasm"))
+    readFileSync(new URL(import.meta.resolve("@unitex/bibtex/bibtex.wasm")))
   )
   const text = (value: string) => new TextEncoder().encode(value)
   const output = await runBibtex(
@@ -277,5 +277,10 @@ test("the licence notices are those of the files we ship", () => {
   }
   // The source we link to is the one that BibTeX is built from.
   const [, commit] = /texyon\/tree\/(\w{40})/.exec(notices)!
-  expect(read("bibtex/build.sh")).toContain(commit)
+  expect(
+    readFileSync(
+      new URL(import.meta.resolve("@unitex/bibtex/build.sh")),
+      "utf8"
+    )
+  ).toContain(commit)
 })

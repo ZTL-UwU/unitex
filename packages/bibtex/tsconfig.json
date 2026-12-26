@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.browser.json",
+  // The tests run the engine in Node.
+  "compilerOptions": { "types": ["vite/client", "node"] },
+  "include": ["src", "test"]
+}

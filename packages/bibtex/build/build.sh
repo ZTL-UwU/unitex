@@ -16,6 +16,6 @@ rm "$work/crates/bridge_core/build.rs"
 cp "$here/main.rs" "$here/Cargo.toml" "$here/Cargo.lock" "$work/"
 patch -s -d "$work" -p1 < "$here/texyon.patch"
 # Without this machine's folders in the messages of panics.
-export RUSTFLAGS="--remap-path-prefix=$work=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+export RUSTFLAGS="-C link-arg=--max-memory=134217728 --remap-path-prefix=$work=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
 cargo build --release --locked --target wasm32-wasip1 --manifest-path "$work/Cargo.toml"
 cp "$work/target/wasm32-wasip1/release/bibtex.wasm" "$here/../assets/"

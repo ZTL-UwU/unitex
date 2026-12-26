@@ -25,6 +25,7 @@ const notices = [
   "compiler-api/src/display-list/LICENSE-realtime-tex.txt",
   "compiler-rtex/THIRD_PARTY_NOTICES.txt",
   "compiler-texyon/THIRD_PARTY_NOTICES.txt",
+  "bibtex/THIRD_PARTY_NOTICES.txt",
   "compiler-rtex/test/texlive/LICENSES.txt",
   "editor/THIRD_PARTY_NOTICES.txt",
   "preview/fonts/LICENSES.txt",

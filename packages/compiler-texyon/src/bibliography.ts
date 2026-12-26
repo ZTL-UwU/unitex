@@ -2,7 +2,7 @@ import type { Diagnostic } from "@unitex/compiler-api"
 import { parseBibtexLog } from "@unitex/compiler-node/latex-log"
 import type { FileContent, ProjectPath } from "@unitex/project-model"
 
-import type { BibtexFiles } from "./bibtex.ts"
+import type { BibtexFiles } from "@unitex/bibtex"
 import type { BibliographyRequest } from "./hooks.ts"
 import * as text from "./text.ts"
 

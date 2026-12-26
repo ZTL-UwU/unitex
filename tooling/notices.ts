@@ -137,6 +137,10 @@ export function noticesOf(
     ...[...sections].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, s]) => s),
     ...writtenLists.map(textOf),
     ...(hasTexyon ? [texyonList] : []).map(textOf),
+    ...(hasTexyon || hasRtex
+      ? [join(packages, "bibtex/THIRD_PARTY_NOTICES.txt")]
+      : []
+    ).map(textOf),
     ...(hasRtex ? [rtexList] : []).map(textOf),
   ]
     .join(line)

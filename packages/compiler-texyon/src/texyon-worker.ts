@@ -7,7 +7,7 @@ import { TexyonEngine } from "@texyon/wasm"
 import { CompilerError, type CompilerErrorData } from "@unitex/compiler-api"
 
 import type { AssetUrls } from "./assets.ts"
-import { runBibtex } from "./bibtex.ts"
+import { runBibtex } from "@unitex/bibtex"
 import { readFromBundle } from "./bundle.ts"
 import type { PackageState } from "./engine.ts"
 import type { Calls, CallName, Request, Response } from "./messages.ts"
