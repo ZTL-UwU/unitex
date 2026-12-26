@@ -2,7 +2,7 @@ import { expect, test } from "vitest"
 
 import { hasNewReferences } from "../src/edited-references.ts"
 
-const long = Array.from({ length: 100 }, (_, i) => `author-${i}`).join()
+const long = Array.from({ length: 200 }, (_, i) => `author-${i}`).join()
 const text = (part: string) => `First \\cite{a}.\n\n${part}\n\nLast \\cite{b}.`
 
 test.each([
