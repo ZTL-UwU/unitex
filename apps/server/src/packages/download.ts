@@ -5,9 +5,9 @@ const MAX_RUNNING = 8
 const MAX_WAITING = 32
 
 export class UpstreamError extends Error {
-  readonly status: 404 | 416 | 502 | 503
+  readonly status: 404 | 416 | 429 | 502 | 503
 
-  constructor(status: 404 | 416 | 502 | 503, message: string) {
+  constructor(status: 404 | 416 | 429 | 502 | 503, message: string) {
     super(message)
     this.status = status
   }
@@ -131,6 +131,7 @@ export function createDownloader(timeouts: Timeouts) {
 
 /** Throws unless it is the answer to what was asked. */
 function checkHeaders({ status, headers }: Response, range?: ByteRange) {
+  if (status === 429) throw new UpstreamError(429, "Rate limited")
   if (status === 404) throw new UpstreamError(404, "Not found")
   if (range && status === 416) {
     throw new UpstreamError(416, "Outside the file")

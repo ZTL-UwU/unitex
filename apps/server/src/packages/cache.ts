@@ -93,7 +93,7 @@ export function createFileCache(root: string, maxBytes: number, log: Log) {
   }
 
   /** The size if the file has the expected one, and counts as just used. */
-  async function use(path: string, size: number) {
+  async function use(path: string, size: number, touch = false) {
     const info = await stat(path).catch(() => null)
     if (!info) return false
     if (info.size !== size) {
@@ -101,7 +101,8 @@ export function createFileCache(root: string, maxBytes: number, log: Log) {
       return false
     }
     const now = new Date()
-    if (now.getTime() - info.mtimeMs > HOUR_MS) {
+    if (touch) await utimes(path, now, now).catch(() => {})
+    else if (now.getTime() - info.mtimeMs > HOUR_MS) {
       void utimes(path, now, now).catch(() => {})
     }
     return true
@@ -111,7 +112,7 @@ export function createFileCache(root: string, maxBytes: number, log: Log) {
     const files = await walk(root)
     for (const { path, size } of files) {
       const name = relative(root, path).replaceAll(sep, "/")
-      const [, key, length] = /^(typst-.+)@(\d+)$/.exec(name) ?? []
+      const [, key, length] = /^((?:typst-|object-).+)@(\d+)$/.exec(name) ?? []
       if (key && Number(length) === size) wholeFiles.set(key, size)
     }
     totalBytes += sumOfSizes(files)
@@ -136,7 +137,7 @@ export function createFileCache(root: string, maxBytes: number, log: Log) {
       const size = wholeFiles.get(key)
       if (size === undefined) return null
       const path = wholePath(key, size)
-      if (!(await use(path, size))) return null
+      if (!(await use(path, size, key.startsWith("object-")))) return null
       if (sha256 && (await hashFile(path)) !== sha256) {
         await remove(path)
         return null

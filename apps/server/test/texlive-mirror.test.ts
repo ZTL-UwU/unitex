@@ -1,0 +1,158 @@
+import { createHash } from "node:crypto"
+import { once } from "node:events"
+import { mkdtemp, rm } from "node:fs/promises"
+import { createServer, type ServerResponse } from "node:http"
+import type { AddressInfo } from "node:net"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { setTimeout as pause } from "node:timers/promises"
+import { gzipSync } from "node:zlib"
+
+import { expect, test } from "vitest"
+
+import { MAX_BYTES } from "../src/packages/download.ts"
+import { createTexliveMirror } from "../src/packages/texlive.ts"
+import { startServer } from "./server.ts"
+
+const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
+
+async function fixture() {
+  const cacheFolder = await mkdtemp(join(tmpdir(), "mirror-"))
+  const files = new Map<string, Buffer>()
+  function add(data: Buffer) {
+    const id = hash(data)
+    files.set(id, data)
+    return id
+  }
+  const ids = ["a", "b", "c"].map((letter) => add(Buffer.alloc(1024, letter)))
+  const index = add(
+    gzipSync(JSON.stringify(ids.map((id) => [id, 0, [["/" + id, 1024]]])))
+  )
+  const version = add(
+    Buffer.from(
+      JSON.stringify({ schema: 1, index, licences: add(Buffer.from("{}")) })
+    )
+  )
+  const requests: string[] = []
+  const override = new Map<string, (res: ServerResponse) => void>()
+  const upstream = createServer((req, res) => {
+    const id = req.url!.slice("/bundle/".length)
+    requests.push(id)
+    const respond = override.get(id)
+    if (respond) respond(res)
+    else if (files.has(id)) res.end(files.get(id))
+    else res.writeHead(404).end()
+  })
+  upstream.listen(0, "127.0.0.1")
+  await once(upstream, "listening")
+  const source = {
+    cacheFolder,
+    version,
+    maxBytes: MAX_BYTES,
+    url:
+      "http://127.0.0.1:" +
+      (upstream.address() as AddressInfo).port +
+      "/bundle",
+  }
+  return {
+    source,
+    requests,
+    override,
+    ids,
+    files,
+    index,
+    async close() {
+      upstream.close()
+      upstream.closeAllConnections()
+      await rm(cacheFolder, { recursive: true, force: true })
+    },
+  }
+}
+
+test("parallel clients share one fetch and guesses never go to the source", async ({
+  onTestFinished,
+}) => {
+  const fixtureData = await fixture()
+  const { source, ids, requests, files, index } = fixtureData
+  onTestFinished(fixtureData.close)
+  const server = await startServer({ texliveSource: source })
+  onTestFinished(() => server.close())
+  const id = ids[0]!
+  const path = "/api/v1/texlive/"
+  await Promise.all(
+    Array.from({ length: 20 }, async () => {
+      const answer = await server.browser().fetch(path + id)
+      expect(answer.status).toBe(200)
+      expect(answer.headers.get("cache-control")).toContain("immutable")
+      expect(Buffer.from(await answer.bytes())).toEqual(files.get(id))
+    })
+  )
+  expect((await server.browser().fetch(path + "f".repeat(64))).status).toBe(404)
+  const restarted = createTexliveMirror(source)
+  const cached = await restarted(id)
+  if (cached instanceof Response) throw new Error("Cache miss")
+  expect(Buffer.from(await new Response(cached.body).bytes())).toEqual(
+    files.get(id)
+  )
+  expect(requests).toEqual([source.version, index, id])
+})
+
+test("failed, redirected, oversized, stalled and corrupt downloads are retried", async ({
+  onTestFinished,
+}) => {
+  const data = await fixture()
+  onTestFinished(data.close)
+  const { source, override, requests, ids } = data
+  const get = createTexliveMirror(source, {
+    startMs: 500,
+    stallMs: 80,
+    totalMs: 1500,
+  })
+  const id = ids[0]!
+  const bad: Array<[number, (res: ServerResponse) => void]> = [
+    [429, (res) => res.writeHead(429).end()],
+    [
+      503,
+      (res) => res.writeHead(302, { location: source.url + "/other" }).end(),
+    ],
+    [
+      503,
+      (res) => res.writeHead(200, { "content-length": MAX_BYTES + 1 }).end(),
+    ],
+    [503, (res) => res.write("a")],
+    [503, (res) => res.end("wrong")],
+    [503, (res) => res.destroy()],
+  ]
+  for (const [status, respond] of bad) {
+    override.set(id, respond)
+    const response = await get(id)
+    expect(response).toBeInstanceOf(Response)
+    expect((response as Response).status).toBe(status)
+  }
+  override.delete(id)
+  const good = await get(id)
+  if (good instanceof Response) throw new Error("No retry")
+  expect((await new Response(good.body).bytes()).length).toBe(1024)
+  expect(requests).not.toContain("other")
+  expect(requests.filter((x) => x === id)).toHaveLength(bad.length + 1)
+})
+
+test("the least recently used object goes first", async ({
+  onTestFinished,
+}) => {
+  const data = await fixture()
+  onTestFinished(data.close)
+  const get = createTexliveMirror({ ...data.source, maxBytes: 3000 })
+  for (const i of [0, 1, 0, 2, 0, 1]) {
+    const result = await get(data.ids[i]!)
+    if (result instanceof Response) throw new Error("Download failed")
+    await new Response(result.body).bytes()
+    await pause(15)
+  }
+  expect(data.requests.filter((id) => data.ids.includes(id))).toEqual([
+    data.ids[0],
+    data.ids[1],
+    data.ids[2],
+    data.ids[1],
+  ])
+})

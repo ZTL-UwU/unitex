@@ -94,3 +94,32 @@ test("Google has its own fixed issuer, even without another provider", () => {
     "UNITEX_OIDC_ISSUER is missing"
   )
 })
+
+test("a TeX Live mirror requires a pinned version and a clean HTTPS base", () => {
+  const remote = {
+    ...good,
+    UNITEX_TEXLIVE_URL: "https://files.example.org/tex/",
+    UNITEX_TEXLIVE_VERSION: "a".repeat(64),
+  }
+  expect(readConfig(remote).texliveSource).toMatchObject({
+    url: "https://files.example.org/tex",
+    version: remote.UNITEX_TEXLIVE_VERSION,
+  })
+  for (const url of [
+    "",
+    "http://files.example.org",
+    "https://name@files.example.org",
+    "https://files.example.org/?key=x",
+    "https://files.example.org/#fragment",
+  ]) {
+    expect(refusal({ ...remote, UNITEX_TEXLIVE_URL: url })).toContain(
+      "UNITEX_TEXLIVE_URL"
+    )
+  }
+  expect(refusal({ ...remote, UNITEX_TEXLIVE_VERSION: "" })).toContain(
+    "UNITEX_TEXLIVE_VERSION"
+  )
+  expect(refusal({ ...remote, UNITEX_TEXLIVE_FOLDER: "files" })).toContain(
+    "UNITEX_TEXLIVE_FOLDER"
+  )
+})

@@ -153,7 +153,7 @@ export function createApp(parts: Parts): Hono {
     "/",
     createApi(
       {
-        getTexliveObject: createTexliveRoute(config.texliveFolder, addressOf),
+        getTexliveObject: createTexliveRoute(config, addressOf),
         ...accounts.handlers,
         ...createProjectRoutes(db, sync),
         ...createFileRoutes(db, blobs),

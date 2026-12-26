@@ -82,6 +82,22 @@ const environment = z.object({
   UNITEX_S3_ADDRESSING: z
     .enum(["path", "host"], { error: "has to be path or host" })
     .default("path"),
+  UNITEX_TEXLIVE_URL: httpUrl
+    .refine(
+      (url) =>
+        !url.username &&
+        !url.password &&
+        !url.href.includes("?") &&
+        !url.href.includes("#"),
+      "must not contain credentials, a query or a fragment"
+    )
+    .transform((url) => url.href.replace(/\/+$/, ""))
+    .optional(),
+  UNITEX_TEXLIVE_VERSION: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
+  UNITEX_TEXLIVE_CACHE_MB: number(32, 100000).default(2048),
   UNITEX_TEXLIVE_FOLDER: z.string().optional(),
   UNITEX_PACKAGES_FOLDER: z.string().optional(),
   UNITEX_PACKAGES_MAX_GB: number(1, 10_000).default(4),
@@ -134,6 +150,12 @@ export interface Config {
   s3: S3BlobStoreOptions | null
   /** Read-only objects for the LuaLaTeX engine. */
   texliveFolder?: string
+  texliveSource?: {
+    url: string
+    version: string
+    cacheFolder: string
+    maxBytes: number
+  }
   /** The packages that browsers need. They can be fetched again. */
   packages: {
     folder: string
@@ -186,6 +208,19 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     )
   }
 
+  if (
+    Boolean(set["UNITEX_TEXLIVE_URL"]) !==
+    Boolean(set["UNITEX_TEXLIVE_VERSION"])
+  ) {
+    problems.push(
+      "UNITEX_TEXLIVE_URL and UNITEX_TEXLIVE_VERSION only work together"
+    )
+  }
+  if (set["UNITEX_TEXLIVE_FOLDER"] && set["UNITEX_TEXLIVE_URL"]) {
+    problems.push(
+      "Set only one of UNITEX_TEXLIVE_FOLDER and UNITEX_TEXLIVE_URL"
+    )
+  }
   const s3Given = Object.keys(set).some((name) => name.startsWith("UNITEX_S3_"))
   const s3Missing = S3_SETTINGS.filter((name) => !(name in set))
   if (s3Given && s3Missing.length) {
@@ -217,6 +252,14 @@ export function readConfig(env: Record<string, string | undefined>): Config {
           forcePathStyle: data.UNITEX_S3_ADDRESSING === "path",
         }
       : null,
+    ...(data.UNITEX_TEXLIVE_URL && {
+      texliveSource: {
+        url: data.UNITEX_TEXLIVE_URL,
+        version: data.UNITEX_TEXLIVE_VERSION!,
+        cacheFolder: join(dataFolder, "texlive-cache"),
+        maxBytes: data.UNITEX_TEXLIVE_CACHE_MB * 1000000,
+      },
+    }),
     ...(data.UNITEX_TEXLIVE_FOLDER && {
       texliveFolder: resolve(data.UNITEX_TEXLIVE_FOLDER),
     }),
