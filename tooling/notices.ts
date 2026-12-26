@@ -8,6 +8,7 @@ const packages = resolve(import.meta.dirname, "../packages")
 /** What isn't an npm package, or doesn't carry its licence in one. */
 const writtenLists = [
   join(import.meta.dirname, "./licenses/typst-crates.txt"),
+  join(packages, "compiler-api/src/display-list/LICENSE-realtime-tex.txt"),
   join(packages, "compiler-typst/fonts/LICENSES.txt"),
   join(packages, "editor/THIRD_PARTY_NOTICES.txt"),
   join(packages, "preview/fonts/LICENSES.txt"),

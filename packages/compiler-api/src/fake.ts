@@ -21,7 +21,17 @@ import {
 } from "./driver.ts"
 import { isLastEvent, type CompileEvent, type Failure } from "./events.ts"
 import type { PageBox, PageLocation, SourceLocation } from "./location.ts"
-import type { BitmapPage, PageImage, Preview, SvgPage } from "./preview.ts"
+import { fontKey, type ListFont, spPerPoint } from "./display-list/format.ts"
+import { fontOf } from "./display-list/outlines.ts"
+import { writeDisplayList } from "./display-list/write.ts"
+import type {
+  BitmapPage,
+  DrawnFont,
+  DrawnPage,
+  PageImage,
+  Preview,
+  SvgPage,
+} from "./preview.ts"
 
 /**
  * A driver without an engine, for tests and for working on the interface.
@@ -44,7 +54,7 @@ export interface FakeDriverOptions {
   /** What `probe` answers. The rest is filled in. */
   info?: Partial<EngineInfo>
   /** The kind of preview. For `typst-vector`, write a script. */
-  preview?: "svg-pages" | "bitmap-pages" | "pdf"
+  preview?: "svg-pages" | "bitmap-pages" | "drawn-pages" | "pdf"
   /**
    * Optional methods that its sessions do not have. `drawPages` is only there
    * with `bitmap-pages` in any case.
@@ -499,6 +509,22 @@ class FakeSession implements Session {
           svg: fakeSvg(sources[page]!),
         })
         yield { kind, ...shared, pages: batch.map(toPage) }
+      } else if (kind === "drawn-pages") {
+        const toPage = (page: number): DrawnPage => ({
+          ...shape(page),
+          pdf: null,
+          parts: [
+            {
+              list: fakeList(pages[page]!),
+              rows: null,
+              hidden: [],
+              images: [],
+            },
+          ],
+        })
+        const fonts = shared.full ? [fakeFont()] : []
+        const pagesToSend = batch.map(toPage)
+        yield { kind, ...shared, fonts, images: [], pages: pagesToSend }
       } else {
         const scale = request.scale ?? 1
         const toPage = (page: number): BitmapPage => ({
@@ -535,6 +561,74 @@ function fakeSvg(source: string): string {
     `viewBox="0 0 ${pageWidth} ${pageHeight}" font-family="monospace" font-size="10">` +
     `<rect width="100%" height="100%" fill="#fff"/>${lines.join("")}</svg>`
   )
+}
+
+const listFont: ListFont = {
+  size: 10 * spPerPoint,
+  subfont: 0,
+  slant: 0,
+  extend: 1000,
+  squeeze: 1000,
+  filename: "",
+  name: "fake",
+}
+
+/** Every character is a block, so that a line shows where its words are. */
+function fakeFont(): DrawnFont {
+  const text: Record<string, string> = {}
+  const blocks = Array.from({ length: 127 }, (_, character) => {
+    if (character <= 0x20) return []
+    text[character + 1] = String.fromCharCode(character)
+    return [
+      [60, 0],
+      [540, 0, 540, 0],
+      [540, 500, 540, 500],
+      [60, 500, 60, 500],
+    ]
+  })
+  return { key: fontKey(listFont), ...fontOf(blocks, text)! }
+}
+
+/** Each line of the source is a line on the page, from a unit of its own. */
+function fakeList(lines: Line[]): Bytes {
+  const advance = 6
+  const points = (value: number) => Math.round(value * spPerPoint)
+  return writeDisplayList({
+    width: points(pageWidth),
+    height: points(pageHeight),
+    isPage: true,
+    fonts: new Map([[1, { ...listFont, size: Math.round(listFont.size) }]]),
+    images: new Map(),
+    flags: [],
+    other: [],
+    lines: lines.map(({ text, number }, i) => {
+      const baseline = points(margin + (i + 1) * lineHeight - 4)
+      const glyphs = Array.from(text).flatMap((character, j) => {
+        const code = character.codePointAt(0)!
+        return code > 0x20 && code < 0x7f
+          ? [code, -1, points(margin + j * advance), points(advance)]
+          : []
+      })
+      return {
+        x: points(margin),
+        baseline,
+        width: points(pageWidth - 2 * margin),
+        height: points(lineHeight - 4),
+        depth: points(4),
+        unit: number,
+        row: 1,
+        items: [
+          {
+            type: "glyphs",
+            font: 1,
+            baseline,
+            expansion: 0,
+            glyphs: Int32Array.from(glyphs),
+          },
+        ],
+      }
+    }),
+  })
 }
 
 /** Has the size of a real bitmap and nothing in it, so it cannot be drawn. */

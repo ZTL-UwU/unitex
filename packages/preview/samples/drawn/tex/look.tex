@@ -1,0 +1,40 @@
+% Colours of every kind, transformed boxes, lines, images and TrueType.
+\documentclass{article}
+\usepackage[paperwidth=150mm,paperheight=130mm,margin=14mm]{geometry}
+\usepackage{graphicx,xcolor,fontspec,array,colortbl}
+\newfontfamily\truetype{LiberationSans-Regular.ttf}[
+  Path=./assets/, BoldFont=LiberationSans-Bold.ttf]
+\newfontfamily\leaning{LiberationSans-Regular.ttf}[
+  Path=./assets/, FakeSlant=0.2, FakeStretch=1.15]
+\pagestyle{empty}
+\begin{document}
+\textcolor{red}{Red}, \textcolor[gray]{0.5}{grey},
+\textcolor[rgb]{0.1,0.5,0.2}{green} and \textcolor[cmyk]{0.8,0.1,0,0.2}{cyan}
+words. {\color{blue}A blue part that is long enough to go over the end of its
+line, with \textcolor{orange}{orange} inside, and is blue again after it.}
+\colorbox{yellow}{A box} \fcolorbox{red}{white}{with a frame}.
+
+\bigskip
+\rotatebox{30}{Turned text} \rotatebox{90}{Upright}
+\scalebox{2}{Large} \scalebox{0.6}[1.5]{Narrow} \reflectbox{Mirrored}
+\raisebox{1ex}{Raised} \rule{1cm}{0.2pt}\rule{0.4pt}{1cm}\rule{5mm}{5mm}
+
+\bigskip
+{\truetype TrueType: \textbf{Quick} brown fox, façade.}
+{\leaning Slanted and wide by hand.}
+
+\bigskip
+\includegraphics[width=2cm]{assets/grid.png}
+\includegraphics[width=3cm,height=1.5cm]{assets/photo.jpg}
+\includegraphics[width=2.5cm]{assets/diagram.pdf}
+\includegraphics[width=2cm,angle=20]{assets/photo.jpg}
+
+\bigskip
+\begin{tabular}{|l|>{\columncolor{yellow!30}}r|}
+  \hline Name & Value \\ \hline First & 1.25 \\ Second & 12.50 \\ \hline
+\end{tabular}
+
+\newpage
+\pagecolor{blue!10}
+A page with a colour of its own.
+\end{document}

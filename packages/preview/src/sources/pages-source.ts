@@ -8,6 +8,7 @@ import {
   emptyList,
   keyOf,
   type PageList,
+  type PagesPreview,
 } from "../state/pages.ts"
 import {
   type Drawing,
@@ -20,10 +21,11 @@ import {
 
 export type Known = NonNullable<PageList["pages"][number]>
 
-/** What SVG and bitmap previews have in common: the engine sends the pages. */
+/** What previews have in common whose engine sends the pages one by one. */
 export abstract class PagesSource implements Source {
-  abstract readonly kind: "svg-pages" | "bitmap-pages"
-  readonly drawsParts = false
+  abstract readonly kind: PagesPreview["kind"]
+  readonly drawsParts: boolean = false
+  readonly hasText: boolean = false
   abstract readonly parallel: number
   pages: readonly SourcePage[] = []
 
@@ -117,3 +119,14 @@ export abstract class PagesSource implements Source {
     }
   }
 }
+
+/**
+ * Places keep their names on whatever page they end up. Not those that hyperref
+ * names after the page number, such as "page.12".
+ */
+export const namesOf = (page: Known): Parts =>
+  new Set(
+    page.destinations
+      .map(({ name }) => name)
+      .filter((name) => !/^page\./i.test(name))
+  )

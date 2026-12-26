@@ -10,6 +10,9 @@
     "./cache": "./src/cache.ts",
     "./choose-engine": "./src/choose-engine.ts",
     "./contract": "./src/contract.ts",
+    "./display-list": "./src/display-list/index.ts",
+    "./display-list/driver": "./src/display-list/driver.ts",
+    "./display-list/write": "./src/display-list/write.ts",
     "./fake": "./src/fake.ts",
     "./scheduler": "./src/scheduler.ts",
     "./toolchain": "./src/toolchain.ts"

@@ -1,14 +1,21 @@
-import type { BitmapPage, Preview, SvgPage } from "@unitex/compiler-api"
+import type {
+  BitmapPage,
+  DrawnPage,
+  Preview,
+  SvgPage,
+} from "@unitex/compiler-api"
 
 export type PagesPreview = Extract<
   Preview,
-  { kind: "svg-pages" | "bitmap-pages" }
+  { kind: "svg-pages" | "bitmap-pages" | "drawn-pages" }
 >
+
+type Page = SvgPage | BitmapPage | DrawnPage
 
 /** What is known of a document that comes page by page. */
 export interface PageList {
   /** Undefined for a page that has not been sent yet. */
-  readonly pages: readonly (SvgPage | BitmapPage | undefined)[]
+  readonly pages: readonly (Page | undefined)[]
   readonly complete: boolean
   readonly incomplete: boolean
   /**
@@ -35,7 +42,7 @@ export function applyPages(
 
   // A full preview that is not complete says nothing yet about the pages after
   // it. Leaving room for them keeps the reader's place until they come.
-  const pages: (SvgPage | BitmapPage | undefined)[] = full
+  const pages: (Page | undefined)[] = full
     ? list.pages.map(() => undefined)
     : list.pages.slice()
   for (const page of preview.pages) pages[page.page] = page

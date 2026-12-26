@@ -75,6 +75,66 @@ export const bitmapPageSchema = z.object({
 })
 export type BitmapPage = z.infer<typeof bitmapPageSchema>
 
+/** A font for drawn pages. `fontPreparer` makes them from TeX's own. */
+export const drawnFontSchema = z.object({
+  /** The `fontKey` that lists give it. */
+  key: z.string(),
+  /** An OpenType file whose characters are glyph numbers: see `firstGlyph`. */
+  data: bytesSchema,
+  glyphs: z.int().min(2).max(65_535),
+  /** What glyphs mean whose character does not say it, by their number. */
+  text: z.record(z.string(), z.string()),
+})
+export type DrawnFont = z.infer<typeof drawnFontSchema>
+
+/** A picture for drawn pages. One with the same name replaces it. */
+export const drawnImageSchema = z.object({
+  id: z.string(),
+  type: z.enum(["png", "jpeg", "pdf"]),
+  data: bytesSchema,
+})
+export type DrawnImage = z.infer<typeof drawnImageSchema>
+
+/**
+ * A display list on a page, as rtex packs it: read it with `readDisplayList`.
+ * The list of a page is shown as it is. The list of a paragraph that was typeset
+ * on its own says nothing about its place, so `rows` does.
+ */
+export const drawnPartSchema = z.object({
+  list: bytesSchema,
+  /**
+   * Lines to show, by their number in the list, and where their baselines
+   * start on the page, in the list's own unit. Null for the list of a page.
+   */
+  rows: z
+    .array(z.object({ line: z.int().min(0), x: z.int(), y: z.int() }))
+    .nullable(),
+  /** Lines of a page's list to leave out, because other parts replace them. */
+  hidden: z.array(z.int().min(0)),
+  /** Which `DrawnImage` an image in the list is. Pages of a PDF count from 1. */
+  images: z.array(
+    z.object({ index: z.int(), id: z.string(), page: z.int().min(1) })
+  ),
+})
+export type DrawnPart = z.infer<typeof drawnPartSchema>
+
+/**
+ * What a list cannot describe, such as a TikZ picture, comes from the PDF. Then
+ * `pdf` says which of its pages lies below the parts. Its text in the `covered`
+ * boxes is out of date, so they hide it.
+ */
+export const drawnPageSchema = z.object({
+  ...pageShape,
+  pdf: z
+    .object({
+      page: z.int().min(0),
+      covered: z.array(pageBoxSchema.omit({ page: true })),
+    })
+    .nullable(),
+  parts: z.array(drawnPartSchema),
+})
+export type DrawnPage = z.infer<typeof drawnPageSchema>
+
 /**
  * - `full`: forget the pages shown before. Otherwise pages that are not listed
  *   stay as they are.
@@ -101,6 +161,20 @@ const bitmapPagesSchema = z.object({
   ...pagesShape,
   pages: z.array(bitmapPageSchema),
 })
+/**
+ * Pages as the glyphs, lines and images they consist of. Fonts, images and the
+ * PDF come once, with or before the first page that needs them, and stay until
+ * the next full preview. `pdf` replaces the one before: pages that it changed are
+ * in the same preview.
+ */
+const drawnPagesSchema = z.object({
+  kind: z.literal("drawn-pages"),
+  ...pagesShape,
+  fonts: z.array(drawnFontSchema),
+  images: z.array(drawnImageSchema),
+  pdf: bytesSchema.optional(),
+  pages: z.array(drawnPageSchema),
+})
 /** `full` starts the renderer again; otherwise `data` merges into its state. */
 const typstVectorSchema = z.object({
   kind: z.literal("typst-vector"),
@@ -123,11 +197,13 @@ const pdfSchema = z.object({
  * including those of a compile that was cancelled later. A viewer that starts
  * empty asks for a full one with `CompileRequest.fullPreview`.
  *
- * Page previews have no text to select or search. A PDF does.
+ * SVG and bitmap pages have no text to select or search. The others do, except
+ * for Typst's.
  */
 export const previewSchema = z.discriminatedUnion("kind", [
   svgPagesSchema,
   bitmapPagesSchema,
+  drawnPagesSchema,
   typstVectorSchema,
   pdfSchema,
 ])
@@ -136,6 +212,7 @@ export type Preview = z.infer<typeof previewSchema>
 /** The previews that can leave the browser. A bitmap cannot. */
 export const wirePreviewSchema = z.discriminatedUnion("kind", [
   svgPagesSchema,
+  drawnPagesSchema,
   typstVectorSchema,
   pdfSchema,
 ])

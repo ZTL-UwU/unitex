@@ -4,13 +4,15 @@ import type { Size } from "../state/layout.ts"
 import type { PageLink } from "../state/links.ts"
 import type { Area } from "../state/plan.ts"
 
-/** What one kind of preview needs. The viewer does the rest for all four. */
+/** What one kind of preview needs. The viewer does the rest for all of them. */
 export interface Source {
   readonly kind: Preview["kind"]
   readonly pages: readonly SourcePage[]
   readonly incomplete: boolean
   /** Can draw a part of a page, for zooms at which a whole one is too large. */
   readonly drawsParts: boolean
+  /** Its pages have text to select. */
+  readonly hasText: boolean
   /** How many pages to draw at a time. */
   readonly parallel: number
 

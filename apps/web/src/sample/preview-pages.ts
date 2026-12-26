@@ -8,7 +8,10 @@ type Item =
   | { text: string; x: number; y: number; size: number; bold?: boolean }
   | { line: [number, number][]; dash?: number[] }
 
-type PageInfo = Pick<SvgPage, "width" | "height" | "links" | "destinations"> & {
+export type PageInfo = Pick<
+  SvgPage,
+  "width" | "height" | "links" | "destinations"
+> & {
   items: Item[]
 }
 

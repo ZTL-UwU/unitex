@@ -9,6 +9,7 @@ import editTypst from "@unitex/preview/samples/edit.typst?url&no-inline"
 import growTypst from "@unitex/preview/samples/grow.typst?url&no-inline"
 import insertTypst from "@unitex/preview/samples/insert.typst?url&no-inline"
 
+import { DrawnPages } from "./preview-drawn.ts"
 import {
   samplePage,
   type Step,
@@ -24,7 +25,7 @@ import {
  */
 export interface SampleOptions {
   kind: Preview["kind"]
-  /** For SVG and bitmaps. The recorded documents have 100. */
+  /** For pages that are made up here. The recorded documents have 100. */
   pageCount: number
   incomplete: boolean
   /** Sends a good document first, and only broken ones after that. */
@@ -57,6 +58,7 @@ export class SampleCompiler {
   private readonly options: SampleOptions
   private step: Step = "start"
   private version = 0
+  private drawn: DrawnPages | undefined
   /** The version that each page has now. */
   private versions: number[] = []
 
@@ -95,6 +97,7 @@ export class SampleCompiler {
         this.preview.show({ kind, full: i === 0, data })
       )
     } else {
+      if (kind === "drawn-pages") this.drawn ??= await DrawnPages.load()
       this.versions = Array.from(
         { length: this.pageCount },
         () => ++this.version
@@ -133,7 +136,7 @@ export class SampleCompiler {
     state: { full: boolean; complete: boolean }
   ): void {
     const { kind, incomplete } = this.options
-    if (kind !== "svg-pages" && kind !== "bitmap-pages") return
+    if (kind === "pdf" || kind === "typst-vector") return
     const range = Array.from({ length: last - first + 1 }, (_, i) => first + i)
     const common = {
       ...state,
@@ -151,6 +154,20 @@ export class SampleCompiler {
         pages: pages.map(({ items, ...page }) => ({
           ...page,
           svg: toSvg({ items, ...page }),
+        })),
+      })
+      return
+    }
+    if (kind === "drawn-pages") {
+      this.preview.show({
+        kind,
+        ...common,
+        fonts: state.full ? this.drawn!.fonts : [],
+        images: [],
+        pages: pages.map(({ items, ...page }) => ({
+          ...page,
+          pdf: null,
+          parts: this.drawn!.parts({ items, ...page }),
         })),
       })
       return
@@ -207,6 +224,7 @@ async function load(name: keyof typeof recorded) {
 const kinds: Record<string, Preview["kind"]> = {
   svg: "svg-pages",
   bitmap: "bitmap-pages",
+  drawn: "drawn-pages",
   typst: "typst-vector",
   pdf: "pdf",
 }

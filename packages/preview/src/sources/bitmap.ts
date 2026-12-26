@@ -2,7 +2,7 @@ import type { PageImage, Preview } from "@unitex/compiler-api"
 
 import type { Parts } from "../state/match.ts"
 import type { PageList } from "../state/pages.ts"
-import { type Known, PagesSource } from "./pages-source.ts"
+import { type Known, namesOf, PagesSource } from "./pages-source.ts"
 import {
   canvasOf,
   type Drawing,
@@ -145,17 +145,6 @@ export class BitmapSource extends PagesSource {
     this.settle()
   }
 }
-
-/**
- * Places keep their names on whatever page they end up. Not those that hyperref
- * names after the page number, such as "page.12".
- */
-const namesOf = (page: Known): Parts =>
-  new Set(
-    page.destinations
-      .map(({ name }) => name)
-      .filter((name) => !/^page\./i.test(name))
-  )
 
 let small: OffscreenCanvasRenderingContext2D | null = null
 

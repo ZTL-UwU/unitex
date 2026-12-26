@@ -19,6 +19,7 @@ import {
 } from "./driver.ts"
 import { compileEventSchema, isLastEvent, type CompileEvent } from "./events.ts"
 import type { SourceLocation } from "./location.ts"
+import { fontKey, readDisplayList } from "./display-list/index.ts"
 import type { PageImage, Preview } from "./preview.ts"
 import { decodeMessage, encodeMessage } from "./wire.ts"
 
@@ -54,6 +55,8 @@ class Viewer {
   private kind: Preview["kind"] | null = null
   private readonly versions = new Map<number, number>()
   private pageCount = 0
+  private resources = { fonts: new Set<string>(), images: new Set<string>() }
+  private hasPdf = false
 
   /** `mustBeFull` holds until the first preview. */
   show(preview: Preview, mustBeFull: boolean) {
@@ -67,6 +70,7 @@ class Viewer {
     if (preview.kind === "typst-vector") return
 
     if (preview.full) this.versions.clear()
+    if (preview.kind === "drawn-pages") this.showDrawn(preview)
     const { pages, pageCount } = preview
     expect(new Set(pages.map(({ page }) => page)).size).toBe(pages.length)
     for (const page of pages) {
@@ -86,6 +90,39 @@ class Viewer {
       const known = [...this.versions.keys()].sort((a, b) => a - b)
       const all = Array.from({ length: pageCount }, (_, page) => page)
       expect(known, "a complete preview leaves no page unknown").toEqual(all)
+    }
+  }
+
+  /** Everything that a page needs must be there when the page comes. */
+  private showDrawn(preview: Extract<Preview, { kind: "drawn-pages" }>) {
+    if (preview.full) this.resources = { fonts: new Set(), images: new Set() }
+    const { fonts, images } = this.resources
+    for (const { key } of preview.fonts) fonts.add(key)
+    for (const { id } of preview.images) images.add(id)
+    if (preview.pdf) expect(startOf(preview.pdf)).toBe("%PDF-")
+    this.hasPdf = preview.pdf !== undefined || (this.hasPdf && !preview.full)
+    for (const { pdf, parts } of preview.pages) {
+      if (pdf) expect(this.hasPdf, "the PDF was sent").toBe(true)
+      for (const part of parts) {
+        const list = readDisplayList(part.list)
+        const lines = [...part.hidden, ...(part.rows ?? []).map((r) => r.line)]
+        for (const line of lines) expect(line).toBeLessThan(list.lines.length)
+        expect(list.isPage).toBe(part.rows === null)
+        for (const font of list.fonts.values()) {
+          expect(fonts, "the font was sent").toContain(fontKey(font))
+        }
+        for (const { id } of part.images) {
+          expect(images, "the image was sent").toContain(id)
+        }
+        const items = [list, ...list.lines].flatMap((part) =>
+          "other" in part ? part.other : part.items
+        )
+        for (const item of items) {
+          if (item.type !== "image") continue
+          const known = part.images.map(({ index }) => index)
+          expect(known, "says which image it is").toContain(item.index)
+        }
+      }
     }
   }
 

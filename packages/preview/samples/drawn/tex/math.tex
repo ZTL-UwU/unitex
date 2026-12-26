@@ -1,0 +1,28 @@
+% Fonts that TeX knows by their metrics: Computer Modern as Type 1, with
+% fractions, roots, large symbols and accents, and Type 1 text. Not `cmr` in T1:
+% that is cm-super, whose licence is the GPL.
+\documentclass{article}
+\usepackage[paperwidth=150mm,paperheight=130mm,margin=14mm]{geometry}
+\usepackage{amsmath,amssymb}
+\pagestyle{empty}
+\begin{document}
+Let $\varepsilon > 0$ and $f\colon \mathbb{R} \to \mathbb{C}$. Then
+$\hat f(\xi) \neq \tilde g(x_1^2)$ for $\alpha \leq \beta \in \Gamma$, and
+\begin{equation}
+  \int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}, \qquad
+  \sum_{k=1}^{\infty} \frac{1}{k^2} = \frac{\pi^2}{6}.
+\end{equation}
+\begin{align}
+  \left\lVert \sum_{i} \lambda_i v_i \right\rVert^2
+    &\leq \left( \prod_{j=1}^{n} \frac{a_j + b_j}{\sqrt[3]{1 + c_j}} \right) \\
+  \begin{pmatrix} a & b \\ c & d \end{pmatrix}^{-1}
+    &= \frac{1}{ad - bc} \begin{bmatrix} d & -b \\ -c & a \end{bmatrix}
+\end{align}
+The set $\{\, x \mid x \not\subset \emptyset \,\}$ is
+$x \mapsto \mathcal{A} \otimes \mathfrak{g} \oplus \mathrm{const}$.
+
+{\fontencoding{T1}\fontfamily{lmr}\selectfont
+Type 1 text: official fjord, soufflé, Grö\ss e, ``quoted'' -- and --- dashes.}
+{\fontencoding{OT1}\fontfamily{cmtt}\selectfont
+Typewriter \char`\{1\char`\}.}
+\end{document}

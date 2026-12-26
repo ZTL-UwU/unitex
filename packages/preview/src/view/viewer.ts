@@ -302,6 +302,8 @@ class Viewer implements PreviewController {
         const { BitmapSource } = await import("../sources/bitmap.ts")
         return new BitmapSource(this.options.drawPages)
       }
+      case "drawn-pages":
+        return new (await import("../sources/drawn.ts")).DrawnSource()
       case "typst-vector":
         return new (await import("../sources/typst.ts")).TypstSource()
       case "pdf":
@@ -709,6 +711,8 @@ class Viewer implements PreviewController {
       else {
         this.retries.delete(view)
         this.place(view, drawing, key, area)
+        // Only drawing shows whether the browser can read a picture.
+        this.setState({ incomplete: source.incomplete })
         // So the drawing that was wanted comes next.
         if (drawing !== "same" && drawing.isInterim) this.tried.delete(view)
       }
@@ -869,7 +873,7 @@ class Viewer implements PreviewController {
       // selected, which is most of a page.
       const isText =
         event.target instanceof Element &&
-        event.target.matches(".preview-text > span")
+        event.target.matches(".preview-text span")
       if (event.button === 0 && !event.shiftKey && !isText) {
         getSelection()?.removeAllRanges()
       }
@@ -906,7 +910,7 @@ class Viewer implements PreviewController {
       }
       const location = this.locationAt(event)
       if (!location) return
-      if (this.source?.kind === "pdf") {
+      if (this.source?.hasText) {
         waiting = setTimeout(() => {
           if (!hasSelection()) onPageClick(location)
         }, doubleClickTime)

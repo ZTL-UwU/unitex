@@ -16,9 +16,11 @@ const marker =
 
 const notices = [
   "compiler-typst/fonts/LICENSES.txt",
+  "compiler-api/src/display-list/LICENSE-realtime-tex.txt",
   "compiler-texyon/THIRD_PARTY_NOTICES.txt",
   "editor/THIRD_PARTY_NOTICES.txt",
   "preview/fonts/LICENSES.txt",
+  "preview/samples/drawn/LICENSES.txt",
 ]
 
 export function checkNotices(root: string) {

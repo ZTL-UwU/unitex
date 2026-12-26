@@ -303,6 +303,8 @@ type CompileEvent =
 type Preview =
   | { kind: "svg-pages"; full: boolean; complete: boolean; incomplete: boolean; pageCount: number; pages: SvgPage[] }
   | { kind: "bitmap-pages"; full: boolean; complete: boolean; incomplete: boolean; pageCount: number; pages: BitmapPage[] }
+  | { kind: "drawn-pages"; full: boolean; complete: boolean; incomplete: boolean; pageCount: number;
+      fonts: DrawnFont[]; images: DrawnImage[]; pdf?: Uint8Array; pages: DrawnPage[] }
   | { kind: "typst-vector"; full: boolean; data: Uint8Array }
   | { kind: "pdf"; data: Uint8Array; synctex?: { data: Uint8Array; root: string } };
 ```
@@ -625,21 +627,24 @@ Checked on 24 December 2026 with all outside requests blocked, in a production b
 
 ## Preview viewer
 
-`packages/preview` shows all four kinds of output. One class places the pages, scrolls, zooms and handles clicks. A small `Source` for each kind applies previews and draws pages.
+`packages/preview` shows all five kinds of output. One class places the pages, scrolls, zooms and handles clicks. A small `Source` for each kind applies previews and draws pages.
 
 | Kind | Drawn by | Isolation |
 |---|---|---|
 | SVG | The browser, as the source of an `<img>` | In an `<img>`, browsers run no scripts and load nothing. Styles and ids stay inside. |
 | Bitmap | The engine, through `drawPages` | Pixels only |
+| Drawn pages | The viewer, from TeX's glyphs, lines and images, on a canvas | It checks every list before use. Text gets into the page only as text, and numbers only as numbers. |
 | Typst vector | typst.ts, in a worker of its own | A panic ends the worker. A new one starts with a full preview. |
 | PDF | PDF.js, without its annotation, form and scripting parts | Fonts, character maps and decoders come from our own server. |
 
 - **Using it:** `createPreview` makes a controller, and `PreviewPages`, `PreviewControls` and `PreviewNotice` show it. The controller takes every preview in order and owns its data from then on. It calls `onNeedFull` when only a full preview can help. After three failures within 30 seconds it stops and offers to try again.
-- **Steady scroll:** the page that fills most of the view stays where it is when pages above it change. Page numbers don't identify a page, because an added page changes them all. So the viewer compares contents to find where the page went: text for Typst and PDF, markup for SVG, and a small copy of the image for bitmaps.
+- **Steady scroll:** the page that fills most of the view stays where it is when pages above it change. Page numbers don't identify a page, because an added page changes them all. So the viewer compares contents to find where the page went: text for Typst, PDF and drawn pages, markup for SVG, and a small copy of the image for bitmaps.
 - **No flicker:** old pixels stay until the new ones are ready, also when a page has moved.
-- **Memory:** only pages within one screen of the view have a drawing. One drawing has at most 16 million pixels and all of them 64 million (256 MB). Beyond that, Typst and PDF pages get a second drawing of the part in view. Bitmap pages get softer, because `drawPages` only draws whole pages.
+- **Memory:** only pages within one screen of the view have a drawing. One drawing has at most 16 million pixels and all of them 64 million (256 MB). Beyond that, Typst, PDF and drawn pages get a second drawing of the part in view. Bitmap pages get softer, because `drawPages` only draws whole pages.
 - **Links** lie over the page as our own elements. Only `http`, `https` and `mailto` addresses reach the app, through a callback.
-- **Limits:** only a PDF has text to select, and nothing has a search yet. SVG figures in Typst documents are drawn as images of at most 2,048 pixels a side.
+- **Limits:** only PDFs and drawn pages have text to select. The browser's own search finds text only on pages near the view, and we have none of our own yet. SVG figures in Typst documents are drawn as images of at most 2,048 pixels a side.
+
+Drawn pages are for the engine that replaces Texyon. [RTEX_MIGRATION.md](RTEX_MIGRATION.md#pages) has their format, how they are drawn, and what the engine's driver has to send.
 
 The Typst renderer works under the policy above without `'unsafe-eval'`. Checked on 24 December 2026 in Chromium only.
 

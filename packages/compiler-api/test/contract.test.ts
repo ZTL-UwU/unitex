@@ -2,7 +2,13 @@ import { describe, expect, test } from "vitest"
 
 import { compilerDriverContract, type DriverHarness } from "../src/contract.ts"
 import { createFakeDriver, type FakeDriverOptions } from "../src/fake.ts"
-import type { CompileEvent, CompilerDriver, Session } from "../src/index.ts"
+import type {
+  CompileEvent,
+  CompilerDriver,
+  DrawnPage,
+  Preview,
+  Session,
+} from "../src/index.ts"
 import {
   latexProject,
   latexText,
@@ -67,6 +73,7 @@ const vector = variant({
 describe.each([
   ["SVG pages", latex],
   ["bitmap pages", bitmaps],
+  ["drawn pages", variant({ preview: "drawn-pages" })],
   ["Typst vectors", vector],
   ["PDF", variant({ preview: "pdf" })],
   ["Typst", typst],
@@ -109,15 +116,21 @@ function breaking(
 }
 
 /** Changes the events of every compile. */
-const rewriting = (rewrite: (event: CompileEvent) => CompileEvent[]) =>
-  breaking((session) => ({
-    compile(request) {
-      const events = session.compile(request)
-      return (async function* () {
-        for await (const event of events) yield* rewrite(event)
-      })()
-    },
-  }))
+const rewriting = (
+  rewrite: (event: CompileEvent) => CompileEvent[],
+  options?: FakeDriverOptions
+) =>
+  breaking(
+    (session) => ({
+      compile(request) {
+        const events = session.compile(request)
+        return (async function* () {
+          for await (const event of events) yield* rewrite(event)
+        })()
+      },
+    }),
+    options
+  )
 
 /** Every case that needs a correct build, for drivers that never manage one. */
 const everyBuild = expect.arrayContaining([
@@ -164,6 +177,49 @@ describe("broken drivers fail", () => {
     ],
   ])("a stream %s", async (_, rewrite) => {
     expect(await failures(rewriting(rewrite))).toEqual(everyBuild)
+  })
+
+  type Drawn = Extract<Preview, { kind: "drawn-pages" }>
+  const everyPart = (
+    { pages, ...output }: Drawn,
+    change: Partial<DrawnPage["parts"][number]>
+  ): Drawn => ({
+    ...output,
+    pages: pages.map(({ parts, ...page }) => ({
+      ...page,
+      parts: parts.map((part) => ({ ...part, ...change })),
+    })),
+  })
+  test.each<[string, (output: Drawn) => Drawn]>([
+    ["without their fonts", (output) => ({ ...output, fonts: [] })],
+    [
+      "from a PDF that never came",
+      (output) => ({
+        ...output,
+        pages: output.pages.map((page) => ({
+          ...page,
+          pdf: { page: 0, covered: [] },
+        })),
+      }),
+    ],
+    [
+      "with lists that cannot be read",
+      (output) => everyPart(output, { list: new Uint8Array(20) }),
+    ],
+    [
+      "that hide lines they do not have",
+      (output) => everyPart(output, { hidden: [1000] }),
+    ],
+    ["whose own list has rows", (output) => everyPart(output, { rows: [] })],
+  ])("drawn pages %s", async (_, change) => {
+    const harness = rewriting(
+      (event) =>
+        event.type === "preview" && event.output.kind === "drawn-pages"
+          ? [{ ...event, output: change(event.output) }]
+          : [event],
+      { preview: "drawn-pages" }
+    )
+    expect(await failures(harness)).toEqual(everyBuild)
   })
 
   test("a driver that hides errors", async () => {

@@ -259,7 +259,7 @@ test("says when the pages lack something", async ({ page }) => {
   await waitForEditor(page)
   const picture = "\\includegraphics{no-such-picture.png}"
   await replaceAll(page, article("\\usepackage{graphicx}", `Text ${picture}`))
-  await expect(page.getByText("Some text may be missing here")).toBeVisible({
+  await expect(page.getByText("Something may be missing here")).toBeVisible({
     timeout: 30_000,
   })
   await expect(problemCount(page, /error/)).toBeVisible()
