@@ -284,7 +284,7 @@ The planned result is exact pdfLaTeX, XeLaTeX and LuaLaTeX builds for web users.
 
 ## Replacing Texyon
 
-Trials and tasks R1 to R12 have [their own plan](RTEX_MIGRATION.md). R1 and R2 have passed.
+Trials and tasks R1 to R12 have [their own plan](RTEX_MIGRATION.md). R1, R2 and R3 have passed.
 
 ## Later
 

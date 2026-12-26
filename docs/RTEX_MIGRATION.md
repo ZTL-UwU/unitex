@@ -1,6 +1,6 @@
 # Moving LaTeX in the browser from Texyon to realtime-tex
 
-Written 25 December 2026. Status: the trials [R1](spikes/R1-luatex-wasm.md) and [R2](spikes/R2-snapshots.md) passed. R3 is next, and everything after it depends on its result.
+Written 25 December 2026. Status: the trials [R1](spikes/R1-luatex-wasm.md), [R2](spikes/R2-snapshots.md) and [R3](spikes/R3-core-without-threads.md) passed. Typing is fast enough. Memory and the edits that wait for a full run are what R6 has to solve first.
 
 [realtime-tex](https://github.com/HenryXiaoYang/realtime-tex) (rtex) keeps LuaLaTeX running with the preamble loaded and typesets only the paragraph that changed. A full run in the background then corrects the pages. It has no WebAssembly support, so we would build our own version for the web.
 
@@ -42,7 +42,7 @@ LuaHBTeX from the TeX Live 2026 sources, compiled with Emscripten, in a worker. 
 
 ### rtex core
 
-The Rust core uses two threads, pipes, processes and files. About half of its 17,000 lines are in files that touch one of these. We put an interface for the engine and the files in front of them, and turn the session into one that reacts to events. It then runs in the engine's worker, without threads.
+The Rust core uses two threads, pipes, processes and files. About half of its 17,000 lines are in files that touch one of these. We put an interface for the engine and the files in front of them, and turn the session into one that reacts to events. It then runs in the engine's worker, without threads. Full runs get a second worker, so that typing does not wait for them.
 
 ### Pages
 
@@ -62,7 +62,7 @@ The engine gets a package and worker of its own, so its GPL code stays apart fro
 |---|---|---|---|
 | R1 | Is LuaTeX fast and small enough in WebAssembly? | On the three documents of S2, pages match native LuaHBTeX, a run takes at most 2.5 times as long, and memory stays under 1 GB, in Chromium, Firefox and WebKit | [Pass](spikes/R1-luatex-wasm.md) |
 | R2 | Do the return to JavaScript and the snapshots work? | Putting a snapshot back takes under 100 ms, and 1,000 continued runs give identical pages | [Pass](spikes/R2-snapshots.md) |
-| R3 | Does the core work without threads? | It passes its own tests, and the 555 edits of S2 have a median under 50 ms | Not started |
+| R3 | Does the core work without threads? | It passes its own tests, and the 555 edits of S2 have a median under 50 ms | [Pass](spikes/R3-core-without-threads.md) |
 
 They run one after the other, and each ends with a report in `docs/spikes/`. For scale: 100 pages take 1.4 to 6 s natively on our test machine, depending on the fonts, so R2's third use matters for long documents.
 
@@ -84,7 +84,7 @@ They run one after the other, and each ends with a report in `docs/spikes/`. For
 
 **R5.** *Done when:* the sample projects build with only our server reachable.
 
-**R6.** Live edits, background runs, errors, export and stopping, behind a setting while Texyon is the default. *Done when:* it passes the driver tests in `compiler-api`.
+**R6.** Live edits, background runs, errors, export and stopping, behind a setting while Texyon is the default. Memory comes first: R3 measured 1.8 to 3.2 GB for a tab, and R11 allows 1 GB. Then snapshots for full runs, and documents with `\begin{document}` in an included file. *Done when:* it passes the driver tests in `compiler-api`.
 
 **R7.** *Done when:* live pages match the PDF within one pixel on the sample projects, and text can be selected and searched.
 
