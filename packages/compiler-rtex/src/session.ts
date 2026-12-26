@@ -30,6 +30,7 @@ import {
   type UnitEvent,
 } from "./core.ts"
 import { liveDiagnostics, readLog, says } from "./diagnostics.ts"
+import { hasNewReferences } from "./edited-references.ts"
 import { killed, type Exceeded } from "./engine.ts"
 import { awake, type Heart, type Watch } from "./heartbeat.ts"
 import type { OpenInput, PassRequest, PassResponse } from "./messages.ts"
@@ -488,6 +489,10 @@ export class RtexSession {
       } else {
         const { content } = change
         if (old && isSame(old, content)) continue
+        if (old?.kind === "text" && content.kind === "text") {
+          // BibTeX or MakeIndex has to see it.
+          needsLayout ||= hasNewReferences(old.text, content.text)
+        }
         this.#write(path, content)
         const isText = content.kind === "text"
         if (isText && (isTex(path) || this.#isTracked(path))) edited.push(path)
@@ -500,6 +505,9 @@ export class RtexSession {
     if (needsNew) this.#open()
     else {
       for (const path of edited) this.#edit(path)
+      // The connection may be back.
+      if (this.#reports.some(({ message }) => message === text.unreachable))
+        needsLayout = true
       if (needsLayout) this.#requestLayout()
     }
   }
