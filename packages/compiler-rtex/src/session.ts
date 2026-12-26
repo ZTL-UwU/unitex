@@ -151,8 +151,8 @@ export class RtexSession {
 
   #links: PdfLinks | null = null
   #exceeded: Exceeded | "silence" | null = null
-  /** The folder of the last run that ended. */
   #reports: Diagnostic[] = []
+  /** The log of the last run that ended. */
   #lastLog: string | null = null
   #log = ""
   #sentLog = ""

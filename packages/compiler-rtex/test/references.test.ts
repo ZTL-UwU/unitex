@@ -94,3 +94,17 @@ test("references bound the inputs and the number of programs", async () => {
   expect(await update()).toMatchObject([{ severity: "error" }])
   expect(run).not.toHaveBeenCalled()
 })
+
+test("MakeIndex reads the recorded project style and reports a rejected entry", async () => {
+  const { store, update } = await setup()
+  store.put("/out/book.rtex-idxcmd", bytes("makeindex -s mine.ist book.idx\n"))
+  store.put("/src/mine.ist", bytes('delim_0 " ... "\n'))
+  store.put("/out/book.idx", bytes(samples[0]!.idx + "\\indexentry{Bad}{?}\n"))
+  const diagnostics = await update()
+  expect(new TextDecoder().decode(store.read("/out/book.ind")!)).toContain(
+    "Apple ... 1"
+  )
+  expect(diagnostics).toMatchObject([
+    { severity: "warning", range: { line: 3 } },
+  ])
+})

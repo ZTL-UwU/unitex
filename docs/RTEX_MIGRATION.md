@@ -102,9 +102,13 @@ While scrolling that fast, no page of the first document was blank at any time, 
 
 `packages/compiler-rtex`. In the app it is an experiment that people turn on in the menu *Engine*, each on their own device. While it is off, a project that remembers the engine uses another one. A LuaLaTeX project then uses it by itself, because it is the exact engine for that. Others can choose it, and get an approximate preview.
 
-**Two workers** run the same script. One has the session: the core and the live engine. The other makes the full runs. They pass each other the files that changed.
+**Two long-lived workers** run the same script. One has the session: the core and the live engine. The other makes the full runs. They pass each other the files that changed.
 
 **A compile** sends the pages with live paragraphs first, usually within one frame, and goes on until the full run agrees with the text. Pages in view come before the others. `cancel` ends the wait and leaves the engine as it is.
+
+**Between full runs** the second worker reads the auxiliary files. BibTeX gets the citations, style and databases of each bibliography, including citations in chapters. It also reads the control database that biblatex writes with `backend=bibtex`. MakeIndex gets each `.idx`, including named indexes from imakeidx and the separate or tagged entries of splitidx. The project supplies `.bib`, `.bst` and `.ist` files first, then the files written during the run, then TeX Live. The next run reads the resulting `.bbl` and `.ind` files. The worker remembers each result and its diagnostics until the inputs change. An edit to a paragraph or a label alone does not run BibTeX.
+
+Each program runs in a worker of its own. The page ends it after five seconds or on cancellation. Each has 128 MiB of WebAssembly memory and can write 4 MiB. A pass allows 16 jobs, 256 auxiliary files and 16 MiB of files and logs for them. An auxiliary file visited twice in the same bibliography is read once.
 
 **Errors** come from the logs, read by the same code as for latexmk, and while typing from the live engine. A missing `\input` file ends a run without a PDF, as with native LuaLaTeX.
 
@@ -117,7 +121,7 @@ While scrolling that fast, no page of the first document was blank at any time, 
 
 **What does not work yet:**
 
-- BibTeX, Biber and MakeIndex: the problem list names the missing program (R8).
+- Biber, xindy, glossaries and nomenclatures need another engine. For imakeidx the driver reads the command recorded by the engine. It accepts MakeIndex with `-s` and the switches `-cglqrLT`. It does not interpret shell commands, quoted arguments, custom output paths or page-number options. Without a recorded command it uses MakeIndex defaults. Tagged splitidx names may contain letters A to Z, digits, underscores and hyphens (up to 64 characters).
 - A paragraph that grows covers what follows it until the full run is done. An image in a paragraph that is being edited appears then too.
 - Every full run starts from the preamble, and a changed preamble starts the engine again.
 - `export` makes a clean run with all its repetitions, so it takes as long as the first full build.
@@ -183,7 +187,7 @@ They run one after the other, and each ends with a report in `docs/spikes/`. For
 
 **R7.** *Done when:* live pages match the PDF within one pixel on the sample projects, and text can be selected and searched.
 
-**R8.** We already have BibTeX as WebAssembly. MakeIndex is compiled the same way.
+**R8.** Both drivers use the MIT BibTeX port in [bibtex](../packages/bibtex). [build.sh](../packages/compiler-rtex/makeindex/build.sh) builds MakeIndex 2.18 from TeX Live 2026 with WASI SDK 27 and checks the bytes. The two examples in [references.test.ts](../packages/compiler-rtex/test/references.test.ts) compare against native BibTeX 0.99e and MakeIndex 2.18 from TeX Live 2026.
 
 **R9.** *Done when:* the licence check fails if the engine or its source offer is missing.
 

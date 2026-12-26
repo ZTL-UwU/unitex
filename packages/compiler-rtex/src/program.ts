@@ -8,6 +8,7 @@ export interface Program {
   name: "BibTeX" | "MakeIndex"
   files: BibtexFiles
   args: string[]
+  style?: string
 }
 export type Result =
   { data: Uint8Array | null; log: string } | { error: string }

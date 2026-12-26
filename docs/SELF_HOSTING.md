@@ -253,6 +253,11 @@ recipients the same notices and directions with it.
   linked there.
   It contains our changes and build scripts. GitHub's automatic source archives
   of the unitex repository alone do not contain them all.
+- The browser drivers share BibTeX under the MIT licence. The realtime-tex
+  driver also includes MakeIndex. Keep its distribution notice and the
+  directions for downloading its TeX Live 2026 sources and
+  [build files](../packages/compiler-rtex/makeindex) with the executable.
+  These files are separate from the engine source archive.
 - Texyon is AGPL 3 or later. Keep its separate source link to the exact
   revision in the notices.
 

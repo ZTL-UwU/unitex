@@ -1,15 +1,15 @@
-import { References } from "./references.ts"
-import { runProgram, type Program, type Result } from "./program.ts"
-import * as text from "./text.ts"
 /**
- * The script of both workers of a session. One has the core and the engine that
+ * The workers of a session share this script. One has the core and the engine that
  * typesets single paragraphs, and talks to the page. The other one has the engine
- * for the full runs. Its file name is how a server knows which script gets the
- * policy in policy.ts.
+ * for the full runs. Short-lived workers run BibTeX and MakeIndex.
+ * The file name selects the policy in policy.ts.
  */
 import { CompilerError, type CompilerErrorData } from "@unitex/compiler-api"
 import create from "@unitex/rtex-engine/host.mjs"
 
+import { References } from "./references.ts"
+import { runProgram, type Program, type Result } from "./program.ts"
+import * as text from "./text.ts"
 import { Blocks } from "./blocks.ts"
 import { Core } from "./core.ts"
 import { Heart, patienceFor, Watch } from "./heartbeat.ts"
@@ -305,21 +305,32 @@ function startProgram(job: Program) {
       port1.close()
       resolve(data)
     }
-    postMessage(job.name, { transfer: [port2] })
-    port1.postMessage(job)
+    const input = new MessageChannel()
+    postMessage(job.name, { transfer: [input.port2, port2] })
+    // A store view may refer to a much larger buffer with unrelated files.
+    const files = new Map(
+      Array.from(job.files, ([path, data]) => [path, data.slice()])
+    )
+    input.port1.postMessage(
+      { ...job, files },
+      [...files.values()].map((data) => data.buffer)
+    )
+    input.port1.close()
   })
 }
 
 onmessage = ({
   data,
-}: MessageEvent<Setup | { role: "program"; job: Program; url: string }>) => {
+  ports,
+}: MessageEvent<Setup | { role: "program"; url: string }>) => {
   if (data.role === "program") {
-    void load(data.url)
-      .then((module) => runProgram(module, data.job))
-      .then(
-        (result) => postMessage(result),
-        () => postMessage({ error: text.unreachable })
-      )
+    ports[0]!.onmessage = ({ data: job }: MessageEvent<Program>) =>
+      void load(data.url)
+        .then((module) => runProgram(module, job))
+        .then(
+          (result) => postMessage(result),
+          () => postMessage({ error: text.unreachable })
+        )
   } else if (data.role === "session") runSession(data)
   else runPasses(data)
 }

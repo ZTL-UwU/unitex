@@ -735,3 +735,25 @@ describe("references", () => {
     expect(shown).toContain("Granite")
   })
 })
+
+test("a looping bibliography style stops without losing the session", async ({
+  open,
+}) => {
+  const bench = await open({
+    "main.tex": article(
+      "A \\cite{key}.\\bibliographystyle{loop}\\bibliography{refs}"
+    ),
+    "refs.bib": "@book{key,title={Book}}",
+    "loop.bst": `ENTRY { title } {} {}
+FUNCTION {forever} { { #1 } { skip$ } while$ }
+READ
+EXECUTE {forever}`,
+  })
+  const result = await bench.compile()
+  expect(result.messages.join("\n")).toContain(
+    "BibTeX was stopped after 5 seconds."
+  )
+  expect(
+    (await bench.compile({ "main.tex": article("Recovered.") })).last
+  ).toEqual(done(true))
+})

@@ -4,7 +4,7 @@ import {
   parseMakeindexLog,
 } from "@unitex/compiler-node/latex-log"
 import { says } from "./diagnostics.ts"
-import { split, type Store } from "./store.ts"
+import { split, StorageFull, type Store } from "./store.ts"
 import { TexliveError, type Texlive } from "./texlive.ts"
 import { sha256 } from "./sha256.ts"
 import * as text from "./text.ts"
@@ -12,7 +12,11 @@ import type { Program, Result } from "./program.ts"
 
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
+// One pass, including every chapter and index in it.
 const budget = 16 * 2 ** 20
+const jobs = 16
+const directivesPerFile = 100_000
+type Cached = { key: string; result: Result }
 const safe = (path: string) =>
   path.length <= 512 &&
   !path.startsWith("/") &&
@@ -21,7 +25,7 @@ const safe = (path: string) =>
 const directives = /^\\(citation|bibstyle|bibdata|@input)\{([^}\n]*)\}/gm
 
 /** The program only reads these lines. Never follow an auxiliary file twice. */
-export function citations(root: string, aux: Map<string, string>) {
+function citations(root: string, aux: Map<string, string>) {
   const seen = new Set<string>()
   const lines: string[] = []
   function visit(path: string) {
@@ -30,17 +34,48 @@ export function citations(root: string, aux: Map<string, string>) {
     for (const [line, command, value] of (aux.get(path) ?? "").matchAll(
       directives
     )) {
-      if (command === "@input") visit(value!.replace(/^\.\//, ""))
-      else lines.push(line)
+      if (lines.length >= directivesPerFile) throw new RangeError()
+      if (command === "@input") {
+        if (aux.has(value!)) visit(value!)
+        else if (value!.startsWith("./")) visit(value!.slice(2))
+      } else lines.push(line)
     }
   }
   visit(root)
   return lines.join("\n") + "\n"
 }
 
-/** A cache of results, not of file names: a pass has a new folder each time. */
+function splitIndexes(indexes: Map<string, Uint8Array>, name: string) {
+  // splitidx normally writes tagged entries to one file. Its split
+  // option and imakeidx already give us one file per index.
+  const main = indexes.get(name + ".idx")
+  if (main) {
+    const source = decoder.decode(main)
+    if (/^\\indexentry\[/m.test(source)) {
+      const groups = new Map<string, string[]>()
+      for (const [line, tag, entry] of source.matchAll(
+        /^\\indexentry(?:\[([\w-]{1,64})\])?(\{.*)$/gm
+      )) {
+        const suffix = tag ?? "idx"
+        const lines = groups.get(suffix) ?? []
+        if (lines.length >= directivesPerFile) throw new RangeError()
+        lines.push(tag ? "\\indexentry" + entry : line)
+        groups.set(suffix, lines)
+        if (groups.size > jobs) throw new RangeError()
+      }
+      indexes.delete(name + ".idx")
+      for (const [suffix, lines] of groups)
+        indexes.set(
+          name + "-" + suffix + ".idx",
+          encoder.encode(lines.join("\n") + "\n")
+        )
+    }
+  }
+}
+
+/** Each pass has a fresh directory. Reuse results across passes and edits. */
 export class References {
-  readonly #cache = new Map<string, { key: string; result: Result }>()
+  readonly #cache = new Map<string, Cached>()
   readonly #texlive: Texlive
   readonly #run: (job: Program) => Promise<Result>
   constructor(texlive: Texlive, run: (job: Program) => Promise<Result>) {
@@ -57,6 +92,7 @@ export class References {
   ) {
     const diagnostics: Diagnostic[] = []
     let left = budget
+    let projectFiles: string[] | undefined
     let count = 0
     let reads = 0
     const aux = new Map<string, string>()
@@ -85,10 +121,10 @@ export class References {
       const path = this.#texlive.search(file, "/texmf-dist/")
       return path ? read(path) : null
     }
-    const next = new Map<string, { key: string; result: Result }>()
+    const next = new Map<string, Cached>()
     let program: Program["name"] = "BibTeX"
     const run = async (out: string, job: Program) => {
-      if (++count > 16) throw new RangeError()
+      if (++count > jobs) throw new RangeError()
       const key = JSON.stringify([
         job.args,
         ...Array.from(job.files, ([path, data]) => [path, sha256(data)]),
@@ -97,6 +133,12 @@ export class References {
       const result = old?.key === key ? old.result : await this.#run(job)
       if (stopped()) return
       if ("error" in result) {
+        // A broken style should not consume another five seconds on each pass.
+        if (
+          result.error !== text.unreachable &&
+          result.error !== text.programStopped(job.name)
+        )
+          next.set(out, { key, result })
         diagnostics.push(says("error", result.error))
         return
       }
@@ -104,14 +146,16 @@ export class References {
       left -= log.length + (data?.length ?? 0)
       if (left < 0) throw new RangeError()
       next.set(out, { key, result })
-      const files = Array.from(store.files(root), ([path]) =>
+      const files = (projectFiles ??= Array.from(store.files(root), ([path]) =>
         path.slice(root.length + 1)
-      )
+      ))
       const reports =
         job.name === "BibTeX"
           ? parseBibtexLog(log, { files })
           : parseMakeindexLog(
-              log.replaceAll("book.idx", out.slice(0, -3) + "idx"),
+              log
+                .replaceAll("book.idx", () => out.slice(0, -3) + "idx")
+                .replaceAll("book.ist", () => job.style ?? "book.ist"),
               { files }
             )
       for (const item of reports) {
@@ -136,7 +180,8 @@ export class References {
           if (aux.size >= 256) throw new RangeError()
           aux.set(file, decoder.decode(read(path)!))
         } else if (file.endsWith(".idx")) {
-          if (indexes.size >= 16) throw new RangeError()
+          program = "MakeIndex"
+          if (indexes.size >= jobs) throw new RangeError()
           indexes.set(file, read(path)!)
         }
       }
@@ -147,6 +192,7 @@ export class References {
           store.find(folder + "/" + file.slice(0, -3) + "bcf")
         )
           continue
+        program = "BibTeX"
         const body = citations(file, aux)
         const files = new Map<string, Uint8Array>([
           ["book.aux", encoder.encode(body)],
@@ -180,31 +226,9 @@ export class References {
       const recorded = read(folder + "/" + name + ".rtex-idxcmd")
       if (recorded && recorded.length > 65536) throw new RangeError()
       const commands = decoder.decode(recorded ?? undefined).split("\n")
-      // splitidx normally writes tagged entries to one file. Its split
-      // option and imakeidx already give us one file per index.
-      const main = indexes.get(name + ".idx")
-      if (main) {
-        const source = decoder.decode(main)
-        if (/^\\indexentry\[/m.test(source)) {
-          const groups = new Map<string, string[]>()
-          for (const [line, tag, entry] of source.matchAll(
-            /^\\indexentry(?:\[([\w-]{1,64})\])?(\{.*)$/gm
-          )) {
-            const suffix = tag ?? "idx"
-            const lines = groups.get(suffix) ?? []
-            lines.push(tag ? "\\indexentry" + entry : line)
-            groups.set(suffix, lines)
-            if (groups.size > 16) throw new RangeError()
-          }
-          indexes.delete(name + ".idx")
-          for (const [suffix, lines] of groups)
-            indexes.set(
-              name + "-" + suffix + ".idx",
-              encoder.encode(lines.join("\n") + "\n")
-            )
-        }
-      }
-      for (const [file, bytes] of indexes) {
+      splitIndexes(indexes, name)
+      indexesLoop: for (const [file, bytes] of indexes) {
+        let styleName: string | undefined
         if (stopped()) return []
         const words =
           commands
@@ -225,9 +249,9 @@ export class References {
               diagnostics.push(
                 says("error", text.missingIndexStyle(style.slice(0, 512)))
               )
-              skip = true
-              break
+              continue indexesLoop
             }
+            styleName = style + ".ist"
             files.set("book.ist", data)
             args.push("-s", "book.ist")
           } else skip = true
@@ -236,11 +260,22 @@ export class References {
           diagnostics.push(says("warning", text.needsProgram("index")))
           continue
         }
-        await run(file.slice(0, -3) + "ind", { name: program, files, args })
+        await run(file.slice(0, -3) + "ind", {
+          name: program,
+          files,
+          args,
+          ...(styleName ? { style: styleName } : {}),
+        })
       }
       this.#cache.clear()
       for (const [path, value] of next) this.#cache.set(path, value)
     } catch (error) {
+      if (!(
+        error instanceof RangeError ||
+        error instanceof TexliveError ||
+        error instanceof StorageFull
+      ))
+        throw error
       diagnostics.push(
         says(
           "error",

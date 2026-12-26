@@ -52,8 +52,8 @@ export function nextJob<
 
 interface Job {
   id: number
-  /** Where it writes. */
   cwd: string
+  /** Where it writes. */
   folder: string
   /** Its PDF and log have this name. A document can write others. */
   name: string
@@ -237,10 +237,12 @@ export class PassRunner {
       this.#inbox.some(
         (message) => message.type === "kill" && message.id === id
       )
+    this.#heart.beat("loads")
     const reports =
       work.code === 0
         ? await this.#references.update(store, folder, cwd, name, stopped)
         : []
+    this.#heart.beat("works")
     const all = changesFor(this.#known, store, resultBytes)
     // Not what a run that gets ready has written meanwhile, but its caches.
     const isShown = (path: string) =>

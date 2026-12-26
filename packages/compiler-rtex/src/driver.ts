@@ -1,5 +1,3 @@
-import type { Program, Result } from "./program.ts"
-import * as text from "./text.ts"
 import {
   CompilerError,
   type BuildOptions,
@@ -14,6 +12,8 @@ import {
 } from "@unitex/compiler-api"
 import type { FileChange } from "@unitex/project-model"
 
+import type { Program, Result } from "./program.ts"
+import * as text from "./text.ts"
 import { assetUrls } from "./assets.ts"
 import { EventQueue } from "./event-queue.ts"
 import { AwakeClock, patienceFor, Watch } from "./heartbeat.ts"
@@ -178,14 +178,16 @@ class RtexProxy implements Session {
     this.#passes.onmessage = ({
       data,
       ports,
+      target: eventTarget,
     }: MessageEvent<Program["name"]>) => {
-      const port = ports[0]!
+      const [input, reply] = ports
+      if (this.#ended || this.#passes !== eventTarget) return
       const worker = this.#newWorker()
       const finish = (result: Result) => {
         clearTimeout(timer)
         worker.terminate()
-        port.postMessage(result)
-        port.close()
+        reply!.postMessage(result)
+        reply!.close()
         this.#stopProgram = undefined
       }
       const timer = setTimeout(
@@ -195,12 +197,7 @@ class RtexProxy implements Session {
       this.#stopProgram = () => finish({ error: text.programStopped(data) })
       worker.onerror = this.#stopProgram
       worker.onmessage = ({ data }: MessageEvent<Result>) => finish(data)
-      port.onmessage = ({ data }: MessageEvent<Program>) =>
-        worker.postMessage({
-          role: "program",
-          job: data,
-          url: assetUrls()[data.name],
-        })
+      worker.postMessage({ role: "program", url: assetUrls()[data] }, [input!])
     }
     return port1
   }
