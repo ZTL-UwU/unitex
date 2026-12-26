@@ -94,6 +94,8 @@ export class Pages {
     versions: new Map<number, number>(),
     fonts: new Set<string>(),
     images: new Set<string>(),
+    /** Pages that it shows from the PDF. */
+    fromPdf: new Set<number>(),
     pdf: -1,
     pdfHash: "",
     isComplete: false,
@@ -182,9 +184,11 @@ export class Pages {
       page.links = now
       // A list only has the name of an image, so it stays the same with a new one.
       const isStale = page.look && !page.look.images.every(isThere)
-      if (isStale) page.look = undefined
-      // The new PDF replaces the one that shows this page.
-      if (!isSame || isStale || (isNewPdf && page.look === null)) {
+      // The new PDF replaces the one that shows this page. By now it may do
+      // without, such as when a font could not be loaded before.
+      const isInPdf = isNewPdf && page.look === null
+      if (isStale || isInPdf) page.look = undefined
+      if (!isSame || isStale || isInPdf) {
         this.#touch(number)
       }
     }
@@ -420,6 +424,7 @@ export class Pages {
         versions: new Map(),
         fonts: new Set(),
         images: new Set(),
+        fromPdf: new Set(),
         pdf: -1,
         pdfHash: "",
         isComplete: false,
@@ -435,8 +440,9 @@ export class Pages {
       sent.pdfHash = pdf ? hashOf(pdf) : ""
       // It also replaces what the viewer shows of the others.
       for (const page of others) {
-        if (this.#pages[page]!.look === null) chosen.add(page)
+        if (sent.fromPdf.has(page)) chosen.add(page)
       }
+      for (const page of chosen) await this.#prepareLook(this.#pages[page]!)
     }
 
     const pages = [...chosen].map((page) => this.#drawn(page))
@@ -456,7 +462,11 @@ export class Pages {
     }
     for (const key of fonts.keys()) sent.fonts.add(key)
     for (const id of images.keys()) sent.images.add(id)
-    for (const { page, version } of pages) sent.versions.set(page, version)
+    for (const { page, version, pdf } of pages) {
+      sent.versions.set(page, version)
+      if (pdf) sent.fromPdf.add(page)
+      else sent.fromPdf.delete(page)
+    }
     sent.isComplete = isLast && isSettled
     if (sent.isComplete) {
       for (const page of sent.versions.keys()) {
