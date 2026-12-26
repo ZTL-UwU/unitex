@@ -84,7 +84,7 @@ rtex sends lists of glyphs, rules and images per page. We draw them ourselves an
 | Document | Highest | After a garbage collection | The same with the PDF |
 |---|---|---|---|
 | 97 pages of text | 230 MB | 50 MB | 400 and 100 MB |
-| 177 pages, 62 images (47 MB), 22 pages from the PDF | 740 to 1,480 MB | 220 to 240 MB | 1,560 and 490 MB |
+| 177 pages, 62 images (47 MB), 22 pages from the PDF | 740 to 1,480 MB | 220 to 240 MB | 820 to 1,560, and 490 MB |
 
 While scrolling that fast, no page of the first document was blank at any time, and 2 to 5% of the looks at the second one met a page that was not drawn yet. With the PDF it was 4 to 10%.
 
