@@ -12,7 +12,7 @@ import { cursorColors } from "@unitex/ui/lib/cursor-colors"
 /** Everything the sample page shows. All of it is made up. */
 
 export const projectName = "Tidal mixing in shallow estuaries"
-export const target = "pdfLaTeX, TeX Live 2026"
+export const target = "LuaLaTeX, TeX Live 2026"
 
 const toFiles = (paths: string[]): ProjectFile[] =>
   paths.map((path) => ({ id: path, path }))

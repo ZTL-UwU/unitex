@@ -174,7 +174,7 @@ test("offers another engine after a failure, and switches when asked", async ({
   await page.keyboard.press("Escape")
   await engine("Engine TeX Live").click()
   await expect(
-    page.getByText("Project needs XeLaTeX, TeX Live 2026")
+    page.getByText("Project needs LuaLaTeX, TeX Live 2026")
   ).toBeVisible()
   await page.getByRole("menuitemradio", { name: "Automatic" }).click()
   await expect(engine("Engine Texyon Approximate")).toBeVisible()
@@ -184,7 +184,7 @@ test("names an approximate engine before its PDF is kept", async ({ page }) => {
   await useEngines(page, "approximate")
   await createProject(page, "Approximate", "LaTeX")
   await expect(
-    page.getByText("No exact engine for XeLaTeX, TeX Live 2026")
+    page.getByText("No exact engine for LuaLaTeX, TeX Live 2026")
   ).toBeVisible()
   await expect(drawing(page)).toBeVisible()
   const click = () => fromMenu(page, "File", "Download PDF")
@@ -274,8 +274,8 @@ test("goes from a page to the text, and from the text to the page", async ({
       .getByRole("button", { name: /^Zoom: / })
       .textContent())!.replace("%", "")
   )
-  // The fake prints line 17 at this height, in points.
-  const y = 72 + 16.5 * 14
+  // The fake prints line 15 at this height, in points.
+  const y = 72 + 14.5 * 14
   const box = (await sheet(page, 1).boundingBox())!
   await page.mouse.click(box.x + 100, box.y + (y / 842) * box.height)
   await expect(editor(page).locator(".unitex-jump")).toBeVisible()
