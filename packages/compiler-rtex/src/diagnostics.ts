@@ -50,6 +50,8 @@ export const says = (
 /** What a run says about itself, or about the next one. */
 const noise = [
   /^No file .*\.(?:aux|toc|lof|lot|out|bbl|ind)\b/,
+  // The driver does.
+  /^Package imakeidx Warning: Remember to run/,
   /^Rerun to get|\. Rerun to get|run LaTeX again|[Rr]erun LaTeX/,
 ]
 function isNoise({ message, file }: Diagnostic) {

@@ -12,7 +12,7 @@ import {
 } from "@unitex/compiler-api"
 import type { FileChange } from "@unitex/project-model"
 
-import type { Program, Result } from "./program.ts"
+import { started, type Program, type Result } from "./program.ts"
 import * as text from "./text.ts"
 import { assetUrls } from "./assets.ts"
 import { EventQueue } from "./event-queue.ts"
@@ -35,6 +35,10 @@ export interface RtexDriverOptions {
    */
   texliveUrl: string
 }
+
+/** Seconds for BibTeX or MakeIndex, and before that for its download. */
+const programLimit = 5
+const loadLimit = 20
 
 /** realtime-tex with LuaTeX in Web Workers. They need the policy in policy.ts. */
 export function createRtexDriver({
@@ -190,13 +194,20 @@ class RtexProxy implements Session {
         reply!.close()
         this.#stopProgram = undefined
       }
-      const timer = setTimeout(
-        () => finish({ error: text.programTimeout(data, 5) }),
-        5000
-      )
+      const giveUp = () => finish({ error: text.unreachable })
+      let timer = setTimeout(giveUp, loadLimit * 1000)
       this.#stopProgram = () => finish({ error: text.programStopped(data) })
-      worker.onerror = this.#stopProgram
-      worker.onmessage = ({ data }: MessageEvent<Result>) => finish(data)
+      // Its script did not load.
+      worker.onerror = giveUp
+      worker.onmessage = ({
+        data: message,
+      }: MessageEvent<Result | typeof started>) => {
+        if (message !== started) return finish(message)
+        clearTimeout(timer)
+        const error = text.programTimeout(data, programLimit)
+        timer = setTimeout(() => finish({ error }), programLimit * 1000)
+        worker.onerror = this.#stopProgram!
+      }
       worker.postMessage({ role: "program", url: assetUrls()[data] }, [input!])
     }
     return port1

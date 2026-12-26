@@ -8,7 +8,7 @@ import { CompilerError, type CompilerErrorData } from "@unitex/compiler-api"
 import create from "@unitex/rtex-engine/host.mjs"
 
 import { References } from "./references.ts"
-import { runProgram, type Program, type Result } from "./program.ts"
+import { runProgram, started, type Program, type Result } from "./program.ts"
 import * as text from "./text.ts"
 import { Blocks } from "./blocks.ts"
 import { Core } from "./core.ts"
@@ -326,7 +326,10 @@ onmessage = ({
   if (data.role === "program") {
     ports[0]!.onmessage = ({ data: job }: MessageEvent<Program>) =>
       void load(data.url)
-        .then((module) => runProgram(module, job))
+        .then((module) => {
+          postMessage(started)
+          return runProgram(module, job)
+        })
         .then(
           (result) => postMessage(result),
           () => postMessage({ error: text.unreachable })

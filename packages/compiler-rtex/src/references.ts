@@ -3,6 +3,8 @@ import {
   parseBibtexLog,
   parseMakeindexLog,
 } from "@unitex/compiler-node/latex-log"
+import type { ProjectPath } from "@unitex/project-model"
+import { projectFolder } from "./core.ts"
 import { says } from "./diagnostics.ts"
 import { split, StorageFull, type Store } from "./store.ts"
 import { TexliveError, type Texlive } from "./texlive.ts"
@@ -14,63 +16,128 @@ const decoder = new TextDecoder()
 const encoder = new TextEncoder()
 // One pass, including every chapter and index in it.
 const budget = 16 * 2 ** 20
-const jobs = 16
-const directivesPerFile = 100_000
+/** What one pass can start. The next one goes on with the rest. */
+const runs = 16
+const auxFiles = 1024
+/** Entries of an index, and commands in the auxiliary files. */
+const entries = 100_000
+const directives = 1_000_000
+/** Styles and databases to look for. */
+const inputs = 1024
+/** The document has more of something than the programs should get. */
+class TooMany extends Error {}
 type Cached = { key: string; result: Result }
 const safe = (path: string) =>
   path.length <= 512 &&
   !path.startsWith("/") &&
   !path.includes("\0") &&
   !path.split("/").includes("..")
-const directives = /^\\(citation|bibstyle|bibdata|@input)\{([^}\n]*)\}/gm
+const directive = /^\\(citation|bibstyle|bibdata|@input)\{([^}\n]*)\}/gm
 
-/** The program only reads these lines. Never follow an auxiliary file twice. */
-function citations(root: string, aux: Map<string, string>) {
-  const seen = new Set<string>()
-  const lines: string[] = []
-  function visit(path: string) {
-    if (seen.has(path)) return
-    seen.add(path)
-    for (const [line, command, value] of (aux.get(path) ?? "").matchAll(
-      directives
-    )) {
-      if (lines.length >= directivesPerFile) throw new RangeError()
-      if (command === "@input") {
-        if (aux.has(value!)) visit(value!)
-        else if (value!.startsWith("./")) visit(value!.slice(2))
-      } else lines.push(line)
-    }
-  }
-  visit(root)
-  return lines.join("\n") + "\n"
+interface Line {
+  command: string
+  value: string
+}
+/** What the program reads of an auxiliary file and those that it names. */
+interface Tree {
+  files: Set<string>
+  lines: Line[]
+  /** Whether the file itself has a `\bibdata`. */
+  isOwn: boolean
 }
 
-function splitIndexes(indexes: Map<string, Uint8Array>, name: string) {
-  // splitidx normally writes tagged entries to one file. Its split
-  // option and imakeidx already give us one file per index.
-  const main = indexes.get(name + ".idx")
-  if (main) {
-    const source = decoder.decode(main)
-    if (/^\\indexentry\[/m.test(source)) {
-      const groups = new Map<string, string[]>()
-      for (const [line, tag, entry] of source.matchAll(
-        /^\\indexentry(?:\[([\w-]{1,64})\])?(\{.*)$/gm
-      )) {
-        const suffix = tag ?? "idx"
-        const lines = groups.get(suffix) ?? []
-        if (lines.length >= directivesPerFile) throw new RangeError()
-        lines.push(tag ? "\\indexentry" + entry : line)
-        groups.set(suffix, lines)
-        if (groups.size > jobs) throw new RangeError()
-      }
-      indexes.delete(name + ".idx")
-      for (const [suffix, lines] of groups)
-        indexes.set(
-          name + "-" + suffix + ".idx",
-          encoder.encode(lines.join("\n") + "\n")
-        )
-    }
+/** The auxiliary files of a run. */
+class Auxiliary {
+  readonly #files = new Map<string, Line[]>()
+  #left = directives
+
+  add(path: string, source: string) {
+    const lines = Array.from(
+      source.matchAll(directive),
+      ([, command, value]): Line => ({ command: command!, value: value! })
+    )
+    this.#files.set(path, lines)
   }
+  get paths() {
+    return [...this.#files.keys()]
+  }
+
+  /** Never follows a file twice. */
+  tree(root: string): Tree {
+    const files = new Set<string>()
+    const found: (Line & { isOwn: boolean })[] = []
+    const visit = (path: string) => {
+      const lines = this.#files.get(path)
+      if (!lines || files.has(path)) return
+      files.add(path)
+      this.#left -= lines.length
+      if (this.#left < 0) throw new TooMany()
+      for (const line of lines) {
+        if (line.command === "@input") visit(line.value.replace(/^\.\//, ""))
+        else found.push({ ...line, isOwn: path === root })
+      }
+    }
+    visit(root)
+    const own = new Set(
+      found.filter(({ isOwn }) => isOwn).map(({ command }) => command)
+    )
+    // With chapterbib, the chapters have their own beside the one for all.
+    const lines = found.filter(
+      ({ command, isOwn }) =>
+        isOwn || command === "citation" || !own.has(command)
+    )
+    return { files, lines, isOwn: own.has("bibdata") }
+  }
+}
+const has = ({ lines }: Tree, wanted: string) =>
+  lines.some(({ command }) => command === wanted)
+
+/** Letters, digits, hyphens and underscores, so it can be part of a file name. */
+const safeTag = /^[\p{L}\p{M}\p{N}_-]{1,64}$/u
+
+/**
+ * splitidx normally writes tagged entries to one file. Its split option and
+ * imakeidx already give us one file per index. Returns the tags that cannot be
+ * the name of a file.
+ */
+function splitIndexes(indexes: Map<string, Uint8Array>, name: string) {
+  const refused = new Set<string>()
+  const main = indexes.get(name + ".idx")
+  const source = decoder.decode(main)
+  if (!/^\\indexentry\[/m.test(source)) return refused
+  const groups = new Map<string, string[]>()
+  for (const [, tag, entry] of source.matchAll(
+    /^\\indexentry(?:\[([^\]\n]*)\])?(\{.*)$/gm
+  )) {
+    if (tag && !safeTag.test(tag)) {
+      if (refused.size < 20) refused.add(tag.slice(0, 64))
+      continue
+    }
+    const suffix = tag || "idx"
+    const lines = groups.get(suffix) ?? []
+    if (lines.length >= entries) throw new TooMany()
+    lines.push("\\indexentry" + entry)
+    groups.set(suffix, lines)
+  }
+  indexes.delete(name + ".idx")
+  for (const [suffix, lines] of groups)
+    indexes.set(
+      name + "-" + suffix + ".idx",
+      encoder.encode(lines.join("\n") + "\n")
+    )
+  return refused
+}
+
+/** Which run the programs work for. */
+export interface FullRun {
+  /** Where it writes. */
+  folder: string
+  /** Its copy of the project. */
+  root: string
+  /** The main file in there. */
+  main: string
+  /** Its PDF, log and such have this name. A document can write others. */
+  name: string
 }
 
 /** Each pass has a fresh directory. Reuse results across passes and edits. */
@@ -85,51 +152,78 @@ export class References {
 
   async update(
     store: Store,
-    folder: string,
-    cwd: string,
-    name: string,
+    { folder, root, main, name }: FullRun,
     stopped: () => boolean
   ) {
-    const diagnostics: Diagnostic[] = []
+    const found = new Map<string, Diagnostic>()
+    const report = (item: Diagnostic) => {
+      if (found.size < 500) found.set(JSON.stringify(item), item)
+    }
     let left = budget
-    let projectFiles: string[] | undefined
     let count = 0
-    let reads = 0
-    const aux = new Map<string, string>()
+    let asked = 0
+    const aux = new Auxiliary()
     const indexes = new Map<string, Uint8Array>()
     const read = (path: string) => {
-      if (++reads > 1024) throw new RangeError()
       const file = store.find(path)
       if (!file || file.kids) return null
       left -= file.size
       if (left < 0) throw new RangeError()
       return store.bytes(file)
     }
-    const root =
-      /^\/w\/build\/(?:bg\/)?(?:src-body-\d+|src|export-src)(?=\/|$)/.exec(
-        cwd
-      )?.[0] ?? cwd
+    /** The folder of the main file, with a slash at the end. */
+    const home = main.slice(0, main.lastIndexOf("/") + 1)
+    /** With the path in the project, if it is from there. */
     const input = (file: string) => {
+      if (++asked > inputs) throw new TooMany()
       if (file.length > 512 || file.startsWith("/") || file.includes("\0"))
         return null
-      for (const base of [cwd, root, folder]) {
-        const path = "/" + split(base + "/" + file).join("/")
-        if (!path.startsWith((base === folder ? folder : root) + "/")) continue
-        const found = read(path)
-        if (found) return found
+      const places = [root + "/" + home, root + "/", folder + "/"]
+      // biblatex writes this one in every run. The project's may be older.
+      if (file.endsWith("-blx.bib")) places.unshift(places.pop()!)
+      for (const place of places) {
+        const path = "/" + split(place + file).join("/")
+        const top = (place.startsWith(folder + "/") ? folder : root) + "/"
+        if (!path.startsWith(top)) continue
+        const data = read(path)
+        if (!data) continue
+        const own = top === root + "/" ? path.slice(top.length) : null
+        return { data, own }
       }
       const path = this.#texlive.search(file, "/texmf-dist/")
-      return path ? read(path) : null
+      const data = path ? read(path) : null
+      return data && { data, own: null }
     }
-    const next = new Map<string, Cached>()
-    let program: Program["name"] = "BibTeX"
-    const run = async (out: string, job: Program) => {
-      if (++count > jobs) throw new RangeError()
+    /** Without the quotes around names with spaces. */
+    const texLog = () => {
+      const file = store.find(`${folder}/${name}.log`)
+      if (!file || file.kids || file.size > budget) return ""
+      return decoder.decode(store.bytes(file)).replaceAll('"', "")
+    }
+    /** What this run had of the results, so that the others can go. */
+    const used = new Set<string>()
+    /** The bibliographies and indexes that the core does not look at. */
+    const unseen: [string, string][] = []
+    const put = (out: string, data: Uint8Array) => {
+      if (out !== name + ".bbl" && (out.endsWith(".bbl") || out.includes("/")))
+        unseen.push([out, sha256(data)])
+      store.removePath(folder + "/" + out)
+      store.put(folder + "/" + out, data.slice())
+    }
+    /** `names` tells which file of the project the program knows as what. */
+    const run = async (
+      out: string,
+      job: Program,
+      names: Map<string, string | null>
+    ) => {
       const key = JSON.stringify([
         job.args,
         ...Array.from(job.files, ([path, data]) => [path, sha256(data)]),
       ])
       const old = this.#cache.get(out)
+      used.add(out)
+      if (old?.key !== key && ++count > runs)
+        return report(says("error", text.tooManyFiles(job.name)))
       const result = old?.key === key ? old.result : await this.#run(job)
       if (stopped()) return
       if ("error" in result) {
@@ -138,153 +232,192 @@ export class References {
           result.error !== text.unreachable &&
           result.error !== text.programStopped(job.name)
         )
-          next.set(out, { key, result })
-        diagnostics.push(says("error", result.error))
-        return
+          this.#cache.set(out, { key, result })
+        return report(says("error", result.error))
       }
+      this.#cache.set(out, { key, result })
       const { data, log } = result
       left -= log.length + (data?.length ?? 0)
       if (left < 0) throw new RangeError()
-      next.set(out, { key, result })
-      const files = (projectFiles ??= Array.from(store.files(root), ([path]) =>
-        path.slice(root.length + 1)
-      ))
+      const files = names.keys()
       const reports =
         job.name === "BibTeX"
           ? parseBibtexLog(log, { files })
           : parseMakeindexLog(
-              log
-                .replaceAll("book.idx", () => out.slice(0, -3) + "idx")
-                .replaceAll("book.ist", () => job.style ?? "book.ist"),
+              log.replaceAll("book.idx", () => out.slice(0, -3) + "idx"),
               { files }
             )
       for (const item of reports) {
-        if (diagnostics.length >= 500) break
-        diagnostics.push(
-          job.name === "MakeIndex" && data
-            ? { ...item, severity: "warning" }
-            : item
-        )
+        const { file } = item
+        const own = file?.in === "project" ? names.get(file.path) : undefined
+        report({
+          ...item,
+          ...(job.name === "MakeIndex" && data ? { severity: "warning" } : {}),
+          ...(own ? { file: { in: "project", path: own as ProjectPath } } : {}),
+          // A file of ours, which says nothing to the user.
+          ...(!own && job.name === "BibTeX" ? { file: null, range: null } : {}),
+        })
       }
-      if (data) {
-        store.removePath(folder + "/" + out)
-        store.put(folder + "/" + out, data.slice())
-      } else if (!reports.length)
-        diagnostics.push(says("error", text.programStopped(job.name)))
+      // Without a word about a mistake, an empty file is no result.
+      if (!data?.length && !reports.length)
+        report(says("error", text.programStopped(job.name)))
+      if (data) put(out, data)
+    }
+    let program: Program["name"] = "BibTeX"
+    const bibliography = async (out: string, { lines }: Tree) => {
+      const files = new Map<string, Uint8Array>([
+        ["book.aux", new Uint8Array()],
+      ])
+      const names = new Map<string, string | null>()
+      /** Our own names, so that the log tells which of the files it means. */
+      const add = (value: string, ending: ".bib" | ".bst") => {
+        const found = input(value + ending)
+        if (!found) return null
+        const alias = "file" + files.size
+        files.set(alias + ending, found.data)
+        names.set(alias + ending, found.own)
+        return alias
+      }
+      const missing: string[] = []
+      let hasDatabase = false
+      const body = lines.map(({ command, value }) => {
+        if (command === "bibstyle") {
+          const style = value.replace(/\.bst$/, "")
+          const alias = add(style, ".bst")
+          if (!alias) missing.push(style)
+          return "\\bibstyle{" + (alias ?? style) + "}"
+        }
+        if (command !== "bibdata") return `\\${command}{${value}}`
+        const databases = value.split(",", inputs + 1).map((item) => {
+          const database = item.replace(/\.bib$/, "")
+          const alias = add(database, ".bib")
+          if (alias && !database.endsWith("-blx")) hasDatabase = true
+          return alias ?? database
+        })
+        return "\\bibdata{" + databases.join(",") + "}"
+      })
+      // Without a database, a .bbl in the project is all there is.
+      const own = hasDatabase ? null : read(`${projectFolder}/${home}${out}`)
+      if (own) return put(out, own)
+      for (const style of missing)
+        report(says("error", text.missingBibStyle(style.slice(0, 512))))
+      if (missing.length) return
+      files.set("book.aux", encoder.encode(body.join("\n") + "\n"))
+      await run(out, { name: "BibTeX", files, args: [] }, names)
     }
     try {
+      let auxCount = 0
       for (const [path] of store.files(folder)) {
         const file = path.slice(folder.length + 1)
         if (!safe(file)) continue
         if (file.endsWith(".aux")) {
-          if (aux.size >= 256) throw new RangeError()
-          aux.set(file, decoder.decode(read(path)!))
+          // The main one is there in any case, whenever it was written.
+          if (++auxCount <= auxFiles || file === name + ".aux")
+            aux.add(file, decoder.decode(read(path)!))
         } else if (file.endsWith(".idx")) {
           program = "MakeIndex"
-          if (indexes.size >= jobs) throw new RangeError()
           indexes.set(file, read(path)!)
+          program = "BibTeX"
         }
       }
-      for (const [file, source] of aux) {
+      const whole = aux.tree(name + ".aux")
+      /**
+       * Commands in an included file are for the document's bibliography, or with
+       * chapterbib for the file's own. LaTeX says which one it wanted to read.
+       */
+      const isWhole =
+        has(whole, "bibdata") && (whole.isOwn || asks(texLog(), name + ".bbl"))
+      for (const file of aux.paths) {
         if (stopped()) return []
-        if (
-          !/^\\bibdata\{/m.test(source) ||
-          store.find(folder + "/" + file.slice(0, -3) + "bcf")
-        )
+        const out = file.slice(0, -3) + "bbl"
+        if (store.find(folder + "/" + file.slice(0, -3) + "bcf")) {
+          // Only Biber could make it, but the project may have it.
+          const own = read(`${projectFolder}/${home}${out}`)
+          if (own) put(out, own)
+          else store.removePath(folder + "/" + out)
           continue
-        program = "BibTeX"
-        const body = citations(file, aux)
-        const files = new Map<string, Uint8Array>([
-          ["book.aux", encoder.encode(body)],
-        ])
-        let missing = false
-        for (const [, cmd, value] of body.matchAll(directives)) {
-          if (cmd === "bibstyle") {
-            const style = input(value + ".bst")
-            if (style) files.set(value + ".bst", style)
-            else {
-              diagnostics.push(
-                says("error", text.missingBibStyle(value!.slice(0, 512)))
-              )
-              missing = true
-            }
-          } else if (cmd === "bibdata") {
-            for (const db of value!.split(",", 1025)) {
-              const bytes = input(db + ".bib")
-              if (bytes) files.set(db + ".bib", bytes)
-            }
-          }
         }
-        if (!missing)
-          await run(file.slice(0, -3) + "bbl", {
-            name: program,
-            files,
-            args: [],
-          })
+        const isMain = file === name + ".aux"
+        const tree = isMain ? whole : aux.tree(file)
+        const isNeeded = isMain
+          ? isWhole
+          : tree.isOwn &&
+            has(tree, "bibstyle") &&
+            (whole.isOwn || !isWhole || !whole.files.has(file))
+        if (!isNeeded) continue
+        if (auxCount > auxFiles)
+          report(says("error", text.tooManyFiles(program)))
+        await bibliography(out, tree)
       }
       program = "MakeIndex"
-      const recorded = read(folder + "/" + name + ".rtex-idxcmd")
-      if (recorded && recorded.length > 65536) throw new RangeError()
-      const commands = decoder.decode(recorded ?? undefined).split("\n")
-      splitIndexes(indexes, name)
+      const recorded = read(`${folder}/${name}.rtex-idxcmd`)
+      if (recorded && recorded.length > 65536) throw new TooMany()
+      const source = recorded
+        ? decoder.decode(recorded)
+        : indexes.size
+          ? commandsIn(texLog())
+          : ""
+      // Around names with spaces.
+      const commands = source.replaceAll('"', "").split("\n")
+      for (const tag of splitIndexes(indexes, name))
+        report(says("warning", text.indexTag(tag)))
       indexesLoop: for (const [file, bytes] of indexes) {
-        let styleName: string | undefined
         if (stopped()) return []
-        const words =
-          commands
-            .find((line) => line.trimEnd().endsWith(" " + file))
-            ?.trim()
-            .split(/\s+/) ?? []
+        const command = commands.find((line) => line.endsWith(" " + file))
+        const words = command?.slice(0, -file.length).trim().split(/\s+/) ?? []
         const args: string[] = []
         const files = new Map([["book.idx", bytes]])
-        let skip = false
-        if (words.length && words[0] !== "makeindex") skip = true
-        for (let i = 1; i < words.length - 1; i++) {
+        const names = new Map<string, string | null>()
+        let skip = words.length > 0 && words[0] !== "makeindex"
+        for (let i = 1; i < words.length; i++) {
           const flag = words[i]!
           if (/^-[cglqrLT]+$/.test(flag)) args.push(flag)
-          else if (flag === "-s" && i + 1 < words.length - 1) {
+          else if (flag === "-s" && i + 1 < words.length) {
             const style = words[++i]!.replace(/\.ist$/, "")
-            const data = input(style + ".ist")
-            if (!data) {
-              diagnostics.push(
-                says("error", text.missingIndexStyle(style.slice(0, 512)))
-              )
+            const found = input(style + ".ist")
+            if (!found) {
+              report(says("error", text.missingIndexStyle(style.slice(0, 512))))
               continue indexesLoop
             }
-            styleName = style + ".ist"
-            files.set("book.ist", data)
+            files.set("book.ist", found.data)
+            names.set("book.ist", found.own)
             args.push("-s", "book.ist")
           } else skip = true
         }
         if (skip) {
-          diagnostics.push(says("warning", text.needsProgram("index")))
+          report(says("warning", text.needsProgram("index")))
           continue
         }
-        await run(file.slice(0, -3) + "ind", {
-          name: program,
-          files,
-          args,
-          ...(styleName ? { style: styleName } : {}),
-        })
+        const job: Program = { name: "MakeIndex", files, args }
+        await run(file.slice(0, -3) + "ind", job, names)
       }
-      this.#cache.clear()
-      for (const [path, value] of next) this.#cache.set(path, value)
+      // The core makes another run if one of the .ind files here has changed, or
+      // the main .bbl. So one of them stands for all the others.
+      const others = `${folder}/${name}.rtex-others.ind`
+      if (unseen.length)
+        store.put(others, encoder.encode(JSON.stringify(unseen)))
+      else store.removePath(others)
     } catch (error) {
-      if (!(
-        error instanceof RangeError ||
-        error instanceof TexliveError ||
-        error instanceof StorageFull
-      ))
-        throw error
-      diagnostics.push(
-        says(
-          "error",
-          error instanceof TexliveError
-            ? text.unreachable
-            : text.programMemory(program)
-        )
-      )
+      if (error instanceof TexliveError) report(says("error", text.unreachable))
+      else if (error instanceof TooMany)
+        report(says("error", text.tooManyFiles(program)))
+      else if (error instanceof RangeError || error instanceof StorageFull)
+        report(says("error", text.programMemory(program)))
+      else throw error
     }
-    return diagnostics.slice(0, 500)
+    for (const out of this.#cache.keys())
+      if (!used.has(out)) this.#cache.delete(out)
+    return [...found.values()]
   }
 }
+
+/** Whether LaTeX read a file, or missed it. */
+const asks = (log: string, file: string) =>
+  log.includes("/" + file) || log.includes(" " + file)
+
+/** What imakeidx says at the end of a run whose commands are not recorded. */
+const commandsIn = (log: string) =>
+  Array.from(
+    log.matchAll(/^\(imakeidx\) +`(.+\.idx"?)'/gm),
+    ([, command]) => command!
+  ).join("\n")

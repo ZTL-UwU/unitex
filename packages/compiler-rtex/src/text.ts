@@ -25,6 +25,10 @@ export const programMemory = (program: string) =>
   `${program} was stopped because it needs too much memory.`
 export const programOutput = (program: string) =>
   `${program} was stopped because it writes too much.`
+export const tooManyFiles = (program: string) =>
+  `The document has more parts than ${program} can handle here. Some may be missing.`
+export const indexTag = (tag: string) =>
+  `The index ${tag} was left out. Use only letters, digits, hyphens and underscores in its name.`
 export const missingIndexStyle = (name: string) =>
   `The index style ${name}.ist was not found.`
 export const missingBibStyle = (name: string) =>

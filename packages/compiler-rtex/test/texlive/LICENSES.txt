@@ -21,6 +21,8 @@ TeX Live names these licences for the packages in them:
   GUST Font License         lm
   Knuth's licence           cm, bibtex
   Public domain             graphics-cfg, tex-ini-files
+  Donald Arseneau's         cite: "may be freely transmitted, reproduced, or modified
+                            provided that this notice is left intact"
   Free software             context, and TeX Live's own configuration, tables and
                             hyphenation patterns
 

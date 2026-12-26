@@ -15,6 +15,11 @@ const folder =
 export const texliveFiles = (): Plugin => ({
   name: "texlive-files",
   configureServer({ middlewares }) {
+    // The address after "?" comes only after some seconds.
+    middlewares.use("/slow", (request, response) => {
+      const location = decodeURIComponent(request.url!.split("?")[1]!)
+      setTimeout(() => response.writeHead(307, { location }).end(), 5500)
+    })
     middlewares.use("/api/v1/texlive", (request, response) => {
       const name = request.url!.slice(1)
       const file = join(folder, name)

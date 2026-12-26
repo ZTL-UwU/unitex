@@ -1,4 +1,4 @@
-import type { References } from "./references.ts"
+import type { FullRun, References } from "./references.ts"
 import type { Blocks } from "./blocks.ts"
 import { Book, type Run } from "./book.ts"
 import {
@@ -50,13 +50,8 @@ export function nextJob<
     )[0]
 }
 
-interface Job {
+interface Job extends FullRun {
   id: number
-  cwd: string
-  /** Where it writes. */
-  folder: string
-  /** Its PDF and log have this name. A document can write others. */
-  name: string
   /** A run for the preview, or one of its own for an export. */
   work: Run | Engine
   isReleased: boolean
@@ -145,7 +140,7 @@ export class PassRunner {
         applyChanges(this.#known, store, message.changes)
         const job = this.#jobs.get(message.id)
         if (!job) return
-        this.#makeFolders({ folder: job.folder, root: job.cwd })
+        this.#makeFolders(job)
         job.isReleased = true
         if (job.work instanceof Engine) return
         job.work.isReleased = true
@@ -174,7 +169,7 @@ export class PassRunner {
    * LaTeX writes the .aux file of `parts/one.tex` into the same folder beside its
    * PDF, and cannot make that. The core did, but only files come from there.
    */
-  #makeFolders({ folder, root }: { folder: string; root: string }) {
+  #makeFolders({ folder, root }: Pick<Job, "folder" | "root">) {
     const { store } = this.#options
     const folders = new Set<string>()
     for (const [path] of store.files(root))
@@ -188,6 +183,8 @@ export class PassRunner {
       spec.args.find((arg) => arg.startsWith(name))?.slice(name.length)
     const folder = flag("--output-directory=") ?? spec.cwd
     const name = flag("--jobname=") ?? "texput"
+    // The core ends each command with it.
+    const main = /\\input\{([^{}]*)\}$/.exec(spec.args.at(-1) ?? "")?.[1] ?? ""
     store.makeFolder(folder)
     store.makeFolder(spec.cwd)
     this.#makeFolders({ folder, root: spec.cwd })
@@ -199,8 +196,9 @@ export class PassRunner {
       : new Engine({ ...this.#options }, ready)
     this.#jobs.set(id, {
       id,
-      cwd: spec.cwd,
       folder,
+      root: spec.cwd,
+      main,
       name,
       work,
       isReleased: !waits,
@@ -244,18 +242,20 @@ export class PassRunner {
     if (run.state === "ended") await this.#end(job, run)
   }
 
-  async #end({ id, folder, name, cwd }: Job, work: Run | Engine) {
+  async #end(job: Job, work: Run | Engine) {
     const { store } = this.#options
+    const { id, folder, name } = job
     this.#jobs.delete(id)
     const stopped = () =>
       this.#inbox.some(
         (message) => message.type === "kill" && message.id === id
       )
     this.#heart.beat("loads")
-    const reports =
-      work.code === 0
-        ? await this.#references.update(store, folder, cwd, name, stopped)
-        : []
+    // LuaTeX ends with 1 after any mistake, also if it has all the pages.
+    const isWhole = (work.code === 0 || work.code === 1) && !work.exceeded
+    const reports = isWhole
+      ? await this.#references.update(store, job, stopped)
+      : []
     this.#heart.beat("works")
     const all = changesFor(this.#known, store, resultBytes)
     // Not what a run that gets ready has written meanwhile, but its caches.

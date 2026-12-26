@@ -40,7 +40,8 @@ async function setup() {
     )
   )
   const refs = new References(texlive, run)
-  const update = () => refs.update(store, "/out", "/src", "book", () => false)
+  const files = { folder: "/out", root: "/src", main: "book.tex", name: "book" }
+  const update = () => refs.update(store, files, () => false)
   return { store, run, update }
 }
 
@@ -87,12 +88,53 @@ test.each(samples)(
 test("references bound the inputs and the number of programs", async () => {
   const { store, run, update } = await setup()
   store.put("/out/book.idx", new Uint8Array(17 * 2 ** 20))
-  expect(await update()).toMatchObject([{ severity: "error" }])
+  expect(await update()).toMatchObject([
+    { message: "MakeIndex was stopped because it needs too much memory." },
+  ])
+  expect(run).not.toHaveBeenCalled()
   store.removePath("/out/book.idx")
   for (let i = 0; i < 17; i++)
     store.put("/out/" + i + ".idx", bytes(samples[0]!.idx))
-  expect(await update()).toMatchObject([{ severity: "error" }])
+  expect(await update()).toMatchObject([
+    {
+      severity: "error",
+      message:
+        "The document has more parts than MakeIndex can handle here. Some may be missing.",
+    },
+  ])
+  // The next pass keeps those, and makes the last one.
+  expect(run).toHaveBeenCalledTimes(16)
+  expect(await update()).toEqual([])
+  expect(run).toHaveBeenCalledTimes(17)
+})
+
+test("auxiliary files that name each other end soon", async () => {
+  const { store, run, update } = await setup()
+  const all = Array.from({ length: 400 }, (_, i) => `\\@input{${i}.aux}\n`)
+  for (const i of all.keys())
+    store.put(`/out/${i}.aux`, bytes(all.join("") + "\\bibdata{refs}\n"))
+  const start = performance.now()
+  expect(await update()).toMatchObject([
+    { message: expect.stringContaining("more parts than BibTeX") as string },
+  ])
+  expect(performance.now() - start).toBeLessThan(5000)
   expect(run).not.toHaveBeenCalled()
+})
+
+test("a clean run for an export finds the style of an index in the log", async () => {
+  const { store, update } = await setup()
+  store.put(
+    "/out/book.log",
+    bytes(
+      "Package imakeidx Warning: Remember to run lualatex again after calling\n(imakeidx)                `makeindex -s mine book.idx'\n(imakeidx)                or call lualatex with -shell-escape.\n"
+    )
+  )
+  store.put("/src/mine.ist", bytes('delim_0 " ... "\n'))
+  store.put("/out/book.idx", bytes(samples[0]!.idx))
+  expect(await update()).toEqual([])
+  expect(new TextDecoder().decode(store.read("/out/book.ind")!)).toContain(
+    "Apple ... 1"
+  )
 })
 
 test("MakeIndex reads the recorded project style and reports a rejected entry", async () => {

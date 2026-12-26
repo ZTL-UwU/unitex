@@ -8,8 +8,9 @@ export interface Program {
   name: "BibTeX" | "MakeIndex"
   files: BibtexFiles
   args: string[]
-  style?: string
 }
+/** Its worker has the program and begins. Before that, it only waits for it. */
+export const started = "started"
 export type Result =
   { data: Uint8Array | null; log: string } | { error: string }
 
