@@ -68,10 +68,15 @@ test("lists the licences of what it contains", async ({ page }) => {
   ]) {
     await expect(notices).toContainText(name)
   }
-  // The AGPL asks for the source, exactly as used.
-  await expect(notices).toContainText(
-    /https:\/\/github\.com\/texyon-org\/texyon\/tree\/[0-9a-f]{40}/
-  )
+  // The licences of the engines ask for the source, exactly as used.
+  for (const address of [
+    /^https:\/\/github\.com\/ZTL-UwU\/unitex\/releases\/tag\/rtex-engine-\S+$/,
+    /^https:\/\/github\.com\/texyon-org\/texyon\/tree\/[0-9a-f]{40}$/,
+  ]) {
+    const link = notices.getByRole("link", { name: address })
+    await expect(link).toBeInViewport()
+    await expect(link).toHaveAttribute("href", address)
+  }
   await page.keyboard.press("Escape")
   await expect(about).toBeHidden()
 })

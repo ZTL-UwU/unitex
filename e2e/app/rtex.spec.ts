@@ -67,8 +67,9 @@ test("types, finds an error, jumps and exports with the new engine", async ({
   const loaded: string[] = []
   page.context().on("request", (request) => loaded.push(request.url()))
   await openThreePages(page, "New engine")
-  // The names of the engine's modules, which Vite adds a hash to.
-  const ofEngine = /\/(?:host|core|hash)-[\w-]+\.wasm$|\/texlive\//
+  // The names of the engine's files, which Vite adds a hash to.
+  const ofEngine =
+    /\/(?:host|core|hash)-[\w-]+\.wasm$|\/rtex-worker-[\w-]+\.js$|\/texlive\//
   expect(loaded.filter((url) => ofEngine.test(url))).toEqual([])
 
   await fromMenu(page, "File", "Project settings")

@@ -60,8 +60,38 @@ function Notices({ load }: { load: () => Promise<string> }) {
         aria-labelledby="notices"
         className="overflow-y-auto rounded-xl bg-muted p-3 text-xs wrap-anywhere whitespace-pre-wrap outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        {notices}
+        {withLinks(notices)}
       </pre>
     </section>
   )
+}
+
+/**
+ * Only in the first section, where `tooling/notices.ts` puts the addresses of
+ * the engines' source. The rest has two megabytes of licences.
+ */
+function withLinks(notices: string) {
+  const end = notices.indexOf("\n====")
+  if (end < 0) return notices
+  return [
+    ...notices
+      .slice(0, end)
+      .split(/(https:\/\/\S+)/)
+      .map((part, i) =>
+        i % 2 === 0 ? (
+          part
+        ) : (
+          <a
+            key={i}
+            href={part}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-sm underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {part}
+          </a>
+        )
+      ),
+    notices.slice(end),
+  ]
 }
