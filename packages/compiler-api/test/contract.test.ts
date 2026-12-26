@@ -67,6 +67,7 @@ const vector = variant({
 describe.each([
   ["SVG pages", latex],
   ["bitmap pages", bitmaps],
+  ["drawn pages", variant({ preview: "drawn-pages" })],
   ["Typst vectors", vector],
   ["PDF", variant({ preview: "pdf" })],
   ["Typst", typst],

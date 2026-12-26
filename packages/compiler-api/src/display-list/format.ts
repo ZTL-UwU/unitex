@@ -1,5 +1,3 @@
-import type { Bytes } from "@unitex/project-model"
-
 /**
  * rtex's display lists: the glyphs, rules, images and colours of a page or of a
  * paragraph, at the exact places where TeX put them. This is revision 1 of the
@@ -137,4 +135,11 @@ export const glyphOf = (character: number, index: number) =>
  */
 export const firstGlyph = 0xf0000 // Glyph 1. Every font fits into this plane.
 
-export type { Bytes }
+/**
+ * What a font's name can say that its file and our numbers do not: LuaTeX draws
+ * it in another way, or takes another instance from the file.
+ */
+const special = /[:;](?:embolden|effect|axis|instance|color)=/i
+
+/** Whether the outlines alone show the font as TeX draws it. */
+export const isPlain = ({ name }: ListFont) => !special.test(name)

@@ -10,7 +10,7 @@ export interface PreparedFont {
   /** How many glyphs it has. */
   glyphs: number
   /** The text of glyphs whose character does not say it, by glyph number. */
-  text: Record<number, string>
+  text: Record<string, string>
 }
 
 type Tables = Map<string, Uint8Array>
@@ -56,7 +56,7 @@ export function prepareSfnt(
     signature === openType
       ? cffNames(tables.get("CFF ")!)
       : postNames(tables.get("post"))
-  const text: Record<number, string> = {}
+  const text: Record<string, string> = {}
   for (const [glyph, name] of names) {
     const meaning = glyph < glyphs ? textOfName(name) : ""
     if (meaning) text[glyph] = meaning
@@ -293,7 +293,7 @@ function readDict(bytes: Uint8Array): Map<number, number[]> {
   const dict = new Map<number, number[]>()
   const view = viewOf(bytes)
   let numbers: number[] = []
-  for (let at = 0; at < bytes.length; ) {
+  for (let at = 0; at < bytes.length;) {
     const byte = view.getUint8(at++)
     if (byte <= 21) {
       const key = byte === 12 ? 0x0c00 + view.getUint8(at++) : byte

@@ -230,7 +230,12 @@ class Reader {
   private box(
     make: (box: { x: number; y: number; width: number; height: number }) => Item
   ): Item {
-    const [x, y, width, height] = [this.int(), this.int(), this.int(), this.int()]
+    const [x, y, width, height] = [
+      this.int(),
+      this.int(),
+      this.int(),
+      this.int(),
+    ]
     // Only a broken document has these, and what they look like is not clear.
     if (width < 0 || height < 0) return { type: "unknown", what: "size" }
     return make({ x, y, width, height })
@@ -245,7 +250,15 @@ class Reader {
     this.skip(4)
     const filename = this.text()
     this.text()
-    return { size, subfont, slant, extend, squeeze, filename, name: this.text() }
+    return {
+      size,
+      subfont,
+      slant,
+      extend,
+      squeeze,
+      filename,
+      name: this.text(),
+    }
   }
 
   private glyphs(used: Set<number>): Item {

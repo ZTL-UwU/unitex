@@ -1,13 +1,88 @@
 import type { Bytes } from "@unitex/project-model"
 
+import { type PreparedFont, writeSfnt } from "./sfnt.ts"
+
 /**
  * What a pen does, in font units with `y` upward: 2 numbers move it, 4 draw a
  * line to the last two, and 6 draw a curve.
  */
 export type Outline = number[][]
 
-/** Writes the outlines as a CFF table, the inside of an OpenType font. */
-export function writeCff(outlines: Outline[], box: number[]): Bytes {
+/**
+ * Makes an OpenType font from the outlines of character 0, 1, 2 and so on, in
+ * thousandths of the font's size. Null if there is nothing to see.
+ */
+export function fontOf(
+  characters: Outline[],
+  text: Record<string, string>
+): PreparedFont | null {
+  if (characters.every(({ length }) => length === 0)) return null
+  const outlines = [[], ...characters]
+  const all = outlines.flat(2)
+  const range = (values: number[], start: number) =>
+    values.reduce(
+      ([min, max], value) => [
+        Math.min(min!, Math.floor(value)),
+        Math.max(max!, Math.ceil(value)),
+      ],
+      [start, start]
+    ) as [number, number]
+  const [left, right] = range(
+    all.filter((_, i) => i % 2 === 0),
+    0
+  )
+  const [bottom, top] = range(
+    all.filter((_, i) => i % 2 === 1),
+    0
+  )
+  const box = [left, bottom, right, top].map((value) =>
+    Math.max(-32768, Math.min(32767, value))
+  )
+  const glyphs = outlines.length
+  const tables = new Map([
+    ["CFF ", writeCff(outlines, box)],
+    ["head", headTable(box)],
+    ["hhea", hheaTable(glyphs)],
+    ["hmtx", hmtxTable(glyphs)],
+    ["maxp", new Uint8Array([0, 0, 0x50, 0, glyphs >> 8, glyphs & 0xff])],
+  ])
+  return { data: writeSfnt(0x4f54544f, tables, glyphs), glyphs, text }
+}
+
+function headTable(box: number[]): Bytes {
+  const table = new Uint8Array(54)
+  const view = new DataView(table.buffer)
+  view.setUint16(0, 1)
+  view.setUint32(12, 0x5f0f3cf5)
+  view.setUint16(18, 1000)
+  for (const [i, value] of box.entries()) view.setInt16(36 + 2 * i, value)
+  view.setUint16(46, 3)
+  view.setInt16(48, 2)
+  return table
+}
+
+function hheaTable(glyphs: number): Bytes {
+  const table = new Uint8Array(36)
+  const view = new DataView(table.buffer)
+  view.setUint16(0, 1)
+  view.setInt16(4, 800)
+  view.setInt16(6, -200)
+  view.setUint16(10, 1000)
+  view.setInt16(18, 1)
+  view.setUint16(34, glyphs)
+  return table
+}
+
+/** Every glyph is as wide as an em. Only TeX says where the next one goes. */
+function hmtxTable(glyphs: number): Bytes {
+  const table = new Uint8Array(glyphs * 4)
+  const view = new DataView(table.buffer)
+  for (let i = 0; i < glyphs; i++) view.setUint16(i * 4, 1000)
+  return table
+}
+
+/** The outlines as a CFF table, the inside of an OpenType font. */
+function writeCff(outlines: Outline[], box: number[]): Bytes {
   const codes = outlines.map(charString)
   // Every glyph must have a name, and a number for it after the standard ones.
   const names = outlines.slice(1).map((_, i) => ascii(`g${i}`))

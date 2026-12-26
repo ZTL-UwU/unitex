@@ -1,8 +1,6 @@
-import type { Bytes } from "@unitex/project-model"
-
-import { type Outline, writeCff } from "./cff.ts"
 import { textOfName } from "./glyph-names.ts"
-import { latin1, type PreparedFont, writeSfnt } from "./sfnt.ts"
+import { fontOf, type Outline } from "./outlines.ts"
+import { latin1, type PreparedFont } from "./sfnt.ts"
 
 /*
  * Reading Type 1 fonts and running their glyphs is adapted from src/type1.ts of
@@ -34,7 +32,7 @@ export function prepareType1(
   const font = readType1(file)
   const names = encoding ?? font.encoding
   const scale = 1000 / font.unitsPerEm
-  const text: Record<number, string> = {}
+  const text: Record<string, string> = {}
   const outlines = Array.from({ length: 256 }, (_, character) => {
     const outline: Outline = []
     const name = names[character]
@@ -51,70 +49,7 @@ export function prepareType1(
     }).run(name)
     return outline
   })
-  if (outlines.every(({ length }) => length === 0)) return null
-  outlines.unshift([])
-
-  const all = outlines.flat(2)
-  const range = (values: number[], start: number) =>
-    values.reduce(
-      ([min, max], value) => [
-        Math.min(min!, Math.floor(value)),
-        Math.max(max!, Math.ceil(value)),
-      ],
-      [start, start]
-    ) as [number, number]
-  const [left, right] = range(
-    all.filter((_, i) => i % 2 === 0),
-    0
-  )
-  const [bottom, top] = range(
-    all.filter((_, i) => i % 2 === 1),
-    0
-  )
-  const box = [left, bottom, right, top].map((value) =>
-    Math.max(-32768, Math.min(32767, value))
-  )
-  const glyphs = outlines.length
-  const tables = new Map([
-    ["CFF ", writeCff(outlines, box)],
-    ["head", headTable(box)],
-    ["hhea", hheaTable(glyphs)],
-    ["hmtx", hmtxTable(glyphs)],
-    ["maxp", new Uint8Array([0, 0, 0x50, 0, glyphs >> 8, glyphs & 0xff])],
-  ])
-  return { data: writeSfnt(0x4f54544f, tables, glyphs), glyphs, text }
-}
-
-function headTable(box: number[]): Bytes {
-  const table = new Uint8Array(54)
-  const view = new DataView(table.buffer)
-  view.setUint16(0, 1)
-  view.setUint32(12, 0x5f0f3cf5)
-  view.setUint16(18, 1000)
-  for (const [i, value] of box.entries()) view.setInt16(36 + 2 * i, value)
-  view.setUint16(46, 3)
-  view.setInt16(48, 2)
-  return table
-}
-
-function hheaTable(glyphs: number): Bytes {
-  const table = new Uint8Array(36)
-  const view = new DataView(table.buffer)
-  view.setUint16(0, 1)
-  view.setInt16(4, 800)
-  view.setInt16(6, -200)
-  view.setUint16(10, 1000)
-  view.setInt16(18, 1)
-  view.setUint16(34, glyphs)
-  return table
-}
-
-/** Every glyph is as wide as an em. Only TeX says where the next one goes. */
-function hmtxTable(glyphs: number): Bytes {
-  const table = new Uint8Array(glyphs * 4)
-  const view = new DataView(table.buffer)
-  for (let i = 0; i < glyphs; i++) view.setUint16(i * 4, 1000)
-  return table
+  return fontOf(outlines, text)
 }
 
 function decrypt(data: Uint8Array, key: number, skip: number): Uint8Array {
@@ -143,7 +78,7 @@ function split(file: Uint8Array): { clear: string; encrypted: Uint8Array } {
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength)
   const text: Uint8Array[] = []
   const secret: number[] = []
-  for (let at = 0; at + 6 <= file.length && file[at] === 0x80; ) {
+  for (let at = 0; at + 6 <= file.length && file[at] === 0x80;) {
     const type = file[at + 1]
     if (type !== 1 && type !== 2) break
     const end = at + 6 + view.getUint32(at + 2, true)
@@ -269,7 +204,7 @@ class Runner {
 
   private execute(code: Uint8Array, nesting: number): void {
     if (nesting > maxNesting) return
-    for (let i = 0; i < code.length && !this.isDone; ) {
+    for (let i = 0; i < code.length && !this.isDone;) {
       if (++this.steps > maxSteps) return
       const byte = code[i++]!
       const next = () => code[i++] ?? 0

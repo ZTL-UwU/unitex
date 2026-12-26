@@ -160,7 +160,8 @@ function textOfPart(name: string): string {
   }
   if (laterPart.test(name)) return ""
   const variant = variants.exec(name)
-  if (variant && variant.index > 0) return textOfPart(name.slice(0, variant.index))
+  if (variant && variant.index > 0)
+    return textOfPart(name.slice(0, variant.index))
   return ""
 }
 

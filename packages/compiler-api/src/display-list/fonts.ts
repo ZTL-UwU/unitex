@@ -12,15 +12,6 @@ interface MapEntry {
   extend: number
 }
 
-/**
- * What a font's name can say that its file and our numbers do not: LuaTeX draws
- * it in another way, or takes another instance from the file.
- */
-const special = /[:;](?:embolden|effect|axis|instance|color)=/i
-
-/** Whether the outlines alone show the font as TeX draws it. */
-export const isPlain = ({ name }: ListFont) => !special.test(name)
-
 /** Where fonts come from. For files that are not there, `read` gives null. */
 export interface FontSource {
   /** The text of `pdftex.map`. Only read if a font needs it. */
@@ -62,7 +53,8 @@ export function fontPreparer(
     if (!prepared) {
       prepared = prepare(font).catch((error: unknown) => {
         // A broken file. Anything else, such as no network, can get better.
-        if (error instanceof TypeError || error instanceof RangeError) return null
+        if (error instanceof TypeError || error instanceof RangeError)
+          return null
         known.delete(key)
         throw error
       })
