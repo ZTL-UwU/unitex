@@ -7,9 +7,11 @@ import {
   CircleXIcon,
   EqualApproximatelyIcon,
   FileTextIcon,
+  FileWarningIcon,
   HistoryIcon,
   PackageXIcon,
   Settings2Icon,
+  type LucideIcon,
 } from "lucide-react"
 
 import { type EngineOption, placeText } from "../build/engine-picker.tsx"
@@ -157,12 +159,23 @@ export function FirstPreview({
 /** A bar over the last good preview, while the document has errors. */
 export function OldPreview({ errors }: { errors: number }) {
   const text = useText()
+  return <ErrorBar icon={HistoryIcon} title={text.oldPreview(errors)} />
+}
+
+/** A bar over the first pages, if errors keep the others from coming. */
+export function PartOfPreview({ errors }: { errors: number }) {
+  const text = useText()
+  return <ErrorBar icon={FileWarningIcon} title={text.partOfPreview(errors)} />
+}
+
+function ErrorBar({ icon: Icon, title }: { icon: LucideIcon; title: string }) {
+  const text = useText()
   const frame = useFrame()
   return (
     <Message
       layout="bar"
-      icon={<HistoryIcon className="text-warning!" />}
-      title={text.oldPreview(errors)}
+      icon={<Icon className="text-warning!" />}
+      title={title}
       actions={
         frame && (
           <Button size="xs" variant="outline" onClick={frame.showProblems}>

@@ -63,6 +63,8 @@ export interface PreviewState {
   zoom: Zoom
   /** What that makes: 1 is 100%. */
   zoomFactor: number
+  /** False if more pages may follow, because the engine is not at the end. */
+  complete: boolean
   /** The engine knows that it left something out. */
   incomplete: boolean
   /** Several tries failed. The viewer asks for no more until `retry`. */
@@ -135,6 +137,7 @@ class Viewer implements PreviewController {
     page: 0,
     zoom: "width",
     zoomFactor: 1,
+    complete: true,
     incomplete: false,
     failed: false,
   }
@@ -367,6 +370,7 @@ class Viewer implements PreviewController {
     this.setState({
       kind: source.kind,
       pageCount: this.sizes.length,
+      complete: source.complete,
       incomplete: source.incomplete,
       failed: false,
     })
