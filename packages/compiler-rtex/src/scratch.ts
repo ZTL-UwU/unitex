@@ -5,6 +5,7 @@ export interface ScratchFile {
   read(at: number, to: Uint8Array): void
   /** Throws `StorageFull` if there is no room, unless it `must`. */
   write(at: number, from: Uint8Array, must?: boolean): void
+  isMemory?: boolean
 }
 
 const block = 4096
@@ -149,6 +150,7 @@ export function memoryFile(): ScratchFile {
     }
   }
   return {
+    isMemory: true,
     read: (at, to) => each(at, to.length, (part, from) => to.set(part, from)),
     write: (at, from) =>
       each(at, from.length, (part, start) =>

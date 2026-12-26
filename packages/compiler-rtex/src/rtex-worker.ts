@@ -275,7 +275,12 @@ async function openRunner(
     path === null
       ? snapshotMemory
       : Math.min(snapshotBytes, await shareOfSpace(1 / 2))
-  const blocks = new Blocks(await scratchFile(path, limit), hash, limit)
+  const file = await scratchFile(path, limit)
+  const blocks = new Blocks(
+    file,
+    hash,
+    file.isMemory ? Math.min(limit, snapshotMemory) : limit
+  )
   heart.beat("idle")
   return new PassRunner(
     hostOptions(store, host, heart),
