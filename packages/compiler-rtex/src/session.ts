@@ -385,7 +385,7 @@ export class RtexSession {
     if (message.type === "beat") return this.#tools.watch.hear(message.beat)
     if (message.type === "crash") throw new Error(message.detail)
     const { store, known, processes } = this.#tools
-    const { id, output, changes, links } = message
+    const { id, output, changes, links, log } = message
     let { code, exceeded } = message
     try {
       applyChanges(known, store, changes)
@@ -396,8 +396,7 @@ export class RtexSession {
     processes.finish(id, code, output)
     this.#exceeded = exceeded
     this.#links = links
-    const log = changes.files.find(({ path }) => path.endsWith(".log"))
-    if (log) this.#lastLog = log.path
+    if (log !== null) this.#lastLog = log
     this.#stayActive()
   }
 

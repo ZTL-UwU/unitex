@@ -30,6 +30,8 @@ interface Job {
   id: number
   /** Where it writes. */
   folder: string
+  /** Its PDF and log have this name. A document can write others. */
+  name: string
   /** A run for the preview, or one of its own for an export. */
   work: Run | Engine
   isReleased: boolean
@@ -140,10 +142,10 @@ export class PassRunner {
 
   #start(id: number, spec: ProcessSpec) {
     const { store } = this.#options
-    const flag = "--output-directory="
-    const folder =
-      spec.args.find((arg) => arg.startsWith(flag))?.slice(flag.length) ??
-      spec.cwd
+    const flag = (name: string) =>
+      spec.args.find((arg) => arg.startsWith(name))?.slice(name.length)
+    const folder = flag("--output-directory=") ?? spec.cwd
+    const name = flag("--jobname=") ?? "texput"
     store.makeFolder(folder)
     store.makeFolder(spec.cwd)
     // Those for the preview start before the core needs them, and then wait.
@@ -152,7 +154,7 @@ export class PassRunner {
     const work = waits
       ? this.#book.request(id, ready)
       : new Engine({ ...this.#options }, ready)
-    this.#jobs.set(id, { id, folder, work, isReleased: !waits })
+    this.#jobs.set(id, { id, folder, name, work, isReleased: !waits })
   }
 
   #suspend(isSuspended: boolean) {
@@ -201,7 +203,7 @@ export class PassRunner {
     if (run.state === "ended") this.#end(job, run)
   }
 
-  #end({ id, folder }: Job, work: Run | Engine) {
+  #end({ id, folder, name }: Job, work: Run | Engine) {
     const { store } = this.#options
     this.#jobs.delete(id)
     const all = changesFor(this.#known, store, resultBytes)
@@ -215,7 +217,9 @@ export class PassRunner {
     for (const { path } of all.files)
       if (!isShown(path)) this.#known.delete(path)
 
-    const pdf = changes.files.find(({ path }) => path.endsWith(".pdf"))
+    const fileOf = (ending: string) =>
+      changes.files.find(({ path }) => path === `${folder}/${name}${ending}`)
+    const pdf = fileOf(".pdf")
     const { output } = work
     const exceeded = work.exceeded ?? (all.cut.length > 0 ? "storage" : null)
     const code = exceeded ? killed : work.code
@@ -226,6 +230,7 @@ export class PassRunner {
         code,
         output,
         exceeded,
+        log: fileOf(".log")?.path ?? null,
         links: pdf?.data ? readPdfLinks(pdf.data) : null,
         changes,
       },
