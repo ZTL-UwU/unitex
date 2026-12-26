@@ -354,3 +354,30 @@ describe("covered text is not seen where the canvas ends", () => {
     expect(seen).toEqual(["230,230,255"])
   })
 })
+
+describe("the reader stays when all pages replace the first ones", () => {
+  test.each([
+    ["on a cover without text", 0],
+    ["on the third page, which has text", 2],
+    ["on the third page, which has none", 2, true],
+  ])("%s", async (_, page, isEmpty = false) => {
+    const { start } = await fetchSample("article")
+    const [first] = start.pages
+    const without = { ...first!, parts: [] }
+    const pages = Array.from({ length: 31 }, (_, page) => ({
+      ...(page === 0 || (isEmpty && page === 2) ? without : first!),
+      page,
+      key: `${page}`,
+    }))
+    const three = pages.slice(0, 3)
+    const early = { ...start, pages: three, pageCount: 3, complete: false }
+    const source = await open(new DrawnSource(), early)
+    const reader = { page, drawing: undefined }
+    // The engine sends the pages in view first.
+    const layout = { ...start, pages: [pages[page]!], pageCount: 31 }
+    const seen = { ...layout, complete: false }
+    expect(await source.apply(seen, reader)).toEqual({ moved: 0 })
+    const all = { ...start, pages, pageCount: 31 }
+    expect(await source.apply(all, reader)).toEqual({ moved: 0 })
+  })
+})

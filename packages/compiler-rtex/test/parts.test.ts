@@ -1,5 +1,5 @@
 import { gzipSync, zlibSync } from "fflate"
-import { afterEach, describe, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { Frames } from "../src/frames.ts"
 import { awake, AwakeClock, Heart, Watch, type Beat } from "../src/heartbeat.ts"
@@ -70,6 +70,28 @@ describe("a bundle of TeX Live", () => {
     const file = texlive.find("/texmf-dist/tex/b.sty")
     expect(file).toEqual({ pack: 0, offset: 3, size: 2 })
     expect(textOf(texlive.unpack(0))).toBe("AAABB")
+  })
+
+  test("keeps the offsets of files mixed with nested folders", () => {
+    const { open } = bundleOf([
+      ["/texmf-dist/tex/a.sty", "one"],
+      ["/texmf-dist/tex/latex/α.sty", "two"],
+      ["/texmf-dist/tex/long-name-after-a-folder.sty", "three"],
+    ])
+    const files = open()
+    expect(files.list("/texmf-dist/tex")).toEqual([
+      "a.sty",
+      "latex",
+      "long-name-after-a-folder.sty",
+    ])
+    expect(files.find("/texmf-dist/tex/long-name-after-a-folder.sty")).toEqual({
+      pack: 0,
+      offset: 6,
+      size: 5,
+    })
+    expect(files.search("α.sty", "/texmf-dist/tex/")).toBe(
+      "/texmf-dist/tex/latex/α.sty"
+    )
   })
 
   test("is refused if a file was changed on the way", () => {
@@ -319,55 +341,86 @@ describe("full runs", () => {
     expect(next(job(1, true, "paused", 60_000))).toBe(1)
   })
 
-  test("of an old text are stopped if they take unusually long", () => {
+  describe("of an old text are stopped", () => {
     let now = 0
-    const clock = vi.spyOn(performance, "now").mockImplementation(() => now)
-    const pass = (ms: number) => {
-      // No more at once than a computer that is awake.
-      for (const end = now + ms; now < end;) {
-        now += 1000
-        processes.stopOutdated(-Infinity)
-      }
-    }
     const kill = vi.fn()
-    const nothing = () => {}
-    const processes = new Processes(
-      {} as never,
-      { start: nothing, go: nothing, limit: nothing, left: () => 60_000, kill },
-      nothing,
-      60_000
-    )
-    const memory = new WebAssembly.Memory({ initial: 1 })
-    processes.use(memory)
-    const start = () => {
-      const spec = { program: "lualatex", args: [], cwd: "/w", env: {} }
-      const data = new TextEncoder().encode(JSON.stringify(spec))
-      new Uint8Array(memory.buffer).set(data)
-      const id = processes.imports.host_spawn(0, data.length)
-      processes.imports.host_write(id, 0, 0)
-      return id
+    beforeEach(() => {
+      kill.mockClear()
+      vi.spyOn(performance, "now").mockImplementation(() => now)
+    })
+    afterEach(() => void vi.restoreAllMocks())
+
+    /** Starts runs, and edits the text right after that. */
+    function setUp(timeoutMs: number) {
+      const nothing = () => {}
+      const processes = new Processes(
+        {} as never,
+        { start: nothing, go: nothing, limit: nothing, left: () => 1e5, kill },
+        nothing,
+        timeoutMs
+      )
+      const memory = new WebAssembly.Memory({ initial: 1 })
+      processes.use(memory)
+      const start = () => {
+        const spec = { program: "lualatex", args: [], cwd: "/w", env: {} }
+        const data = new TextEncoder().encode(JSON.stringify(spec))
+        new Uint8Array(memory.buffer).set(data)
+        const id = processes.imports.host_spawn(0, data.length)
+        processes.imports.host_write(id, 0, 0)
+        return { id, editedAt: awake() + 1 }
+      }
+      /** Lets time pass, with pages so often. True if a run was stopped. */
+      const pass = (
+        { id, editedAt }: ReturnType<typeof start>,
+        seconds: number,
+        every = Infinity
+      ) => {
+        for (let second = 1; second <= seconds; second++) {
+          // No more at once than a computer that is awake.
+          now += 1000
+          if (second % every === 0) processes.turnPage(id)
+          if (processes.stopOutdated(editedAt)) return true
+        }
+        return false
+      }
+      return { processes, start, pass }
     }
-    try {
+
+    test("if no page comes for unusually long", () => {
+      const { processes, start, pass } = setUp(180_000)
       const old = start()
-      pass(5000)
-      const editedAt = awake()
-      expect(processes.stopOutdated(editedAt)).toBe(false)
-      pass(6000)
-      // Not if it has the last text.
-      expect(processes.stopOutdated(-Infinity)).toBe(false)
-      expect(processes.stopOutdated(editedAt)).toBe(true)
-      expect(kill).toHaveBeenCalledExactlyOnceWith(old)
-      expect(processes.imports.host_status(old)).not.toBe(-1)
-      // The next one gets longer, so that a long document has its turn.
-      start()
-      const again = awake() + 1
-      pass(15_000)
-      expect(processes.stopOutdated(again)).toBe(false)
-      pass(6000)
-      expect(processes.stopOutdated(again)).toBe(true)
-    } finally {
-      clock.mockRestore()
-    }
+      expect(pass({ ...old, editedAt: -Infinity }, 30)).toBe(false)
+      expect(pass(old, 1)).toBe(true)
+      expect(kill).toHaveBeenCalledExactlyOnceWith(old.id)
+      expect(processes.imports.host_status(old.id)).not.toBe(-1)
+      // The next one gets longer, so that a slow document has its turn.
+      const next = start()
+      expect(pass(next, 19)).toBe(false)
+      expect(pass(next, 1)).toBe(true)
+    })
+
+    test("soon if there are pages before an endless loop", () => {
+      const { start, pass } = setUp(180_000)
+      const old = start()
+      expect(pass(old, 4, 1)).toBe(false)
+      expect(pass(old, 9)).toBe(false)
+      expect(pass(old, 1)).toBe(true)
+    })
+
+    test("late if pages keep coming, but not never", () => {
+      const { start, pass } = setUp(180_000)
+      const old = start()
+      expect(pass(old, 59, 2)).toBe(false)
+      expect(pass(old, 1, 2)).toBe(true)
+    })
+
+    test("no sooner after a run that was short", () => {
+      const { processes, start, pass } = setUp(180_000)
+      const short = start()
+      expect(pass(short, 1, 1)).toBe(false)
+      processes.finish(short.id, 0, "")
+      expect(pass(start(), 40, 4)).toBe(false)
+    })
   })
 })
 

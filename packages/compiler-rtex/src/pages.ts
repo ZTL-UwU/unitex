@@ -148,6 +148,31 @@ export class Pages {
     if (page) page.version = ++this.#lastVersion
   }
 
+  /**
+   * A glimpse of a long first pass. Use a separate viewer state so the first
+   * layout replaces it in full, even after cancellation. Stop at the first
+   * page that needs the PDF or a file that has not arrived yet.
+   */
+  async opening(
+    lists: Uint8Array<ArrayBuffer>[]
+  ): Promise<DrawnPreview | null> {
+    const first = new Pages(this.#files)
+    for (const list of lists) {
+      const display = read(list)
+      if (!display?.isPage) break
+      const look = await first.#look(display)
+      if (!look) break
+      first.#pages.push({
+        list,
+        look,
+        places: undefined,
+        links: undefined,
+        version: ++this.#lastVersion,
+      })
+    }
+    return first.next(undefined, false)
+  }
+
   /** Takes over a finished run, which has read the text of `revision`. */
   layout(
     { pages_changed, pages_total, placements }: LayoutEvent,

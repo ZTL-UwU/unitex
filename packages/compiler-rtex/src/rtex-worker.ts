@@ -141,8 +141,8 @@ async function openSession(setup: Setup, input: Calls["open"]["input"]) {
       },
       go(id) {
         const changes = changesFor(known, store)
-        send({ type: "go", id, changes }, changes)
-        session?.passStarted()
+        const opening = session!.passStarted(id)
+        send({ type: "go", id, changes, opening }, changes)
       },
       limit: (id) => send({ type: "limit", id, ms: session!.limit() }),
       left: () => session!.limit(),

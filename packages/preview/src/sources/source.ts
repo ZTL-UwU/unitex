@@ -8,6 +8,7 @@ import type { Area } from "../state/plan.ts"
 export interface Source {
   readonly kind: Preview["kind"]
   readonly pages: readonly SourcePage[]
+  readonly complete: boolean
   readonly incomplete: boolean
   /** Can draw a part of a page, for zooms at which a whole one is too large. */
   readonly drawsParts: boolean

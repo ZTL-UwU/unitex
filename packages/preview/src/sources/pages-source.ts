@@ -34,7 +34,12 @@ export abstract class PagesSource implements Source {
    * The page the reader saw, while it is on no page that has been sent. Engines
    * send the pages in view first, so it may come with the next preview.
    */
-  private lost: { parts: Parts[]; count: number; page: number } | null = null
+  private lost: { parts: Parts[]; count: number | null; page: number } | null =
+    null
+
+  get complete(): boolean {
+    return this.list.complete
+  }
 
   get incomplete(): boolean {
     return this.list.incomplete
@@ -56,7 +61,8 @@ export abstract class PagesSource implements Source {
       (mayHaveMoved && before.pages[reader.page]
         ? {
             parts: this.partsOfDrawing(before, reader),
-            count: before.pages.length,
+            // Of the first pages, nobody knows yet how many follow.
+            count: before.complete ? before.pages.length : null,
             page: reader.page,
           }
         : null)
@@ -76,7 +82,7 @@ export abstract class PagesSource implements Source {
     const found = await findPage(
       reader.page,
       next.pages.length,
-      next.pages.length - old.count,
+      old.count === null ? 0 : next.pages.length - old.count,
       (page) => {
         const now = next.pages[page]
         return now ? similarity(old.parts, this.partsOfPage(now)) : null

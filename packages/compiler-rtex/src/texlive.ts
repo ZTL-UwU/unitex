@@ -2,6 +2,7 @@ import { gunzipSync } from "fflate"
 import { z } from "zod"
 
 import { sha256 } from "./sha256.ts"
+import { release } from "./store.ts"
 
 /** Where TeX Live's files are in the engine's file system. */
 export const texlive = "/texmf-dist"
@@ -39,9 +40,7 @@ interface Folder {
   /** Names with a line feed before and after each. */
   names: string
   /** For each name: the pack, and where the file is in it. -1 for a folder. */
-  packs: number[]
-  offsets: number[]
-  sizes: number[]
+  entries: number[]
   /** Only made for folders that TeX looks into. */
   known: Map<string, number> | null
 }
@@ -71,10 +70,28 @@ export class Texlive {
     if (manifest.data.engine !== engine) {
       throw new TexliveError("The bundle belongs to another engine")
     }
-    this.#read(parse(this.#object({ hash: manifest.data.index, gzip: true })))
+    const bytes = this.#object({ hash: manifest.data.index, gzip: true })
+    const index = parse(bytes)
+    release(bytes)
+    this.#read(index)
   }
 
   #read(index: unknown) {
+    // Repeated concatenation keeps the pieces of long names alive, often
+    // with the entire paths they came from. Join once per folder instead.
+    const folders = new Map<string, { names: string[]; entries: number[] }>()
+    const add = (path: string, pack: number, offset: number, size: number) => {
+      const slash = path.lastIndexOf("/")
+      const parent = path.slice(0, slash) || "/"
+      let folder = folders.get(parent)
+      if (!folder) {
+        folder = { names: [""], entries: [] }
+        folders.set(parent, folder)
+        if (parent !== "/") add(parent, -1, 0, 0)
+      }
+      folder.names.push(path.slice(slash + 1))
+      folder.entries.push(pack, offset, size)
+    }
     const rows = index as [string, 0 | 1, [string, number][]][]
     for (const [id, gzip, files] of rows) {
       const pack = this.#packs.push({ hash: hash.parse(id), gzip: !!gzip }) - 1
@@ -83,29 +100,14 @@ export class Texlive {
         if (!allowed.test(path) || path.includes("\n") || !(size >= 0)) {
           throw new TexliveError("The bundle has a file at a wrong place")
         }
-        this.#add(path, pack, offset, size)
+        add(path, pack, offset, size)
         offset += size
       }
     }
-  }
-
-  #add(path: string, pack: number, offset: number, size: number) {
-    const slash = path.lastIndexOf("/")
-    const folder = this.#folder(path.slice(0, slash) || "/")
-    folder.names += `${path.slice(slash + 1)}\n`
-    folder.packs.push(pack)
-    folder.offsets.push(offset)
-    folder.sizes.push(size)
-  }
-
-  #folder(path: string): Folder {
-    let folder = this.#folders.get(path)
-    if (!folder) {
-      folder = { names: "\n", packs: [], offsets: [], sizes: [], known: null }
-      this.#folders.set(path, folder)
-      if (path !== "/") this.#add(path, -1, 0, 0)
+    for (const [path, { names, entries }] of folders) {
+      names.push("")
+      this.#folders.set(path, { names: names.join("\n"), entries, known: null })
     }
-    return folder
   }
 
   /** The names in a folder. Null if there is none. */
@@ -123,8 +125,13 @@ export class Texlive {
     folder.known ??= new Map(this.list(parent)!.map((name, i) => [name, i]))
     const i = folder.known.get(path.slice(slash + 1))
     if (i === undefined) return null
-    const { packs, offsets, sizes } = folder
-    return { pack: packs[i]!, offset: offsets[i]!, size: sizes[i]! }
+    const { entries } = folder
+    const at = i * 3
+    return {
+      pack: entries[at]!,
+      offset: entries[at + 1]!,
+      size: entries[at + 2]!,
+    }
   }
 
   /** The path of a file somewhere below `folder`, by its name alone. */

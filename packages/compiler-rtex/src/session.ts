@@ -125,6 +125,9 @@ export class RtexSession {
 
   #pending: FileChange[] = []
   #compile: Compile | null = null
+  /** The run whose first pages come before it ends, and those pages. */
+  #opening: { id: number; lists: Uint8Array<ArrayBuffer>[] | null } | null =
+    null
   #isCancelled = false
   #revision = -1
   #export: Export | null = null
@@ -373,6 +376,7 @@ export class RtexSession {
     if (this.#isCancelled) this.#stop()
     const compile = this.#compile
     if (compile?.changes) this.#start(compile, compile.changes)
+    if (compile && this.#opening?.lists) await this.#showOpening(compile)
     if (this.#export?.id === null) {
       this.#unsuspend()
       this.#export.id = this.#isOpen
@@ -406,9 +410,32 @@ export class RtexSession {
     if (this.#isSuspended) this.#suspend(false)
   }
 
+  /** Only for a viewer that has nothing: others keep the pages they know. */
+  #canOpenEarly({ request }: Compile) {
+    return !request.viewport && this.#pages.count === 0
+  }
+
+  async #showOpening(compile: Compile) {
+    const { lists } = this.#opening!
+    this.#opening = null
+    if (!this.#canOpenEarly(compile)) return
+    const output = await this.#pages.opening(lists!)
+    if (!output || this.#isCancelled) return
+    compile.hasPreview = true
+    const { revision } = compile.request
+    compile.emit({ type: "preview", revision, output })
+  }
+
   #take(message: PassResponse) {
     if (message.type === "beat") return this.#tools.watch.hear(message.beat)
     if (message.type === "crash") throw new Error(message.detail)
+    if (message.type === "opening") {
+      if (this.#opening?.id === message.id) this.#opening.lists = message.lists
+      return
+    }
+    if (message.type === "pages") {
+      return this.#tools.processes.turnPage(message.id)
+    }
     if (message.type === "preamble") {
       return this.#tools.processes.learn(message.ms)
     }
@@ -428,10 +455,16 @@ export class RtexSession {
     this.#stayActive()
   }
 
-  /** A run was asked for. Called by the host, from inside the core. */
-  passStarted() {
+  /**
+   * A run was asked for. Called by the host, from inside the core. Says whether
+   * its first pages are wanted before it ends.
+   */
+  passStarted(id: number): boolean {
     this.#expectsLayout = true
     this.#isRequested = false
+    const isEarly = this.#compile !== null && this.#canOpenEarly(this.#compile)
+    this.#opening = isEarly ? { id, lists: null } : null
+    return isEarly
   }
 
   /** How long a run can take in ms, so that this compile ends in time. */
@@ -541,6 +574,7 @@ export class RtexSession {
     this.#pages.restart()
     this.#isRequested = false
     this.#isOutdated = false
+    this.#opening = null
     this.#coreItems = []
     this.#jumps = null
     if (!this.#files.has(this.#main)) {

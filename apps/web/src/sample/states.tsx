@@ -13,6 +13,7 @@ import {
   NoExactEngine,
   NothingToPreview,
   OldPreview,
+  PartOfPreview,
   type ProjectFile,
   SomethingMissing,
   type EngineOption,
@@ -120,6 +121,12 @@ export const states = {
     problems: data.errors,
     problemsOpen: true,
     notice: () => <OldPreview errors={2} />,
+  },
+  "first-pages-only": {
+    title: "Errors in the first build, after some pages",
+    problems: data.errors,
+    problemsOpen: true,
+    notice: () => <PartOfPreview errors={2} />,
   },
   "engine-failed": {
     title: "Engine failed, another one offered",
