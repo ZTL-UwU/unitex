@@ -9,6 +9,7 @@ import {
   type EngineOptions,
   type ProcessSpec,
 } from "./engine.ts"
+import { awake } from "./heartbeat.ts"
 import type { HostModule } from "./host-module.ts"
 import { Aliases } from "./store-fs.ts"
 import type { Content, FileNode, Store } from "./store.ts"
@@ -413,12 +414,12 @@ export class Book {
 
   #step(run: Run, slice: number, isFirst: boolean) {
     const engine = this.#engine!
-    const start = performance.now()
+    const start = awake()
     engine.state = isFirst ? "new" : "paused"
     engine.latest = run.latest
     engine.args = run.args
     const state = engine.run(slice)
-    run.time += performance.now() - start
+    run.time += awake() - start
 
     if (state === "ended") {
       run.state = "ended"

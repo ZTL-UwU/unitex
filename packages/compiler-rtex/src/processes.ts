@@ -1,3 +1,4 @@
+import { awake } from "./heartbeat.ts"
 import {
   crashed,
   Engine,
@@ -46,17 +47,25 @@ export class Processes {
   #nextId = 1
   /** What a run for the preview can take in ms if the text has changed. */
   #allowance = allowance
+  /**
+   * What a live engine can take in ms to read the preamble. Nobody can reach this
+   * worker meanwhile. The core tries again after the next full run.
+   */
+  #patience: number
   /** What the core copies next, by process. */
   readonly #ready = new Map<number, Uint8Array>()
 
   constructor(
     options: EngineOptions,
     passes: Passes,
-    sleep: (ms: number) => void
+    sleep: (ms: number) => void,
+    /** The time for a whole compile in ms. */
+    timeoutMs: number
   ) {
     this.#options = { ...options, pool: [] }
     this.#passes = passes
     this.#sleep = sleep
+    this.#patience = timeoutMs / 6
   }
 
   use(memory: WebAssembly.Memory) {
@@ -70,7 +79,7 @@ export class Processes {
     if (process.state === "ended") return
     Object.assign(process, { state: "ended", code, output })
     if (process.since === null || code === killed) return
-    const time = performance.now() - process.since
+    const time = awake() - process.since
     this.#allowance = Math.max(allowance / 2, 3 * time)
   }
 
@@ -80,7 +89,7 @@ export class Processes {
    * mistake that the edit repairs. True if one was stopped.
    */
   stopOutdated(editedAt: number): boolean {
-    const now = performance.now()
+    const now = awake()
     let hasStopped = false
     for (const [id, process] of this.#all) {
       if (process instanceof Engine || process.isExport) continue
@@ -152,7 +161,7 @@ export class Processes {
       if (process instanceof Engine) {
         process.requests.push(this.#bytes(at, length).slice())
       } else {
-        process.since = performance.now()
+        process.since = awake()
         this.#passes.go(id)
       }
       return 0
@@ -169,18 +178,23 @@ export class Processes {
     host_kill: (id: number) => this.#kill(id),
     host_limit: (id: number, ms: number) => {
       const process = this.#all.get(id)
-      if (process instanceof Engine) process.latest = performance.now() + ms
+      if (process instanceof Engine) process.latest = awake() + ms
       else if (process?.state === "running") this.#passes.limit(id)
     },
     /** The length of the next answer, -1 at the end, -2 if it takes too long. */
     host_frame: (id: number, ms: number): number => {
       const process = this.#all.get(id)
       if (!(process instanceof Engine)) return -1
-      const until = performance.now() + ms
+      const isStarting = process.state === "new"
+      const until = awake() + Math.min(ms, isStarting ? this.#patience : ms)
       while (process.frames.length === 0) {
-        if (process.state === "ended") return process.code === killed ? -2 : -1
+        if (process.state === "ended") {
+          // The preamble may just be long.
+          if (isStarting && process.exceeded === "time") this.#patience *= 2
+          return process.code === killed ? -2 : -1
+        }
         if (!process.canRun) return -2
-        process.go(Infinity, Math.max(1, until - performance.now()))
+        process.go(Infinity, Math.max(1, until - awake()))
       }
       const frame = process.frames.shift()!
       this.#ready.set(id, frame)

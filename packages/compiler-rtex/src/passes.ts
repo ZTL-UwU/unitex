@@ -6,8 +6,8 @@ import {
   type EngineOptions,
   type ProcessSpec,
 } from "./engine.ts"
-import type { Heart } from "./heartbeat.ts"
-import { resultBytes } from "./limits.ts"
+import { awake, type Heart } from "./heartbeat.ts"
+import { preparationTime, resultBytes } from "./limits.ts"
 import type { PassRequest, PassResponse } from "./messages.ts"
 import { readPdfLinks } from "./pdf-links.ts"
 import { engineSpec } from "./processes.ts"
@@ -25,6 +25,29 @@ export const detailOf = (error: unknown) =>
 
 /** How long an engine runs before the worker reads its messages again. */
 const slice = 20
+
+/**
+ * The one to work on next. One that the core waits for goes before one that only
+ * gets ready, which may not take for ever: its document could have an endless loop.
+ */
+export function nextJob<
+  T extends {
+    id: number
+    isReleased: boolean
+    work: { state: string; time?: number }
+  },
+>(jobs: Iterable<T>): T | undefined {
+  return [...jobs]
+    .filter(({ work, isReleased }) =>
+      isReleased
+        ? ["new", "paused", "waits"].includes(work.state)
+        : work.state === "new" ||
+          (work.state === "paused" && work.time! < preparationTime)
+    )
+    .sort(
+      (a, b) => Number(b.isReleased) - Number(a.isReleased) || a.id - b.id
+    )[0]
+}
 
 interface Job {
   id: number
@@ -84,7 +107,8 @@ export class PassRunner {
     for (;;) {
       this.#heart.beat("works")
       for (const message of this.#inbox.splice(0)) this.#take(message)
-      const job = this.#suspendedAt === null ? this.#next() : undefined
+      const job =
+        this.#suspendedAt === null ? nextJob(this.#jobs.values()) : undefined
       if (!job && this.#inbox.length === 0) {
         this.#isRunning = false
         this.#heart.beat("idle")
@@ -124,7 +148,7 @@ export class PassRunner {
       }
       case "limit": {
         const job = this.#jobs.get(message.id)
-        if (job) job.work.latest = performance.now() + message.ms
+        if (job) job.work.latest = awake() + message.ms
         return
       }
       case "kill": {
@@ -158,7 +182,7 @@ export class PassRunner {
   }
 
   #suspend(isSuspended: boolean) {
-    const now = performance.now()
+    const now = awake()
     if (isSuspended) {
       this.#suspendedAt ??= now
       return
@@ -167,19 +191,6 @@ export class PassRunner {
     const pause = now - (this.#suspendedAt ?? now)
     this.#suspendedAt = null
     for (const { work } of this.#jobs.values()) work.latest += pause
-  }
-
-  /** One that the core waits for goes before one that only gets ready. */
-  #next(): Job | undefined {
-    const canGo = ({ work, isReleased }: Job) =>
-      work.state === "new" ||
-      work.state === "paused" ||
-      (work.state === "waits" && isReleased)
-    return [...this.#jobs.values()]
-      .filter(canGo)
-      .sort(
-        (a, b) => Number(b.isReleased) - Number(a.isReleased) || a.id - b.id
-      )[0]
   }
 
   #work(job: Job) {

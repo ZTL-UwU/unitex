@@ -1,3 +1,4 @@
+import { awake } from "./heartbeat.ts"
 import { engineMemory, outputLength } from "./limits.ts"
 import { Frames } from "./frames.ts"
 import type { CreateHost, HostModule } from "./host-module.ts"
@@ -57,7 +58,7 @@ export class Engine {
   readonly isLive: boolean
   readonly frames = new Frames()
   readonly requests: Uint8Array[] = []
-  /** When it is killed, by `performance.now()`. */
+  /** When it is killed, by `awake`. */
   latest = Infinity
   args: string[]
   #module: HostModule | null
@@ -179,7 +180,7 @@ export class Engine {
   }
 
   #tick(): number {
-    const now = performance.now()
+    const now = awake()
     if (now > this.#deadline) this.exceeded = "time"
     if (this.exceeded) throw new Killed()
     return now > this.#until ? 1 : 0
@@ -202,7 +203,7 @@ export class Engine {
   /** Runs until it waits or ends, pauses after `slice` ms, or dies at `limit`. */
   run(slice = Infinity, limit = Infinity): Engine["state"] {
     const { module } = this
-    const now = performance.now()
+    const now = awake()
     this.#until = now + slice
     this.#deadline = Math.min(now + limit, this.latest)
     try {

@@ -26,3 +26,6 @@ export const waitingFrameBytes = 64 * MB
 export const snapshotBytes = 1536 * MB
 /** Without that file system, they are in memory, so there are only few. */
 export const snapshotMemory = 256 * MB
+
+/** How long a run can get ready in ms, before the core asks for its pages. */
+export const preparationTime = 30_000

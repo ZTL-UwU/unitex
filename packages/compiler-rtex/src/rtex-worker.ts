@@ -147,7 +147,8 @@ async function openSession(setup: Setup, input: Calls["open"]["input"]) {
       limit: (id) => send({ type: "limit", id, ms: session!.limit() }),
       kill: (id) => send({ type: "kill", id }),
     },
-    sleep
+    sleep,
+    input.timeoutMs
   )
   const print = (text: string) => {
     if (import.meta.env.DEV) console.debug(text)
