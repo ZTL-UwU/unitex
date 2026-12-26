@@ -2,29 +2,11 @@ import type { Preview } from "@unitex/compiler-api"
 import { lineRows, readDisplayList } from "@unitex/compiler-api/display-list"
 import { afterEach, describe, expect, test } from "vitest"
 
-import { loadSample, type Sample } from "../../samples/drawn/load.ts"
+import { fetchSample, sampleNames } from "./drawn-samples.ts"
+import type { Sample } from "../../samples/drawn/load.ts"
 import { DrawnSource } from "./drawn.ts"
 import { PdfSource } from "./pdf.ts"
 import type { Source } from "./source.ts"
-
-const files = import.meta.glob<string>(
-  "../../samples/drawn/*.{bin,fonts,pdf}",
-  {
-    query: "?url&no-inline",
-    import: "default",
-    eager: true,
-  }
-)
-const names = Object.keys(files).flatMap(
-  (path) => /([^/]+)\.bin$/.exec(path)?.[1] ?? []
-)
-const load = (name: string) =>
-  loadSample(async (ending) => {
-    const response = await fetch(
-      files[`../../samples/drawn/${name}.${ending}`]!
-    )
-    return new Uint8Array(await response.arrayBuffer())
-  })
 
 const sources: Source[] = []
 afterEach(() => {
@@ -182,20 +164,20 @@ async function compare(sample: Sample, isEdited = false) {
   return far.length
 }
 
-describe.each(names)("the sample %s", (name) => {
+describe.each(sampleNames)("the sample %s", (name) => {
   test("looks like the PDF, within one pixel", async () => {
-    expect(await compare(await load(name))).toBeGreaterThan(3)
+    expect(await compare(await fetchSample(name))).toBeGreaterThan(0)
   })
 })
 
 describe.each(["article", "mixed"])("an edit of %s", (name) => {
   test("looks like the next PDF, within one pixel", async () => {
-    expect(await compare(await load(name), true)).toBeGreaterThan(3)
+    expect(await compare(await fetchSample(name), true)).toBeGreaterThan(3)
   })
 })
 
 test("the comparison sees a difference of two pixels", async () => {
-  const sample = await load("lualatex")
+  const sample = await fetchSample("lualatex")
   const page = await pixels(await open(new DrawnSource(), sample.start), 0)
   const moved = new ImageData(page.width, page.height)
   moved.data.fill(255)

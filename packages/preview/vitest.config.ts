@@ -5,6 +5,8 @@ import { defineProject } from "vitest/config"
 export default defineProject({
   test: {
     include: ["src/**/*.test.ts"],
+    // The first PDF starts a worker, which can take longer on a busy computer.
+    expect: { poll: { timeout: 10_000 } },
     browser: {
       enabled: true,
       headless: true,

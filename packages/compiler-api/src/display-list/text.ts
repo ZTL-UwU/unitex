@@ -52,6 +52,8 @@ const marks = new Map([
   ["˝", "\u030b"],
   ["ˇ", "\u030c"],
 ])
+/** Crosses out the next symbol. It has no width, so it is always one of these. */
+const slash = "\u0338"
 
 /** What glyphs mean, by the key of their font. From `PreparedFont.text`. */
 export type GlyphTexts = (key: string) => Readonly<Record<string, string>>
@@ -185,13 +187,13 @@ class Row {
     const { glyphs } = this
     for (const [i, glyph] of glyphs.entries()) {
       const next = glyphs[i + 1]
-      const isMark =
-        marks.has(glyph.text) &&
+      const isOver =
         next !== undefined &&
         next.x < glyph.end - 0.05 * glyph.size &&
         next.end > glyph.x
-      if (isMark) {
-        mark = marks.get(glyph.text)!
+      const isMark = marks.has(glyph.text) && isOver
+      if (isMark || (glyph.text === slash && next)) {
+        mark = marks.get(glyph.text) ?? slash
         continue
       }
       const text = mark ? (glyph.text + mark).normalize("NFC") : glyph.text
@@ -208,6 +210,8 @@ class Row {
       last = glyph
     }
     if (words.length === 0) return []
+    // TeX makes this arrow from a bar, which has the arrow's name, and a line.
+    for (const word of words) word.text = word.text.replaceAll("↦→", "↦")
     // Fractions and symbols may be the first, so where most of it is.
     const heights = new Map<number, number>()
     for (const { y } of glyphs) heights.set(y, (heights.get(y) ?? 0) + 1)

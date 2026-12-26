@@ -24,6 +24,16 @@ function widthOf(text: string): number {
 }
 
 /**
+ * Between two rows. Without it, some browsers copy them as one word. As in the
+ * text layer of PDF.js, which has the same structure.
+ */
+function lineBreak(): HTMLElement {
+  const element = document.createElement("br")
+  element.setAttribute("role", "presentation")
+  return element
+}
+
+/**
  * The text of a page, invisible and exactly over the drawn one, to select, copy
  * and search. Each row is one element, so that a search finds phrases, and its
  * words are stretched to where they are on the page.
@@ -31,7 +41,7 @@ function widthOf(text: string): number {
 export function textLayer(rows: readonly TextRow[]): HTMLElement {
   const layer = document.createElement("div")
   for (const { x, y, angle, size, words } of rows) {
-    const element = document.createElement("div")
+    const element = document.createElement("span")
     element.className = "preview-row"
     // Only numbers get into the style.
     const { style } = element
@@ -60,7 +70,7 @@ export function textLayer(rows: readonly TextRow[]): HTMLElement {
       element.append(span)
       end = word.x + reach
     }
-    layer.append(element)
+    layer.append(element, lineBreak())
   }
   return layer
 }

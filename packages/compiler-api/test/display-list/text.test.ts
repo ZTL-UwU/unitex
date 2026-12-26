@@ -76,6 +76,19 @@ test("an accent over a letter joins it", () => {
   expect(wordsOf([glyphs(1, [0x5e, 1, 20, 5])])).toEqual([["^"]])
 })
 
+test("symbols that TeX puts together are one character", () => {
+  const texts = () => ({ 1: "\u0338", 2: "=", 3: "↦", 4: "→" })
+  const symbols = [1, 2, 3, 4].map(
+    (glyph, i): [number, number, number, number] => [
+      0,
+      glyph,
+      20 + 10 * Math.floor(i / 2),
+      glyph % 2 === 1 ? 0 : 8,
+    ]
+  )
+  expect(wordsOf([glyphs(1, ...symbols)], texts)).toEqual([["≠", "↦"]])
+})
+
 test("a fraction is in the row of its line, and another line is not", () => {
   const items = [
     write("is", 20, 50),

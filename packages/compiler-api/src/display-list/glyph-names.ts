@@ -16,6 +16,8 @@ const add = (list: string) => {
 }
 
 names.set("space", " ")
+// Goes over the next character.
+names.set("negationslash", "\u0338")
 add(`
   exclam=! quotedbl=" numbersign=# dollar=$ percent=% ampersand=&
   quotesingle=' parenleft=( parenright=) asterisk=* plus=+ comma=, hyphen=-
