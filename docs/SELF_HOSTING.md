@@ -247,7 +247,7 @@ TMPDIR=/path/on/disk bash tooling/texlive/build.sh /path/to/engine /srv/texlive
 ```
 
 The first folder contains `host.mjs` and `host.wasm`. The second must be new.
-Allow 2 GB on the server for about 22,200 objects.
+Allow 2 GB on the server for about 22,400 objects.
 Keep its `version` file with the engine.
 
 ### Choose where the files lie
@@ -321,7 +321,7 @@ as R2 API tokens with *Object Read & Write* and *Object Read only*.
 storage, one million writes and ten million reads. More is billed. Traffic
 costs nothing.
 
-**Other services** count differently. The upload writes about 22,200 files and
+**Other services** count differently. The upload writes about 22,400 files and
 1.8 GB, which is more than some free plans allow, and some charge for traffic.
 Look at the prices for storage, requests and traffic first.
 

@@ -1,22 +1,22 @@
 # R5: TeX Live for LuaLaTeX
 
-**All 11 pages had the same text and page breaks as native LuaLaTeX.**
-The starter template took 56 requests and 8,696,616 bytes on its first
+**All 12 pages had the same text and page breaks as native LuaLaTeX.**
+The starter template took 57 requests and 8,742,238 bytes on its first
 pass, then no requests or bytes on its second. These are response bodies,
 including the manifest and index. The engine itself was already local.
 
-The 4,172 packages give 156,742 files. With the format, font name database
-and kpathsea directory listing that is 156,745 files and 3,365,344,601 bytes.
-There are 22,179 objects totalling 1,764,250,013 bytes, including the
+The 4,229 packages give 157,694 files. With the format, font name database
+and kpathsea directory listing that is 157,697 files and 3,412,350,210 bytes.
+There are 22,419 objects totalling 1,774,238,296 bytes, including the
 manifest, licences and index. The local version file takes another 65 bytes.
 
 | File | Bytes |
 |---|---:|
-| Format | 5,654,289 |
+| Format | 5,654,533 |
 | Font name database, gzip | 227,146 |
-| Path index, JSON | 12,609,765 |
-| Path index, gzip | 1,909,676 |
-| Path lookup in Chromium 161 | 21,346,124 |
+| Path index, JSON | 12,685,109 |
+| Path index, gzip | 1,929,499 |
+| Path lookup in Chromium 161 | 21,452,000 |
 
 The last figure is the change in V8 heap after garbage collection with only
 the lookup map retained. It excludes download buffers, the mounted file
@@ -75,7 +75,7 @@ objects it names, directly or through the verified index. A missing or
 invalid response gives 503, and an upstream rate limit gives 429. Both
 carry `Retry-After`. The local mirror test also read the real startup pack,
 format and name database through two loopback servers. An upload rehearsal
-with a stand-in for rclone verified 22,178 objects followed by the manifest.
+with a stand-in for rclone of an earlier bundle verified 22,178 objects followed by the manifest.
 No bundle was published.
 
 ## Check
@@ -101,15 +101,15 @@ The comparison checks all text and page breaks from pdftotext.
 LuaHBTeX reported 1.24.0, TeX Live 2026. Both ran with the same source date
 in UTC. No adjustment to the resulting text was needed.
 
-- Engine SHA-256 `ceb286ef20706378cab44b6807fe90d8bccf356f31531c5b556ef1e76af475a2`
-- Bundle id `6a3276bd841f380066945d5e6bc01f6c3c3419d6d538eed3feac6e0a4caa93b3`
+- Engine 0.0.11-unitex.1 of `tooling/rtex`, SHA-256 `d430cdec2b32f21b5e1e1d0ce438cbc060da50db8e18a48d1b46e39a8c92ac1b`
+- Bundle id `a9a4b3aa3f1807ba0c905cd68ff61432ac73ceb9cbb7d00fedbaa7be4d4c7c80`
 
 The cache starts empty and is shared down this table. Every second pass
-had zero requests. All ten cases together took 71 requests and 9,150,316 bytes.
+had zero requests. All eleven cases together took 93 requests and 9,720,640 bytes.
 
 | Document | Pages | First pass requests | Bytes |
 |---|---:|---:|---:|
-| New project template | 1 | 56 | 8,696,616 |
+| New project template | 1 | 57 | 8,742,238 |
 | Article | 1 | 1 | 116,404 |
 | LuaLaTeX version | 1 | 0 | 0 |
 | Images | 1 | 0 | 0 |
@@ -119,6 +119,7 @@ had zero requests. All ten cases together took 71 requests and 9,150,316 bytes.
 | BibLaTeX without Biber | 1 | 10 | 224,809 |
 | Undefined reference | 1 | 0 | 0 |
 | Fontspec with Latin Modern Roman by name | 1 | 3 | 88,307 |
+| Packages luamplib and citation-style-language | 1 | 21 | 524,702 |
 
 The template and BibTeX sample use a bibliography prepared by native BibTeX.
 The index sample gets its index from native MakeIndex. Running those tools in
