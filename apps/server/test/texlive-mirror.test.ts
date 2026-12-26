@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { once } from "node:events"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { createServer, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
@@ -12,8 +12,11 @@ import { expect, test } from "vitest"
 
 import { MAX_BYTES } from "../src/packages/download.ts"
 import { createTexliveMirror } from "../src/packages/texlive.ts"
+import { checkTexlive } from "../src/storage.ts"
 import { startFakeS3Server } from "./fake-s3.ts"
 import { startServer } from "./server.ts"
+
+type Mirror = ReturnType<typeof createTexliveMirror>
 
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
 
@@ -156,6 +159,109 @@ test("the least recently used object goes first", async ({
     data.ids[2],
     data.ids[1],
   ])
+})
+
+async function read(result: Awaited<ReturnType<Mirror>>) {
+  if (result instanceof Response) throw new Error("Not found")
+  return Buffer.from(await new Response(result.body).bytes())
+}
+
+test("an answer survives when its file is deleted to make room", async ({
+  onTestFinished,
+}) => {
+  const data = await fixture()
+  onTestFinished(data.close)
+  const { ids, files, source } = data
+  const get = createTexliveMirror({ ...source, maxBytes: 3000 })
+  await read(await get(ids[0]!))
+  const answer = await get(ids[0]!)
+  for (const id of ids.slice(1)) await read(await get(id))
+  const kept = await readdir(source.cacheFolder)
+  expect(kept.some((name) => name.includes(ids[0]!))).toBe(false)
+  expect(await read(answer)).toEqual(files.get(ids[0]!))
+
+  // Many at once, while each new file makes others go.
+  const order = Array.from({ length: 300 }, (_, i) => ids[(i * 7) % 3]!)
+  await Promise.all(
+    order.map(async (id) =>
+      expect(await read(await get(id))).toEqual(files.get(id))
+    )
+  )
+})
+
+test("an object that would fill the cache leaves the others in it", async ({
+  onTestFinished,
+}) => {
+  const data = await fixture()
+  onTestFinished(data.close)
+  const get = createTexliveMirror({ ...data.source, maxBytes: 1100 })
+  await read(await get(data.ids[0]!))
+  const kept = await readdir(data.source.cacheFolder)
+  expect(kept.some((name) => name.includes(data.source.version))).toBe(true)
+  expect(kept.some((name) => name.includes(data.ids[0]!))).toBe(false)
+})
+
+test("files damaged on the disk are fetched again after a start", async ({
+  onTestFinished,
+}) => {
+  const data = await fixture()
+  onTestFinished(data.close)
+  const { ids, files, source, requests } = data
+  const first = createTexliveMirror(source)
+  for (const id of ids) await read(await first(id))
+  const path = (id: string) =>
+    join(source.cacheFolder, "object-" + id + "@1024")
+  await writeFile(path(ids[0]!), Buffer.alloc(1024))
+  await writeFile(path(ids[1]!), "half")
+  requests.length = 0
+  const again = createTexliveMirror(source)
+  for (const id of ids)
+    expect(await read(await again(id))).toEqual(files.get(id))
+  expect(requests).toEqual([ids[0], ids[1]])
+})
+
+test("browsers learn when to ask again, and never keep an error", async ({
+  onTestFinished,
+}) => {
+  const data = await fixture()
+  onTestFinished(data.close)
+  const { ids, index, override, source } = data
+  const server = await startServer({ texliveSource: source })
+  onTestFinished(() => server.close())
+  const ask = () => server.browser().fetch("/api/v1/texlive/" + ids[0])
+  for (const [status, retryAfter] of [
+    [429, "30"],
+    [503, "5"],
+  ] as const) {
+    override.set(index, (res) => res.writeHead(status).end())
+    const answer = await ask()
+    expect(answer.status).toBe(status)
+    expect(answer.headers.get("retry-after")).toBe(retryAfter)
+    expect(answer.headers.get("cache-control")).toBe("no-store")
+  }
+  override.delete(index)
+  expect((await ask()).status).toBe(200)
+})
+
+test("the server does not start without what it is told to use", async ({
+  onTestFinished,
+}) => {
+  const data = await fixture()
+  onTestFinished(data.close)
+  const { cacheFolder, version } = data.source
+  await expect(checkTexlive({ texliveFolder: cacheFolder })).rejects.toThrow(
+    "UNITEX_TEXLIVE_FOLDER"
+  )
+  await writeFile(join(cacheFolder, "version"), version + "\n")
+  await writeFile(join(cacheFolder, version), "{}")
+  await checkTexlive({ texliveFolder: cacheFolder })
+  const texliveSource = {
+    ...data.source,
+    cacheFolder: join(cacheFolder, version),
+  }
+  await expect(checkTexlive({ texliveSource })).rejects.toThrow(
+    "UNITEX_DATA_FOLDER"
+  )
 })
 
 test("a private bucket works like a web address, with signed requests", async ({

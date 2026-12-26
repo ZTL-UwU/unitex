@@ -36,7 +36,8 @@ export function publish(folder, remote, execute) {
         remote,
         "--files-from-raw",
         "-",
-        "--ignore-existing",
+        // Also replaces one that is there and damaged.
+        "--checksum",
         "--s3-no-check-bucket",
         "--header-upload",
         "Content-Type: application/octet-stream",

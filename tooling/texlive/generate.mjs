@@ -6,7 +6,8 @@ import { engine, root, epoch } from "./engine.mjs"
 Date.now = () => epoch * 1000
 const host = await engine(process.argv[2])
 const paths = Object.keys(JSON.parse(readFileSync("files.json")))
-const dirs = Map.groupBy(paths, dirname)
+// The format is made below, but kpathsea has to find it later.
+const dirs = Map.groupBy([...paths, "web2c/lualatex.fmt"], dirname)
 const ls = [
   "% ls-R -- filename database for kpathsea; do not change this line.",
 ]

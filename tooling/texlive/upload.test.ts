@@ -31,7 +31,7 @@ test("only the manifest goes in the last copy, and only after success", ({
     "remote:bucket",
     (command: string, args: string[], options: { input: string }) => {
       expect(command).toBe("rclone")
-      expect(args).toContain("--ignore-existing")
+      expect(args).toContain("--checksum")
       expect(args).toContain(
         "Cache-Control: public, max-age=31536000, immutable"
       )

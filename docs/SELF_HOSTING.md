@@ -9,6 +9,7 @@ Run unitex on your own Linux server with Docker Compose.
 - **Disk:**
   - Container images: about 940 MB (487 MB for the server image and 449 MB for `postgres:18.7-alpine`), plus temporary build cache while building.
   - Package cache: up to 4 GB by default (`UNITEX_PACKAGES_MAX_GB=4`; a full Texyon TeX Live mirror is about 1.9 GB).
+  - TeX Live's files for LuaLaTeX, if you [add them](#optional-tex-live-files-for-lualatex): 2 GB.
   - Uploaded project files (up to 50 MiB each), Postgres data, and backups.
 - **Docker:** Docker Engine with the Compose plugin (`docker compose`).
 - **Domain:** a domain name pointing to your server. HTTPS is required for every address except `localhost`, because browsers only allow Web Crypto hashing in secure contexts and unitex refuses non-HTTPS addresses elsewhere.
@@ -265,9 +266,10 @@ fetches a file when somebody first needs it, checks its hash and keeps it under
 `texlive-cache` in its data folder. `UNITEX_TEXLIVE_CACHE_MB` limits that folder,
 2048 by default. The files used least recently go first.
 
-Restart the server after a change. After an engine change build again, add the
-new files to the old ones, because open tabs still need those, and change the
-version together with the engine.
+Run `docker compose up -d` after a change. After an engine change build again,
+add the new files to the old ones and change the version together with the engine.
+With a folder, open tabs go on with the old files. With a bucket or a web address,
+the server gives only the files of its version, so open tabs have to be reloaded.
 See [the bundle report](spikes/R5-texlive.md) for sizes, licences and checks.
 
 ### A folder on the server
@@ -296,8 +298,8 @@ services:
    node tooling/texlive/upload.mjs /srv/texlive tex:bucket
    ```
 
-   It checks the files, skips those that are there already and copies the
-   manifest last. Repeat it after an interruption. It prints the version.
+   It checks the files, copies those that are missing or damaged in the bucket,
+   and the manifest last. Repeat it after an interruption. It prints the version.
 5. Set this in `.env`:
 
    ```

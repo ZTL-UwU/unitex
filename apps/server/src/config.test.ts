@@ -116,6 +116,16 @@ test("a TeX Live mirror requires a pinned version and a clean HTTPS base", () =>
       "UNITEX_TEXLIVE_URL"
     )
   }
+  for (const size of ["63", "100001", "much"]) {
+    expect(refusal({ ...remote, UNITEX_TEXLIVE_CACHE_MB: size })).toContain(
+      "UNITEX_TEXLIVE_CACHE_MB"
+    )
+  }
+  for (const version of ["a", "A".repeat(64), "../version"]) {
+    expect(refusal({ ...remote, UNITEX_TEXLIVE_VERSION: version })).toContain(
+      "UNITEX_TEXLIVE_VERSION"
+    )
+  }
   expect(refusal({ ...remote, UNITEX_TEXLIVE_VERSION: "" })).toContain(
     "UNITEX_TEXLIVE_VERSION"
   )

@@ -10,8 +10,11 @@ release = "texlive-20260301"
 prefix = release + "-texmf/texmf-dist/"
 runtime = re.compile(
     r"tex/(generic|latex|lualatex|luatex|plain)/|"
-    r"fonts/(afm|enc|map|opentype|tfm|truetype|type1|vf)/|"
-    r"bibtex/bst/|makeindex/|web2c/texmf.cnf$"
+    r"tex/context/base/mkii/supp-pdf.mkii$|"
+    r"fonts/(afm|cid|enc|map|opentype|tfm|truetype|type1|vf)/|"
+    r"bibtex/(bib|bst|csf)/|makeindex/|metapost/|"
+    # Lua modules of packages, which LuaTeX looks for here too.
+    r"scripts/.+\.lua$|web2c/texmf.cnf$"
 )
 excluded = (".exe", ".pl", ".sh", ".cmd", ".py", ".bat", ".js", ".swf", ".tgz")
 with tarfile.open(release + "-extra.tar.xz") as archive:
@@ -26,6 +29,9 @@ for record in database.split("\n\n"):
     name = record.split("\n")[0].removeprefix("name ")
     licence = re.search(r"^catalogue-license (.*)$", record, re.M)
     if licence and re.search(r"unknown|nonfree|noinfo|nosell", licence[1]):
+        continue
+    # No package that is only under a licence for network use.
+    if licence and set(licence[1].split()) <= {"agpl3", "eupl"}:
         continue
     # Some distribution files, including the generated maps and language
     # tables, have no separate CTAN record.

@@ -82,7 +82,7 @@ const environment = z.object({
     .string()
     .regex(/^[0-9a-f]{64}$/)
     .optional(),
-  UNITEX_TEXLIVE_CACHE_MB: number(32, 100000).default(2048),
+  UNITEX_TEXLIVE_CACHE_MB: number(64, 100000).default(2048),
   UNITEX_TEXLIVE_FOLDER: z.string().optional(),
   UNITEX_PACKAGES_FOLDER: z.string().optional(),
   UNITEX_PACKAGES_MAX_GB: number(1, 10_000).default(4),

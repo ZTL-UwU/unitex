@@ -17,7 +17,12 @@ import { openDatabase, type Database } from "./database.ts"
 import { limitLog } from "./package-routes.ts"
 import { createPackageProxy } from "./packages/index.ts"
 import { resetPassword } from "./reset-password.ts"
-import { checkPackagesFolder, openBlobStore, startCleanUp } from "./storage.ts"
+import {
+  checkPackagesFolder,
+  checkTexlive,
+  openBlobStore,
+  startCleanUp,
+} from "./storage.ts"
 import { createSync } from "./sync/sync.ts"
 
 /** Long enough for the largest file over a slow connection. */
@@ -32,6 +37,7 @@ async function start() {
   const config = readConfig(process.env)
   const blobs = await openBlobStore(config)
   await checkPackagesFolder(config.packages.folder)
+  await checkTexlive(config)
   const { db, close } = await openDatabase(config.databaseUrl)
   try {
     await startServer(config, blobs, db, close)

@@ -32,12 +32,13 @@ From `texmf` it copies only regular files named in that database. No installer r
 
 - LaTeX, LuaLaTeX, LuaTeX, generic and plain macros, including pictures used by packages.
 - OpenType, TrueType and Type 1 fonts, metrics, virtual fonts, maps and encodings.
-- TeX configuration, hyphenation, BibTeX styles and MakeIndex files.
+- Lua modules that packages keep under `scripts`, and MetaPost's macros for luamplib.
+- TeX configuration, hyphenation, MakeIndex files, and BibTeX's styles and shared databases.
 - No documentation or source trees, programs, separate formats for other engines or system fonts.
 
 The package list with TeX Live's licence labels is a separate gzip JSON object.
 It includes LPPL, OFL, public domain, GPL and other licences. We skip unknown and
-nonfree labels. Only TeX Live's own configuration, tables and hyphenation packages
+nonfree labels, and packages that are only under the AGPL or EUPL. Only TeX Live's own configuration, tables and hyphenation packages
 are allowed without a catalogue label. Keep the original release, notices and
 corresponding sources available when distributing. The bundle stays outside the
 repository and the app builds.
