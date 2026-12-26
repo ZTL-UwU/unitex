@@ -72,6 +72,7 @@ export class PassRunner {
   /** Messages that came while an engine ran. See `Session`. */
   readonly #inbox: PassRequest[] = []
   #isRunning = false
+  #opening: number | null = null
   #isInside = false
   #suspendedAt: number | null = null
 
@@ -142,6 +143,7 @@ export class PassRunner {
         if (!job) return
         job.isReleased = true
         if (job.work instanceof Engine) return
+        if (message.opening) this.#opening = message.id
         job.work.isReleased = true
         if (job.work.state === "ready") job.work.state = "new"
         return
@@ -216,6 +218,28 @@ export class PassRunner {
       run.preambleTime = null
     }
     if (run.state === "ended") this.#end(job, run)
+    else if (this.#opening === job.id) this.#firstPages(job)
+  }
+
+  /** Capture closes each page before starting the next. Only borrow the first
+   * three, once. The ordinary layout still takes all pages from the core. */
+  #firstPages({ id, folder, name }: Job) {
+    const { store } = this.#options
+    const path = (n: number) => `${folder}/${name}.rtex-page${n}.bin`
+    if (!store.find(path(4))) return
+    this.#opening = null
+    const lists: Uint8Array<ArrayBuffer>[] = []
+    let left = 2 ** 20
+    for (let n = 1; n <= 3; n++) {
+      const file = store.find(path(n))
+      if (!file || file.kids || file.size > left) break
+      left -= file.size
+      lists.push(store.copy(file) as Uint8Array<ArrayBuffer>)
+    }
+    this.#send(
+      { type: "opening", id, lists },
+      lists.map((list) => list.buffer)
+    )
   }
 
   #end({ id, folder, name }: Job, work: Run | Engine) {

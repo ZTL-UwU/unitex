@@ -86,6 +86,7 @@ interface Compile {
   emit(event: CompileEvent): void
   /** Resolves after the last event. */
   end(): void
+  opening?: number
   hasPreview: boolean
   /** The diagnostics as they were sent. */
   shown: string | null
@@ -125,6 +126,7 @@ export class RtexSession {
 
   #pending: FileChange[] = []
   #compile: Compile | null = null
+  #isFirstPass = true
   #isCancelled = false
   #revision = -1
   #export: Export | null = null
@@ -366,7 +368,26 @@ export class RtexSession {
 
   /** Does what there is to do now. True if there is probably more. */
   async #step(): Promise<boolean> {
-    for (const response of this.#responses.splice(0)) this.#take(response)
+    for (const response of this.#responses.splice(0)) {
+      if (response.type === "opening") {
+        const compile = this.#compile
+        if (
+          !this.#isCancelled &&
+          compile?.opening === response.id &&
+          !this.#pages.count
+        ) {
+          const output = await this.#pages.opening(response.lists)
+          if (output && !this.#isCancelled) {
+            compile.emit({
+              type: "preview",
+              revision: compile.request.revision,
+              output,
+            })
+            compile.hasPreview = true
+          }
+        }
+      } else this.#take(response)
+    }
     for (const task of this.#tasks.splice(0)) await task()
     if (this.#isAlone) return false
 
@@ -406,7 +427,7 @@ export class RtexSession {
     if (this.#isSuspended) this.#suspend(false)
   }
 
-  #take(message: PassResponse) {
+  #take(message: Exclude<PassResponse, { type: "opening" }>) {
     if (message.type === "beat") return this.#tools.watch.hear(message.beat)
     if (message.type === "crash") throw new Error(message.detail)
     if (message.type === "preamble") {
@@ -429,9 +450,15 @@ export class RtexSession {
   }
 
   /** A run was asked for. Called by the host, from inside the core. */
-  passStarted() {
+  passStarted(id: number) {
     this.#expectsLayout = true
     this.#isRequested = false
+    const compile = this.#compile
+    if (!this.#isFirstPass) return false
+    this.#isFirstPass = false
+    if (!compile) return false
+    compile.opening = id
+    return true
   }
 
   /** How long a run can take in ms, so that this compile ends in time. */

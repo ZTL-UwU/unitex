@@ -65,6 +65,39 @@ async function compileAndStop(
 }
 const filler = "Some words that fill a line, and then another one. ".repeat(8)
 
+test("shows the opening pages before the layout replaces them", async ({
+  open,
+}) => {
+  const body = Array.from({ length: 12 }, (_, i) => `Page ${i + 1}.`).join(
+    "\\newpage\n"
+  )
+  const bench = await open({ "main.tex": article(body, slowly(0.3)) })
+  const { last, previews } = await bench.compile()
+  expect(last).toEqual(done(true))
+  const [first, layout] = previews
+  expect(first).toMatchObject({ full: true, complete: false, pageCount: 3 })
+  expect(layout).toMatchObject({ full: true, pageCount: 12 })
+  expect(first!.pages.map(({ parts }) => parts)).toEqual(
+    layout!.pages.map(({ parts }) => parts)
+  )
+  expect(previews.at(-1)?.complete).toBe(true)
+})
+
+test("discards the opening pass on cancellation and replace its pages", async ({
+  open,
+}) => {
+  const bench = await open({
+    "main.tex": article("Old.\\newpage ".repeat(8), slowly(0.3)),
+  })
+  await compileAndStop(bench, {})
+  const { last, previews } = await bench.compile({
+    "main.tex": article("New."),
+  })
+  expect(last).toEqual(done(true))
+  expect(previews.at(-1)).toMatchObject({ complete: true, pageCount: 1 })
+  expect(lettersOf(lastPage(previews))).toContain("New")
+})
+
 describe("typing", () => {
   test.concurrent(
     "shows the change before the document is typeset again",
@@ -265,6 +298,9 @@ describe("what the lists do not show", () => {
         pages.layout(event, [list], null, `${version}.pdf`, version)
         return pages.next(undefined, true)
       }
+      expect(await pages.opening([list])).toBeNull()
+      expect(await pages.opening([bytesOf("broken")])).toBeNull()
+      expect(pages.count).toBe(0)
       const without = await layout(1, true)
       expect(without!.pages[0]!.pdf).not.toBeNull()
       isThere = true

@@ -81,13 +81,14 @@ export type PassRequest =
   | { type: "open"; host: WebAssembly.Module; hash: WebAssembly.Module }
   | { type: "start"; id: number; spec: ProcessSpec; changes: Changes }
   /** The core wants the layout, and does not only prepare for it any more. */
-  | { type: "go"; id: number; changes: Changes }
+  | { type: "go"; id: number; opening: boolean; changes: Changes }
   | { type: "limit"; id: number; ms: number }
   | { type: "kill"; id: number }
   /** Nobody waits for the runs at the moment. */
   | { type: "suspend"; isSuspended: boolean }
 
 export type PassResponse =
+  | { type: "opening"; id: number; lists: Uint8Array<ArrayBuffer>[] }
   | {
       type: "end"
       id: number
