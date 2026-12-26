@@ -17,6 +17,7 @@
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
     "@types/ws": "catalog:",
+    "@unitex/compiler-rtex": "workspace:*",
     "@unitex/compiler-texyon": "workspace:*",
     "@unitex/compiler-typst": "workspace:*",
     "@unitex/workspace": "workspace:*",

@@ -1,0 +1,25 @@
+{
+  "name": "@unitex/compiler-rtex",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "LuaLaTeX driver for the browser, with realtime-tex",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./policy": "./src/policy.ts",
+    "./storage": "./src/storage.ts"
+  },
+  "scripts": {
+    "build": "vite build --ssr src/index.ts",
+    "check": "bun check --no-script"
+  },
+  "dependencies": {
+    "@unitex/compiler-api": "workspace:*",
+    "@unitex/compiler-node": "workspace:*",
+    "@unitex/project-model": "workspace:*",
+    "@unitex/rtex-engine": "catalog:",
+    "fflate": "catalog:",
+    "zod": "catalog:"
+  }
+}

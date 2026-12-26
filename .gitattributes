@@ -1,0 +1,2 @@
+# Named after the hash of their content, so not one byte may change.
+packages/compiler-rtex/test/texlive/* -text

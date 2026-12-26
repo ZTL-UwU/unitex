@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
+import type { ServerResponse } from "node:http"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
@@ -36,7 +37,10 @@ interface Wanted {
  *
  * - `/typst-packages/`: Typst's packages
  * - `/typst-fonts/`: a font for Chinese, Japanese and Korean
- * - `/texlive-packages/`: the packages of TeX Live
+ * - `/texlive-packages/`: the packages of TeX Live for Texyon
+ *
+ * TeX Live's files for LuaLaTeX, `/api/v1/texlive/`, come from the folder in
+ * UNITEX_TEXLIVE_FOLDER, as on the server. See docs/SELF_HOSTING.md.
  *
  * It is part of Vite's servers and not of the app: nothing of it is in a build.
  * B4 builds the proxy that users get.
@@ -47,6 +51,7 @@ export function engineFiles(): Plugin {
     UNITEX_TYPST_REGISTRY,
     UNITEX_TEXYON_PACKAGES,
     UNITEX_ENGINE_CACHE,
+    UNITEX_TEXLIVE_FOLDER,
     XDG_CACHE_HOME,
   } = process.env
   const registry = UNITEX_TYPST_REGISTRY ?? "https://packages.typst.org/preview"
@@ -134,8 +139,24 @@ export function engineFiles(): Plugin {
     return content
   }
 
+  const sendTexlive = async (name: string, response: ServerResponse) => {
+    const isName = /^[0-9a-f]{64}$/.test(name)
+    const content =
+      UNITEX_TEXLIVE_FOLDER && isName
+        ? await readFile(join(UNITEX_TEXLIVE_FOLDER, name)).catch(() => null)
+        : null
+    response.statusCode = content ? 200 : 404
+    response.setHeader("content-type", "application/octet-stream")
+    if (content) {
+      response.setHeader("cache-control", "max-age=31536000, immutable")
+    }
+    response.end(content)
+  }
+
   const handle: Connect.NextHandleFunction = (request, response, next) => {
     const { pathname } = new URL(request.url ?? "/", "http://localhost")
+    const [, texlive] = /^\/api\/v1\/texlive\/(.*)$/.exec(pathname) ?? []
+    if (texlive !== undefined) return void sendTexlive(texlive, response)
     if (
       !/^\/(?:typst-packages|typst-fonts|texlive-packages)\//.test(pathname)
     ) {

@@ -15,6 +15,8 @@ const writtenLists = [
 ]
 /** Of the optional engine. It has the link to its source, which the AGPL asks for. */
 const texyonList = join(packages, "compiler-texyon/THIRD_PARTY_NOTICES.txt")
+/** The same for realtime-tex and LuaTeX, whose texts are in their package. */
+const rtexList = join(packages, "compiler-rtex/THIRD_PARTY_NOTICES.txt")
 
 /**
  * Typst's crates are in `typst-crates.txt`, and the few grammars that the editor
@@ -63,6 +65,18 @@ function licenceFiles(folder: string): string[] {
   )
 }
 
+function textOf(file: string): string {
+  const text = readFileSync(file, "utf8")
+  return (file.endsWith(".html") ? withoutTags(text) : text).trim()
+}
+
+/** The list of Rust's standard library is a page. */
+const withoutTags = (html: string): string =>
+  html
+    .replace(/<(style|title)\b[^]*?<\/\1>|<[^>]*>/g, "")
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(+code))
+    .replace(/(?:[ \t]*\n){3,}/g, "\n\n")
+
 /** The licence texts of the packages in these folders, as one text. */
 export function noticesOf(
   folders: Iterable<string>,
@@ -70,15 +84,17 @@ export function noticesOf(
 ): string {
   const sections = new Map<string, string>()
   const without: string[] = []
+  let hasRtex = false
   for (const folder of folders) {
     const { name, version, homepage } = JSON.parse(
       readFileSync(join(folder, "package.json"), "utf8")
     ) as { name: string; version: string; homepage?: string }
     if (listedElsewhere.test(name)) continue
+    if (name === "@unitex/rtex-engine") hasRtex = true
     const files = licenceFiles(folder)
     if (files.length === 0) without.push(`${name} ${version}`)
     const title = `${name} ${version}${homepage ? ` (${homepage})` : ""}`
-    const texts = files.map((file) => readFileSync(file, "utf8").trim())
+    const texts = files.map(textOf)
     sections.set(title, [title, ...texts].join("\n\n"))
   }
   if (without.length > 0) {
@@ -91,9 +107,9 @@ export function noticesOf(
   return [
     "unitex contains the following software and fonts.",
     ...[...sections].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, s]) => s),
-    ...[...writtenLists, ...(hasTexyon ? [texyonList] : [])].map((file) =>
-      readFileSync(file, "utf8").trim()
-    ),
+    ...writtenLists.map(textOf),
+    ...(hasTexyon ? [texyonList] : []).map(textOf),
+    ...(hasRtex ? [rtexList] : []).map(textOf),
   ]
     .join(line)
     .replace(/\r\n?/g, "\n")

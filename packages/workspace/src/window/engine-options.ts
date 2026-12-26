@@ -47,8 +47,14 @@ export function engineOptions(
     const problem = unavailable.find((other) => keyOf(other) === key)
     if (!problem) return []
     const { name, place } = engine
+    const [lack] = problem.missing
     const why =
-      problem.reason === "missing" ? text.engineMissing : text.engineBroken
+      problem.reason !== "missing"
+        ? text.engineBroken
+        : place === "browser" && lack
+          ? // What such an engine reads comes from the server.
+            text.engineLacks(lack.name)
+          : text.engineMissing
     return { id: key, name, place, match: "approximate", unavailable: why }
   })
 }

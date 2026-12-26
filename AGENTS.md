@@ -46,6 +46,7 @@ packages/project-folder   writes a project into a folder on disk, only for Node
 packages/project-model    project format, file tree, storage interface
 packages/compiler-api     interfaces, engine selection, scheduling
 packages/compiler-typst   typst.ts driver
+packages/compiler-rtex    driver for realtime-tex and LuaTeX, an experiment
 packages/compiler-texyon  Texyon driver
 packages/compiler-node    runs command-line compilers and language servers
 packages/language-typst   completes and explains Typst, with Tinymist
@@ -53,7 +54,7 @@ packages/preview          page viewer for every output format
 packages/workspace        connects storage, editor, compilers and preview
 e2e                       Playwright tests
 tooling                   lint rules, licence checks and notices for both apps
-tooling/rtex              builds the LaTeX engine for browsers, not used by the apps yet
+tooling/rtex              builds the engine of compiler-rtex, released as a package
 ```
 
 ## Conventions
@@ -77,6 +78,7 @@ tooling/rtex              builds the LaTeX engine for browsers, not used by the 
 - Only `packages/editor` imports `monaco-editor`. Tests in `packages/monaco-yjs` may too; its runtime code may not, not even types.
 - Only `packages/compiler-texyon` refers to `@texyon/wasm`, because its engine is AGPL.
 - Only `apps/web/src/load-texyon.ts` loads `@unitex/compiler-texyon`, with a dynamic `import()`. Everything else uses the types in `@unitex/compiler-api`. Whoever serves its scripts may import `@unitex/compiler-texyon/policy`.
+- The same for `@unitex/rtex-engine`, which is GPL: only `packages/compiler-rtex` refers to it, and only `apps/web/src/load-rtex.ts` loads that package. Its `/policy` and `/storage` are free of the engine, and anyone may import them.
 - Only apps import `packages/workspace`. `packages/app-ui` gets plain values and callbacks, and does no storing, fetching or compiling.
 - `packages/ui` imports no other workspace package and does no fetching, storage or worker setup.
 - Apps don't import each other. What the web and desktop apps need of the server is in `packages/server-api`.

@@ -1,0 +1,356 @@
+import { readDisplayList } from "@unitex/compiler-api/display-list"
+import { projectPath } from "@unitex/project-model"
+import { describe, expect, test as base } from "vitest"
+
+import {
+  article,
+  binary,
+  createDriver,
+  projectOf,
+  Workbench,
+  type DrawnPages,
+} from "./setup.ts"
+
+/** Tests run at the same time, so each one closes its own sessions. */
+const test = base.extend<{ open: typeof Workbench.open }>({
+  open: async ({}, use) => {
+    const benches: Workbench[] = []
+    await use(async (files, options) => {
+      const bench = await Workbench.open(files, options)
+      benches.push(bench)
+      return bench
+    })
+    await Promise.all(benches.map(({ session }) => session.close()))
+  },
+})
+
+const done = (ok: boolean) => expect.objectContaining({ type: "done", ok })
+/** The characters of a part, which is enough to find words in these fonts. */
+const lettersOf = (page: DrawnPages["pages"][number]) =>
+  page.parts
+    .map(({ list, rows, hidden }) => {
+      const { lines } = readDisplayList(list)
+      const shown = rows
+        ? rows.map(({ line }) => lines[line]!)
+        : lines.filter((_, i) => !hidden.includes(i))
+      return shown
+        .flatMap(({ items }) => items)
+        .flatMap((item) => (item.type === "glyphs" ? [item.glyphs] : []))
+        .map((glyphs) =>
+          String.fromCodePoint(...glyphs.filter((_, i) => i % 4 === 0))
+        )
+        .join("")
+    })
+    .join("|")
+const filler = "Some words that fill a line, and then another one. ".repeat(8)
+
+describe("typing", () => {
+  test.concurrent(
+    "shows the change before the document is typeset again",
+    async ({ open }) => {
+      const body = (word: string) =>
+        article(`One ${word} three.\n\n${filler}\n\\newpage\nLast page.`)
+      const bench = await open({ "main.tex": body("two") })
+      await bench.compile()
+      const { previews, last } = await bench.compile({
+        "main.tex": body("zwei"),
+      })
+      expect(last).toEqual(done(true))
+      const first = previews[0]!
+      expect(first).toMatchObject({ full: false, pageCount: 2 })
+      expect(first.pages.map(({ page }) => page)).toEqual([0])
+      expect(lettersOf(first.pages[0]!)).toContain("zwei")
+      expect(lettersOf(first.pages[0]!)).not.toContain("two")
+    }
+  )
+
+  test.concurrent("follows edits that change the pages", async ({ open }) => {
+    const bench = await open({ "main.tex": article("A") })
+    await bench.compile()
+    const pages = Array.from({ length: 4 }, (_, i) => `Page ${i}\n\\newpage`)
+    const more = await bench.compile({ "main.tex": article(pages.join("\n")) })
+    expect(more.previews.at(-1)).toMatchObject({ complete: true, pageCount: 4 })
+    const less = await bench.compile({ "main.tex": article("A") })
+    expect(less.previews.at(-1)).toMatchObject({ complete: true, pageCount: 1 })
+  })
+
+  test.concurrent("takes a new preamble", async ({ open }) => {
+    const bench = await open({ "main.tex": article("Text", "") })
+    await bench.compile()
+    const { previews, last } = await bench.compile({
+      "main.tex": article("Text", "\\usepackage[a5paper]{geometry}"),
+    })
+    expect(last).toEqual(done(true))
+    const page = previews.flatMap(({ pages }) => pages).at(-1)!
+    expect(page.width).toBeCloseTo((148 / 25.4) * 72, 0)
+  })
+})
+
+describe("files", () => {
+  test.concurrent("can come, change and go", async ({ open }) => {
+    const main = article("Before \\input{part} after")
+    const bench = await open({ "main.tex": main })
+    const without = await bench.compile()
+    expect(without.last).toEqual(done(false))
+    expect(without.messages.join()).toMatch(/main.tex:4 .*part/)
+    const added = await bench.compile({ "part.tex": "first" })
+    expect(added.last).toEqual(done(true))
+    const changed = await bench.compile({ "part.tex": "second" })
+    const pages = changed.previews.flatMap(({ pages }) => pages)
+    expect(lettersOf(pages.at(-1)!)).toContain("second")
+    const gone = await bench.compile({ "part.tex": null })
+    expect(gone.last).toEqual(done(false))
+  })
+
+  test.concurrent(
+    "a package of the project is read again",
+    async ({ open }) => {
+      const style = (word: string) => `\\newcommand{\\word}{${word}}`
+      const bench = await open({
+        "main.tex": article("A \\word{} here", "\\usepackage{own}"),
+        "own.sty": style("first"),
+      })
+      await bench.compile()
+      const { previews } = await bench.compile({ "own.sty": style("second") })
+      const pages = previews.flatMap(({ pages }) => pages)
+      expect(lettersOf(pages.at(-1)!)).toContain("second")
+    }
+  )
+
+  test.concurrent(
+    "without a main file, it says so and waits for one",
+    async ({ open }) => {
+      const bench = await open({ "other.tex": "text" })
+      const { last, messages } = await bench.compile()
+      expect(last).toEqual(done(false))
+      expect(messages).toEqual([expect.stringContaining("main.tex")])
+      const { data } = await bench.session.export("pdf")
+      expect(data).toBeNull()
+      const after = await bench.compile({ "main.tex": article("Text") })
+      expect(after.last).toEqual(done(true))
+    }
+  )
+})
+
+describe("what the lists do not show", () => {
+  test.concurrent("images come beside the page", async ({ open }) => {
+    const canvas = new OffscreenCanvas(4, 2)
+    canvas.getContext("2d")!.fillRect(0, 0, 4, 2)
+    const png = new Uint8Array(
+      await (await canvas.convertToBlob()).arrayBuffer()
+    )
+    const bench = await open({
+      "main.tex": article(
+        "\\includegraphics{dot.png}",
+        "\\usepackage{graphicx}"
+      ),
+      "dot.png": binary(png),
+    })
+    const { previews, last } = await bench.compile()
+    expect(last).toEqual(done(true))
+    const [first] = previews
+    expect(first!.images).toMatchObject([{ type: "png", data: png }])
+    expect(first!.pages[0]!.parts[0]!.images).toHaveLength(1)
+    expect(first!.pdf).toBeUndefined()
+  })
+
+  test.concurrent("a drawing comes from the PDF", async ({ open }) => {
+    const drawing =
+      "\\begin{tikzpicture}\\draw (0,0) circle (1);\\end{tikzpicture}"
+    const bench = await open({
+      "main.tex": article(`${drawing}\n\\newpage\nText`, "\\usepackage{tikz}"),
+    })
+    const { previews, last } = await bench.compile()
+    expect(last).toEqual(done(true))
+    const pages = previews.flatMap(({ pages }) => pages)
+    expect(pages.map(({ pdf }) => pdf)).toMatchObject([{ page: 0 }, null])
+    expect(previews.some(({ pdf }) => pdf !== undefined)).toBe(true)
+  })
+
+  test.concurrent("links lead to pages and to the web", async ({ open }) => {
+    const body =
+      "\\section{A}\\label{a}\n\\url{https://example.org/x}\n\\newpage\nSee \\ref{a}."
+    const bench = await open({
+      "main.tex": article(body, "\\usepackage{hyperref}"),
+    })
+    const { previews, last } = await bench.compile()
+    expect(last).toEqual(done(true))
+    const pages = new Map(
+      previews.flatMap(({ pages }) => pages).map((page) => [page.page, page])
+    )
+    expect(JSON.stringify(pages.get(0)!.links)).toContain(
+      "https://example.org/x"
+    )
+    const names = JSON.stringify(pages.get(1)!.links)
+    const [target] = pages.get(0)!.destinations
+    expect(names).toContain(target!.name)
+  })
+})
+
+test.concurrent(
+  "jumps to paragraphs that no blank line divides",
+  async ({ open }) => {
+    const body = "One page.\n\\newpage\nAnother page.\n\\newpage\nLast page."
+    const bench = await open({ "main.tex": article(body) })
+    await bench.compile()
+    const path = projectPath("main.tex")
+    for (const [line, page] of [
+      [4, 0],
+      [6, 1],
+      [8, 2],
+    ] as const) {
+      const [box] = await bench.session.sourceToPage!({
+        path,
+        line,
+      })
+      expect(box).toMatchObject({ page })
+      const at = { page, x: box!.x + 2, y: box!.y + 2 }
+      expect(await bench.session.pageToSource!(at)).toMatchObject({
+        path,
+        line,
+      })
+    }
+  }
+)
+
+describe("documents that never end or take too much", () => {
+  const good = article("Fine.")
+
+  test.concurrent("an endless loop ends only the engine", async ({ open }) => {
+    const bench = await open({ "main.tex": good }, { timeoutMs: 20_000 })
+    await bench.compile()
+    const loop = article("Text.\n\n\\loop\\iftrue\\repeat")
+    const { last, messages } = await bench.compile({ "main.tex": loop })
+    expect(last).toEqual(done(false))
+    expect(messages.join()).toContain("after 18 seconds")
+    const after = await bench.compile({ "main.tex": good })
+    expect(after.last).toEqual(done(true))
+  })
+
+  // LuaTeX does not ask for the time while it only expands macros.
+  test.concurrent("so does one that nobody can interrupt", async ({ open }) => {
+    const loop = "\\AtEndDocument{\\def\\again{\\again}\\again}"
+    const bench = await open(
+      { "main.tex": article("Text", loop) },
+      { timeoutMs: 40_000 }
+    )
+    const { last, messages } = await bench.compile()
+    expect(last).toEqual(done(false))
+    expect(messages.join()).toContain("after 10 seconds")
+    const after = await bench.compile({ "main.tex": good })
+    expect(after.last).toEqual(done(true))
+  })
+
+  test.concurrent("one in a paragraph ends the session", async ({ open }) => {
+    const bench = await open({ "main.tex": good }, { timeoutMs: 40_000 })
+    await bench.compile()
+    const loop = article("Fine. \\def\\again{\\again}\\again")
+    const { last } = await bench.compile({ "main.tex": loop })
+    expect(last).toMatchObject({ type: "failed", reason: "timeout" })
+  })
+
+  test.concurrent(
+    "one that wants all the memory ends the engine",
+    async ({ open }) => {
+      const lua =
+        "\\directlua{local t = {} while true do t[\\string#t + 1] = string.rep('x', 1e6) .. \\string#t end}"
+      const bench = await open({ "main.tex": article(lua) })
+      const { last, messages } = await bench.compile()
+      expect(last).toEqual(done(false))
+      expect(messages.join()).toMatch(/memory/)
+      const after = await bench.compile({ "main.tex": good })
+      expect(after.last).toEqual(done(true))
+    }
+  )
+
+  test.concurrent("so does one that fills the storage", async ({ open }) => {
+    const lua =
+      "\\directlua{local f = io.open('big.txt', 'w') local s = string.rep('x', 1e7) for i = 1, 1000 do f:write(s) end}"
+    const bench = await open(
+      { "main.tex": article(lua) },
+      { timeoutMs: 30_000 }
+    )
+    const { last, messages } = await bench.compile()
+    expect(last).toEqual(done(false))
+    expect(messages.join()).toContain("writes too much")
+    const after = await bench.compile({ "main.tex": good })
+    expect(after.last).toEqual(done(true))
+  })
+
+  test.concurrent("a cancel ends the compile at once", async ({ open }) => {
+    const loop = "\\AtEndDocument{\\loop\\iftrue\\repeat}"
+    const bench = await open({ "main.tex": article("Text", loop) })
+    let cancelledAt = Infinity
+    setTimeout(() => {
+      cancelledAt = performance.now()
+      bench.session.cancel()
+    }, 3000)
+    const { last } = await bench.compile()
+    expect(last.type).toBe("cancelled")
+    // The loop has a minute.
+    expect(performance.now() - cancelledAt).toBeLessThan(5000)
+    const after = await bench.compile({ "main.tex": good })
+    expect(after.last).toEqual(done(true))
+  })
+})
+
+test.concurrent(
+  "the engine cannot run commands or read other files",
+  async ({ open }) => {
+    const lua = [
+      "local r = {}",
+      "local function try(n, f) local ok, v = pcall(f) r[\\string#r + 1] = n .. '=' .. tostring(ok and v) end",
+      "try('execute', function() return os.execute('true') end)",
+      "try('popen', function() return io.popen('true') end)",
+      "try('passwd', function() return io.open('/etc/passwd') end)",
+      "try('proc', function() return io.open('/proc/self/environ') end)",
+      "texio.write_nl('RESULT ' .. table.concat(r, ' '))",
+    ].join(" ")
+    const bench = await open({ "main.tex": article(`\\directlua{${lua}}Text`) })
+    const { events } = await bench.compile()
+    const log = events.find((event) => event.type === "log")
+    expect(log?.text.replaceAll(/\s+/g, " ")).toContain(
+      "RESULT execute=nil popen=nil passwd=nil proc=nil"
+    )
+  }
+)
+
+describe("the driver", () => {
+  test("leaves nothing in the browser's storage", async () => {
+    const root = await navigator.storage.getDirectory()
+    const names = async () => {
+      const folder = await root.getDirectoryHandle("unitex-rtex", {
+        create: true,
+      })
+      const list: string[] = []
+      for await (const name of folder.keys()) list.push(name)
+      return list
+    }
+    const before = await names()
+    const bench = await Workbench.open({ "main.tex": article("Text") })
+    await bench.compile()
+    expect((await names()).length).toBe(before.length + 1)
+    await bench.session.close()
+    expect(await names()).toEqual(before)
+  })
+
+  test("says that the server has no TeX Live files", async () => {
+    const { createRtexDriver } = await import("../src/index.ts")
+    const driver = createRtexDriver({ texliveUrl: "/nothing-here/" })
+    const missing = [{ kind: "toolchain", name: "TeX Live" }]
+    expect(await driver.probe()).toMatchObject({ missing })
+    const options = { shellEscape: false, clean: true, timeoutMs: 10_000 }
+    await expect(
+      driver.open(projectOf({ "main.tex": article("Text") }), options)
+    ).rejects.toMatchObject({ data: { reason: "missing", missing } })
+  })
+
+  test("closes while it opens", async () => {
+    const session = await createDriver().open(
+      projectOf({ "main.tex": article("Text") }),
+      { shellEscape: false, clean: true, timeoutMs: 60_000 }
+    )
+    await session.close()
+    expect(() => session.update([])).toThrow()
+  })
+})

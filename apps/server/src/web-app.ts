@@ -1,3 +1,4 @@
+import { isRtexWorker, rtexWorkerPolicy } from "@unitex/compiler-rtex/policy"
 import {
   isTexyonWorker,
   texyonWorkerPolicy,
@@ -21,7 +22,9 @@ export function createWebApp(folder: string, origin: string): Hono {
             `${origin}/assets/`,
             `${origin}/texlive-packages/`,
           ])
-        : pagePolicy
+        : isRtexWorker(path)
+          ? rtexWorkerPolicy([`${origin}/assets/`, `${origin}/api/v1/texlive/`])
+          : pagePolicy
 
   const app = new Hono()
   app.use(async ({ req, header }, next) => {

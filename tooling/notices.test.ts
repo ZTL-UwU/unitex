@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { build } from "vite"
@@ -66,6 +72,23 @@ describe("the notices", () => {
     const source = /github\.com\/texyon-org\/texyon\/tree\/[0-9a-f]{40}/
     expect(noticesOf([], withTexyon)).toMatch(source)
     expect(noticesOf([], { hasTexyon: false })).not.toMatch(/texyon/i)
+  })
+
+  test("have the texts and the source of the engine for LuaLaTeX if it is in the build", () => {
+    const engine = join(
+      import.meta.dirname,
+      "../packages/compiler-rtex/node_modules/@unitex/rtex-engine"
+    )
+    const { version } = JSON.parse(
+      readFileSync(join(engine, "package.json"), "utf8")
+    ) as { version: string }
+    const source = `releases/tag/rtex-engine-${version}\n`
+    const notices = noticesOf([engine], withTexyon)
+    expect(notices).toContain(source)
+    expect(notices).toContain("LuaTeX, with parts of pdfTeX")
+    // From a page, as text.
+    expect(notices).not.toMatch(/<\/?(?:h2|pre|li)\b|&#\d+;/)
+    expect(noticesOf([], withTexyon)).not.toContain("rtex-engine")
   })
 
   test("fail if a package has no licence text", () => {

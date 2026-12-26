@@ -4,12 +4,16 @@ import { createRoot } from "react-dom/client"
 import { TooltipProvider } from "@unitex/ui/components/tooltip"
 import "@unitex/ui/globals.css"
 import { ThemeProvider } from "@unitex/workspace/shell"
+import { removeLeftovers } from "@unitex/compiler-rtex/storage"
 import { App } from "./app.tsx"
 
 if (import.meta.env.PROD) {
   // Without it, the app only opens with a connection.
   navigator.serviceWorker?.register("/sw.js").catch(console.warn)
 }
+
+// Files of projects, from windows that ended before they could delete them.
+removeLeftovers().catch(console.warn)
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

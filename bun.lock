@@ -11,6 +11,7 @@
         "@playwright/test": "catalog:",
         "@types/node": "catalog:",
         "@types/spdx-expression-parse": "catalog:",
+        "@unitex/compiler-rtex": "workspace:*",
         "@unitex/compiler-texyon": "workspace:*",
         "@unitex/compiler-typst": "workspace:*",
         "@unitex/desktop": "workspace:*",
@@ -92,6 +93,7 @@
         "@types/node": "catalog:",
         "@types/pg": "catalog:",
         "@types/ws": "catalog:",
+        "@unitex/compiler-rtex": "workspace:*",
         "@unitex/compiler-texyon": "workspace:*",
         "@unitex/compiler-typst": "workspace:*",
         "@unitex/workspace": "workspace:*",
@@ -106,6 +108,7 @@
         "@tanstack/react-router": "catalog:",
         "@unitex/app-ui": "workspace:*",
         "@unitex/compiler-api": "workspace:*",
+        "@unitex/compiler-rtex": "workspace:*",
         "@unitex/compiler-texyon": "workspace:*",
         "@unitex/compiler-typst": "workspace:*",
         "@unitex/editor": "workspace:*",
@@ -163,6 +166,18 @@
       },
       "devDependencies": {
         "@types/node": "catalog:",
+      },
+    },
+    "packages/compiler-rtex": {
+      "name": "@unitex/compiler-rtex",
+      "version": "0.0.0",
+      "dependencies": {
+        "@unitex/compiler-api": "workspace:*",
+        "@unitex/compiler-node": "workspace:*",
+        "@unitex/project-model": "workspace:*",
+        "@unitex/rtex-engine": "catalog:",
+        "fflate": "catalog:",
+        "zod": "catalog:",
       },
     },
     "packages/compiler-texyon": {
@@ -365,6 +380,7 @@
     "@types/react-dom": "19.3.0",
     "@types/spdx-expression-parse": "4.0.0",
     "@types/ws": "8.18.2",
+    "@unitex/rtex-engine": "https://github.com/ZTL-UwU/unitex/releases/download/rtex-engine-0.0.11-unitex.2/rtex-engine-0.0.11-unitex.2.tgz",
     "@vitejs/plugin-react": "6.4.0",
     "@vitest/browser-playwright": "5.1.2",
     "app-builder-lib": "26.18.0",
@@ -869,6 +885,8 @@
 
     "@unitex/compiler-node": ["@unitex/compiler-node@workspace:packages/compiler-node"],
 
+    "@unitex/compiler-rtex": ["@unitex/compiler-rtex@workspace:packages/compiler-rtex"],
+
     "@unitex/compiler-texyon": ["@unitex/compiler-texyon@workspace:packages/compiler-texyon"],
 
     "@unitex/compiler-typst": ["@unitex/compiler-typst@workspace:packages/compiler-typst"],
@@ -888,6 +906,8 @@
     "@unitex/project-folder": ["@unitex/project-folder@workspace:packages/project-folder"],
 
     "@unitex/project-model": ["@unitex/project-model@workspace:packages/project-model"],
+
+    "@unitex/rtex-engine": ["@unitex/rtex-engine@https://github.com/ZTL-UwU/unitex/releases/download/rtex-engine-0.0.11-unitex.2/rtex-engine-0.0.11-unitex.2.tgz", {}, "sha512-fVNs0Jmi6siDlxZJmM5LfzbwV7kOYmkf/tZJkjAgLJaD9QetiL2s7Fh4NQfSldS2Bm3AsI9haUx0jMrC2T3wmQ=="],
 
     "@unitex/server": ["@unitex/server@workspace:apps/server"],
 

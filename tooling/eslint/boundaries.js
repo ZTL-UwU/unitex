@@ -11,11 +11,14 @@ const appNames = ["web", "desktop", "server", "compile-worker"]
 
 /** The one file that may load the Texyon driver, and only on demand. */
 const texyonLoader = "apps/web/src/load-texyon.ts"
+/** The same for the driver of realtime-tex and LuaTeX. */
+const rtexLoader = "apps/web/src/load-rtex.ts"
 
 /** Matches a package by bare name, subpath, CDN address or node_modules path. */
 const refersTo = (name) => new RegExp(`(^|/)${name}(?=[@/?#]|$)`)
 const monacoEditor = refersTo("monaco-editor(-core)?")
 const texyonEngine = /@texyon\/wasm/
+const rtexEngine = /@unitex\/rtex-engine/
 
 /** "packages/editor/src/a.ts" -> "packages/editor" */
 function ownerOf(file) {
@@ -48,6 +51,8 @@ function checkImport(file, specifier, isDynamic) {
     return "Only packages/editor may import monaco-editor."
   }
 
+  // Not in this repository, but in a release of its own.
+  if (rtexEngine.test(specifier)) return
   const target = workspaceTarget(file, specifier)
   if (!target || target === owner) return
 
@@ -73,6 +78,15 @@ function checkImport(file, specifier, isDynamic) {
     !(file === texyonLoader && isDynamic)
   ) {
     return `Only ${texyonLoader} may load compiler-texyon, with a dynamic import().`
+  }
+  if (
+    target === "packages/compiler-rtex" &&
+    // Our own code without the engine.
+    specifier !== "@unitex/compiler-rtex/policy" &&
+    specifier !== "@unitex/compiler-rtex/storage" &&
+    !(file === rtexLoader && isDynamic)
+  ) {
+    return `Only ${rtexLoader} may load compiler-rtex, with a dynamic import().`
   }
 }
 
@@ -117,6 +131,13 @@ const boundaries = {
         ownerOf(file) !== "packages/compiler-texyon"
       ) {
         report(node, "Only packages/compiler-texyon may refer to @texyon/wasm.")
+      }
+      if (
+        typeof text === "string" &&
+        rtexEngine.test(text) &&
+        ownerOf(file) !== "packages/compiler-rtex"
+      ) {
+        report(node, "Only packages/compiler-rtex may refer to its engine.")
       }
     }
 

@@ -86,6 +86,8 @@ export function packages(root: string) {
   const checked = new Map<string, string>()
   const engine = join(root, "packages/compiler-texyon")
   const wasm = dependency(engine, "@texyon/wasm")
+  const rtex = join(root, "packages/compiler-rtex")
+  const rtexEngine = dependency(rtex, "@unitex/rtex-engine")
   function visit(dir: string, parent = ""): string {
     const seen = checked.get(dir)
     if (seen) return seen
@@ -98,8 +100,9 @@ export function packages(root: string) {
     const external = relative(root, dir).includes("node_modules/")
     const reason = refused.get(id)
     if (reason) throw new Error(`${chain}: ${reason}.`)
+    const isEngine = dir === wasm || dir === rtexEngine
     if (
-      dir !== wasm &&
+      !isEngine &&
       !permitted(pkg.license ?? "") &&
       !reviewed.has(id + "/package.json")
     ) {
@@ -107,7 +110,7 @@ export function packages(root: string) {
         `${chain}/package.json: ${pkg.license ?? "missing licence"}. Replace or review this exact version.`
       )
     }
-    if (dir !== wasm) {
+    if (!isEngine) {
       for (const file of globSync(external ? "**/*" : "*", {
         cwd: dir,
         exclude: ["node_modules/**", "**/node_modules/**"],
@@ -124,7 +127,7 @@ export function packages(root: string) {
         const local = relative(dir, path)
         if (
           reviewed.has(id + "/" + local) ||
-          (dir === engine && local === "THIRD_PARTY_NOTICES.txt")
+          ([engine, rtex].includes(dir) && local === "THIRD_PARTY_NOTICES.txt")
         )
           continue
         const text = readFileSync(path, "utf8")
@@ -179,5 +182,5 @@ export function packages(root: string) {
     }))
       visit(dirname(join(root, file)))
   }
-  return { check, visit, engine, wasm }
+  return { check, visit, engine, wasm, rtex, rtexEngine }
 }

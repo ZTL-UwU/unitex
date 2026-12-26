@@ -45,7 +45,12 @@ import {
 
 import type { AvailableEngine } from "../compile-session.ts"
 import { fileNameOf, saveFile } from "../device-files.ts"
-import { readLayout, writeLayout } from "../device-state.ts"
+import {
+  hasExperiments,
+  readLayout,
+  setExperiments as keepExperiments,
+  writeLayout,
+} from "../device-state.ts"
 import type { DocumentSession, SaveProblem } from "../document-session.ts"
 import type { OpenFiles } from "../open-files.ts"
 import { exportProject, onProjectsChanged } from "../projects.ts"
@@ -380,6 +385,21 @@ function OpenProject({
     workbench.memory.set({ engine })
     compile.setOverride(engine)
   }
+  const [experiments, setExperiments] = useState(hasExperiments)
+  const { target } = view
+  const experimental = engines.filter(
+    ({ isExperimental, driver }) =>
+      isExperimental && driver.language === target?.language
+  )
+  const allowExperiments = (isOn: boolean) => {
+    keepExperiments(isOn)
+    setExperiments(isOn)
+    const { engine: chosen } = workbench.memory.state
+    const isChosen = (engine: AvailableEngine) =>
+      chosen !== null && keyOf(refOf(engine)) === keyOf(chosen)
+    if (!isOn && experimental.some(isChosen)) chooseEngine(null)
+    compile.setExperiments(isOn)
+  }
   const downloadProject = async () => {
     try {
       const { zip, problems } = await exportProject(
@@ -416,7 +436,6 @@ function OpenProject({
   const active = open.files.find(({ id }) => id === open.activeId)
   const activeFile = active && project.file(active.id)
   const { choice } = state
-  const { target } = view
   const canDownloadPdf =
     hasPages && !pdf.isMaking && !state.problem && Boolean(choice?.chosen)
 
@@ -463,6 +482,11 @@ function OpenProject({
                   }
                   target={targetName(target)}
                   onChoose={chooseEngine}
+                  experiment={
+                    experimental.length > 0
+                      ? { isOn: experiments, onChange: allowExperiments }
+                      : undefined
+                  }
                   onSettings={showSettings}
                   onComputerSettings={app.onComputerSettings}
                 />
