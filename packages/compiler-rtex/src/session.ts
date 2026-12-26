@@ -475,7 +475,7 @@ export class RtexSession {
       if (change.type === "delete") {
         if (!old) continue
         this.#files.delete(path)
-        this.#tools.store.removePath(`${projectFolder}/${path}`)
+        this.#delete(path)
         if (isTex(path) || isStyle(path)) needsNew = true
         else needsLayout = true
       } else {
@@ -504,6 +504,18 @@ export class RtexSession {
   #write(path: ProjectPath, content: FileContent) {
     const data =
       content.kind === "text"
+  #delete(path: ProjectPath) {
+    const { store } = this.#tools
+    store.removePath(`${projectFolder}/${path}`)
+    // The core copies the project for its runs, and never takes a file away.
+    const folder = store.find(buildFolder)
+    for (const name of folder?.kids ? store.names(folder) : []) {
+      if (/^src-body-\d+$/.test(name)) {
+        store.removePath(`${buildFolder}/${name}/${path}`)
+      }
+    }
+  }
+
         ? new TextEncoder().encode(content.text)
         : content.bytes.slice()
     this.#tools.store.put(`${projectFolder}/${path}`, data)
