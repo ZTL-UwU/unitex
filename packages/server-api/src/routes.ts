@@ -140,6 +140,13 @@ const inFile = inProject.extend({ hash: contentHashSchema })
 const inMember = inProject.extend({ user: userIdSchema })
 
 export const routes = {
+  getTexliveObject: {
+    method: "GET",
+    path: "/texlive/:hash",
+    access: "anyone",
+    params: z.object({ hash: contentHashSchema }),
+    answer: BYTES,
+  },
   /** What the sign-in screen has to offer. */
   getSignInOptions: {
     method: "GET",

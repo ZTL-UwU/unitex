@@ -41,50 +41,67 @@ export interface PackageTimeouts {
 export function createPackageRoutes(
   packages: Packages,
   addressOf: (request: Request) => string,
-  timeouts: PackageTimeouts = { stallMs: 60_000, totalMs: 15 * 60_000 }
+  timeouts?: PackageTimeouts
 ): Hono {
-  const enter = createGate()
+  const send = createPackageSender(addressOf, timeouts)
   const app = new Hono()
 
   for (const folder of ["typst-packages", "typst-fonts", "texlive-packages"]) {
     app.all(`/${folder}/*`, async (context) => {
-      const { url, method, headers, signal } = context.req.raw
-      const place = await enter(networkOf(addressOf(context.req.raw)), signal)
-      if (!place) return new Response(null)
-      let response: Response | null
-      try {
+      const { outgoing } = (context.env ?? {}) as { outgoing?: ServerResponse }
+      return send(context.req.raw, outgoing, () => {
+        const { url, method, headers } = context.req.raw
         // Without the signal: if the browser leaves, the download goes on, and
         // it has to go on counting. Leaving would be a way around the limit.
         const range = headers.get("range")
-        response = await packages(
+        return packages(
           new Request(url, { method, headers: range ? { range } : {} })
         )
-      } catch (error) {
-        place.leave()
-        throw error
-      }
-      if (response?.status === 404) {
-        setTimeout(place.leave, NOT_FOUND_PAUSE_MS).unref()
-        return response
-      }
-      if (!response?.body || signal.aborted) {
-        place.leave()
-        await response?.body?.cancel()
-        return new Response(null, response ?? { status: 404 })
-      }
-      place.startSending()
-      const { outgoing } = (context.env ?? {}) as { outgoing?: ServerResponse }
-      return new Response(
-        sendInParts(response.body, {
-          timeouts,
-          end: place.leave,
-          disconnect: outgoing && (() => outgoing.destroy()),
-        }),
-        response
-      )
+      })
     })
   }
   return app
+}
+
+export function createPackageSender(
+  addressOf: (request: Request) => string,
+  timeouts: PackageTimeouts = { stallMs: 60_000, totalMs: 15 * 60_000 }
+) {
+  const enter = createGate()
+  return async (
+    request: Request,
+    outgoing: ServerResponse | undefined,
+    load: () => Promise<Response | null>
+  ) => {
+    const { signal } = request
+    const place = await enter(networkOf(addressOf(request)), signal)
+    if (!place) return new Response(null)
+    let response: Response | null
+    try {
+      response = await load()
+    } catch (error) {
+      place.leave()
+      throw error
+    }
+    if (response?.status === 404) {
+      setTimeout(place.leave, NOT_FOUND_PAUSE_MS).unref()
+      return response
+    }
+    if (!response?.body || signal.aborted || request.method === "HEAD") {
+      place.leave()
+      await response?.body?.cancel()
+      return new Response(null, response ?? { status: 404 })
+    }
+    place.startSending()
+    return new Response(
+      sendInParts(response.body, {
+        timeouts,
+        end: place.leave,
+        disconnect: outgoing && (() => outgoing.destroy()),
+      }),
+      response
+    )
+  }
 }
 
 interface Client {

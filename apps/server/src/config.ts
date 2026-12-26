@@ -82,6 +82,7 @@ const environment = z.object({
   UNITEX_S3_ADDRESSING: z
     .enum(["path", "host"], { error: "has to be path or host" })
     .default("path"),
+  UNITEX_TEXLIVE_FOLDER: z.string().optional(),
   UNITEX_PACKAGES_FOLDER: z.string().optional(),
   UNITEX_PACKAGES_MAX_GB: number(1, 10_000).default(4),
   UNITEX_TYPST_REGISTRY: folderUrl.optional(),
@@ -131,6 +132,8 @@ export interface Config {
   dataFolder: string
   /** Where uploaded files go, or null for the data folder. */
   s3: S3BlobStoreOptions | null
+  /** Read-only objects for the LuaLaTeX engine. */
+  texliveFolder?: string
   /** The packages that browsers need. They can be fetched again. */
   packages: {
     folder: string
@@ -214,6 +217,9 @@ export function readConfig(env: Record<string, string | undefined>): Config {
           forcePathStyle: data.UNITEX_S3_ADDRESSING === "path",
         }
       : null,
+    ...(data.UNITEX_TEXLIVE_FOLDER && {
+      texliveFolder: resolve(data.UNITEX_TEXLIVE_FOLDER),
+    }),
     packages: {
       folder: resolve(
         data.UNITEX_PACKAGES_FOLDER ?? join(dataFolder, "packages")

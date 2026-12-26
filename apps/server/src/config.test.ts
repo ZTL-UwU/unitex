@@ -1,3 +1,5 @@
+import { resolve } from "node:path"
+
 import { expect, test } from "vitest"
 
 import { readConfig } from "./config.ts"
@@ -25,6 +27,15 @@ test("starts with only the required settings, empty ones left out", () => {
     oidc: null,
     google: null,
   })
+})
+
+test("TeX Live is optional and has a folder independent of the cache", () => {
+  expect(
+    readConfig({ ...good, UNITEX_TEXLIVE_FOLDER: "" }).texliveFolder
+  ).toBeUndefined()
+  expect(
+    readConfig({ ...good, UNITEX_TEXLIVE_FOLDER: "bundle" }).texliveFolder
+  ).toBe(resolve("bundle"))
 })
 
 test("names everything that is missing at once", () => {
