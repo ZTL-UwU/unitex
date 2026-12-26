@@ -104,6 +104,28 @@ test("brings a window up to date with edits not stored yet", async () => {
   await vi.waitFor(() => expect(textOf(b)).toBe("Hello soon"))
 })
 
+test("shows the last edits of a window that closes while this one opens", async () => {
+  const name = `session-${crypto.randomUUID()}`
+  const [storage, slow] = [
+    openIndexedDbStorage(name),
+    openIndexedDbStorage(name),
+  ]
+  const id = await store(storage)
+  const a = await open(storage, id)
+  mainText(a.project).insert(5, " last")
+  // The other window reads the storage before this is in it, and is so slow that
+  // nobody is there any more when it asks.
+  const load = slow.documents.load.bind(slow.documents)
+  vi.spyOn(slow.documents, "load").mockImplementationOnce(async (it) => {
+    const stored = await load(it)
+    await a.close()
+    return stored
+  })
+  const b = await open(slow, id)
+  await vi.waitFor(() => expect(textOf(b)).toBe("Hello last"))
+  await b.close()
+})
+
 test("does not lose edits that build on what another window never stored", async () => {
   const name = `session-${crypto.randomUUID()}`
   const storage = openIndexedDbStorage(name)

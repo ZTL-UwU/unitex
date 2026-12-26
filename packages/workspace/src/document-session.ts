@@ -74,6 +74,11 @@ type Message =
   | { type: "deleted" }
   /** The person gave up on these edits, which nobody could add. */
   | { type: "dropped"; update: Uint8Array }
+  /**
+   * The sender ends and has stored its edits. A window that is just opening can
+   * have read the storage before that, and got no answer to its `hello`.
+   */
+  | { type: "closed" }
 
 /** A document that is stored here while it is open, whatever is in it. */
 export interface KeptDocument extends Omit<DocumentSession, "project"> {
@@ -225,6 +230,7 @@ export async function keepDocument(
     if (data.type === "deleting") return forget()
     if (data.type === "deleted") return copy?.onDeleted()
     if (data.type === "dropped") return void drop(data.update)
+    if (data.type === "closed") return void quietly(addStored)
     if (data.type !== "hello") return
     // It has repairs that are not for others, and nothing else of its own.
     if (isForgotten || copy?.isReadOnly()) return
@@ -303,11 +309,16 @@ export async function keepDocument(
     searchDelay = Math.min(2 * searchDelay, MAX_SEARCH_MS)
     searchTimer = setTimeout(() => void search(), searchDelay)
     await quietly(async () => {
-      const { updates } = await documents.load(id)
-      if (!waiting || isForgotten || isStopped) return
-      if (updates.length > 0) add(Y.mergeUpdates(updates), channel)
+      await addStored()
       hasLooked = true
     })
+  }
+
+  /** Always as edits of a window, so what the server lacks counts as unsent. */
+  async function addStored() {
+    const { updates } = await documents.load(id)
+    if (isForgotten || isStopped || updates.length === 0) return
+    add(Y.mergeUpdates(updates), channel)
   }
 
   const isStuck = () =>
@@ -447,6 +458,10 @@ export async function keepDocument(
     }
     void save()
   }
+  const onPageHide = () => {
+    onLeave()
+    send({ type: "closed" })
+  }
   const onHidden = () => {
     if (document.visibilityState === "hidden") onLeave()
   }
@@ -469,7 +484,7 @@ export async function keepDocument(
     stopLooking?.()
     doc.off("update", onUpdate)
     doc.off("afterAllTransactions", onChanged)
-    removeEventListener("pagehide", onLeave)
+    removeEventListener("pagehide", onPageHide)
     removeEventListener("pageshow", onShow)
     removeEventListener("beforeunload", onBeforeUnload)
     document.removeEventListener("visibilitychange", onHidden)
@@ -509,7 +524,7 @@ export async function keepDocument(
     saveProblem = "failed"
   }
 
-  addEventListener("pagehide", onLeave)
+  addEventListener("pagehide", onPageHide)
   addEventListener("pageshow", onShow)
   addEventListener("beforeunload", onBeforeUnload)
   document.addEventListener("visibilitychange", onHidden)
@@ -551,6 +566,7 @@ export async function keepDocument(
     },
     async close() {
       await save()
+      if (!isForgotten) send({ type: "closed" })
       stop()
     },
   }
