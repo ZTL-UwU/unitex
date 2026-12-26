@@ -16,11 +16,23 @@ const { default: create } = await import(
 )
 const module = new WebAssembly.Module(read("host.wasm"))
 
+// Check progress separately in TeX, string operations and Lua code.
+const checks = String.raw`
+\def\one{}\def\two{\one\one}\def\four{\two\two}\def\eight{\four\four}
+\def\more{\eight\eight\eight\eight\eight\eight\eight\eight}
+\def\many{\more\more\more\more\more\more\more\more}
+\edef\expanded{\many\many\many\many\many\many\many\many}
+\directlua{tex.host_wait()}
+\directlua{local s = string.rep("a", 400000) assert(string.match(s,"a+") == s)}
+\directlua{tex.host_wait()}
+`
+
 const page = String.raw`
 \catcode"7B=1 \catcode"7D=2
 \directlua{tex.enableprimitives("", tex.extraprimitives())}
 \outputmode=1
 \directlua{texio.write_nl("MARK before " .. os.getenv("SMOKE") .. string.char(10)) tex.host_wait()}
+${checks}
 \directlua{for i = 1, 3000000 do end texio.write_nl("MARK after" .. string.char(10))}
 \shipout\hbox{\vrule width 10pt height 20pt}
 \end
@@ -63,7 +75,16 @@ function run(name) {
   assert.ok(text().includes(`MARK before ${name}`), text())
   assert.doesNotMatch(text(), /MARK after/)
 
+  for (const phase of ["expansions", "strings"]) {
+    ticks = 0
+    engine._host_sync_files()
+    assert.equal(engine._host_go_on(), 1, text())
+    assert.equal(engine._host_waits(), 1, text())
+    assert.ok(ticks > 1, phase)
+  }
+
   // The host asks for a pause, during the loop in Lua.
+  ticks = 0
   pause = true
   engine._host_sync_files()
   assert.equal(engine._host_go_on(), 1, text())
