@@ -12,13 +12,14 @@ TeX Live names these licences for the packages in them:
                             pdftexcmds, stringenc, uniquecounter, epstopdf-pkg,
                             etoolbox, geometry, graphics, graphics-def, hycolor,
                             hyperref, refcount, rerunfilecheck, url, xcolor,
-                            ctablestack, lua-uni-algos, luatexbase
+                            ctablestack, lua-uni-algos, luatexbase, l3packages,
+                            tools, xkeyval, imakeidx, splitindex, logreq, biblatex
   LPPL, GPL 2, GNU FDL      pgf
   LPPL, Unicode's licence   unicode-data
   GPL 2                     lualibs, luaotfload
   GPL                       fontname
   GUST Font License         lm
-  Knuth's licence           cm
+  Knuth's licence           cm, bibtex
   Public domain             graphics-cfg, tex-ini-files
   Free software             context, and TeX Live's own configuration, tables and
                             hyphenation patterns

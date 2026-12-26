@@ -44,6 +44,7 @@ export interface WasiOptions {
   env: Record<string, string>
   /** What it prints, as 1 or as 2 for errors. */
   print(text: string): void
+  write?(size: number): void
   sleep(ms: number): void
 }
 
@@ -51,7 +52,7 @@ export interface WasiOptions {
  * The calls that Rust's standard library makes, on the files of a store. This is
  * all that the core gets of its surroundings: no network, and no other files.
  */
-export function wasi({ store, args, env, print, sleep }: WasiOptions) {
+export function wasi({ store, args, env, print, sleep, write }: WasiOptions) {
   let memory!: WebAssembly.Memory
   // Folder 3 is "/", from which it opens everything.
   const root = { path: "/", node: store.root, position: 0, appends: false }
@@ -289,6 +290,7 @@ export function wasi({ store, args, env, print, sleep }: WasiOptions) {
       const open = file(fd)
       let done = 0
       for (const part of parts(at, count)) {
+        write?.(part.length)
         if (open) {
           const node = fileNode(fd)
           if (open.appends) open.position = node.size

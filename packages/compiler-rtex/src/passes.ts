@@ -1,3 +1,4 @@
+import type { References } from "./references.ts"
 import type { Blocks } from "./blocks.ts"
 import { Book, type Run } from "./book.ts"
 import {
@@ -52,6 +53,7 @@ export function nextJob<
 interface Job {
   id: number
   /** Where it writes. */
+  cwd: string
   folder: string
   /** Its PDF and log have this name. A document can write others. */
   name: string
@@ -62,6 +64,7 @@ interface Job {
 
 /** The full runs of a session, one at a time. */
 export class PassRunner {
+  readonly #references: References
   readonly #options: EngineOptions
   readonly #book: Book
   readonly #jobs = new Map<number, Job>()
@@ -81,13 +84,15 @@ export class PassRunner {
     send: (response: PassResponse, moved: ArrayBuffer[]) => void,
     /** Lets the worker read its messages. */
     turn: () => Promise<void>,
-    heart: Heart
+    heart: Heart,
+    references: References
   ) {
     this.#options = options
     this.#book = new Book(options, blocks)
     this.#send = send
     this.#turn = turn
     this.#heart = heart
+    this.#references = references
   }
 
   receive(message: PassRequest) {
@@ -117,7 +122,7 @@ export class PassRunner {
       if (job) {
         this.#isInside = true
         try {
-          this.#work(job)
+          await this.#work(job)
         } finally {
           this.#isInside = false
         }
@@ -178,7 +183,14 @@ export class PassRunner {
     const work = waits
       ? this.#book.request(id, ready)
       : new Engine({ ...this.#options }, ready)
-    this.#jobs.set(id, { id, folder, name, work, isReleased: !waits })
+    this.#jobs.set(id, {
+      id,
+      cwd: spec.cwd,
+      folder,
+      name,
+      work,
+      isReleased: !waits,
+    })
   }
 
   #suspend(isSuspended: boolean) {
@@ -193,10 +205,10 @@ export class PassRunner {
     for (const { work } of this.#jobs.values()) work.latest += pause
   }
 
-  #work(job: Job) {
+  async #work(job: Job) {
     if (job.work instanceof Engine) {
       job.work.go(slice)
-      if (job.work.state === "ended") this.#end(job, job.work)
+      if (job.work.state === "ended") await this.#end(job, job.work)
       return
     }
     const book = this.#book
@@ -215,12 +227,20 @@ export class PassRunner {
       this.#send({ type: "preamble", ms: run.preambleTime }, [])
       run.preambleTime = null
     }
-    if (run.state === "ended") this.#end(job, run)
+    if (run.state === "ended") await this.#end(job, run)
   }
 
-  #end({ id, folder, name }: Job, work: Run | Engine) {
+  async #end({ id, folder, name, cwd }: Job, work: Run | Engine) {
     const { store } = this.#options
     this.#jobs.delete(id)
+    const stopped = () =>
+      this.#inbox.some(
+        (message) => message.type === "kill" && message.id === id
+      )
+    const reports =
+      work.code === 0
+        ? await this.#references.update(store, folder, cwd, name, stopped)
+        : []
     const all = changesFor(this.#known, store, resultBytes)
     // Not what a run that gets ready has written meanwhile, but its caches.
     const isShown = (path: string) =>
@@ -245,6 +265,7 @@ export class PassRunner {
         code,
         output,
         exceeded,
+        reports,
         log: fileOf(".log")?.path ?? null,
         links: pdf?.data ? readPdfLinks(pdf.data) : null,
         changes,

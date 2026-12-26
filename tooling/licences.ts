@@ -9,7 +9,7 @@ import {
 } from "node:fs"
 import { basename, join, relative, resolve, sep } from "node:path"
 import type { Output } from "./licence-manifest.ts"
-import { packageFolder } from "./notices.ts"
+import { packageFolder, textOf } from "./notices.ts"
 import { brotliDecompressSync, gunzipSync } from "node:zlib"
 import { hasEngine } from "../apps/web/vite/engine-switch.ts"
 import { checkOffers, checkRtex } from "./licence-rtex.ts"
@@ -130,6 +130,10 @@ export function checkOutput(
     throw new Error(`${dir}: missing output. Rebuild the shell.`)
   const initial = startup(files, dir)
   const copied = copies(root, graph)
+  const bibtex = join(root, "packages/bibtex")
+  const bibtexAsset = join(bibtex, "assets/bibtex.wasm")
+  const bibtexBytes = existsSync(bibtexAsset) ? readFileSync(bibtexAsset) : null
+  let bibtexCopies = 0
   let hasTexyon = false
   const rtexOutputs = new Set<string>()
   const chunks = new Map<string, string[]>()
@@ -187,12 +191,20 @@ export function checkOutput(
     if (
       off &&
       ((from && !rtexCopy) ||
-        /texyon|bibtex.*\.wasm/i.test(name) ||
-        /texyon_wasm|texyon-pack|@texyon\/wasm|createTexyonDriver|bibtex[-\w]*\.wasm/i.test(
-          text
-        ))
+        /texyon/i.test(name) ||
+        /texyon_wasm|texyon-pack|@texyon\/wasm|createTexyonDriver/i.test(text))
     )
       fail("Texyon disabled: " + (from ?? name))
+    if (bibtexBytes?.equals(content)) {
+      if ((off && !rtexEnabled) || atStartup) fail("unexpected BibTeX")
+      if (
+        !files[name]?.sources.some(
+          (source) => realpathSync(resolve(shell, source)) === bibtexAsset
+        )
+      )
+        fail("unattributed BibTeX")
+      bibtexCopies++
+    }
     const sources = files[name]?.sources ?? []
     if (!sources.length && !notice) {
       const asset = join(shell, "public", name)
@@ -212,6 +224,8 @@ export function checkOutput(
       const real = realpathSync(absolute)
       if (from && real === resolve(root, from)) attributed = true
       const owner = packageFolder(real)?.split("/").join(sep)
+      if (real.startsWith(bibtex + sep) && ((off && !rtexEnabled) || atStartup))
+        fail("unexpected BibTeX")
       const isTexyon =
         (real.startsWith(graph.engine + sep) &&
           !(
@@ -284,13 +298,26 @@ export function checkOutput(
       throw new Error("Duplicate engine output: " + names.join(", "))
   if (rtexEnabled)
     checkRtex(shell, dir, files, graph.rtex, graph.rtexEngine, rtexOutputs)
-  if (rtexEnabled || hasTexyon)
+  if (rtexEnabled || hasTexyon) {
+    if (bibtexBytes) {
+      if (bibtexCopies !== 1)
+        throw new Error("Missing, changed or duplicate BibTeX")
+      const notices = join(dir, "third-party-notices.txt")
+      if (
+        !existsSync(notices) ||
+        !textOf(notices).includes(
+          textOf(join(bibtex, "THIRD_PARTY_NOTICES.txt"))
+        )
+      )
+        throw new Error("Missing BibTeX notices")
+    }
     checkOffers(
       dir,
       graph.rtex,
       rtexEnabled ? graph.rtexEngine : undefined,
       hasTexyon ? join(graph.engine, "THIRD_PARTY_NOTICES.txt") : undefined
     )
+  }
 }
 
 export function checkWeb(root: string, off: boolean, graph = packages(root)) {

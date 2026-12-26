@@ -152,6 +152,7 @@ export class RtexSession {
   #links: PdfLinks | null = null
   #exceeded: Exceeded | "silence" | null = null
   /** The folder of the last run that ended. */
+  #reports: Diagnostic[] = []
   #lastLog: string | null = null
   #log = ""
   #sentLog = ""
@@ -424,7 +425,10 @@ export class RtexSession {
     processes.finish(id, code, output)
     this.#exceeded = exceeded
     this.#links = links
-    if (log !== null) this.#lastLog = log
+    if (log !== null) {
+      this.#lastLog = log
+      this.#reports = message.reports
+    }
     this.#stayActive()
   }
 
@@ -641,6 +645,8 @@ export class RtexSession {
     const log = this.#lastLog === null ? null : store.read(this.#lastLog)
     this.#log = decode(log)
     this.#background = log ? this.#readLog(log) : []
+    if (state === "PassLimitReached")
+      this.#background.push(says("warning", text.unsettled))
     if (compile.state === "Failed" && this.#isOutdated) {
       this.#isOutdated = false
       this.#requestLayout()
@@ -656,7 +662,10 @@ export class RtexSession {
 
   #readLog(log: Uint8Array) {
     const files = this.#files.keys()
-    return readLog(log, { files, main: this.#main, items: this.#coreItems })
+    return [
+      ...this.#reports,
+      ...readLog(log, { files, main: this.#main, items: this.#coreItems }),
+    ].slice(0, 500)
   }
 
   /** Why there are no pages, if the log does not say it. */

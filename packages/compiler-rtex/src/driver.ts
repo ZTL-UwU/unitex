@@ -1,3 +1,5 @@
+import type { Program, Result } from "./program.ts"
+import * as text from "./text.ts"
 import {
   CompilerError,
   type BuildOptions,
@@ -105,6 +107,7 @@ class RtexProxy implements Session {
   readonly #folder: SessionFolder | null
   readonly #worker: Worker
   #passes!: Worker
+  #stopProgram: (() => void) | undefined
   #passesCount = 0
   readonly #texlive: Setup["texlive"]
   readonly #watch: Watch
@@ -144,10 +147,14 @@ class RtexProxy implements Session {
     }
   }
 
-  #start(role: Setup["role"], port: MessagePort, prefix: string): Worker {
-    const worker = new Worker(new URL("./rtex-worker.ts", import.meta.url), {
+  #newWorker() {
+    return new Worker(new URL("./rtex-worker.ts", import.meta.url), {
       type: "module",
     })
+  }
+
+  #start(role: Setup["role"], port: MessagePort, prefix: string): Worker {
+    const worker = this.#newWorker()
     worker.onerror = ({ message }) =>
       // Empty if the script itself could not be loaded.
       this.#end(crash(message || "The LaTeX worker could not start"))
@@ -168,12 +175,40 @@ class RtexProxy implements Session {
     const { port1, port2 } = new MessageChannel()
     const prefix = `passes${++this.#passesCount}`
     this.#passes = this.#start("passes", port2, prefix)
+    this.#passes.onmessage = ({
+      data,
+      ports,
+    }: MessageEvent<Program["name"]>) => {
+      const port = ports[0]!
+      const worker = this.#newWorker()
+      const finish = (result: Result) => {
+        clearTimeout(timer)
+        worker.terminate()
+        port.postMessage(result)
+        port.close()
+        this.#stopProgram = undefined
+      }
+      const timer = setTimeout(
+        () => finish({ error: text.programTimeout(data, 5) }),
+        5000
+      )
+      this.#stopProgram = () => finish({ error: text.programStopped(data) })
+      worker.onerror = this.#stopProgram
+      worker.onmessage = ({ data }: MessageEvent<Result>) => finish(data)
+      port.onmessage = ({ data }: MessageEvent<Program>) =>
+        worker.postMessage({
+          role: "program",
+          job: data,
+          url: assetUrls()[data.name],
+        })
+    }
     return port1
   }
 
   /** An engine there does not end by itself. */
   #replacePasses() {
     if (this.#ended) return
+    this.#stopProgram?.()
     this.#passes.terminate()
     void this.#folder?.removeFiles(`passes${this.#passesCount}`)
     const port = this.#startPasses()
@@ -231,6 +266,7 @@ class RtexProxy implements Session {
   }
 
   cancel() {
+    this.#stopProgram?.()
     if (this.#isBusy && !this.#ended) this.#send({ type: "cancel" })
   }
 
@@ -302,6 +338,7 @@ class RtexProxy implements Session {
     if (this.#ended) return
     this.#ended = error
     this.#worker.terminate()
+    this.#stopProgram?.()
     this.#passes.terminate()
     for (const { reject } of this.#waiting.values()) reject(error)
     this.#waiting.clear()

@@ -652,3 +652,86 @@ describe("files that a document makes for a while", () => {
     expect(log?.text).toContain("This is LuaHBTeX")
   })
 })
+
+describe("references", () => {
+  test("citations and indexes", async ({ open }) => {
+    const bench = await open({
+      "main.tex": article(
+        String.raw`A \cite{key}\index{Apple}\index[more]{Banana}
+\bibliographystyle{plain}\bibliography{refs}
+\printindex\printindex[more]`,
+        String.raw`\usepackage{imakeidx}\makeindex\makeindex[name=more]`
+      ),
+      "refs.bib":
+        "@book{key,author={Author},title={Zebra},publisher={Press},year=2026}",
+    })
+    const result = await bench.compile()
+    const shown = result.previews.flatMap((p) => p.pages.map(lettersOf))
+    expect(result.last).toEqual(done(true))
+    expect(shown.join("")).toContain("[1]")
+    expect(shown.join("")).toContain("Zebra")
+    expect(shown.join("")).toContain("Apple")
+    expect(shown.join("")).toContain("Banana")
+  })
+})
+
+describe("references", () => {
+  const db =
+    "@book{entry,author={Example},title={Marble},publisher={Press},year=2026}"
+  test("biblatex with the BibTeX backend", async ({ open }) => {
+    const bench = await open({
+      "main.tex": article(
+        "A \\cite{entry}.\\printbibliography",
+        "\\usepackage[backend=bibtex]{biblatex}\\addbibresource{refs.bib}"
+      ),
+      "refs.bib": db,
+    })
+    const result = await bench.compile()
+    expect(
+      result.previews.flatMap((p) => p.pages.map(lettersOf)).join(""),
+      result.messages.join("\n")
+    ).toContain("Marble")
+  })
+  test("an included chapter cites an entry and an error names its database", async ({
+    open,
+  }) => {
+    const bench = await open({
+      "main.tex": article(
+        "\\include{part}\\bibliographystyle{plain}\\bibliography{refs}"
+      ),
+      "part.tex": "A \\cite{entry}.",
+      "refs.bib": db,
+    })
+    const result = await bench.compile()
+    expect(
+      result.previews.flatMap((p) => p.pages.map(lettersOf)).join(""),
+      result.messages.join("\n")
+    ).toContain("Marble")
+    const broken = await bench.compile({ "refs.bib": db + "\n" + db })
+    expect(broken.messages.join("\n")).toMatch(/refs.bib:2/)
+  })
+  test("Biber still has its own warning", async ({ open }) => {
+    const bench = await open({
+      "main.tex": article(
+        "A \\cite{entry}.\\printbibliography",
+        "\\usepackage{biblatex}\\addbibresource{refs.bib}"
+      ),
+      "refs.bib": db,
+    })
+    expect((await bench.compile()).messages.join("\n")).toContain("needs Biber")
+  })
+  test("splitidx", async ({ open }) => {
+    const bench = await open({
+      "main.tex": article(
+        "Text.\\sindex[one]{Quartz}\\sindex[two]{Granite}\\printindex[one]\\printindex[two]",
+        "\\usepackage{splitidx}\\makeindex\\newindex[One]{one}\\newindex[Two]{two}"
+      ),
+    })
+    const result = await bench.compile()
+    const shown = result.previews
+      .flatMap((p) => p.pages.map(lettersOf))
+      .join("")
+    expect(shown, result.messages.join("\n")).toContain("Quartz")
+    expect(shown).toContain("Granite")
+  })
+})

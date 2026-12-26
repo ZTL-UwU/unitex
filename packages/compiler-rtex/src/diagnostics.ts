@@ -28,12 +28,10 @@ export function readLog(
   const found = parseLatexLog(shown, { files, maxPrintLine: 0 })
     .filter((item) => !isNoise(item))
     .map(describe)
-  const program = items
-    .map(({ message }) => /^(biber|bibtex) could not be run/.exec(message)?.[1])
-    .find(Boolean)
-  if (program) {
-    const name = program === "biber" ? "Biber" : "BibTeX"
-    found.push(says("warning", text.needsBibliography(name)))
+  if (
+    items.some(({ message }) => message.startsWith("biber could not be run"))
+  ) {
+    found.push(says("warning", text.needsBibliography("Biber")))
   }
   const known = new Map(found.map((item) => [JSON.stringify(item), item]))
   return [...known.values()].slice(0, limit)
@@ -51,7 +49,7 @@ export const says = (
 
 /** What a run says about itself, or about the next one. */
 const noise = [
-  /^No file .*\.(?:aux|toc|lof|lot|out|bbl)\b/,
+  /^No file .*\.(?:aux|toc|lof|lot|out|bbl|ind)\b/,
   /^Rerun to get|\. Rerun to get|run LaTeX again|[Rr]erun LaTeX/,
 ]
 function isNoise({ message, file }: Diagnostic) {
@@ -60,8 +58,14 @@ function isNoise({ message, file }: Diagnostic) {
 }
 
 function describe(item: Diagnostic): Diagnostic {
-  return /^No file .*\.(?:ind|gls|acr|nls)\b/.test(item.message)
-    ? { ...item, severity: "warning", message: text.needsMakeindex }
+  return /^No file .*\.(?:gls|acr|nls)\b/.test(item.message)
+    ? {
+        ...item,
+        severity: "warning",
+        message: text.needsProgram(
+          item.message.includes(".nls") ? "nomenclature" : "glossary"
+        ),
+      }
     : item
 }
 

@@ -1,3 +1,6 @@
+import { References } from "./references.ts"
+import { runProgram, type Program, type Result } from "./program.ts"
+import * as text from "./text.ts"
 /**
  * The script of both workers of a session. One has the core and the engine that
  * typesets single paragraphs, and talks to the page. The other one has the engine
@@ -270,7 +273,7 @@ async function openRunner(
   send: (message: PassResponse, moved: ArrayBuffer[]) => void
 ) {
   const heart = new Heart((beat) => send({ type: "beat", beat }, []))
-  const { store } = await openStore(setup, heart)
+  const { store, texlive } = await openStore(setup, heart)
   const path = pathOf(setup, "blocks")
   const limit =
     path === null
@@ -288,9 +291,35 @@ async function openRunner(
     blocks,
     send,
     turn,
-    heart
+    heart,
+    new References(texlive, startProgram)
   )
 }
 
-onmessage = ({ data }: MessageEvent<Setup>) =>
-  data.role === "session" ? runSession(data) : runPasses(data)
+// The page owns the disposable worker, so it can stop even a program that
+// never returns. The files travel directly through the channel.
+function startProgram(job: Program) {
+  return new Promise<Result>((resolve) => {
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = ({ data }: MessageEvent<Result>) => {
+      port1.close()
+      resolve(data)
+    }
+    postMessage(job.name, { transfer: [port2] })
+    port1.postMessage(job)
+  })
+}
+
+onmessage = ({
+  data,
+}: MessageEvent<Setup | { role: "program"; job: Program; url: string }>) => {
+  if (data.role === "program") {
+    void load(data.url)
+      .then((module) => runProgram(module, data.job))
+      .then(
+        (result) => postMessage(result),
+        () => postMessage({ error: text.unreachable })
+      )
+  } else if (data.role === "session") runSession(data)
+  else runPasses(data)
+}

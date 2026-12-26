@@ -37,8 +37,8 @@ const allowance = 10_000
 
 /**
  * What the core asks of its host: to start programs and to talk to them. There is
- * only LuaTeX. For every other program it hears that it does not exist, and says
- * so where the document needs one.
+ * only LuaTeX here. The pass worker already ran BibTeX and MakeIndex. The core says
+ * when a document needs Biber.
  */
 export class Processes {
   readonly #options: EngineOptions
