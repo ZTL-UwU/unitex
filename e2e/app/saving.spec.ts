@@ -112,7 +112,9 @@ test("keeps the name that someone types while others change the files", async ({
   await waitForEditor(other)
 
   await addFile(page, "two.tex")
-  await addFile(other, "two.tex")
+  // From the top folder, whichever file the window has opened again.
+  await file(other, "main.tex").click()
+  await addFile(other, "text/two.tex")
   await other.keyboard.press("Enter")
   // It was free when they typed it.
   await expect(name(page)).toHaveAccessibleDescription(
