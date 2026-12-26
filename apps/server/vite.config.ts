@@ -1,6 +1,9 @@
 import { defineConfig } from "vite"
 
+import { licenceManifest } from "../../tooling/licence-manifest.ts"
+
 export default defineConfig({
+  plugins: [licenceManifest().app],
   build: {
     target: "node26",
     rolldownOptions: {

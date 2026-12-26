@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto"
 import { writeFileSync } from "node:fs"
-import { relative, resolve } from "node:path"
+import { relative, resolve, sep } from "node:path"
 import type { Plugin } from "vite"
 
 export interface Output {
   sources: string[]
   imports: string[]
+  dynamicImports?: string[]
+  sha256?: string
   entry: boolean
 }
 
@@ -40,7 +43,9 @@ export function licenceManifest() {
                 (id) =>
                   id && !id.startsWith("virtual:") && !id.startsWith("vite:")
               )
-              .map((id) => relative(root, resolve(root, id)))
+              .map((id) =>
+                relative(root, resolve(root, id)).split(sep).join("/")
+              )
             files.set(file.fileName, {
               sources,
               imports: chunk
@@ -50,6 +55,14 @@ export function licenceManifest() {
                     ...(file.viteMetadata?.importedCss ?? []),
                   ]
                 : [],
+              ...(chunk
+                ? {
+                    dynamicImports: file.dynamicImports,
+                    sha256: createHash("sha256")
+                      .update(file.code)
+                      .digest("hex"),
+                  }
+                : {}),
               entry: chunk && file.isEntry && !worker,
             })
           }
@@ -64,5 +77,9 @@ export function licenceManifest() {
       },
     }
   }
-  return { app: collect(false), worker: () => collect(true) }
+  return {
+    app: collect(false),
+    worker: () => collect(true),
+    workerSources: (name: string) => files.get(name)?.sources ?? [],
+  }
 }

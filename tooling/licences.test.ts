@@ -105,7 +105,14 @@ test("reviewed notice is pinned to one version and file", () => {
 
 function output(files: Record<string, Output>, off = false) {
   put("apps/web/dist.licences.json", JSON.stringify(files))
-  checkOutput(root, join(root, "apps/web"), join(root, "apps/web/dist"), off)
+  checkOutput(
+    root,
+    join(root, "apps/web"),
+    join(root, "apps/web/dist"),
+    off,
+    undefined,
+    false
+  )
 }
 const main = { sources: ["main.ts"], entry: true, imports: [] }
 test("checks sources even when minification removed the header", () => {
@@ -153,7 +160,7 @@ test("only a lazy engine is allowed, including through nested static imports", (
   files["shared.js"].imports.push("lazy.js")
   expect(() => output(files)).toThrow(/lazy.js.*static imports/)
 })
-test("the driver for LuaLaTeX is only allowed on demand, with or without Texyon", () => {
+test("storage may load at startup but the driver may not", () => {
   put("packages/compiler-rtex/src/driver.ts", "// GPL-3.0")
   put("packages/compiler-rtex/src/storage.ts", "")
   put("apps/web/main.ts", "")
@@ -171,8 +178,7 @@ test("the driver for LuaLaTeX is only allowed on demand, with or without Texyon"
       imports: [],
     },
   }
-  output(files)
-  output(files, true)
+  expect(() => output(files, true)).toThrow(/realtime-tex disabled/)
   files["app.js"].imports.push("lazy.js")
   expect(() => output(files)).toThrow(/lazy.js.*realtime-tex in static imports/)
 })
@@ -209,9 +215,9 @@ test("vendored fonts and grammars need notices", () => {
   checkNotices(process.cwd())
 })
 
-// The placeholder page doesn't call the loader yet. Exercise the real Vite
-// config and loader directly so the off build cannot pass vacuously.
-async function bundle(flag: string | undefined) {
+// Build both real loaders together without the rest of the app.
+async function bundle(flag: string | undefined, rtex = flag) {
+  vi.stubEnv("UNITEX_RTEX", rtex)
   vi.stubEnv("UNITEX_TEXYON", flag)
   const outDir = join(root, "dist")
   await build({
@@ -223,9 +229,9 @@ async function bundle(flag: string | undefined) {
       copyPublicDir: false,
       reportCompressedSize: false,
       rolldownOptions: {
-        input: "src/load-texyon.ts",
+        input: { first: "src/load-texyon.ts", rtex: "src/load-rtex.ts" },
         preserveEntrySignatures: "strict",
-        output: { entryFileNames: "entry.js" },
+        output: { entryFileNames: "[name].js" },
       },
     },
   })
@@ -237,17 +243,22 @@ test("default build records real workers and engine, off build removes them", as
   expect(manifest).toContain("texyon-worker.ts")
   expect(manifest).toContain("texyon_wasm.wasm")
   checkOutput(process.cwd(), resolve("apps/web"), on, false)
+  expect(manifest).toContain("rtex-worker.ts")
   const off = await bundle("off")
   checkOutput(process.cwd(), resolve("apps/web"), off, true)
   expect(
     Object.keys(
       JSON.parse(readFileSync(off + ".licences.json", "utf8"))
     ).filter((name) => name !== "third-party-notices.txt")
-  ).toEqual(["entry.js"])
-  expect(readFileSync(join(off, "entry.js"), "utf8")).toContain("null")
+  ).toHaveLength(2)
+  expect(readFileSync(join(off, "rtex.js"), "utf8")).toContain("null")
+  expect(readFileSync(join(off, "first.js"), "utf8")).toContain("null")
 })
 test("invalid build flag stops Vite", async () => {
-  await expect(bundle("false")).rejects.toThrow(/UNITEX_TEXYON must be/)
+  await expect(bundle(undefined, "false")).rejects.toThrow(
+    /UNITEX_RTEX must be/
+  )
+  await expect(bundle("false", "on")).rejects.toThrow(/UNITEX_TEXYON must be/)
 })
 
 test("a second licence cannot hide behind an MIT header", () => {
@@ -274,3 +285,212 @@ test("index.html cannot preload an otherwise lazy engine", () => {
     })
   ).toThrow(/static imports/)
 })
+
+function rtexBuild() {
+  const web = join(root, "apps/web")
+  const dir = join(web, "dist")
+  const driver = "packages/compiler-rtex"
+  const engine = "node_modules/@unitex/rtex-engine"
+  put(
+    engine + "/package.json",
+    JSON.stringify({ name: "@unitex/rtex-engine", version: "1.2.3" })
+  )
+  put(engine + "/NOTICES.txt", "GNU GENERAL PUBLIC LICENSE")
+  put(engine + "/NOTICES-rust.html", "<h2>Rust terms</h2>")
+  put(engine + "/host.mjs", "host code")
+  put(engine + "/tex/latex/style.tex", "tex code")
+  const offer =
+    "https://github.com/ZTL-UwU/unitex/releases/tag/rtex-engine-1.2.3\nas rtex-engine-1.2.3-source.tar\n"
+  put(driver + "/THIRD_PARTY_NOTICES.txt", "Driver notices\n" + offer)
+  const notices =
+    "GNU GENERAL PUBLIC LICENSE\nRust terms\nDriver notices\n" + offer
+  put("apps/web/dist/third-party-notices.txt", notices)
+  put("apps/web/src/load-rtex.ts", "")
+  put(driver + "/src/driver.ts", "")
+  put(driver + "/src/rtex-worker.ts", "")
+  const files: Record<string, Output> = {
+    "entry.js": {
+      entry: true,
+      imports: [],
+      dynamicImports: ["driver.js"],
+      sources: ["src/load-rtex.ts"],
+    },
+    "driver.js": {
+      entry: false,
+      imports: ["worker.js"],
+      sources: ["../../" + driver + "/src/driver.ts"],
+    },
+    "worker.js": {
+      entry: false,
+      imports: [],
+      sources: [
+        "../../" + driver + "/src/rtex-worker.ts",
+        "../../" + engine + "/host.mjs",
+        "../../" + engine + "/tex/latex/style.tex",
+      ],
+    },
+  }
+  for (const file of Object.keys(files)) put("apps/web/dist/" + file, file)
+  for (const name of ["host.wasm", "core.wasm", "hash.wasm"]) {
+    put(engine + "/" + name, name)
+    put("apps/web/dist/" + name, name)
+    files[name] = {
+      entry: false,
+      imports: [],
+      sources: ["../../" + engine + "/" + name],
+    }
+    files["driver.js"]!.imports.push(name)
+  }
+  function check() {
+    put("apps/web/dist.licences.json", JSON.stringify(files))
+    checkOutput(root, web, dir, false)
+  }
+  return { check, files, notices, dir }
+}
+
+test("requires the driver, its worker and all three binaries", () => {
+  const { dir, check } = rtexBuild()
+  check()
+  for (const name of [
+    "driver.js",
+    "worker.js",
+    "host.wasm",
+    "core.wasm",
+    "hash.wasm",
+    "third-party-notices.txt",
+  ]) {
+    const path = join(dir, name)
+    const bytes = readFileSync(path)
+    rmSync(path)
+    expect(check).toThrow(/Missing|source offer/)
+    writeFileSync(path, bytes)
+  }
+  put("apps/web/dist/host.wasm", "wrong version")
+  expect(check).toThrow(/changed engine file host.wasm/)
+})
+
+test.each([
+  "GNU GENERAL PUBLIC LICENSE",
+  "Rust terms",
+  "Driver notices",
+  "releases/tag/rtex-engine-1.2.3",
+  "rtex-engine-1.2.3-source.tar",
+])("requires %s in the shipped notices", (part) => {
+  const { check, notices } = rtexBuild()
+  put(
+    "apps/web/dist/third-party-notices.txt",
+    notices.replace(part, "old version")
+  )
+  expect(check).toThrow(/missing (notices|source offer)/)
+})
+
+test("checks the version independently of the driver's own offer", () => {
+  const { check } = rtexBuild()
+  put(
+    "node_modules/@unitex/rtex-engine/package.json",
+    JSON.stringify({ name: "@unitex/rtex-engine", version: "1.2.4" })
+  )
+  expect(check).toThrow(/source offer for rtex-engine-1.2.4/)
+})
+
+test("requires a dynamic import and rejects service worker prefetch", () => {
+  const { check, files } = rtexBuild()
+  files["entry.js"]!.dynamicImports = []
+  expect(check).toThrow(/dynamic import/)
+  files["entry.js"]!.dynamicImports = ["driver.js"]
+  put("apps/web/public/sw.js", 'const FIRST = ["/worker.js"]')
+  put("apps/web/dist/sw.js", 'const FIRST = ["/worker.js"]')
+  expect(check).toThrow(/static imports/)
+})
+
+test.each(["host.wasm", "tex code", "host code"])(
+  "rejects a renamed copy of %s, even alongside another engine",
+  (bytes) => {
+    const { check, files } = rtexBuild()
+    put("apps/web/public/copy", bytes)
+    put("apps/web/dist/copy", bytes)
+    expect(check).toThrow(/unattributed copy/)
+    put("packages/compiler-texyon/code.ts", "")
+    files.copy = {
+      sources: ["../../packages/compiler-texyon/code.ts"],
+      imports: [],
+      entry: false,
+    }
+    expect(check).toThrow(/unattributed copy/)
+    expect(() => output(files, true)).toThrow(/realtime-tex disabled/)
+  }
+)
+
+test("even an attributed engine file cannot ship in another lazy chunk", () => {
+  const { check, files } = rtexBuild()
+  put("apps/web/dist/other.js", "other")
+  files["other.js"] = {
+    ...files["worker.js"]!,
+    sources: ["../../node_modules/@unitex/rtex-engine/host.mjs"],
+  }
+  expect(check).toThrow(/Unexpected engine output/)
+})
+
+test("rejects a renamed copy of the compiled worker in public", () => {
+  const { check } = rtexBuild()
+  put("apps/web/public/.copy", "worker.js")
+  put("apps/web/dist/.copy", "worker.js")
+  expect(check).toThrow(/Duplicate engine output/)
+})
+
+test("rejects a copied engine source even after bundling", () => {
+  const { check, files } = rtexBuild()
+  put("apps/web/src/copied.ts", "host code")
+  files["entry.js"]!.sources.push("src/copied.ts")
+  expect(check).toThrow(/copied.ts copies/)
+})
+
+test("the worker must contain the host script and TeX helpers", () => {
+  const { check, files } = rtexBuild()
+  files["worker.js"]!.sources.pop()
+  expect(check).toThrow(/missing .*style.tex/)
+  files["worker.js"]!.sources.pop()
+  expect(check).toThrow(/missing host.mjs/)
+})
+
+test("another lazy chunk may not load the engine", () => {
+  const { check, files } = rtexBuild()
+  files["other.js"] = { sources: [], imports: ["worker.js"], entry: false }
+  expect(check).toThrow(/unexpected import/)
+})
+
+test("the compiled worker must match the build manifest", () => {
+  const { check, files } = rtexBuild()
+  files["worker.js"]!.sha256 = "wrong"
+  expect(check).toThrow(/changed engine script/)
+})
+
+test.each(["server", "desktop"])(
+  "the %s cannot ship even a lazy driver",
+  (app) => {
+    const shell = join(root, "apps", app)
+    put("packages/compiler-rtex/src/driver.ts", "")
+    put(`apps/${app}/dist/lazy.js`, "")
+    put(
+      `apps/${app}/dist.licences.json`,
+      JSON.stringify({
+        "lazy.js": {
+          entry: false,
+          imports: [],
+          sources: ["../../packages/compiler-rtex/src/driver.ts"],
+        },
+      })
+    )
+    expect(() => checkOutput(root, shell, join(shell, "dist"), true)).toThrow(
+      /realtime-tex disabled/
+    )
+  }
+)
+
+test.each(["@unitex/rtex-engine", "@texyon/wasm"])(
+  "rejects another dependency on a hoisted %s",
+  (name) => {
+    dependency("MIT", name)
+    expect(() => packages(root).check()).toThrow(/wrapper@1.*only its driver/)
+  }
+)

@@ -37,7 +37,8 @@ RUN bun install --frozen-lockfile --production --omit peer \
 FROM manifests AS build
 RUN bun install --frozen-lockfile
 COPY . .
-RUN bun run --cwd apps/web build && bun run --cwd apps/server build
+RUN bun run --cwd apps/web build && bun run --cwd apps/server build \
+ && node tooling/licences.ts --server
 
 FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
 WORKDIR /app

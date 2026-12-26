@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto"
 import {
   existsSync,
+  readdirSync,
   globSync,
   readFileSync,
   realpathSync,
@@ -7,6 +9,8 @@ import {
 } from "node:fs"
 import { basename, join, relative, resolve, sep } from "node:path"
 import type { Output } from "./licence-manifest.ts"
+import { packageFolder } from "./notices.ts"
+import { checkRtex } from "./licence-rtex.ts"
 import { packages } from "./licence-packages.ts"
 
 // Bare "gpl" also occurs as a language extension in Typst and as three
@@ -48,6 +52,15 @@ function startup(files: Record<string, Output>, dir: string) {
     ))
       add(link[1]!)
   }
+  const worker = join(dir, "sw.js")
+  if (existsSync(worker)) {
+    const first = /^const FIRST = (.+)$/m.exec(
+      readFileSync(worker, "utf8")
+    )?.[1]
+    if (!first) throw new Error("Cannot check startup files in sw.js")
+    for (const path of JSON.parse(first) as string[])
+      add(path.replace(/^\//, ""))
+  }
   return loaded
 }
 
@@ -68,7 +81,7 @@ function copies(
       ],
     ],
     [wasm, ["dist/*", "src/**/*"]],
-    [rtexEngine, ["*", "tex/**/*"]],
+    [rtexEngine, ["**/*"]],
   ] as const) {
     if (!cwd || !existsSync(cwd)) continue
     for (const name of globSync(names, { cwd })) {
@@ -92,7 +105,8 @@ export function checkOutput(
   shell: string,
   dir: string,
   off: boolean,
-  graph = packages(root)
+  graph = packages(root),
+  rtexEnabled = !off
 ) {
   const files = JSON.parse(
     readFileSync(dir + ".licences.json", "utf8")
@@ -101,28 +115,47 @@ export function checkOutput(
     throw new Error(`${dir}: missing output. Rebuild the shell.`)
   const initial = startup(files, dir)
   const copied = copies(root, graph)
+  const rtexOutputs = new Set<string>()
+  const chunks = new Map<string, string[]>()
   const scanned = new Set<string>()
-  for (const file of globSync("**/*", { cwd: dir, withFileTypes: true })) {
+  for (const file of readdirSync(dir, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
     if (file.isSymbolicLink())
       throw new Error(
         `${file.name}: replace output symlink with a tracked asset.`
       )
     if (!file.isFile()) continue
     const path = join(file.parentPath, file.name)
-    const name = relative(dir, path)
+    const name = relative(dir, path).split(sep).join("/")
     const data = readFileSync(path)
+    const digest = createHash("sha256").update(data).digest("hex")
+    chunks.set(digest, [...(chunks.get(digest) ?? []), name])
     const text = data.toString("latin1")
     const notice =
       name === "third-party-notices.txt" &&
       !initial.has(name) &&
       !data.includes(0)
     const from = copied(data)
+    const rtexCopy =
+      from &&
+      graph.rtexEngine &&
+      resolve(root, from).startsWith(graph.rtexEngine + sep)
     const atStartup = initial.has(name)
     const fail = (what: string): never => {
       throw new Error(
         `${relative(root, path)}: ${what}. Remove it or replace the source.`
       )
     }
+    if (
+      !rtexEnabled &&
+      (rtexCopy ||
+        /@unitex\/rtex-engine|createRtexDriver|rtex-worker-[\w-]+\.js/.test(
+          text
+        ))
+    )
+      fail("realtime-tex disabled")
     if (
       /packages\.ttb$|CJKfntef\.sty/i.test(from ?? name) ||
       text.includes("CJKfntef.sty")
@@ -135,7 +168,7 @@ export function checkOutput(
       fail("GPL PDF.js Liberation font")
     if (
       off &&
-      ((from && !from.includes("rtex-engine")) ||
+      ((from && !rtexCopy) ||
         /texyon|bibtex.*\.wasm/i.test(name) ||
         /texyon_wasm|texyon-pack|@texyon\/wasm|createTexyonDriver|bibtex[-\w]*\.wasm/i.test(
           text
@@ -149,7 +182,9 @@ export function checkOutput(
         fail("unknown origin, record it in the build manifest")
       sources.push(relative(shell, asset))
     }
-    let approved = false
+    let texyon = false
+    let rtex = false
+    let attributed = false
     for (const source of sources) {
       const absolute = resolve(shell, source)
       if (!existsSync(absolute)) {
@@ -157,18 +192,28 @@ export function checkOutput(
         fail("missing source " + source)
       }
       const real = realpathSync(absolute)
-      const owner = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(real)?.[1]
+      if (from && real === resolve(root, from)) attributed = true
+      const owner = packageFolder(real)?.split("/").join(sep)
       const isTexyon =
-        real.startsWith(graph.engine + sep) || (!!owner && owner === graph.wasm)
-      // The driver itself is ours, but only this file of it may load early.
+        (real.startsWith(graph.engine + sep) &&
+          !(
+            shell === join(root, "apps/server") &&
+            real === join(graph.engine, "src/policy.ts")
+          )) ||
+        (!!owner && owner === graph.wasm)
+      // Only the cleanup and worker policy are independent of the engine.
       const isRtex =
         (!!owner && owner === graph.rtexEngine) ||
         (real.startsWith(graph.rtex + sep) &&
-          relative(graph.rtex, real) !== join("src", "storage.ts"))
+          !["storage.ts", "policy.ts"].some(
+            (file) => real === join(graph.rtex, "src", file)
+          ))
       const isEngine = isTexyon || isRtex
       if (isRtex) {
         if (atStartup) fail("realtime-tex in static imports -> " + source)
-        approved = true
+        if (!rtexEnabled) fail("realtime-tex disabled -> " + source)
+        rtex = true
+        rtexOutputs.add(name)
       }
       if (isTexyon) {
         if (off || atStartup)
@@ -177,15 +222,15 @@ export function checkOutput(
               " -> " +
               source
           )
-        approved = true
+        texyon = true
       }
       if (scanned.has(real)) continue
       scanned.add(real)
       const chain = owner
         ? graph.visit(owner, relative(root, path))
         : "workspace"
-      if (real.endsWith("/packages.ttb")) fail("GPL test fixture " + source)
-      if (owner?.endsWith("/tm-grammars")) {
+      if (basename(real) === "packages.ttb") fail("GPL test fixture " + source)
+      if (owner && basename(owner) === "tm-grammars") {
         const list = readFileSync(
           join(root, "packages/editor/THIRD_PARTY_NOTICES.txt"),
           "utf8"
@@ -194,14 +239,27 @@ export function checkOutput(
           fail(chain + " -> unreviewed grammar " + source)
       }
       if (!isEngine && !notice) {
-        const match = readFileSync(real, "latin1").match(marker)
+        const bytes = readFileSync(real)
+        const copy = !from && copied(bytes)
+        if (copy && real !== resolve(root, copy))
+          fail(source + " copies " + copy)
+        const match = bytes.toString("latin1").match(marker)
         if (match) fail(chain + " -> " + source + " contains " + match[0])
       }
     }
-    if (from && !approved) fail("unattributed copy " + from)
+    if (rtex && files[name]?.sha256 && files[name].sha256 !== digest)
+      fail("changed engine script")
+    if (rtex && texyon) fail("mixed LaTeX engines")
+    const approved = rtex || texyon
+    if (from && (!approved || !attributed)) fail("unattributed copy " + from)
     const hit = text.match(marker)
     if (hit && !notice && !approved) fail("GPL-family marker " + hit[0])
   }
+  for (const names of chunks.values())
+    if (names.length > 1 && names.some((name) => rtexOutputs.has(name)))
+      throw new Error("Duplicate engine output: " + names.join(", "))
+  if (rtexEnabled)
+    checkRtex(shell, dir, files, graph.rtex, graph.rtexEngine, rtexOutputs)
 }
 
 if (import.meta.main) {
@@ -211,23 +269,27 @@ if (import.meta.main) {
   if (!off) {
     graph.check()
     checkNotices(root)
-    const desktop = join(root, "apps/desktop")
-    // Each is a build with a manifest of its own, and Texyon is in neither.
-    for (const part of ["page", "main"]) {
-      checkOutput(root, desktop, join(desktop, "dist", part), true, graph)
+    const server = join(root, "apps/server")
+    checkOutput(root, server, join(server, "dist"), true, graph)
+    if (!process.argv.includes("--server")) {
+      const desktop = join(root, "apps/desktop")
+      // Each is a build with a manifest of its own, and Texyon is in neither.
+      for (const part of ["page", "main"]) {
+        checkOutput(root, desktop, join(desktop, "dist", part), true, graph)
+      }
     }
   }
   const web = join(root, "apps/web")
   checkOutput(
     root,
     web,
-    join(web, off ? "node_modules/.cache/without-texyon" : "dist"),
+    join(web, off ? "node_modules/.cache/without-latex" : "dist"),
     off,
     graph
   )
   console.log(
     off
-      ? "Web output without Texyon passed."
-      : "Production dependencies and both shells passed."
+      ? "Web output without either LaTeX engine passed."
+      : "Production dependencies and build outputs passed."
   )
 }

@@ -10,10 +10,18 @@ const engine = "/assets/engine-1.wasm"
 
 /** The service worker that a build with these files gets. */
 function workerOf(page: string, files: string[]): string {
-  const { generateBundle } = offline()
+  const { generateBundle } = offline((file) => {
+    const engine = /assets\/(rtex|texyon)-worker-/.exec(file)?.[1]
+    return engine
+      ? [`../../packages/compiler-${engine}/src/${engine}-worker.ts`]
+      : []
+  })
   if (typeof generateBundle !== "object") throw new Error("No such hook")
   const bundle = Object.fromEntries(
-    files.map((path) => [path.slice(1), { type: "asset", source: "" }])
+    files.map((path) => [
+      path.slice(1),
+      { type: "asset", source: "", originalFileNames: [] },
+    ])
   )
   const emitFile = vi.fn()
   ;(generateBundle.handler as (...args: unknown[]) => void).call(
@@ -201,3 +209,19 @@ test("a build with another page is another version", () => {
   const other = ourPage.replace("</head>", "<!-- other --></head>")
   expect(workerOf(other, [script])).not.toBe(workerOf(ourPage, [script]))
 })
+
+test.each(["rtex", "texyon"])(
+  "keeps the %s worker only after use",
+  async (name) => {
+    const path = `/assets/${name}-worker-1.js`
+    const caches = fakeCaches()
+    const network = { fetch: serve(ourPage) }
+    const worker = run(workerOf(ourPage, [script, path]), caches, network)
+    await worker.install()
+    await worker.activate()
+    expect(await caches.match(path)).toBeUndefined()
+    expect(await worker.get(path)).toBe(`of ${path}`)
+    network.fetch = () => new Response("Down", { status: 502 })
+    expect(await worker.get(path)).toBe(`of ${path}`)
+  }
+)

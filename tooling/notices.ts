@@ -65,7 +65,7 @@ function licenceFiles(folder: string): string[] {
   )
 }
 
-function textOf(file: string): string {
+export function textOf(file: string): string {
   const text = readFileSync(file, "utf8")
   return (file.endsWith(".html") ? withoutTags(text) : text).trim()
 }

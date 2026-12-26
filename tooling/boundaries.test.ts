@@ -83,6 +83,22 @@ describe("rejected", () => {
     ["apps/web/src/load-rtex.ts", `import "@unitex/compiler-rtex"`],
     ["packages/app-ui/src/x.ts", `void import("@unitex/compiler-rtex")`],
     ["apps/server/src/x.ts", `import "@unitex/compiler-rtex/policy/x"`],
+    [
+      "apps/web/src/load-rtex.ts",
+      `import type { T } from "@unitex/compiler-rtex"`,
+    ],
+    [
+      "apps/web/src/load-rtex.ts",
+      `void import("@unitex/compiler-rtex/driver")`,
+    ],
+    ["apps/web/src/x.ts", `export * from "@unitex/compiler-rtex?raw"`],
+    [
+      "apps/web/src/x.ts",
+      `void import("https://esm.sh/@unitex/compiler-rtex@1")`,
+    ],
+    ["apps/web/src/x.ts", `new URL("@unitex/compiler-rtex", import.meta.url)`],
+    ["apps/web/src/x.ts", `import "../../../packages/compiler-rtex/src"`],
+    ["apps/web/src/x.ts", `import "@unitex/compiler-rtex/storage/x"`],
     // Workspace structure
     ["packages/ui/src/x.ts", `import "@unitex/project-model"`],
     ["packages/ui/src/x.ts", `import "../../app-ui/src/index.ts"`],

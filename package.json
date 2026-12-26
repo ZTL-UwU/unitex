@@ -17,7 +17,7 @@
     "test:e2e": "playwright install --only-shell chromium && bun run --cwd apps/desktop install-electron && playwright test",
     "test:multi-user": "playwright install --only-shell chromium && node e2e/multi-user/run.ts",
     "licences": "node tooling/licences.ts",
-    "licences:off": "UNITEX_TEXYON=off bun run --cwd apps/web vite build --outDir node_modules/.cache/without-texyon && node tooling/licences.ts --off"
+    "licences:off": "UNITEX_TEXYON=off UNITEX_RTEX=off bun run --cwd apps/web vite build --outDir node_modules/.cache/without-latex && node tooling/licences.ts --off"
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",

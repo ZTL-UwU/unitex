@@ -118,15 +118,13 @@ for (const file of [
     "Missing the notices of " + file
   )
 assert(!staged.some((name) => name.endsWith(".map")), "Contains source maps")
-// It knows only paths with slashes. The build is the same on every system.
-if (!windows)
-  for (const part of ["page", "main"])
-    checkOutput(
-      root,
-      import.meta.dirname,
-      join(import.meta.dirname, "dist", part),
-      true
-    )
+for (const part of ["page", "main"])
+  checkOutput(
+    root,
+    import.meta.dirname,
+    join(import.meta.dirname, "dist", part),
+    true
+  )
 
 const wire = await getCurrentFuseWire(mac ? folder : join(folder, binary))
 for (const fuse of [
