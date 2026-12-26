@@ -99,6 +99,14 @@ export class Processes {
   }
 
   /**
+   * The first run has written pages. So it takes long because the document is,
+   * rather than because of a mistake at its start.
+   */
+  trust() {
+    this.#allowance = Math.max(this.#allowance, this.#timeoutMs / 3)
+  }
+
+  /**
    * A run for the text before the last edit may still finish, so that there are
    * new pages while someone types. But if it takes unusually long, it may be the
    * mistake that the edit repairs. True if one was stopped.

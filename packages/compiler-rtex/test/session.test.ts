@@ -65,37 +65,78 @@ async function compileAndStop(
 }
 const filler = "Some words that fill a line, and then another one. ".repeat(8)
 
-test("shows the opening pages before the layout replaces them", async ({
-  open,
-}) => {
-  const body = Array.from({ length: 12 }, (_, i) => `Page ${i + 1}.`).join(
-    "\\newpage\n"
-  )
-  const bench = await open({ "main.tex": article(body, slowly(0.3)) })
-  const { last, previews } = await bench.compile()
-  expect(last).toEqual(done(true))
-  const [first, layout] = previews
-  expect(first).toMatchObject({ full: true, complete: false, pageCount: 3 })
-  expect(layout).toMatchObject({ full: true, pageCount: 12 })
-  expect(first!.pages.map(({ parts }) => parts)).toEqual(
-    layout!.pages.map(({ parts }) => parts)
-  )
-  expect(previews.at(-1)?.complete).toBe(true)
-})
+describe("opening a long document", () => {
+  const pages = (count: number, word = "Page") =>
+    Array.from({ length: count }, (_, i) => `${word} ${i + 1}.`).join(
+      "\\newpage\n"
+    )
 
-test("discards the opening pass on cancellation and replace its pages", async ({
-  open,
-}) => {
-  const bench = await open({
-    "main.tex": article("Old.\\newpage ".repeat(8), slowly(0.3)),
-  })
-  await compileAndStop(bench, {})
-  const { last, previews } = await bench.compile({
-    "main.tex": article("New."),
-  })
-  expect(last).toEqual(done(true))
-  expect(previews.at(-1)).toMatchObject({ complete: true, pageCount: 1 })
-  expect(lettersOf(lastPage(previews))).toContain("New")
+  test.concurrent(
+    "shows the first pages before the layout replaces them",
+    async ({ open }) => {
+      const bench = await open({ "main.tex": article(pages(12), slowly(0.3)) })
+      const { last, previews } = await bench.compile()
+      expect(last).toEqual(done(true))
+      const [first, layout] = previews
+      expect(first).toMatchObject({ full: true, complete: false, pageCount: 3 })
+      expect(layout).toMatchObject({ full: true, pageCount: 12 })
+      expect(first!.pages.map(({ parts }) => parts)).toEqual(
+        layout!.pages.map(({ parts }) => parts)
+      )
+      expect(previews.at(-1)?.complete).toBe(true)
+    }
+  )
+
+  test.concurrent(
+    "leaves a viewer alone that shows pages already",
+    async ({ open }) => {
+      const bench = await open({ "main.tex": article(pages(12), slowly(0.3)) })
+      const viewport = { first: 7, last: 8 }
+      const { previews } = await bench.compile({}, { viewport })
+      expect(previews.map(({ pageCount }) => pageCount)).not.toContain(3)
+      expect(previews[0]!.pages.map(({ page }) => page)).toEqual([7, 8])
+    }
+  )
+
+  test.concurrent(
+    "keeps no page of a text that was edited meanwhile",
+    async ({ open }) => {
+      const bench = await open({
+        "main.tex": article(pages(8, "Old"), slowly(0.3)),
+      })
+      await compileAndStop(bench, {})
+      const { last, previews } = await bench.compile({
+        "main.tex": article("New.", slowly(0.3)),
+      })
+      expect(last).toEqual(done(true))
+      expect(previews.at(-1)).toMatchObject({ complete: true, pageCount: 1 })
+      expect(lettersOf(lastPage(previews))).toContain("New")
+    }
+  )
+
+  test.concurrent(
+    "says what went wrong if the rest cannot be typeset",
+    async ({ open }) => {
+      const body = pages(8)
+      const work =
+        "\\directlua{local t = os.clock() while os.clock() - t < 0.3 do end}"
+      const broken = article(`${body}${work}\\input{nowhere}`)
+      const bench = await open({ "main.tex": broken })
+      const { last, previews, messages } = await bench.compile()
+      expect(last).toEqual(done(false))
+      expect(previews).toHaveLength(1)
+      expect(previews[0]).toMatchObject({ complete: false, pageCount: 3 })
+      expect(messages.join()).toContain("nowhere")
+
+      const again = await bench.compile({ "main.tex": article(body) })
+      expect(again.last).toEqual(done(true))
+      expect(again.previews[0]!.full).toBe(true)
+      expect(again.previews.at(-1)).toMatchObject({
+        complete: true,
+        pageCount: 8,
+      })
+    }
+  )
 })
 
 describe("typing", () => {
