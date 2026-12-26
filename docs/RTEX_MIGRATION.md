@@ -81,7 +81,7 @@ They run one after the other, and each ends with a report in `docs/spikes/`. For
 | R11 | Comparison with native LuaLaTeX and Texyon | Neon | high | R5 to R8 |
 | R12 | Switch over and remove Texyon | Opus | high | R9 to R11 |
 
-**R4.** *Done when:* CI builds the same engine from the pinned sources and patches.
+**R4.** *Done when:* CI builds the same engine from the pinned sources and patches. Done: [tooling/rtex](../tooling/rtex/README.md) builds the engine, the core and their source archive in pinned containers, and the workflow *Engine* compares them with the checksums in the repository. The engine writes the three documents of S2 with the same bytes as the one of R1. R6 takes the package from the release that the workflow publishes.
 
 **R5.** *Done when:* the sample projects build with only our server reachable.
 

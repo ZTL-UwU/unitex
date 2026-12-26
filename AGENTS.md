@@ -53,6 +53,7 @@ packages/preview          page viewer for every output format
 packages/workspace        connects storage, editor, compilers and preview
 e2e                       Playwright tests
 tooling                   lint rules, licence checks and notices for both apps
+tooling/rtex              builds the LaTeX engine for browsers, not used by the apps yet
 ```
 
 ## Conventions
