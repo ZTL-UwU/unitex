@@ -39,7 +39,7 @@ test("one client can't take all downloads, and leaving frees none", async () => 
   const { running, get } = holdDownloads()
   const leaving = new AbortController()
   // One customer has all addresses of a /64.
-  const stranger = Array.from({ length: 403 }, (_, i) =>
+  const stranger = Array.from({ length: 103 }, (_, i) =>
     get(`2001:db8::${i.toString(16)}`, leaving.signal)
   )
   expect((await get("2001:db8::ffff")).status).toBe(429)

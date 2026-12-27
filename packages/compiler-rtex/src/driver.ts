@@ -80,8 +80,15 @@ export function createRtexDriver({
         texlive.url,
         objectsAhead(contents, requirement.main)
       )
-      const session = new RtexProxy(await openFolder(), texlive, options, ahead)
+      let session: RtexProxy
+      try {
+        session = new RtexProxy(await openFolder(), texlive, options, ahead)
+      } catch (error) {
+        ahead.stop()
+        throw error
+      }
       await session.open(contents, requirement.main)
+      ahead.opened()
       return session
     },
   }

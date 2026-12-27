@@ -136,7 +136,11 @@ for (const name of packages)
     document("{article}", `\\usepackage${before[name] ?? `{${name}}`}`)
   )
 for (const name of languages)
-  probe(`${name}.ldf`, document("{article}", `\\usepackage[${name}]{babel}`))
+  probe(
+    `${name}.ldf`,
+    document("{article}", `\\usepackage[${name}]{babel}`),
+    document("{article}", `\\usepackage${before.babel}`)
+  )
 for (const name of libraries)
   probe(
     `tikzlibrary${name}.code.tex`,

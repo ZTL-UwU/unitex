@@ -86,6 +86,8 @@ async function openStore(setup: Setup, heart: Heart) {
       )
   )
   setup.ahead.start()
+  // Silence while it waits would count as a hang.
+  heart.beat("loads")
   await index
   const fetchObject = fetchFrom(url)
   const texlive = new Texlive(version, engineHash, (hash, isAgain) => {
@@ -110,7 +112,10 @@ async function openStore(setup: Setup, heart: Heart) {
   for (const path of ["/w/project", "/w/build", "/tmp", "/home/user", "/etc"]) {
     store.makeFolder(path)
   }
+  heart.beat("loads")
   await start
+  heart.beat("works")
+  // The page's end closes with it.
   setup.ahead.close()
   return { store, texlive }
 }

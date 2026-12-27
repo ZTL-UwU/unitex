@@ -190,14 +190,14 @@ A bundle of our own with TeX Live 2026, the LuaLaTeX format made by our WebAssem
 - **Five at a time,** because browsers open six connections to a server without HTTP/2, and the engine's own requests need one.
 - **The engines wait for the first files,** those that every document needs, but at most 20 seconds. If a worker asks for an object that is still on its way, Chromium lets it wait for that. Firefox and WebKit load it a second time, which would cost several MB for the index and the format. A small file of a package can still be loaded twice.
 - **A worker of its own,** because Chromium keeps in memory what a page has loaded, even after a garbage collection. When the worker ends, nothing is left.
-- **A second visit** starts no such worker and waits for nothing, because the page notes in `localStorage` what it has loaded in the last 24 hours.
+- **A second visit** waits for nothing. The page notes in `localStorage`, under `unitex-texlive-start`, the bundle and when it has loaded the files that every document needs. That is good for 24 hours and says nothing about the project. The worker then begins when the session is open, and asks only for the files of the document's packages, which the browser mostly has.
 
 Time from the page's start to the first pages, in Chromium with the development server, on 27 December 2026. Medians of three runs:
 
 | Document | First visit, 60 ms for each request | First visit, no delay | Second visit | Files |
 | --- | --- | --- | --- | --- |
 | One line | 2.5 → 1.9 s | 2.0 → 2.0 s | 1.8 → 1.8 s | 12, 7.1 MB |
-| Article with seven packages | 6.4 → 2.7 s | 2.9 → 2.7 s | 2.6 → 2.6 s | 67, 8.5 MB |
+| Article with seven packages | 6.5 → 2.9 s | 2.9 → 2.7 s | 2.6 → 2.6 s | 67, 8.5 MB |
 | Homework with TikZ | 8.8 → 3.6 s | 3.2 → 3.0 s | 2.9 → 3.0 s | 100, 9.2 MB |
 | Beamer, theme Madrid | 8.2 → 3.3 s | 3.3 → 3.1 s | 3.0 → 3.0 s | 89, 8.5 MB |
 | Packages that the table does not know | 5.8 → 5.1 s | 2.5 → 2.4 s | 2.3 → 2.3 s | 56, 7.8 MB |

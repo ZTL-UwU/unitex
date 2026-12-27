@@ -77,6 +77,39 @@ describe("the objects that a project needs", () => {
     expect(own).toEqual(always)
   })
 
+  test.each([
+    "\\input[",
+    "\\usepackage[",
+    "\\usepackage{",
+    "\\input []  ",
+    "\\input\n",
+    "\\%",
+  ])("are found quickly in a hostile text of %j", (piece) => {
+    const begun = performance.now()
+    of({ "main.tex": piece.repeat(2 ** 18 / piece.length) })
+    // It takes a few ms, and took seconds before.
+    expect(performance.now() - begun).toBeLessThan(500)
+  })
+
+  test("are searched only so far, also in comments", () => {
+    const comment = `%${"x".repeat(2 ** 17 - 1)}`
+    const files = {
+      "main.tex": "\\input{a}\\input{b}\\input{c}",
+      "a.tex": comment,
+      "b.tex": comment,
+      "c.tex": "\\usepackage{tikz}",
+    }
+    expect(of(files)).toEqual(always)
+    expect(of({ ...files, "b.tex": "" }).length).toBeGreaterThan(always.length)
+  })
+
+  test("have no babel for a language alone", () => {
+    const found = of({ "main.tex": "\\documentclass[german]{article}" })
+    const babel = new Set(objects("babel.sty"))
+    expect(found.filter((hash) => babel.has(hash))).toEqual([])
+    expect(found.length).toBeLessThan(always.length + 5)
+  })
+
   test("work without a main file", () => {
     expect(of({}, "main.tex")).toEqual(always)
   })
@@ -131,10 +164,17 @@ describe("loading objects", () => {
   })
 
   test("stops if nothing arrives", async () => {
-    const { asked, signals } = holdAnswers()
-    await load(list("c"), () => {})
-    expect(asked).toHaveLength(5)
-    expect(signals.every(({ aborted }) => aborted)).toBe(true)
+    vi.useFakeTimers()
+    try {
+      const { asked, signals } = holdAnswers()
+      const work = load(list("c"), () => {})
+      await vi.advanceTimersByTimeAsync(4000)
+      await work
+      expect(asked).toHaveLength(5)
+      expect(signals.every(({ aborted }) => aborted)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -158,7 +198,7 @@ describe("waiting for them", () => {
       onerror: () => {},
     }
     const newWorker = vi.fn<() => Worker>(() => worker as unknown as Worker)
-    const { index, start, stop } = loadAhead(newWorker, "/", hashes)
+    const { index, start, opened, stop } = loadAhead(newWorker, "/", hashes)
     const ended: string[] = []
     void index.then(() => ended.push("index"))
     void start.then(() => ended.push("start"))
@@ -166,7 +206,7 @@ describe("waiting for them", () => {
       worker.onmessage({ data })
       await Promise.resolve()
     }
-    return { worker, newWorker, ended, say, stop }
+    return { worker, newWorker, ended, say, opened, stop }
   }
 
   test("ends in two steps, and opening again loads only what is new", async () => {
@@ -190,28 +230,69 @@ describe("waiting for them", () => {
     expect(again.ended).toEqual(["index", "start"])
     expect(again.newWorker).not.toHaveBeenCalled()
     const more = begin([...hashes, "new"])
+    more.opened()
     expect(more.worker.postMessage.mock.lastCall![0].hashes).toEqual(["new"])
     more.stop()
   })
 
-  test("asks again after a day, or if the note is of no use", async () => {
-    const { say, stop } = begin(list("a"))
-    await say("a0")
-    stop()
-    const good = JSON.parse(note!) as { since: number }
-    expect(good).toMatchObject({ hashes: ["a0"] })
-    for (const bad of [
-      JSON.stringify({ ...good, since: good.since - 25 * 3600 * 1000 }),
-      JSON.stringify({ ...good, since: good.since + 3600 * 1000 }),
-      JSON.stringify({ since: good.since }),
-      "null",
-      "{",
-    ]) {
-      note = bad
-      const next = begin(list("a"))
-      const [request] = next.worker.postMessage.mock.lastCall!
-      expect(request.hashes, bad).toEqual(list("a"))
+  test("on the next visit only for the rest, until a day has passed", async () => {
+    const hashes = list("b", always.length + 1)
+    const first = begin(hashes)
+    for (const hash of hashes.slice(0, -2)) await first.say(hash)
+    expect(note).toBeNull()
+    await first.say(hashes.at(-2)!)
+    first.stop()
+    expect(note).toMatch(new RegExp(`^${table.texliveVersion} \\d+$`))
+
+    // Other names, because this page knows what it has loaded.
+    const others = list("c", always.length + 1)
+    const askedWith = async (value: string) => {
+      note = value
+      const next = begin(others)
+      await Promise.resolve()
+      const ended = [...next.ended]
+      const isLater = next.newWorker.mock.calls.length === 0
+      next.opened()
+      expect(next.newWorker).toHaveBeenCalledOnce()
       next.stop()
+      const [request] = next.worker.postMessage.mock.lastCall!
+      return { isLater, ended, hashes: request.hashes }
+    }
+    expect(await askedWith(note!)).toEqual({
+      isLater: true,
+      ended: ["index", "start"],
+      hashes: others.slice(-1),
+    })
+    const time = Number(note!.split(" ")[1])
+    for (const bad of [
+      `${table.texliveVersion} ${time - 25 * 3600 * 1000}`,
+      `${table.texliveVersion} ${time + 3600 * 1000}`,
+      `${"0".repeat(64)} ${time}`,
+      table.texliveVersion,
+      "",
+    ]) {
+      expect(await askedWith(bad), bad).toEqual({
+        isLater: false,
+        ended: [],
+        hashes: others,
+      })
+    }
+  })
+
+  test("not at all if there can be no worker", async () => {
+    vi.useFakeTimers()
+    try {
+      const { index, start } = loadAhead(
+        () => {
+          throw new Error("No more workers")
+        },
+        "/",
+        list("d")
+      )
+      await Promise.all([index, start])
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
     }
   })
 
@@ -220,7 +301,7 @@ describe("waiting for them", () => {
     async (what) => {
       vi.useFakeTimers()
       try {
-        const { worker, ended, say, stop } = begin(list("a", 20))
+        const { worker, ended, say, stop } = begin(list(what, 20))
         if (what === "a problem") await say(null)
         else if (what === "a crash") worker.onerror()
         else if (what === "the session's end") stop()

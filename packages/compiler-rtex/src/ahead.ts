@@ -2,12 +2,14 @@ import type { FileContent, ProjectPath } from "@unitex/project-model"
 
 import type { LoadRequest } from "./ahead-load.ts"
 import table from "./ahead.json"
+import { texliveVersion } from "./pinned.ts"
 
 /** Characters of a project that are searched. The first pages need no more. */
 const searched = 2 ** 18
 
+/** Ends at the next bracket or brace, or a hostile text would take seconds. */
 const loading =
-  /\\(documentclass|LoadClass|usepackage|RequirePackage|usetikzlibrary|use(?:font)?theme|input|include)\s*(?:\[([^\]]*)\]\s*)?\{([^{}]+)\}/g
+  /\\(documentclass|LoadClass|usepackage|RequirePackage|usetikzlibrary|use(?:font)?theme|input|include)\s*(?:\[([^[\]]*)\]\s*)?\{([^{}]+)\}/g
 
 /** The name of the file that a command loads. */
 const fileNames: Record<string, (name: string) => string> = {
@@ -58,10 +60,9 @@ export function objectsAhead(
   const paths = new Set<string>([main])
   for (const path of paths) {
     if (rest <= 0) break
-    const text = (texts.get(path) ?? "")
-      .slice(0, rest)
-      .replace(/(?<!\\)%.*/g, "")
-    rest -= text.length
+    const part = (texts.get(path) ?? "").slice(0, rest)
+    rest -= part.length
+    const text = part.replace(/(?<!\\)%.*/g, "")
     for (const [, command, options, list] of text.matchAll(loading)) {
       for (const option of listOf(options)) {
         const [size] = /^\d+(?=pt$)/.exec(option) ?? []
@@ -81,37 +82,32 @@ export function objectsAhead(
   return [...objects]
 }
 
-const noteName = "unitex-texlive-ahead"
-/** A browser can drop files, so they are looked at again after a day. */
-const noteLife = 24 * 3600 * 1000
-
-interface Note {
-  /** When the first of them was loaded. */
-  since: number
-  hashes: string[]
-}
+/** What this page has loaded, so that opening a project again asks for nothing. */
+const loaded = new Set<string>()
 
 /**
- * What this browser has loaded, so that opening a project again costs nothing. If
- * it is wrong, the engine loads the files itself.
+ * Says only when this browser has loaded the files that every document needs, so
+ * that the next visit need not wait for them. If the browser has dropped them
+ * since then, the engine loads them itself. WebKit cannot be asked what is in its
+ * cache.
  */
-function readNote(): Note {
+const noteName = "unitex-texlive-start"
+const noteLife = 24 * 3600 * 1000
+
+function hasStart(): boolean {
   try {
-    const note = JSON.parse(localStorage.getItem(noteName)!) as Note
-    const age = Date.now() - note.since
-    if (age >= 0 && age < noteLife && Array.isArray(note.hashes)) return note
+    const [version, time] = localStorage.getItem(noteName)!.split(" ")
+    const age = Date.now() - Number(time)
+    return version === texliveVersion && age >= 0 && age < noteLife
   } catch {
     // There is none, or the page may not have any.
+    return false
   }
-  return { since: Date.now(), hashes: [] }
 }
 
-function addToNote(hashes: readonly string[]) {
-  // Another tab may have written it in the meantime.
-  const { since, hashes: known } = readNote()
-  const all = [...new Set([...known, ...hashes])]
+function noteStart() {
   try {
-    localStorage.setItem(noteName, JSON.stringify({ since, hashes: all }))
+    localStorage.setItem(noteName, `${texliveVersion} ${Date.now()}`)
   } catch {
     // Full, or not allowed.
   }
@@ -125,6 +121,11 @@ export interface Ahead {
   index: Promise<void>
   /** The same for everything that each engine reads before the document. */
   start: Promise<void>
+  /**
+   * To be called when the session is open. Only then does the worker begin on a
+   * later visit, which would otherwise take some 50 ms longer.
+   */
+  opened(): void
   /** To be called when the session ends. */
   stop(): void
 }
@@ -141,12 +142,12 @@ export function loadAhead(
   url: string,
   hashes: readonly string[]
 ): Ahead {
-  const known = new Set(readNote().hashes)
-  const missing = new Set(hashes.filter((hash) => !known.has(hash)))
-  if (missing.size === 0) {
-    const now = Promise.resolve()
-    return { index: now, start: now, stop() {} }
-  }
+  const isLater = hasStart()
+  const missing = new Set(
+    hashes.slice(isLater ? table.always : 0).filter((hash) => !loaded.has(hash))
+  )
+  const isThere = (count: number) =>
+    !hashes.slice(0, count).some((hash) => missing.has(hash))
   const stages: { count: number; end: () => void }[] = []
   const until = (count: number) =>
     new Promise<void>((end) => stages.push({ count, end }))
@@ -154,28 +155,39 @@ export function loadAhead(
   const start = until(table.always)
   const endAll = () => stages.forEach(({ end }) => end())
   const endReady = () => {
-    for (const { count, end } of stages) {
-      if (!hashes.slice(0, count).some((hash) => missing.has(hash))) end()
-    }
+    for (const { count, end } of stages) if (isThere(count)) end()
   }
-  const timer = setTimeout(endAll, longest)
-  const worker = newWorker()
-  const loaded: string[] = []
+
+  let worker: Worker | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let isOver = missing.size === 0
   const stop = () => {
-    if (loaded.length > 0) addToNote(loaded.splice(0))
+    isOver = true
     clearTimeout(timer)
-    worker.terminate()
+    worker?.terminate()
     endAll()
   }
-  worker.onerror = stop
-  worker.onmessage = ({ data: hash }: MessageEvent<string | null>) => {
-    if (hash === null) return stop()
-    loaded.push(hash)
-    missing.delete(hash)
-    endReady()
+  const begin = () => {
+    if (isOver || worker) return
+    try {
+      worker = newWorker()
+    } catch {
+      return stop()
+    }
+    worker.onerror = stop
+    worker.onmessage = ({ data: hash }: MessageEvent<string | null>) => {
+      if (hash === null) return stop()
+      const hadStart = isThere(table.always)
+      loaded.add(hash)
+      missing.delete(hash)
+      if (!hadStart && isThere(table.always)) noteStart()
+      endReady()
+    }
+    timer = setTimeout(endAll, longest)
+    const request: LoadRequest = { role: "ahead", url, hashes: [...missing] }
+    worker.postMessage(request)
   }
   endReady()
-  const request: LoadRequest = { role: "ahead", url, hashes: [...missing] }
-  worker.postMessage(request)
-  return { index, start, stop }
+  if (!isLater) begin()
+  return { index, start, opened: begin, stop }
 }
