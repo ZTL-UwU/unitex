@@ -2,6 +2,7 @@ import type { HocuspocusProvider } from "@hocuspocus/provider"
 import {
   openProject,
   type BlobStore,
+  type ContentHash,
   type ProjectId,
   type ProjectStorage,
 } from "@unitex/project-model"
@@ -171,7 +172,7 @@ export async function openServerDocument(
   let stopKeeping: (() => void) | null = null
   let confirmTimer: ReturnType<typeof setTimeout> | undefined
   let confirmedAt = 0
-  let confirming = Promise.resolve()
+  let confirming = Promise.resolve(true)
 
   const isReadOnly = () =>
     mayWrite === null ? !can(store.getState().role, "edit") : !mayWrite
@@ -233,6 +234,8 @@ export async function openServerDocument(
   }
   findUnsent()
 
+  /** Files the server has, until there is a place to write that down. */
+  let early = info ? null : new Set<ContentHash>()
   const files = createServerFiles({
     client,
     scope: copies.name,
@@ -242,6 +245,10 @@ export async function openServerDocument(
     onAnswer: (filesOnServer, filesNotOnServer) => {
       if (isGone) return
       infos.change(id, { filesOnServer, filesNotOnServer }).catch(console.warn)
+      if (!early) return
+      for (const hash of filesNotOnServer) early.delete(hash)
+      for (const hash of filesOnServer) early.add(hash)
+      confirmSoon()
     },
     isAdmitted: async () => (await home.admit()) === "ok",
   })
@@ -272,8 +279,11 @@ export async function openServerDocument(
     // Someone can type while the files are looked for.
     hasUnsentText() || (await files.hasUnsent()) || hasUnsentText()
 
-  /** Writes down what the server has. It is not needed at once. */
-  function writeConfirmed(): Promise<void> {
+  /**
+   * Writes down what the server has. It is not needed at once. False while
+   * nothing on this device says that there is such a project.
+   */
+  function writeConfirmed(): Promise<boolean> {
     if (confirmTimer === undefined || isGone) return confirming
     clearTimeout(confirmTimer)
     confirmTimer = undefined
@@ -282,10 +292,21 @@ export async function openServerDocument(
   }
   async function putConfirmed() {
     try {
-      await infos.change(id, { confirmed })
+      if (!(await infos.change(id, { confirmed }))) {
+        confirmSoon()
+        return false
+      }
+      if (early) {
+        const filesOnServer = [...early]
+        early = null
+        await infos.change(id, { filesOnServer })
+      }
+      return true
     } catch (error) {
       console.warn("What the server has could not be written down:", error)
       confirmSoon()
+      // Storing the text says why nothing can be stored.
+      return true
     }
   }
   function confirmSoon() {
@@ -392,11 +413,11 @@ export async function openServerDocument(
       show()
       // Nobody can send it any more, so it is kept only to be downloaded.
       checkUnsent()
-        .then((hasUnsent) => {
+        .then(async (hasUnsent) => {
           if (!hasUnsent) return discard()
           isLeft = true
           show()
-          return infos.change(id, { isLost: true })
+          await infos.change(id, { isLost: true })
         })
         .catch(console.warn)
     },

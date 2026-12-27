@@ -121,8 +121,9 @@ export interface KeepOptions {
   /**
    * Writes down that the server has what came from there. Before that is stored,
    * because the page can end in between, and then it would seem to be unsent.
+   * False if there is no place for that yet, so that it has to wait.
    */
-  beforeStoring(): Promise<void>
+  beforeStoring(): Promise<boolean>
   /** The stored document was deleted, here or in another window. */
   onDeleted(): void
   /** Nothing is lost if it cannot be stored here. */
@@ -413,8 +414,9 @@ export async function keepDocument(
   async function saveAll() {
     while (unsaved.length > 0) {
       const { length } = unsaved
-      if (!hasOwn) await copy?.beforeStoring()
+      const isNoted = hasOwn || !copy || (await copy.beforeStoring())
       if (isForgotten) return
+      if (!isNoted && !hasOwn) return saveSoon(RETRY_DELAY)
       const update = Y.mergeUpdates(unsaved.slice(0, length))
       unsaved = [update, ...unsaved.slice(length)]
       try {

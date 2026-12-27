@@ -207,6 +207,38 @@ test("a viewer who only opened a project has nothing unsent", async () => {
   await session.close()
 })
 
+test("the text of a project waits until this device knows of the project", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  const other = await newCopy()
+  const { updates } = await other.copies.storage.documents.load(other.id)
+  const copies = openCopies(crypto.randomUUID(), newAccount())
+  const { client } = fakeClient()
+  let answer = () => {}
+  const isAnswered = new Promise<void>((resolve) => (answer = resolve))
+  client.getProject = vi
+    .fn(async () => {
+      await isAnswered
+      return listed(other.id, "viewer")
+    })
+    .mockRejectedValueOnce(new ApiError(503, "internal", "Not now"))
+  const opening = open(homeWith(copies, client), other.id)
+  await vi.waitFor(() => expect(links[0]?.isStarted).toBe(true))
+  const link = links[0]!
+  link.onStatus(true)
+  link.onScope(false)
+  for (const update of updates) Y.applyUpdate(link.doc, update, link.provider)
+  link.onSynced()
+  const { session } = await opening
+  expect(await session.save()).toBe(false)
+  answer()
+  await vi.waitFor(
+    async () => expect(await storedText(copies, other.id)).toBe("Hello"),
+    { timeout: 6000 }
+  )
+  expect(await hasUnsent(copies, other.id)).toBe(false)
+  await session.close()
+})
+
 test("writes down again what was sent if that failed once", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {})
   const { copies, id, hash } = await newCopy()
