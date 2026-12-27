@@ -35,15 +35,20 @@ interface Remote {
 /** The time that one request to a live engine can take. */
 const liveLimit = 5000
 
-/** An engine for single paragraphs that is not the core's yet. */
+/** An engine for single paragraphs, which first has to read the preamble. */
+class LiveEngine extends Engine {
+  /** Whether it has, and how long it has taken so far in ms. */
+  isReady = false
+  readTime = 0
+}
+
+/** A live engine that is not the core's yet. */
 interface Prepared {
   /** What the core asked for, to tell whether it asks for the same again. */
   request: string
   spec: ProcessSpec
   /** Null until there is time for it. */
-  engine: Engine | null
-  /** How long it has read the preamble in ms. */
-  time: number
+  engine: LiveEngine | null
 }
 
 const kept = 50
@@ -59,7 +64,7 @@ export class Processes {
   readonly #options: EngineOptions
   readonly #passes: Passes
   readonly #sleep: (ms: number) => void
-  readonly #all = new Map<number, Engine | Remote>()
+  readonly #all = new Map<number, LiveEngine | Remote>()
   #memory!: WebAssembly.Memory
   #nextId = 1
   /** The same after the runs so far, and what such a run can take as a whole. */
@@ -77,8 +82,6 @@ export class Processes {
   /** Whether the core knows where the paragraphs are. */
   #hasLayout = false
   #prepared: Prepared | null = null
-  /** How long the engine that the core waits for had read the preamble before. */
-  #readBefore = 0
   /** What the core copies next, by process. */
   readonly #ready = new Map<number, Uint8Array>()
 
@@ -122,17 +125,25 @@ export class Processes {
   prepare(ms: number): boolean {
     const prepared = this.#prepared
     if (!prepared || prepared.engine?.canRun === false) return false
-    const engine = (prepared.engine ??= new Engine(
+    const engine = (prepared.engine ??= new LiveEngine(
       this.#options,
       prepared.spec
     ))
-    const start = awake()
-    engine.go(ms, Math.max(1, this.#patience - prepared.time))
-    prepared.time += awake() - start
-    if (engine.state === "waits") this.learn(prepared.time)
-    // The preamble may just be long. The core tries again after the next full run.
-    if (engine.exceeded === "time") this.#patience *= 2
+    if (engine.isReady) engine.go(ms, liveLimit)
+    else this.#read(engine, ms, Infinity)
     return true
+  }
+
+  /** Lets an engine read the preamble, for `ms` at a time and `limit` in all. */
+  #read(engine: LiveEngine, ms: number, limit: number) {
+    const start = awake()
+    const left = Math.min(limit, this.#patience - engine.readTime)
+    engine.go(ms, Math.max(1, left))
+    engine.readTime += awake() - start
+    engine.isReady = engine.frames.length > 0
+    if (engine.isReady) this.learn(engine.readTime)
+    // The preamble may just be long, so the next engine gets more time.
+    else if (engine.exceeded === "time") this.#patience *= 2
   }
 
   use(memory: WebAssembly.Memory) {
@@ -215,7 +226,7 @@ export class Processes {
     return new Uint8Array(this.#memory.buffer, at, length)
   }
 
-  #start(name: string, spec: ProcessSpec): Engine | Remote | null {
+  #start(name: string, spec: ProcessSpec): LiveEngine | Remote | null {
     if (name !== "lualatex") return null
     if (spec.env.RTEX_RESP === undefined) {
       const isExport = spec.cwd.includes("/export-src")
@@ -237,27 +248,20 @@ export class Processes {
     if (!this.#hasLayout) {
       if (this.#prepared?.request !== request) {
         this.#prepared?.engine?.end(killed)
-        const time = 0
-        this.#prepared = { request, spec: engineSpec(spec), engine: null, time }
+        this.#prepared = { request, spec: engineSpec(spec), engine: null }
       }
       return null
     }
     const prepared = this.#prepared
     this.#prepared = null
-    this.#readBefore = 0
-    if (prepared?.engine) {
-      if (
-        prepared.request === request &&
-        !hasBibliography(this.#options, spec)
-      ) {
-        this.#readBefore = prepared.time
-        return prepared.engine
-      }
-      prepared.engine.end(killed)
-    }
+    const engine = prepared?.engine
+    const isGood =
+      prepared?.request === request && !hasBibliography(this.#options, spec)
+    if (engine && engine.state !== "ended" && isGood) return engine
+    engine?.end(killed)
     // Without it, full runs show the edits, and the next compile has more time.
     if (this.#preambleTime * 1.25 > this.#passes.left()) return null
-    return new Engine(this.#options, engineSpec(spec))
+    return new LiveEngine(this.#options, engineSpec(spec))
   }
 
   readonly imports = {
@@ -303,20 +307,14 @@ export class Processes {
     host_frame: (id: number, ms: number): number => {
       const process = this.#all.get(id)
       if (!(process instanceof Engine)) return -1
-      const isStarting = process.state === "new" || process.state === "paused"
-      const start = awake() - (isStarting ? this.#readBefore : 0)
-      const limit = Math.min(this.#patience, this.#passes.left())
-      const until = awake() + (isStarting ? Math.min(ms, limit) : ms)
+      const until = awake() + ms
       while (process.frames.length === 0) {
-        if (process.state === "ended") {
-          // The preamble may just be long.
-          if (isStarting && process.exceeded === "time") this.#patience *= 2
-          return process.code === killed ? -2 : -1
-        }
+        if (process.state === "ended") return process.code === killed ? -2 : -1
         if (!process.canRun) return -2
-        process.go(Infinity, Math.max(1, until - awake()))
+        const left = Math.max(1, until - awake())
+        if (process.isReady) process.go(Infinity, left)
+        else this.#read(process, Infinity, Math.min(left, this.#passes.left()))
       }
-      if (isStarting) this.learn(awake() - start)
       const frame = process.frames.shift()!
       this.#ready.set(id, frame)
       return frame.length

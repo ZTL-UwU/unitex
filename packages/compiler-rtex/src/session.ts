@@ -383,6 +383,7 @@ export class RtexSession {
 
   #suspend(isSuspended: boolean) {
     this.#isSuspended = isSuspended
+    if (isSuspended) this.#heldUntil = -Infinity
     this.#tools.toPasses({ type: "suspend", isSuspended })
   }
 
@@ -394,8 +395,10 @@ export class RtexSession {
 
     if (this.#isCancelled) this.#stop()
     const compile = this.#compile
-    if (compile?.changes && !this.#isHeld) {
-      this.#start(compile, compile.changes)
+    if (compile?.changes) {
+      // An edit that is held waits for the run.
+      this.#unsuspend()
+      if (!this.#isHeld) this.#start(compile, compile.changes)
     }
     if (compile && this.#opening?.lists) await this.#showOpening(compile)
     if (this.#export?.id === null) {
@@ -614,6 +617,7 @@ export class RtexSession {
     if (this.#isOpen) core.close()
     this.#isOpen = false
     this.#tools.processes.startAgain()
+    this.#heldUntil = -Infinity
     // It has copies of the project, also of files that are gone.
     this.#tools.store.removePath(buildFolder)
     this.#tools.store.makeFolder(buildFolder)

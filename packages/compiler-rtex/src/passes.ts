@@ -281,26 +281,33 @@ export class PassRunner {
    * writes the `.rtex.json` about all of them. Only borrow the first three, once:
    * when the fourth begins, or when there are no more. The engine still has to
    * write the PDF then, and does not pause meanwhile, so this happens inside of
-   * its call. The ordinary layout still takes all pages from the core.
+   * its call. The ordinary layout still takes all pages from the core, so the run
+   * goes on whatever happens here.
    */
   #firstPages(id: number, written: string) {
     const job = this.#jobs.get(id)
     if (!job || this.#opening !== id) return
-    if (!/\.rtex(?:-page4\.bin|\.json)$/.test(written)) return
     const { store } = this.#options
     const { folder, name } = job
     const path = (n: number) => `${folder}/${name}.rtex-page${n}.bin`
+    const isAll = written === `${folder}/${name}.rtex.json`
+    if (!isAll && written !== path(4)) return
     this.#opening = null
     const lists: Uint8Array<ArrayBuffer>[] = []
     let left = 2 ** 20
-    for (let n = 1; n <= 3; n++) {
-      const file = store.find(path(n))
-      if (!file || file.kids || file.size > left) break
-      left -= file.size
-      lists.push(store.copy(file) as Uint8Array<ArrayBuffer>)
+    try {
+      for (let n = 1; n <= 3; n++) {
+        const file = store.find(path(n))
+        if (!file || file.kids || file.size > left) break
+        left -= file.size
+        lists.push(store.copy(file) as Uint8Array<ArrayBuffer>)
+      }
+    } catch {
+      // Such as a page that the browser cannot read back from the disk.
     }
+    if (lists.length === 0) return
     this.#send(
-      { type: "opening", id, lists, isAll: written.endsWith(".json") },
+      { type: "opening", id, lists, isAll },
       lists.map((list) => list.buffer)
     )
   }

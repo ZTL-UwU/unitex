@@ -106,7 +106,7 @@ export class Book {
   constructor(
     options: Omit<EngineOptions, "aliases" | "pool">,
     blocks: Blocks,
-    /** A run opens a file to write it. */
+    /** A run has opened a file to write it. Gets its real path. */
     onWrite: (id: number, path: string) => void
   ) {
     this.#options = options
@@ -242,12 +242,12 @@ export class Book {
       if (path === "/dev/rtex-scan-off") this.#isScanning = false
       const mode = typeof flags === "string" ? modes[flags]! : flags
       if (mode & 3) {
-        if (this.run) this.#onWrite(this.run.id, path)
         this.#isWriting = true
         try {
           const stream = open(path, flags, ...rest)
           if (stream.path?.startsWith(work)) {
             this.#files.addWritten(stream.path, stream.node)
+            if (this.run) this.#onWrite(this.run.id, this.#real(stream.path))
           }
           return stream
         } finally {

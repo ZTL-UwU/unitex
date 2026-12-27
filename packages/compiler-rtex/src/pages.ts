@@ -157,8 +157,8 @@ export class Pages {
     lists: Uint8Array<ArrayBuffer>[]
   ): Promise<DrawnPreview | null> {
     const first = new Pages(this.#files)
-    // The first layout needs the same fonts.
-    first.#prepare = this.#prepare
+    // The first layout needs the same fonts. Those that could not be prepared are
+    // not here, because their files may come with the end of the run.
     first.#fonts = this.#fonts
     for (const list of lists) {
       const display = read(list)
