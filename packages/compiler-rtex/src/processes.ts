@@ -35,6 +35,17 @@ interface Remote {
 /** The time that one request to a live engine can take. */
 const liveLimit = 5000
 
+/** An engine for single paragraphs that is not the core's yet. */
+interface Prepared {
+  /** What the core asked for, to tell whether it asks for the same again. */
+  request: string
+  spec: ProcessSpec
+  /** Null until there is time for it. */
+  engine: Engine | null
+  /** How long it has read the preamble in ms. */
+  time: number
+}
+
 const kept = 50
 /** How long a run for an old text may go on without a new page, in ms. */
 const patience = 10_000
@@ -56,15 +67,18 @@ export class Processes {
   #length: number
   readonly #timeoutMs: number
   /**
-   * What a live engine can take in ms to read the preamble. Nobody can reach this
-   * worker meanwhile. The core tries again after the next full run.
-   *
-   * At first nobody knows whether the preamble is only slow. The full run reads it
-   * at the same time, so waiting for both costs nothing.
+   * What a live engine can take in ms to read the preamble. If the core waits for
+   * it, nobody can reach this worker meanwhile. The core tries again after the next
+   * full run. At first nobody knows whether the preamble is only slow.
    */
   #patience: number
   /** How long the last preamble took that was read to its end. */
   #preambleTime = 0
+  /** Whether the core knows where the paragraphs are. */
+  #hasLayout = false
+  #prepared: Prepared | null = null
+  /** How long the engine that the core waits for had read the preamble before. */
+  #readBefore = 0
   /** What the core copies next, by process. */
   readonly #ready = new Map<number, Uint8Array>()
 
@@ -87,6 +101,38 @@ export class Processes {
   learn(ms: number) {
     this.#preambleTime = ms
     this.#patience = Math.max(this.#timeoutMs / 6, 3 * ms)
+  }
+
+  /** The core opens a document, and nothing from before belongs to it. */
+  startAgain() {
+    this.#prepared?.engine?.end(killed)
+    this.#prepared = null
+    this.#hasLayout = false
+  }
+
+  /** The first full run is over, so paragraphs can be typeset on their own. */
+  takeLayout() {
+    this.#hasLayout = true
+  }
+
+  /**
+   * Lets the live engine for a new document read the preamble for about `ms`. False
+   * if there is nothing to do.
+   */
+  prepare(ms: number): boolean {
+    const prepared = this.#prepared
+    if (!prepared || prepared.engine?.canRun === false) return false
+    const engine = (prepared.engine ??= new Engine(
+      this.#options,
+      prepared.spec
+    ))
+    const start = awake()
+    engine.go(ms, Math.max(1, this.#patience - prepared.time))
+    prepared.time += awake() - start
+    if (engine.state === "waits") this.learn(prepared.time)
+    // The preamble may just be long. The core tries again after the next full run.
+    if (engine.exceeded === "time") this.#patience *= 2
+    return true
   }
 
   use(memory: WebAssembly.Memory) {
@@ -184,6 +230,31 @@ export class Processes {
         gap: 0,
       }
     }
+    const request = JSON.stringify(spec)
+    // The core would do nothing else until the engine has read the preamble, not
+    // even start the full run, and has no use for it before the first layout. So it
+    // hears that there is none, and asks again after that layout.
+    if (!this.#hasLayout) {
+      if (this.#prepared?.request !== request) {
+        this.#prepared?.engine?.end(killed)
+        const time = 0
+        this.#prepared = { request, spec: engineSpec(spec), engine: null, time }
+      }
+      return null
+    }
+    const prepared = this.#prepared
+    this.#prepared = null
+    this.#readBefore = 0
+    if (prepared?.engine) {
+      if (
+        prepared.request === request &&
+        !hasBibliography(this.#options, spec)
+      ) {
+        this.#readBefore = prepared.time
+        return prepared.engine
+      }
+      prepared.engine.end(killed)
+    }
     // Without it, full runs show the edits, and the next compile has more time.
     if (this.#preambleTime * 1.25 > this.#passes.left()) return null
     return new Engine(this.#options, engineSpec(spec))
@@ -232,10 +303,10 @@ export class Processes {
     host_frame: (id: number, ms: number): number => {
       const process = this.#all.get(id)
       if (!(process instanceof Engine)) return -1
-      const isStarting = process.state === "new"
-      const start = awake()
+      const isStarting = process.state === "new" || process.state === "paused"
+      const start = awake() - (isStarting ? this.#readBefore : 0)
       const limit = Math.min(this.#patience, this.#passes.left())
-      const until = start + (isStarting ? Math.min(ms, limit) : ms)
+      const until = awake() + (isStarting ? Math.min(ms, limit) : ms)
       while (process.frames.length === 0) {
         if (process.state === "ended") {
           // The preamble may just be long.
@@ -274,6 +345,14 @@ export class Processes {
       this.#sleep(Math.min(ms, 5))
     },
   }
+}
+
+/**
+ * Whether the core gives this engine a bibliography from the full run. biblatex
+ * only reads it at the start of the document, so one that is past it is no good.
+ */
+function hasBibliography({ store }: EngineOptions, { args }: ProcessSpec) {
+  return store.find(args.at(-1)!.replace(/\.tex$/, ".bbl")) !== null
 }
 
 /** Where tooling/texlive puts the files. Its engine.mjs has the same. */

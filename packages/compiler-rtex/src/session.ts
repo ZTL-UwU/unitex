@@ -51,6 +51,8 @@ const turnTime = 50
 const unitLimit = 6000
 /** A full run goes on this long after a cancel, because a compile may follow. */
 const grace = 1000
+/** How long an engine gets ready in ms before the worker reads its messages. */
+const slice = 10
 /** How much of the time for a compile the full runs can take. */
 const share = 0.9
 const exportPath = `${buildFolder}/export.pdf`
@@ -327,7 +329,7 @@ export class RtexSession {
   }
 
   async #loop() {
-    const { heart, watch, onStuck } = this.#tools
+    const { heart, watch, onStuck, processes } = this.#tools
     for (;;) {
       heart.beat("works")
       if (!this.#isAlone && watch.isStuck) {
@@ -349,6 +351,7 @@ export class RtexSession {
         this.#compile?.changes != null ||
         this.#isCancelled
       if (isBusy || hasNews) await this.#tools.turn()
+      else if (isActive && processes.prepare(slice)) await this.#tools.turn()
       else if (isActive) await pause(5)
       else break
     }
@@ -594,6 +597,7 @@ export class RtexSession {
     const { core } = this.#tools
     if (this.#isOpen) core.close()
     this.#isOpen = false
+    this.#tools.processes.startAgain()
     // It has copies of the project, also of files that are gone.
     this.#tools.store.removePath(buildFolder)
     this.#tools.store.makeFolder(buildFolder)
@@ -686,6 +690,7 @@ export class RtexSession {
   #takeLayout(event: LayoutEvent, lists: Uint8Array<ArrayBuffer>[]) {
     const { convergence, versions, compile } = event
     const { state, reasons = [], pending_since: next } = convergence
+    if (compile.state !== "Failed") this.#tools.processes.takeLayout()
     const isStale = state === "Stale"
     const revision = isStale ? next! - 1 : versions.source_revision
     const isProvisional =

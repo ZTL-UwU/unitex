@@ -133,6 +133,33 @@ describe("opening a long document", () => {
   )
 })
 
+describe("opening a short document", () => {
+  test.concurrent(
+    "reads the preamble for the pages and for typing at the same time",
+    async ({ open }) => {
+      // Files in this folder go to the other worker with each run that starts.
+      const file = "/var/lib/texmf/live"
+      const preamble = [
+        "\\directlua{isLive = not status.output_directory:find('/bg/')",
+        `local f = io.open('${file}') hasWaited = f if f then f:close() end}`,
+        "\\directlua{start = os.clock()}",
+        "\\loop\\ifnum\\directlua{tex.print(os.clock() - start < 1 and 1 or 0)}=1 \\repeat",
+        `\\directlua{if isLive then local f = io.open('${file}', 'a') f:write('x') f:close() end}`,
+        "\\newcommand{\\waited}{\\directlua{tex.sprint(hasWaited and 'after' or 'beside')}}",
+        `\\newcommand{\\reads}{\\directlua{local f = io.open('${file}') tex.sprint(string.len(f:read('*a'))) f:close()}}`,
+      ].join("\n")
+      const bench = await open({ "main.tex": article("\\waited", preamble) })
+      const { previews } = await bench.compile()
+      expect(lettersOf(lastPage(previews))).toContain("beside")
+      // The engine that got ready meanwhile is the one that is used.
+      const next = await bench.compile({
+        "main.tex": article("Text\n\\newpage\nReads:\\reads", preamble),
+      })
+      expect(lettersOf(lastPage(next.previews))).toContain("Reads:1")
+    }
+  )
+})
+
 describe("typing", () => {
   test.concurrent(
     "shows the change before the document is typeset again",
