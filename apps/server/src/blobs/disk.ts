@@ -5,12 +5,13 @@ import path from "node:path"
 
 import {
   contentHashSchema,
-  hashContent,
   type BlobStore,
   type Bytes,
   type ContentHash,
   type StoredBlob,
 } from "@unitex/project-model"
+
+import { hashBytes } from "./hash.ts"
 
 const DIR_MODE = 0o700
 const FILE_MODE = 0o600
@@ -33,7 +34,7 @@ export function createDiskBlobStore(folder: string): BlobStore {
       // Not copied, because it can be large and come eight times at once. So
       // the caller must not change it until this is done.
       const bytes = content as Bytes
-      const hash = await hashContent(bytes)
+      const hash = await hashBytes(bytes)
       const shard = shardPath(hash)
       const target = filePath(hash)
 
@@ -87,7 +88,7 @@ export function createDiskBlobStore(folder: string): BlobStore {
           throw new Error(`Stored file ${hash} is not a regular file`)
         }
         const bytes: Bytes = new Uint8Array(await handle.readFile())
-        if ((await hashContent(bytes)) !== hash) {
+        if ((await hashBytes(bytes)) !== hash) {
           throw new Error(`Stored file ${hash} is damaged`)
         }
         return bytes

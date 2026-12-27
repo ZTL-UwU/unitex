@@ -109,8 +109,11 @@ jobs:
       - *node
       - run: bun ci
       - run: bun run vitest run --project @unitex/server
-        env:
+        env: &database
           UNITEX_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/postgres
+      # The container runs the server with Bun.
+      - run: bun --bun vitest run --project @unitex/server
+        env: *database
 
   browser:
     needs: plan

@@ -138,7 +138,9 @@ test("failed, redirected, oversized, stalled and corrupt downloads are retried",
   if (good instanceof Response) throw new Error("No retry")
   expect((await new Response(good.body).bytes()).length).toBe(1024)
   expect(requests).not.toContain("other")
-  expect(requests.filter((x) => x === id)).toHaveLength(bad.length + 1)
+  // Bun's `fetch` asks once more itself when the connection breaks.
+  const more = process.versions.bun ? 2 : 1
+  expect(requests.filter((x) => x === id)).toHaveLength(bad.length + more)
 })
 
 test("the least recently used object goes first", async ({
@@ -175,6 +177,8 @@ test("an answer survives when its file is deleted to make room", async ({
   const get = createTexliveMirror({ ...source, maxBytes: 3000 })
   await read(await get(ids[0]!))
   const answer = await get(ids[0]!)
+  // New files get the time of the last tick, which can be before this one.
+  await pause(15)
   for (const id of ids.slice(1)) await read(await get(id))
   const kept = await readdir(source.cacheFolder)
   expect(kept.some((name) => name.includes(ids[0]!))).toBe(false)

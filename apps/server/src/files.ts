@@ -1,5 +1,4 @@
 import {
-  hashContent,
   type BlobStore,
   type ContentHash,
   type ProjectId,
@@ -8,6 +7,7 @@ import { MAX_FILE_BYTES } from "@unitex/server-api"
 import { and, eq, inArray } from "drizzle-orm"
 
 import type { Handlers } from "./api.ts"
+import { hashBytes } from "./blobs/hash.ts"
 import {
   isMissingReference,
   logError,
@@ -135,7 +135,7 @@ export function createFileRoutes(db: Database, blobs: BlobStore) {
       const endUpload = startUpload(account.id)
       try {
         const bytes = await readBytes(MAX_FILE_BYTES)
-        if ((await hashContent(bytes)) !== hash) {
+        if ((await hashBytes(bytes)) !== hash) {
           throw new RequestError(
             "hash-mismatch",
             "The content does not have this hash"

@@ -810,7 +810,7 @@ A connection can break without a word, for example when a firewall forgets it. T
 
 `GET /api/health` checks that Postgres answers `select 1` within 2 seconds and returns `200` or `503` without version or error details. It needs no account and reuses an in-flight check so a hung query cannot pile up connections.
 
-In the container image, the server runs as the non-root `node` user with a read-only root file system, `UNITEX_HOST=0.0.0.0`, `UNITEX_WEB_FOLDER=/app/web` and `UNITEX_DATA_FOLDER=/data`. `compose.yaml` binds the server port to `127.0.0.1` by default (`UNITEX_BIND_ADDRESS`) and mounts Postgres 18 at `/var/lib/postgresql`.
+In the container image, the server runs with Bun as the non-root `bun` user with a read-only root file system, `UNITEX_HOST=0.0.0.0`, `UNITEX_WEB_FOLDER=/app/web` and `UNITEX_DATA_FOLDER=/data`. `compose.yaml` binds the server port to `127.0.0.1` by default (`UNITEX_BIND_ADDRESS`) and mounts Postgres 18 at `/var/lib/postgresql`.
 
 ### Accounts and roles
 
@@ -821,7 +821,7 @@ In the container image, the server runs as the non-root `node` user with a read-
 - **Sign-in providers** use Better Auth’s generic OAuth plugin. Both apps start with `POST /api/v1/sign-in/oidc` or `POST /api/v1/sign-in/google`. Older servers omit `google` from the sign-in options, so the apps leave out that button. Neither provider holds up startup. The Google logo ships with the app and discovery at `https://accounts.google.com` waits for a sign-in. The browser follows a link, so `form-action 'none'` stays in force.
 - **The encrypted state cookie** carries the chosen provider, invitation and setup code. The provider that answers must match before an account or session is created. Only the configured `oidc` provider can waive invitations under `UNITEX_SIGN_UP=oidc`. Google needs an invitation under both `invitation` and `oidc`, and none under `open`. The setup code still comes first.
 - **No mail server is needed.** Password accounts have no address check, so equal addresses never link accounts. Google must return a verified address and a signed ID token. The provider ID and subject (`sub`) identify the account even after an address change. The server discards tokens and signing out ends only the unitex session.
-- **Forgotten passwords:** `node dist/main.js reset-password <email>` prints a new one and ends all sessions of the account.
+- **Forgotten passwords:** `bun dist/main.js reset-password <email>` in the container prints a new one and ends all sessions of the account.
 
 | | Owner | Editor | Commenter | Viewer |
 |---|---|---|---|---|
@@ -846,7 +846,7 @@ Project files come from other people, and TeX is a programming language.
 - **What the sign-in provider answers** comes back in the address, where anyone can write. The app only looks up the code in its own texts.
 - **Nobody can appear as someone else.** The server puts the account's ID and name on each caret, and a connection can move only its own.
 - **A collaborator cannot break a project** by sending damaged edits, or by raising its schema version so that no app opens it. They can still delete its content, like every editor, or use up its limits, so that others have to continue in a copy. [Editing together](#editing-together) has the limits.
-- **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is stored. Further ones get status 429. Eight files of 50 MiB at once brought the server from 170 MiB to about 800 MiB with a disk, and to between 840 and 920 MiB with S3.
+- **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is stored. Further ones get status 429. Eight files of 50 MiB at once brought the server from 80 MiB to about 700 MiB with a disk, and to 950 MiB with S3. With 512 MB of memory and as much swap, it stored them too.
 - **Commands are never synced.** Custom toolchains live only on the user's machine.
 - **No shell.** Commands are argument lists, and latexmk starts its tools without a shell. A version of latexmk where that does not work is refused.
 - **Nothing a collaborator adds is written outside the project folder,** through links or otherwise, and files that programs run by themselves are not written at all. See [Project folder on desktop](#project-folder-on-desktop).

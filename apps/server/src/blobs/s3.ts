@@ -6,12 +6,13 @@ import { AwsClient } from "aws4fetch"
 
 import {
   contentHashSchema,
-  hashContent,
   type BlobStore,
   type Bytes,
   type ContentHash,
   type StoredBlob,
 } from "@unitex/project-model"
+
+import { hashBytes } from "./hash.ts"
 
 export interface S3BlobStoreOptions {
   endpoint: string
@@ -29,6 +30,7 @@ const MAX_RETRIES = 4
 const INITIAL_RETRY_MS = 50
 const IDLE_TIMEOUT_MS = 30_000
 const BYTES_PER_EXTRA_SECOND = 100_000
+const PART_BYTES = 256 * 1024
 
 /**
  * Stores files in an S3-compatible bucket under `<prefix><hash>`.
@@ -129,7 +131,7 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
       // Not copied, because it can be large and come eight times at once. So
       // the caller must not change it until this is done.
       const bytes = content as Bytes
-      const hash = await hashContent(bytes)
+      const hash = await hashBytes(bytes)
       const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash))
 
       const { response, timer } = await send("put", "PUT", url, {
@@ -170,7 +172,7 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
       }
 
       const bytes = await readBytesWithIdleTimeout("get", response, timer)
-      if ((await hashContent(bytes)) !== hash) {
+      if ((await hashBytes(bytes)) !== hash) {
         throw new Error(`Stored file ${hash} is damaged`)
       }
       return bytes
@@ -291,7 +293,8 @@ const createClient = (options: S3BlobStoreOptions) =>
 
 /**
  * What `fetch` does, but without its three copies of the body. Eight uploads of
- * 50 MiB at once would need 1.2 GB for these.
+ * 50 MiB at once would need 1.2 GB for these. In parts, because Bun always
+ * copies what it is given, and Node does for HTTPS.
  */
 async function sendBytes(
   { url, method, headers }: Request,
@@ -309,9 +312,22 @@ async function sendBytes(
   const response = await new Promise<http.IncomingMessage>(
     (resolve, reject) => {
       // Stays, because the connection may also fail after the answer.
-      request.on("error", reject).on("response", resolve).end(body)
+      request.on("error", reject).on("response", resolve)
+      let sent = 0
+      const sendMore = () => {
+        while (sent < body.byteLength) {
+          const part = body.subarray(sent, (sent += PART_BYTES))
+          if (!request.write(part)) return void request.once("drain", sendMore)
+        }
+        request.end()
+      }
+      sendMore()
     }
   )
+  // An answer that refuses the file can come before all of it is sent.
+  response.once("end", () => {
+    if (!request.writableEnded) request.destroy()
+  })
   const status = response.statusCode!
   const hasBody = status !== 204 && status !== 304
   if (!hasBody) response.resume()

@@ -1,5 +1,6 @@
 # Bun is the package manager, the type checker, the linter and the formatter.
-# Node runs the rest: Vite, Vitest, Playwright and the server.
+# Node runs the rest: Vite, Vitest, Playwright and the server in development. The
+# server's container uses Bun.
 
 [install]
 exact = true
