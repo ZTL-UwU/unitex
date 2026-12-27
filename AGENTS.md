@@ -6,26 +6,34 @@ Realtime collaborative LaTeX and Typst editor: a web app and an Electron app fro
 
 Needs the Bun version from `packageManager` in `package.json` and the Node version from `.node-version`. Bun installs packages, checks types, lints and formats, all set up in `bunfig.toml`. Node runs the rest: Vite, Playwright, the server, and Vitest, whose browser mode `bun test` does not have.
 
-| Command                                     | Does                                                                       |
-| ------------------------------------------- | -------------------------------------------------------------------------- |
-| `bun install`                               | Install                                                                    |
-| `bun run build`                             | Build everything into each `dist/`                                         |
-| `bun run verify`                            | Everything CI runs: format, lint, types, unit tests, builds, licences, e2e |
-| `bun fmt`                                   | Fix formatting                                                             |
-| `bun lint --fix`                            | Lint, and fix what can be fixed                                            |
-| `bun run check`                             | Types of every package. `bun check` in a package checks only that one      |
-| `bun run test --project @unitex/ui`         | Unit tests of one package                                                  |
-| `bun run test:e2e`                          | Playwright against the last `bun run build`; downloads Chromium once       |
-| `bun run test:multi-user`                   | Browser tests against isolated Docker Compose containers                   |
-| `bun run licences`                          | Check production dependencies and the last shell builds                    |
-| `bun run licences:off`                      | Build and check the web app without either LaTeX engine                    |
-| `bun run --filter @unitex/web dev`          | Web app with live reload                                                   |
-| `bun run --filter @unitex/desktop dev`      | Desktop app with live reload                                               |
-| `bun run --filter @unitex/desktop start`    | Desktop app from the last `bun run build`                                  |
-| `bun run --filter @unitex/server dev`       | Server, with its settings from `apps/server/.env`                          |
-| `bun run --filter @unitex/server migration` | Write the migration after a change to `schema.ts`                          |
+| Command                                     | Does                                                                    |
+| ------------------------------------------- | ----------------------------------------------------------------------- |
+| `bun install`                               | Install                                                                 |
+| `bun run build`                             | Build everything into each `dist/`                                      |
+| `bun run verify`                            | Run all local checks, unit tests, builds, licences and end-to-end tests |
+| `bun run verify:changed`                    | As above, selecting affected unit and e2e tests since `origin/main`     |
+| `bun fmt`                                   | Fix formatting                                                          |
+| `bun lint --fix`                            | Lint, and fix what can be fixed                                         |
+| `bun run check`                             | Types of every package. `bun check` in a package checks only that one   |
+| `bun run test --project @unitex/ui`         | Unit tests of one package                                               |
+| `bun run test:e2e`                          | Playwright against the last `bun run build`; downloads Chromium once    |
+| `bun run test:multi-user`                   | Browser tests against isolated Docker Compose containers                |
+| `bun run licences`                          | Check production dependencies and the last shell builds                 |
+| `bun run licences:off`                      | Build and check the web app without either LaTeX engine                 |
+| `bun run --filter @unitex/web dev`          | Web app with live reload                                                |
+| `bun run --filter @unitex/desktop dev`      | Desktop app with live reload                                            |
+| `bun run --filter @unitex/desktop start`    | Desktop app from the last `bun run build`                               |
+| `bun run --filter @unitex/server dev`       | Server, with its settings from `apps/server/.env`                       |
+| `bun run --filter @unitex/server migration` | Write the migration after a change to `schema.ts`                       |
 
 `bun test` and `bun build` are Bun's own commands, not our scripts. Always write `bun run test` and `bun run build`.
+
+`bun run verify:changed` includes uncommitted and untracked files. Fetch
+`origin/main` first. Run `node tooling/test-plan.ts` to see the selection.
+A workspace change includes every dependent, including through dev dependencies.
+Docs alone need only the common checks and tooling tests. A manifest, root file,
+CI, tooling, unknown path or missing base runs the full suite. CI also runs
+affected Docker and cross-platform tests, and runs everything on main.
 
 ## Layout
 
@@ -93,4 +101,4 @@ tooling/rtex              builds the engine of compiler-rtex, released as a pack
 - **Lockfile conflict:** rebase, take the base branch's `bun.lock`, run `bun install`, and commit the result. Never merge it by hand.
 - **No secrets in the repository,** including in tests and examples.
 - **Memory is limited.** Only one agent at a time runs `bun run verify`, browser tests or Docker, and one more a build or Electron. Your task names the lock files. Stop dev servers when you finish.
-- **Done** means `bun run verify` passes and the task's "done when" is shown by a test or recorded output.
+- **Done** means the affected checks pass here (`bun run verify:changed`), CI passes, and the task's "done when" is shown by a test or recorded output.
