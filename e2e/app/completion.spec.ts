@@ -18,7 +18,7 @@ import { fromMenu } from "../menus.ts"
 import { expect, test } from "./server.ts"
 
 // Everything here runs the real Texyon.
-test.beforeEach(({ page }) => useEngines(page, "real"))
+test.beforeEach(({ page }) => useEngines(page, "texyon"))
 
 const main = String.raw`\documentclass{article}
 \usepackage{amsmath}

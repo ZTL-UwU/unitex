@@ -1,8 +1,8 @@
 /**
  * An engine ends itself when its time is over. That needs its help, and some
- * loops never ask: those that only expand macros, and single calls of Lua's
- * library. So each worker says now and then that it still gets on, and whoever
- * waits for it can tell that it does not, and ends it.
+ * work never asks, such as a single match of Lua's LPeg. So each worker says now
+ * and then that it still gets on, and whoever waits for it can tell that it does
+ * not, and ends it.
  */
 export type Beat =
   | "works"

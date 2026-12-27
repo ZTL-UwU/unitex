@@ -3,11 +3,9 @@ import { expect, test } from "vitest"
 
 import {
   forgetProjectState,
-  hasExperiments,
   memoryPlace,
   openProjectMemory,
   readLayout,
-  setExperiments,
 } from "../src/device-state.ts"
 
 const id = "00000000-0000-4000-8000-00000000000a" as ProjectId
@@ -43,16 +41,5 @@ test("uses what it can of what another version left", () => {
   })
   localStorage.setItem("unitex-layout", '{"view":"upside down"}')
   expect(readLayout()).toEqual({})
-  localStorage.clear()
-})
-
-test("uses experimental engines only if someone asked for them", () => {
-  expect(hasExperiments()).toBe(false)
-  setExperiments(true)
-  expect(hasExperiments()).toBe(true)
-  setExperiments(false)
-  expect(hasExperiments()).toBe(false)
-  localStorage.setItem("unitex-experiments", '{"engines":"yes"}')
-  expect(hasExperiments()).toBe(false)
   localStorage.clear()
 })

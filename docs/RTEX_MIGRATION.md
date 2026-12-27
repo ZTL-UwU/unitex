@@ -1,6 +1,6 @@
 # Moving LaTeX in the browser from Texyon to realtime-tex
 
-Written 25 December 2026. Status: the trials [R1](spikes/R1-luatex-wasm.md), [R2](spikes/R2-snapshots.md) and [R3](spikes/R3-core-without-threads.md) passed. Typing is fast enough. [R3b](spikes/R3b-memory.md) brought memory to about 1 GB or less in Chromium and Firefox, but not in WebKit. In the real Safari the prototype stayed below 1 GB, so [R6](#driver) could begin: the app has the new engine as an experiment, which is off by default.
+Written 25 December 2026. Status: the trials [R1](spikes/R1-luatex-wasm.md), [R2](spikes/R2-snapshots.md) and [R3](spikes/R3-core-without-threads.md) passed. Typing is fast enough. [R3b](spikes/R3b-memory.md) brought memory to about 1 GB or less in Chromium and Firefox, but not in WebKit. In the real Safari the prototype stayed below 1 GB, so [R6](#driver) could begin. The app uses the new engine for LuaLaTeX since 26 December 2026.
 
 [realtime-tex](https://github.com/HenryXiaoYang/realtime-tex) (rtex) keeps LuaLaTeX running with the preamble loaded and typesets only the paragraph that changed. A full run in the background then corrects the pages. It has no WebAssembly support, so we would build our own version for the web.
 
@@ -100,7 +100,7 @@ While scrolling that fast, no page of the first document was blank at any time, 
 
 ### Driver
 
-`packages/compiler-rtex`. In the app it is an experiment that people turn on in the menu *Engine*, each on their own device. With the experiment off, Texyon previews new LuaLaTeX projects approximately. With it on, automatic selection prefers realtime-tex for LuaLaTeX. Other projects can choose it for an approximate preview.
+`packages/compiler-rtex`. Automatic selection prefers realtime-tex for LuaLaTeX. Without its TeX Live files on the server, Texyon previews LuaLaTeX projects approximately. Other projects can choose it for an approximate preview.
 
 **Two long-lived workers** run the same script. One has the session: the core and the live engine. The other makes the full runs. They pass each other the files that changed.
 

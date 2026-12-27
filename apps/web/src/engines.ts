@@ -18,7 +18,6 @@ const texyon = (load: NonNullable<typeof loadTexyon>): AvailableEngine => ({
 const rtex = (load: NonNullable<typeof loadRtex>): AvailableEngine => ({
   name: "realtime-tex",
   place: "browser",
-  isExperimental: true,
   driver: lazyDriver({ id: "rtex", language: "latex" }, async () => {
     const { createRtexDriver } = await load()
     return createRtexDriver({ texliveUrl: "/api/v1/texlive/" })

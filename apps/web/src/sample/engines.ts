@@ -10,8 +10,10 @@ import { engines as real } from "../engines.ts"
  */
 type Setup =
   | "exact"
-  /** The real Texyon. */
+  /** Those of the app. */
   | "real"
+  /** The same, in a build without realtime-tex. */
+  | "texyon"
   | "approximate"
   /** Two that build it. */
   | "several"
@@ -69,4 +71,6 @@ const fakes = [
 export const engines: readonly AvailableEngine[] =
   setup === "real"
     ? real
-    : [...real.filter(({ driver }) => driver.language === "typst"), ...fakes]
+    : setup === "texyon"
+      ? real.filter(({ driver }) => driver.id !== "rtex")
+      : [...real.filter(({ driver }) => driver.language === "typst"), ...fakes]

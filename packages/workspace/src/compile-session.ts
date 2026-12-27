@@ -43,8 +43,6 @@ export interface AvailableEngine {
   name: string
   driver: CompilerDriver
   place: EnginePlace
-  /** Only used where the person turned such engines on. */
-  isExperimental?: boolean
 }
 
 export interface CompileState {
@@ -75,8 +73,6 @@ export interface CompileSessionOptions {
   engines: readonly AvailableEngine[]
   /** This person's choice of engine for the preview. */
   override: EngineRef | null
-  /** This person wants engines that are experimental, on this device. */
-  hasExperiments: boolean
   /** This person lets the document run programs, on this computer. */
   shellEscape: boolean
   onPageClick: (location: PageLocation) => void
@@ -90,7 +86,6 @@ export interface CompileSession extends Store<CompileState> {
   target(): Target | null
   setOverride(override: EngineRef | null): void
   setShellEscape(isAllowed: boolean): void
-  setExperiments(isOn: boolean): void
   /** Asks every engine again, also those that worked. */
   lookForEngines(): void
   /** Looks again for binary files that were missing. */
@@ -126,7 +121,6 @@ export function createCompileSession({
   blobs,
   engines,
   override,
-  hasExperiments,
   shellEscape,
   onPageClick,
   onOpenLink,
@@ -238,7 +232,6 @@ export function createCompileSession({
     return Promise.all(
       engines
         .filter(({ driver }) => driver.language === language)
-        .filter(({ isExperimental }) => hasExperiments || !isExperimental)
         .map((engine) => {
           const known = probes.get(engine)
           if (known) return known
@@ -254,16 +247,6 @@ export function createCompileSession({
     )
   }
 
-  /** An engine that is remembered, but not offered now. */
-  const isOff = ({ id, place }: EngineRef) =>
-    !hasExperiments &&
-    engines.some(
-      (engine) =>
-        engine.isExperimental &&
-        engine.driver.id === id &&
-        engine.place === place
-    )
-
   async function choose(project: ProjectSnapshot) {
     const { requirement } = project
     const probed = await probeAll(requirement.language)
@@ -273,7 +256,7 @@ export function createCompileSession({
       requirement,
       slot: "live",
       engines: probed,
-      override: override && isOff(override) ? null : override,
+      override,
     })
     const finalChoice = chooseEngine({
       requirement,
@@ -340,11 +323,6 @@ export function createCompileSession({
       shellEscape = isAllowed
       // A scheduler keeps the options that it started with.
       stopLive()
-      chooseAgain()
-    },
-
-    setExperiments(isOn) {
-      hasExperiments = isOn
       chooseAgain()
     },
 

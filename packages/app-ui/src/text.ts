@@ -148,8 +148,6 @@ export const english = {
   engine: "Engine",
   noEngine: "No engine",
   automatic: "Automatic",
-  tryEngine: (name: string) => `Try ${name}`,
-  experimentalEngineDetail: "Experimental, for LuaLaTeX",
   exact: "Exact",
   approximate: "Approximate",
   projectNeeds: (target: string) => `Project needs ${target}`,
