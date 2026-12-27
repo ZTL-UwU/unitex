@@ -848,6 +848,7 @@ describe("what a collaborator may send", () => {
     await eventually(() => {
       expect(stateOf("ann")).toEqual(annIsHere)
       expect(stateOf("eve")).toEqual({ ...annIsHere, user: user("eve", true) })
+      expect(seenBy(e, "ann")).toHaveLength(1)
     })
 
     // Eve says that Ann moved, and then that she left, by all that she may

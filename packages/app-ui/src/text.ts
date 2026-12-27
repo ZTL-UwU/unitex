@@ -112,6 +112,7 @@ export const english = {
   pathBlocked: (path: string) =>
     `This cannot be next to ${path}. A file and a folder need different names.`,
   fileGone: "This file no longer exists.",
+  notMoved: (name: string) => `${name} was not moved`,
   intoItself: "A folder cannot be moved into itself.",
   cannotChange: "This version of the app cannot change the project.",
 
@@ -391,6 +392,7 @@ export const english = {
     damaged: "Damaged",
     "name-encoding": "Unreadable name",
     "system-file": "Not part of the project",
+    unreadable: "Could not be read",
     clash: "Same name as another file",
   },
   andMore: (count: number) => `and ${count} more`,

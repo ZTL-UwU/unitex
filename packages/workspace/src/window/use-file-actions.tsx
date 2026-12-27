@@ -9,21 +9,24 @@ import {
   useText,
   whyNotStored,
   type FileActions,
+  type LeftOutFile,
   type NamedItem,
   type Naming,
   type Refusal,
   type TreeItem,
 } from "@unitex/app-ui"
-import type {
-  FileId,
-  KeptAsBinary,
-  ProjectPath,
-  SkippedFile,
-} from "@unitex/project-model"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import type { FileId, KeptAsBinary, ProjectPath } from "@unitex/project-model"
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 
 import { addFilesTo } from "../add-files.ts"
-import { pickFiles } from "../device-files.ts"
+import { droppedFiles, pickFiles, type DeviceFile } from "../device-files.ts"
 import { findNameProblem } from "../name-problem.ts"
 import { useStore } from "../store.ts"
 import type { Workbench } from "../workbench.ts"
@@ -41,7 +44,9 @@ export interface Report {
 /** Creates, adds, renames and deletes files, with what asks people about it. */
 export function useFileActions(
   { storage, document: { project }, files, isReadOnly }: Workbench,
-  report: (report: Report) => void
+  report: (report: Report) => void,
+  /** The same as `isReadOnly()`, for this render. */
+  isViewer: boolean
 ) {
   const text = useText()
   const [named, setNamed] = useState<NamedItem | null>(null)
@@ -51,12 +56,26 @@ export function useFileActions(
     answer: (replace: boolean) => void
   }>()
   const added = useDialog<{
-    skipped: SkippedFile[]
+    skipped: LeftOutFile[]
     keptAsBinary: KeptAsBinary[]
+    done: () => void
   }>()
   const { show: showRemove } = remove
   const { show: showReplace } = replace
   const { show: showAdded } = added
+
+  // Nobody sees the dialogs of a viewer, and the files wait for the answer.
+  const dismiss = useEffectEvent(() => {
+    if (replace.open) replace.about?.answer(false)
+    if (added.open) added.about?.done()
+    replace.close()
+    added.close()
+  })
+  useEffect(() => {
+    if (isViewer) dismiss()
+  }, [isViewer])
+  /** One after the other, because they ask in the same dialog. */
+  const adding = useRef(Promise.resolve())
 
   /** Opens the folders that a path is in. */
   const showFolders = useCallback(
@@ -69,22 +88,48 @@ export function useFileActions(
     [files]
   )
 
+  /** What renaming, with a name or a path, and dragging have in common. */
+  const renameItem = useCallback(
+    (item: TreeItem, path: string): Refusal => {
+      if (isReadOnly()) return text.readOnlyDetail
+      const result =
+        item.kind === "file"
+          ? project.renameFile(item.id as FileId, path)
+          : project.renameFolder(item.path, path)
+      if (!result.ok) return describeProblem(result.problem, text)
+      if (item.kind === "folder") {
+        const { expandedFolders } = files.getState()
+        const moved = [...expandedFolders].map((folder) =>
+          folder === item.path || folder.startsWith(`${item.path}/`)
+            ? path + folder.slice(item.path.length)
+            : folder
+        )
+        files.setExpandedFolders(new Set(moved))
+      }
+      showFolders(path)
+      return null
+    },
+    [project, files, isReadOnly, text, showFolders]
+  )
+
   const actions = useMemo<FileActions>(() => {
     const canBeMain = (path: string) => {
       const { target } = project.view
       return target ? documents[target.language].test(path) : isDocument(path)
     }
-    const addFiles = async (folder: string) => {
-      const picked = await pickFiles({ multiple: true })
-      if (picked.length === 0) return
-      const askFirst = (paths: ProjectPath[]) =>
+    const addFiles = async (
+      folder: string,
+      added: Iterable<DeviceFile> | AsyncIterable<DeviceFile>
+    ) => {
+      const askFirst = async (paths: ProjectPath[]) =>
+        !isReadOnly() &&
         new Promise<boolean>((answer) => showReplace({ paths, answer }))
       try {
         const { blobs } = storage
         const result = await addFilesTo(
           { project, blobs },
           folder,
-          picked,
+          added,
           askFirst,
           isReadOnly
         )
@@ -101,19 +146,37 @@ export function useFileActions(
           })
         }
         const { ids, skipped, keptAsBinary } = result
-        if (skipped.length > 0) showAdded({ skipped, keptAsBinary })
         if (ids[0]) files.open(ids[0])
+        if (skipped.length > 0 && !isReadOnly()) {
+          await new Promise<void>((done) =>
+            showAdded({ skipped, keptAsBinary, done })
+          )
+        }
       } catch (error) {
         report({ title: text.filesNotAdded, detail: whyNotStored(error, text) })
       }
+    }
+    const addNext = (...what: Parameters<typeof addFiles>) => {
+      adding.current = adding.current.then(() => addFiles(...what))
     }
     return {
       onNewFile: (folder) => {
         if (folder) showFolders(`${folder}/`)
         setNamed({ kind: "new", folder })
       },
-      onAddFiles: (folder) => void addFiles(folder),
+      onAddFiles: (folder) =>
+        void pickFiles({ multiple: true }).then((picked) => {
+          if (picked.length > 0) addNext(folder, picked)
+        }),
+      onDropFiles: (folder, data) => addNext(folder, droppedFiles(data)),
       onRename: setNamed,
+      onMove: (item, path) => {
+        const refusal = renameItem(item, path)
+        if (refusal === null) return true
+        const title = text.notMoved(baseName(item.path))
+        report({ title, detail: refusal })
+        return false
+      },
       onDelete: showRemove,
       onSetMain: (id) => project.setMain(id as FileId),
       canBeMain,
@@ -126,6 +189,7 @@ export function useFileActions(
     text,
     report,
     showFolders,
+    renameItem,
     showRemove,
     showReplace,
     showAdded,
@@ -159,25 +223,6 @@ export function useFileActions(
       files.open(id)
       files.focus()
     } else showFolders(path)
-    return null
-  }
-
-  const renameItem = (item: TreeItem, path: string): Refusal => {
-    const result =
-      item.kind === "file"
-        ? project.renameFile(item.id as FileId, path)
-        : project.renameFolder(item.path, path)
-    if (!result.ok) return describeProblem(result.problem, text)
-    if (item.kind === "file") showFolders(path)
-    else {
-      const { expandedFolders } = files.getState()
-      const moved = [...expandedFolders].map((folder) =>
-        folder === item.path || folder.startsWith(`${item.path}/`)
-          ? path + folder.slice(item.path.length)
-          : folder
-      )
-      files.setExpandedFolders(new Set(moved))
-    }
     return null
   }
 
@@ -268,7 +313,10 @@ export function useFileActions(
         title={text.filesNotAdded}
         skipped={added.about?.skipped ?? []}
         keptAsBinary={added.about?.keptAsBinary ?? []}
-        onClose={added.close}
+        onClose={() => {
+          added.about?.done()
+          added.close()
+        }}
       />
     </>
   )

@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client"
 
 import { TooltipProvider } from "@unitex/ui/components/tooltip"
 import "@unitex/ui/globals.css"
-import { ThemeProvider } from "@unitex/workspace/shell"
+import { refuseOtherDrops, ThemeProvider } from "@unitex/workspace/shell"
 import { removeLeftovers } from "@unitex/compiler-rtex/storage"
 import { App } from "./app.tsx"
 import { loadRtex } from "./load-rtex.ts"
@@ -15,6 +15,8 @@ if (import.meta.env.PROD) {
 
 // Files of projects, from windows that ended before they could delete them.
 if (loadRtex) removeLeftovers().catch(console.warn)
+
+refuseOtherDrops()
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

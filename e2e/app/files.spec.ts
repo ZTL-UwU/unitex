@@ -1,9 +1,13 @@
+import { chmod, mkdir, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+
 import type { Page } from "@playwright/test"
 
 import {
   choose,
   createProject,
   download,
+  dragFromComputer,
   drawing,
   editor,
   file,
@@ -384,6 +388,189 @@ test("adds files, asks before it replaces, and shows pictures", async ({
   await add([text("references.bib", "% new")])
   await ask.getByRole("button", { name: "Replace" }).click()
   await expect(lines(page)).toHaveText("% new")
+})
+
+test("adds files and folders that are dropped on the tree", async ({
+  page,
+}, testInfo) => {
+  await createProject(page, "Drop", "Typst")
+  await waitForEditor(page)
+  await newFile(page, "chapters/one.typ")
+  await file(page, "chapters").click()
+
+  const dot = testInfo.outputPath("dot.png")
+  const plots = testInfo.outputPath("plots")
+  await mkdir(join(plots, "raw"), { recursive: true })
+  await mkdir(join(plots, ".git"))
+  await writeFile(dot, png)
+  await writeFile(join(plots, "raw", "a.csv"), "1,2")
+  await writeFile(join(plots, ".git", "config"), "")
+
+  await dragFromComputer(page, file(page, "chapters"), [dot])
+  await expect(tab(page, "dot.png")).toHaveAttribute("aria-selected", "true")
+  // The empty space is the project's own folder.
+  await dragFromComputer(page, page.getByRole("tree"), [plots])
+  await expect(tab(page, "a.csv")).toHaveAttribute("aria-selected", "true")
+  const all = [
+    "chapters",
+    "chapters/dot.png",
+    "chapters/one.typ",
+    "plots",
+    "plots/raw",
+    "plots/raw/a.csv",
+    "main.typ",
+    "references.bib",
+  ]
+  expect(await rowNames(page)).toEqual(all)
+
+  // A file is in its folder, and the button's question comes here too.
+  await dragFromComputer(page, file(page, "one.typ"), [dot])
+  await page
+    .getByRole("alertdialog", { name: "Replace chapters/dot.png?" })
+    .getByRole("button", { name: "Replace" })
+    .click()
+  await expect(page.getByRole("alertdialog")).toHaveCount(0)
+
+  await expect(tab(page, "dot.png")).toHaveAttribute("aria-selected", "true")
+  await tab(page, "main.typ").click()
+
+  // Beside the tree, nothing happens, and the app stays open.
+  const url = page.url()
+  for (const place of [
+    page.getByRole("tablist").first(),
+    page.getByText("Drop").first(),
+  ]) {
+    expect(await dragFromComputer(page, place, [dot])).toBe("none")
+  }
+  // Monaco takes it, and has no use for it.
+  expect(await dragFromComputer(page, editor(page), [dot])).not.toBeNull()
+  expect(page.url()).toBe(url)
+  expect(await rowNames(page)).toEqual(all)
+})
+
+test("adds one drop after the other, and what can be read of it", async ({
+  page,
+}, testInfo) => {
+  await createProject(page, "Drops", "Typst")
+  await waitForEditor(page)
+  await newFile(page, "a/one.typ")
+  const path = (name: string) => testInfo.outputPath(name)
+  // Both before the first one has asked anything.
+  await page.getByRole("tree").evaluate((tree) => {
+    for (const names of [
+      ["references.bib", "extra1"],
+      ["main.typ", "extra2"],
+    ]) {
+      const dataTransfer = new DataTransfer()
+      for (const name of names) dataTransfer.items.add(new File(["new"], name))
+      tree.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer }))
+    }
+  })
+  for (const name of ["references.bib", "main.typ"]) {
+    await page
+      .getByRole("alertdialog", { name: `Replace ${name}?` })
+      .getByRole("button", { name: "Keep existing" })
+      .click()
+  }
+  await expect(file(page, "extra1")).toHaveCount(1)
+  await expect(file(page, "extra2")).toHaveCount(1)
+  await expect(page.getByRole("alertdialog")).toHaveCount(0)
+
+  // Git's own files are not even mentioned.
+  for (const folder of [".git", "plots/.GIT"]) {
+    await mkdir(path(folder), { recursive: true })
+    await writeFile(path(`${folder}/config`), "")
+  }
+  await writeFile(path("plots/good.csv"), "1,2")
+  // Chromium reads an empty file without asking.
+  await writeFile(path("plots/secret.csv"), "3,4")
+  await chmod(path("plots/secret.csv"), 0)
+  const dropped = [path(".git"), path("plots")]
+  expect(await dragFromComputer(page, file(page, "one.typ"), dropped)).toBe(
+    "copy"
+  )
+  const report = page.getByRole("dialog", { name: "Some files were not added" })
+  await expect(report.getByRole("listitem")).toHaveText([
+    /^a\/plots\/secret\.csv.*Could not be read$/,
+  ])
+  await report.getByRole("button", { name: "Close" }).click()
+  await expect(tab(page, "good.csv")).toHaveAttribute("aria-selected", "true")
+})
+
+test("moves files and folders by dragging them", async ({ page }) => {
+  await createProject(page, "Drag", "Typst")
+  await waitForEditor(page)
+  await newFile(page, "a/x/one.typ")
+  await file(page, "main.typ").focus()
+  await newFile(page, "other/two.typ")
+  const over = async (row: string) => {
+    await file(page, row).hover()
+    // Firefox and Chromium start with the second move.
+    await file(page, row).hover({ position: { x: 40, y: 10 } })
+  }
+  const highlighted = () =>
+    page
+      .locator('[role="treeitem"].ring-2')
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute("title")))
+
+  await tab(page, "main.typ").click()
+  await file(page, "main.typ").dragTo(file(page, "one.typ"))
+  await expect(file(page, "main.typ")).toHaveAttribute("title", "a/x/main.typ")
+  await expect(file(page, "main.typ")).toBeFocused()
+  await expect(file(page, "main.typ")).toContainText("Main")
+  await expect(tab(page, "main.typ")).toHaveAttribute("aria-selected", "true")
+
+  // Not once more by a row of another window.
+  const isTaken = await page.getByRole("tree").evaluate((tree) => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.setData("application/x-unitex-row", "")
+    const init = { bubbles: true, cancelable: true, dataTransfer }
+    return !tree.dispatchEvent(new DragEvent("dragover", init))
+  })
+  expect(isTaken).toBe(false)
+
+  // A closed folder opens under the pointer, and closes if nothing drops there.
+  await file(page, "other").click()
+  await over("references.bib")
+  await page.mouse.down()
+  await over("other")
+  expect(await highlighted()).toEqual(["other"])
+  await expect(file(page, "other")).toHaveAttribute("aria-expanded", "true")
+  await page.keyboard.press("Escape")
+  await expect(file(page, "other")).toHaveAttribute("aria-expanded", "false")
+  await expect.poll(highlighted).toEqual([])
+  await page.mouse.up()
+  await expect(file(page, "references.bib")).toHaveAttribute("aria-level", "1")
+
+  // Not into itself, nor where it is.
+  await file(page, /^a$/).dragTo(file(page, /^x$/))
+  await file(page, /^x$/).dragTo(file(page, /^a$/))
+  await expect(file(page, /^x$/)).toHaveAttribute("title", "a/x")
+  await file(page, /^x$/).dragTo(page.getByRole("tree"))
+  await expect(file(page, /^x$/)).toHaveAttribute("title", "x")
+  await expect(file(page, /^x$/)).toHaveAttribute("aria-expanded", "true")
+
+  // A name that someone was typing is used when they drag something else.
+  await file(page, "one.typ").press("F2")
+  await otherName(page).fill("x/first.typ")
+  await file(page, "main.typ").dragTo(file(page, /^other$/))
+  await expect(file(page, "main.typ")).toHaveAttribute(
+    "title",
+    "other/main.typ"
+  )
+  await expect(otherName(page)).toHaveCount(0)
+  await expect(file(page, "first.typ")).toHaveCount(1)
+
+  // In the words of renaming.
+  await file(page, "references.bib").focus()
+  await newFile(page, "x/references.bib")
+  await page
+    .locator('[data-row="references.bib"]')
+    .dragTo(page.locator('[data-row="x"]'))
+  await expect(page.getByText("references.bib was not moved")).toBeVisible()
+  await expect(
+    page.getByText("The project already has x/references.bib.")
+  ).toBeVisible()
 })
 
 test("shows the pages of a PDF in the project", async ({ page }) => {
