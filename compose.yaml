@@ -34,7 +34,7 @@ services:
         UNITEX_RTEX: ${UNITEX_RTEX:-on}
         UNITEX_TEXYON: ${UNITEX_TEXYON:-on}
     restart: unless-stopped
-    # Eight concurrent 50 MiB uploads use ~920 MiB, so do not cap memory at 1 GB.
+    # Eight concurrent 50 MiB uploads use ~700 MiB. Don't cap memory below 1 GB.
     # SHUTDOWN_MS in the server is 10 s; give it a little longer to drain.
     stop_grace_period: 15s
     depends_on:

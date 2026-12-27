@@ -1,5 +1,5 @@
 import type { ServerResponse } from "node:http"
-import { isIPv6, SocketAddress } from "node:net"
+import { isIPv6 } from "node:net"
 
 import { Hono } from "hono"
 
@@ -259,10 +259,13 @@ function sendInParts(
 export function networkOf(address: string): string {
   const [ip] = address.split("%") as [string]
   if (!isIPv6(ip)) return address
-  // The shortest form, with an IPv4 address in the usual one.
-  const { address: short } = new SocketAddress({ address: ip, family: "ipv6" })
-  const v4 = /^::ffff:([\d.]+)$/.exec(short)
-  if (v4) return v4[1]!
+  // The shortest form. `SocketAddress` has it too, but not in Bun.
+  const short = new URL(`http://[${ip}]`).hostname.slice(1, -1)
+  const v4 = /^::ffff:([\da-f]+):([\da-f]+)$/.exec(short)
+  if (v4) {
+    const [high, low] = [parseInt(v4[1]!, 16), parseInt(v4[2]!, 16)]
+    return [high >> 8, high & 255, low >> 8, low & 255].join(".")
+  }
   // Special ones, such as this computer. They belong to no provider.
   if (short.startsWith("::")) return short
   const [before, after] = short.split("::").map((part) => part.split(":"))

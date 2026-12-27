@@ -43,7 +43,7 @@ ARG UNITEX_TEXYON=on
 RUN bun run --cwd apps/web build && bun run --cwd apps/server build \
  && node tooling/licences.ts --server
 
-FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     UNITEX_HOST=0.0.0.0 \
@@ -57,13 +57,15 @@ COPY --from=build /src/apps/server/dist ./dist
 COPY --from=build /src/apps/server/drizzle ./drizzle
 COPY --from=build /src/apps/web/dist ./web
 COPY --from=build /src/LICENSE ./LICENSE
+COPY --from=build /src/tooling/licenses/bun-1.5.0.txt /usr/local/share/licenses/bun.txt
 
-RUN mkdir -p /data && chown node:node /data
-USER node
+RUN mkdir -p /data && chown bun:bun /data
+USER bun
 EXPOSE 3000
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=3 \
-  CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.UNITEX_PORT||3000}/api/health`,{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+  CMD ["bun", "-e", "fetch(`http://127.0.0.1:${process.env.UNITEX_PORT||3000}/api/health`,{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 
 ENTRYPOINT []
-CMD ["node", "dist/main.js"]
+# Bun would also read `.env` files, and install packages that are missing.
+CMD ["bun", "--no-env-file", "--no-install", "dist/main.js"]

@@ -6,12 +6,13 @@ import { AwsClient } from "aws4fetch"
 
 import {
   contentHashSchema,
-  hashContent,
   type BlobStore,
   type Bytes,
   type ContentHash,
   type StoredBlob,
 } from "@unitex/project-model"
+
+import { hashBytes } from "./hash.ts"
 
 export interface S3BlobStoreOptions {
   endpoint: string
@@ -129,7 +130,7 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
       // Not copied, because it can be large and come eight times at once. So
       // the caller must not change it until this is done.
       const bytes = content as Bytes
-      const hash = await hashContent(bytes)
+      const hash = await hashBytes(bytes)
       const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash))
 
       const { response, timer } = await send("put", "PUT", url, {
@@ -170,7 +171,7 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
       }
 
       const bytes = await readBytesWithIdleTimeout("get", response, timer)
-      if ((await hashContent(bytes)) !== hash) {
+      if ((await hashBytes(bytes)) !== hash) {
         throw new Error(`Stored file ${hash} is damaged`)
       }
       return bytes

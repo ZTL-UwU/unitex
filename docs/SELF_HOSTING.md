@@ -5,7 +5,7 @@ Run unitex on your own Linux server with Docker Compose.
 ## What you need
 
 - **Machine:** any Linux server (`x86_64` or `arm64`). Browsers compile Typst and LaTeX (Texyon or LuaLaTeX) locally in WebAssembly, so the server only handles accounts, projects, file storage, and package caching.
-- **Memory:** at least 2 GB RAM. At idle, the server container uses about 70 MiB and Postgres about 28 MiB; under load, eight concurrent 50 MiB uploads bring the server to 800–920 MiB, so do not cap the server container at 1 GB.
+- **Memory:** at least 2 GB RAM. At idle, the server container uses about 80 MiB and Postgres about 28 MiB. Eight uploads of 50 MiB at once bring the server to about 700 MiB, so do not cap its container below 1 GB without swap.
 - **Disk:**
   - Container images: about 940 MB (487 MB for the server image and 449 MB for `postgres:18.7-alpine`), plus temporary build cache while building.
   - Package cache: up to 4 GB by default (`UNITEX_PACKAGES_MAX_GB=4`; a full Texyon TeX Live mirror is about 1.9 GB).
@@ -220,7 +220,7 @@ Cloudflare, choose *DNS only*. Its proxy would be one more in front of unitex, a
 `UNITEX_TRUSTED_PROXIES` would be wrong.
 
 To update, take a backup and repeat step 3. To reset a password, use
-`fly ssh console --app <name> --command "node dist/main.js reset-password <email>"`.
+`fly ssh console --app <name> --command "bun dist/main.js reset-password <email>"`.
 
 A database that nobody uses falls asleep, which saves Neon's compute hours.
 unitex leaves it alone once nobody has edited for a minute, also with projects
@@ -277,7 +277,7 @@ unitex does not send email and does not verify email addresses, so signing in th
 Because unitex has no mail server, the operator resets forgotten passwords from the shell:
 
 ```sh
-docker compose exec server node dist/main.js reset-password user@unitex.example
+docker compose exec server bun dist/main.js reset-password user@unitex.example
 ```
 
 This prints a new random password and ends all active sessions for that account. It only works for accounts created with a password.
@@ -536,7 +536,7 @@ Copy the `backups/` files off the machine. With S3, leave out step 2 and turn on
    docker compose exec -T postgres pg_restore -U unitex -d unitex --clean --if-exists --no-owner < /path/to/db-STAMP.dump
    ```
 
-4. Restore `files/` into the `unitex_data` volume (runs as the container's `node` user so file ownership matches):
+4. Restore `files/` into the `unitex_data` volume (runs as the container's `bun` user so file ownership matches):
 
    ```sh
    docker compose run --rm -T --no-deps --entrypoint sh server -c 'tar -C /data -xzf -' < /path/to/files-STAMP.tar.gz

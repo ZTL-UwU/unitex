@@ -98,8 +98,13 @@ test("the container image installs the same packages and versions", () => {
   expect(copied.map(([, file]) => file).sort()).toEqual([...files].sort())
   const node = read(".node-version").trim()
   const versions = [...dockerfile.matchAll(/^FROM node:([\d.]+)/gm)]
-  expect(versions.map(([, version]) => version)).toEqual([node, node])
+  expect(versions.map(([, version]) => version)).toEqual([node])
   const bun = workspace.packageManager.replace("@", ":")
+  expect(dockerfile).toContain(`FROM oven/${bun}-alpine@sha256:`)
+  // Bun's own image has no licence file.
+  const licence = `tooling/licenses/${bun.replace(":", "-")}.txt`
+  expect(dockerfile).toContain(`COPY --from=build /src/${licence} `)
+  expect(read(licence)).toContain("JavaScriptCore")
   expect(dockerfile).toContain(`COPY --from=oven/${bun}-slim@sha256:`)
 })
 

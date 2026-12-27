@@ -810,7 +810,7 @@ A connection can break without a word, for example when a firewall forgets it. T
 
 `GET /api/health` checks that Postgres answers `select 1` within 2 seconds and returns `200` or `503` without version or error details. It needs no account and reuses an in-flight check so a hung query cannot pile up connections.
 
-In the container image, the server runs as the non-root `node` user with a read-only root file system, `UNITEX_HOST=0.0.0.0`, `UNITEX_WEB_FOLDER=/app/web` and `UNITEX_DATA_FOLDER=/data`. `compose.yaml` binds the server port to `127.0.0.1` by default (`UNITEX_BIND_ADDRESS`) and mounts Postgres 18 at `/var/lib/postgresql`.
+In the container image, the server runs with Bun as the non-root `bun` user with a read-only root file system, `UNITEX_HOST=0.0.0.0`, `UNITEX_WEB_FOLDER=/app/web` and `UNITEX_DATA_FOLDER=/data`. `compose.yaml` binds the server port to `127.0.0.1` by default (`UNITEX_BIND_ADDRESS`) and mounts Postgres 18 at `/var/lib/postgresql`.
 
 ### Accounts and roles
 
@@ -821,7 +821,7 @@ In the container image, the server runs as the non-root `node` user with a read-
 - **Sign-in providers** use Better Auth’s generic OAuth plugin. Both apps start with `POST /api/v1/sign-in/oidc` or `POST /api/v1/sign-in/google`. Older servers omit `google` from the sign-in options, so the apps leave out that button. Neither provider holds up startup. The Google logo ships with the app and discovery at `https://accounts.google.com` waits for a sign-in. The browser follows a link, so `form-action 'none'` stays in force.
 - **The encrypted state cookie** carries the chosen provider, invitation and setup code. The provider that answers must match before an account or session is created. Only the configured `oidc` provider can waive invitations under `UNITEX_SIGN_UP=oidc`. Google needs an invitation under both `invitation` and `oidc`, and none under `open`. The setup code still comes first.
 - **No mail server is needed.** Password accounts have no address check, so equal addresses never link accounts. Google must return a verified address and a signed ID token. The provider ID and subject (`sub`) identify the account even after an address change. The server discards tokens and signing out ends only the unitex session.
-- **Forgotten passwords:** `node dist/main.js reset-password <email>` prints a new one and ends all sessions of the account.
+- **Forgotten passwords:** `bun dist/main.js reset-password <email>` in the container prints a new one and ends all sessions of the account.
 
 | | Owner | Editor | Commenter | Viewer |
 |---|---|---|---|---|
