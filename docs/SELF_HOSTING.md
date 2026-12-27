@@ -299,13 +299,12 @@ bundle omits documentation and source trees. Keep the original archives named
 in [source.sh](../tooling/texlive/source.sh) and any additional sources needed.
 The engine source archive alone does not cover these packages.
 
-To find the list, read `/api/v1/texlive/<version>` with the hash from the
-bundle's `version` file. Read the JSON field `licences` and download
-`/api/v1/texlive/<licences>` using that hash. Decompress it with gzip. It maps
-package names to TeX Live's licence labels. On a page of your own linked from
-your site, publish the list with links to the texts and sources for that
-version. Keep those links working for older files
-you still serve. The list alone contains neither the texts nor the sources.
+The notices in About, which are also at `/third-party-notices.txt`, list the
+packages of our bundle with TeX Live's licence labels, and link to the original
+release with the texts and sources. If you serve another bundle, write its list
+with `node tooling/texlive/licences.mjs <folder>` before you build the app. Keep
+the links working for older files you still serve. The list alone contains
+neither the texts nor the sources.
 
 ## Optional TeX Live files for LuaLaTeX
 

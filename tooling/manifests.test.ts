@@ -86,6 +86,8 @@ test("the driver for LuaLaTeX names the engine that is installed", () => {
   expect(read(`${folder}THIRD_PARTY_NOTICES.txt`)).toContain(
     `rtex-engine-${version}-source.tar`
   )
+  const [, bundle] = /texliveVersion =\s*"([0-9a-f]{64})"/.exec(pinned) ?? []
+  expect(read("tooling/licenses/texlive.txt")).toContain(`Bundle ${bundle}\n`)
 })
 
 test("the container image installs the same packages and versions", () => {

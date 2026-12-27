@@ -23,7 +23,8 @@ Whoever serves the engine has to offer users this link or a copy, and this file.
 All notices and licences of what is inside are in the section "@unitex/rtex-engine".
 
 The files of TeX Live that a document loads are not part of unitex. Each has its
-own licence, and most use the LaTeX Project Public License.
+own licence, and most use the LaTeX Project Public License. The list is in the
+section "FILES OF TEX LIVE FOR LUALATEX".
 
 MakeIndex 2.18 (TeX Live 2026), makeindex.wasm
 Copyright (C) 1998-2011 by the TeX Live project.
