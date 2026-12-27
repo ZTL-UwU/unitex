@@ -1,6 +1,16 @@
 import { expect, test } from "vitest"
 
+import multiUser from "../e2e/multi-user/playwright.config.ts"
+import playwright from "../playwright.config.ts"
 import { testPlan } from "./test-plan.ts"
+
+test("ci.yml and multi-user.yml run every Playwright project", () => {
+  // They name them. Add a new one there too, then here.
+  const namesOf = ({ projects }: typeof playwright) =>
+    projects?.map(({ name }) => name)
+  expect(namesOf(playwright)).toEqual(["chromium", "desktop"])
+  expect(namesOf(multiUser)).toEqual(["shared", "exclusive"])
+})
 
 test("docs alone need only common checks", () => {
   expect(testPlan(["docs/ARCHITECTURE.md"])).toMatchObject({

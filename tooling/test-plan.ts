@@ -1,5 +1,8 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync, globSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+
+const cwd = join(import.meta.dirname, "..")
 
 type Manifest = {
   name: string
@@ -13,9 +16,12 @@ type Manifest = {
 // Vite plugins and worker entry points can load different code from the apps.
 function workspaces() {
   const packages = new Map<string, Manifest>()
-  for (const file of globSync("{apps,packages}/*/package.json").sort()) {
+  for (const file of globSync("{apps,packages}/*/package.json", {
+    cwd,
+  }).sort()) {
     const folder = file.split(/[\\/]/).slice(0, 2).join("/")
-    packages.set(folder, JSON.parse(readFileSync(file, "utf8")) as Manifest)
+    const text = readFileSync(join(cwd, file), "utf8")
+    packages.set(folder, JSON.parse(text) as Manifest)
   }
   return packages
 }
@@ -82,10 +88,14 @@ export function testPlan(files: string[] | null) {
 
 function changes(ci: boolean) {
   const git = (...args: string[]) =>
-    execFileSync("git", args, { encoding: "utf8" })
+    execFileSync("git", args, { cwd, encoding: "utf8" })
   try {
     if (ci) {
-      if (process.env.GITHUB_EVENT_NAME !== "pull_request") return null
+      // One based on another branch keeps its result when that branch is merged
+      // and `main` becomes its base, but only `main` has had every test.
+      const { GITHUB_EVENT_NAME, GITHUB_BASE_REF } = process.env
+      if (GITHUB_EVENT_NAME !== "pull_request" || GITHUB_BASE_REF !== "main")
+        return null
       // Actions checks out the test merge. Its first parent is the PR base.
       git("rev-parse", "--verify", "HEAD^2")
       return git("diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD")
@@ -103,22 +113,21 @@ function changes(ci: boolean) {
 }
 
 function run(...args: string[]) {
-  execFileSync("bun", args, { stdio: "inherit" })
+  execFileSync("bun", args, { cwd, stdio: "inherit" })
 }
 
 if (import.meta.main) {
   const mode = process.argv[2]
   if (mode === "unit") {
+    // These two run on runners of their own. A full run names no folders, so
+    // that it has every other project, wherever that is.
+    const others = ["@unitex/server", "@unitex/compiler-rtex"]
     const units = JSON.parse(process.env.UNITS!) as string[]
-    // Two projects run on dedicated runners.
     run(
       "run",
       "test",
-      "tooling/",
-      ...units.filter(
-        (folder) =>
-          folder !== "apps/server/" && folder !== "packages/compiler-rtex/"
-      )
+      ...others.flatMap((name) => ["--project", "!" + name]),
+      ...(process.env.FULL === "true" ? [] : ["tooling/", ...units])
     )
   } else {
     const plan = testPlan(changes(mode === "ci"))
