@@ -12,16 +12,16 @@ set -eu
 export LC_ALL=C TZ=UTC GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 umask 022
 
-version=0.0.11-unitex.2
+version=0.0.11-unitex.3
 texlive="texlive-20260301-source.tar.xz"
 texlive_url=https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/$texlive
 # From the .sha512 file beside it, whose signature by TeX Live was checked.
 texlive_sha512=c2ea189fee82475e3013e5e6d7bdbbeef80fe33d3636b99b35bf7c8d0ff06b48dcc54d12f4c3959a0fc9e24b80f9c4878a417d4b55ef4880ff238aefbcf189a3
 # Our fork. Its branch and tag are only for people: the commit is what counts.
 rtex_url=https://github.com/ZTL-UwU/realtime-tex
-rtex_commit=5dc905909532cf22749f3546df62fa53bb3c6504
+rtex_commit=96245039125c4e109961d4a5e9843dadc7a60fa0
 # Of the archive that git makes from that commit.
-rtex_sha256=1a1dbdca1a193206460f29fb4685a1ab1045ed14fba6b929180d51a3c317fee6
+rtex_sha256=534537f6bc8b66fe66565d2ceff5c48566576e942b18a1d83602be88463a285e
 rust_version=1.94.1
 rust_std_url=https://static.rust-lang.org/dist/rust-std-$rust_version-wasm32-wasip1.tar.xz
 rust_std_sha256=3d5073709bca32de85852e52c24e85e93574af59ddcc7fc7c56132de6c07a3cf
