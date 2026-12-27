@@ -1,5 +1,5 @@
 import { ApiError, type Project } from "@unitex/server-api"
-import { expect, test, vi } from "vitest"
+import { afterEach, expect, test, vi } from "vitest"
 
 import type { AccountCopies } from "../src/server/account-copies.ts"
 import type { ServerConnection, ServerState } from "../src/server/connection.ts"
@@ -8,17 +8,22 @@ import { createProjectList } from "../src/server/project-list.ts"
 import { createStore } from "../src/store.ts"
 import {
   fakeClient,
+  fakeTime,
   homeWith,
   listed,
   newAccount,
   newId,
 } from "./fake-server.ts"
 
-test("shows what is known here until the server has listed the projects", async () => {
-  vi.spyOn(console, "warn").mockImplementation(() => {})
+afterEach(() => void vi.useRealTimers())
+
+/** The list of someone who has one project here already. */
+async function start(status: "checking" | "ready") {
   const account = newAccount()
+  const options = { signUp: "invitation", oidc: null } as const
   const store = createStore<{ server: ServerState }>({
-    server: { status: "checking", account },
+    server:
+      status === "ready" ? { status, account, options } : { status, account },
   })
   const { client } = fakeClient()
   let answer: (projects: Project[]) => void = () => {}
@@ -37,11 +42,27 @@ test("shows what is known here until the server has listed the projects", async 
   } as Partial<AccountCopies> as AccountCopies)
   const shown = () => list.getState().projects?.map(({ id }) => id)
 
+  return {
+    account,
+    options,
+    store,
+    client,
+    list,
+    shown,
+    known,
+    added,
+    answer: (projects: Project[]) => answer(projects),
+  }
+}
+
+test("shows what is known here until the server has listed the projects", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  const { account, options, store, client, list, shown, known, added, answer } =
+    await start("checking")
   const stop = list.follow()
   await vi.waitFor(() => expect(shown()).toEqual([known.id]))
   expect(list.getState().hasAnswered).toBe(false)
 
-  const options = { signUp: "invitation", oidc: null } as const
   store.set({ server: { status: "ready", account, options } })
   expect(shown()).toEqual([known.id])
   expect(list.getState().hasAnswered).toBe(false)
@@ -58,5 +79,37 @@ test("shows what is known here until the server has listed the projects", async 
   store.set({ server: { status: "ready", account, options } })
   await vi.waitFor(() => expect(list.getState().hasAnswered).toBe(true))
   expect(list.getState().problem).not.toBeNull()
+  stop()
+})
+
+test("a server that never lists the projects is a problem, and asked again", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  const pass = fakeTime()
+  const { client, list, shown, known, added, answer } = await start("ready")
+  const ask = vi.spyOn(client, "listProjects")
+  const stop = list.follow()
+  await pass(20_000)
+  expect(list.getState()).toMatchObject({ hasAnswered: false, problem: null })
+  await pass(11_000)
+  expect(list.getState().hasAnswered).toBe(true)
+  expect(list.getState().problem).not.toBeNull()
+  expect(shown()).toEqual([known.id])
+  expect(ask).toHaveBeenCalledTimes(1)
+  // It still counts if it comes after all.
+  answer([known, added])
+  await pass(500)
+  expect(shown()).toEqual([known.id, added.id])
+  expect(list.getState().problem).toBeNull()
+  stop()
+})
+
+test("asks again when there was no answer", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  const pass = fakeTime()
+  const { client, list } = await start("ready")
+  const ask = vi.spyOn(client, "listProjects")
+  const stop = list.follow()
+  await pass(42_000)
+  expect(ask).toHaveBeenCalledTimes(2)
   stop()
 })
