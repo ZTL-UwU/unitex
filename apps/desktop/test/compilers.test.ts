@@ -187,7 +187,13 @@ test("only the person's approval lets a document run programs", async () => {
 
 const isRunning = (pid: number) => {
   try {
-    return process.kill(pid, 0)
+    process.kill(pid, 0)
+    // On Linux, one that was stopped has its number until its parent asks how
+    // it ended. If that is the system's first process, it can take a while.
+    return (
+      process.platform !== "linux" ||
+      !/^State:\s+[ZX]/m.test(readFileSync(`/proc/${pid}/status`, "utf8"))
+    )
   } catch {
     return false
   }

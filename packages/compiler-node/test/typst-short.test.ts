@@ -29,7 +29,10 @@ test("files that are not in the project show no folder", () => {
       "@preview/a:0.1.0/lib.typ:2:0: warning: x\n/home/me/b.typ:1:1: error: y"
     )
   ).toMatchObject([
-    { file: { in: "toolchain", name: "@preview/a:0.1.0/lib.typ" } },
+    {
+      severity: "warning",
+      file: { in: "toolchain", name: "@preview/a:0.1.0/lib.typ" },
+    },
     { file: { in: "toolchain", name: "b.typ" }, range: { line: 1, column: 2 } },
   ])
 })

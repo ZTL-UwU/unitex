@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os"
 import { playwright } from "@vitest/browser-playwright"
 import { defineProject } from "vitest/config"
 
@@ -21,7 +22,12 @@ export default defineProject({
       headless: true,
       screenshotFailures: false,
       provider: playwright(),
-      instances: [{ browser: "chromium" }],
+      // Three engines per file, with two workers each. More files at a time
+      // would take the processor away from the tests of real deadlines. Set
+      // here, because VITEST_MAX_WORKERS wins over the same option above.
+      instances: [
+        { browser: "chromium", maxWorkers: availableParallelism() > 7 ? 2 : 1 },
+      ],
     },
   },
 })
