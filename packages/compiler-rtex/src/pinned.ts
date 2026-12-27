@@ -6,10 +6,10 @@
  */
 
 /** The version of `@unitex/rtex-engine`. */
-export const engineVersion = "0.0.11-unitex.2"
+export const engineVersion = "0.0.11-unitex.4"
 /** The hash of its host.wasm. */
 export const engineHash =
-  "d430cdec2b32f21b5e1e1d0ce438cbc060da50db8e18a48d1b46e39a8c92ac1b"
+  "a2021d29df5560f7c21e26ba0517e2d0bb346f801bb782c896b0f7815d88b04c"
 /** The hash of the manifest of the TeX Live files, which are made for it. */
 export const texliveVersion =
-  "a9a4b3aa3f1807ba0c905cd68ff61432ac73ceb9cbb7d00fedbaa7be4d4c7c80"
+  "77fda76f861349c08c08e4b0f3874f6eb277adf9525fe95321f26cd925ba8b2d"

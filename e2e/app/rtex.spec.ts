@@ -21,12 +21,10 @@ import { expect, test } from "./server.ts"
 test.beforeEach(({ page }) => useEngines(page, "real"))
 
 const manifest =
-  "**/api/v1/texlive/a9a4b3aa3f1807ba0c905cd68ff61432ac73ceb9cbb7d00fedbaa7be4d4c7c80"
+  "**/api/v1/texlive/77fda76f861349c08c08e4b0f3874f6eb277adf9525fe95321f26cd925ba8b2d"
 
 const engine = (page: Page, name: string) =>
   page.getByRole("banner").getByRole("button", { name })
-const experiment = (page: Page) =>
-  page.getByRole("menuitemcheckbox", { name: "Try realtime-tex" })
 const choice = (page: Page, name: string) =>
   page.getByRole("menuitemradio", { name })
 
@@ -47,13 +45,6 @@ async function openThreePages(page: Page, name: string) {
   await isBuilt(page, { timeout: 30_000 })
 }
 
-async function turnOn(page: Page) {
-  await engine(page, "Engine Texyon").click()
-  await expect(choice(page, "realtime-tex")).toHaveCount(0)
-  await experiment(page).click()
-  await expect(choice(page, "realtime-tex")).toBeVisible()
-}
-
 /** What is on a page, to see that it changed. */
 const pixels = (page: Page, number = 1) =>
   drawing(page, number).evaluate((element) =>
@@ -65,8 +56,6 @@ test("builds the new article with LuaLaTeX without changing settings", async ({
 }) => {
   test.slow()
   await createProject(page, "Article", "LaTeX")
-  await turnOn(page)
-  await page.keyboard.press("Escape")
   await expect(engine(page, "Engine realtime-tex Exact")).toBeVisible()
   await expect(drawing(page)).toBeVisible({ timeout: 60_000 })
   await isBuilt(page, { timeout: 60_000 })
@@ -80,15 +69,14 @@ test("types, finds an error, jumps and exports with the new engine", async ({
   test.slow()
   const loaded: string[] = []
   page.context().on("request", (request) => loaded.push(request.url()))
-  await openThreePages(page, "New engine")
   // The names of the engine's files, which Vite adds a hash to.
   const ofEngine =
     /\/(?:host|core|hash)-[\w-]+\.wasm$|\/rtex-worker-[\w-]+\.js$|\/texlive\//
+  await createProject(page, "Paper", "Typst")
+  await isBuilt(page, { timeout: 30_000 })
   expect(loaded.filter((url) => ofEngine.test(url))).toEqual([])
 
-  await expect(engine(page, "Engine Texyon Approximate")).toBeVisible()
-  await turnOn(page)
-  await page.keyboard.press("Escape")
+  await openThreePages(page, "New engine")
   // Nobody has to choose it, because it is the exact one.
   await expect(engine(page, "Engine realtime-tex Exact")).toBeVisible()
   await expect(page.getByText("of 3", { exact: true })).toBeAttached()
@@ -139,24 +127,6 @@ test("types, finds an error, jumps and exports with the new engine", async ({
     expect(pdf.content.subarray(0, 5).toString()).toBe("%PDF-")
     expect(pdf.content.includes("LuaTeX")).toBe(true)
   })
-
-  await test.step("stays on after a reload, until someone turns it off", async () => {
-    await page.reload()
-    await engine(page, "Engine realtime-tex").click()
-    await expect(experiment(page)).toBeChecked()
-    await choice(page, "realtime-tex").click()
-    await expect(engine(page, "Engine realtime-tex Exact")).toBeVisible()
-    await engine(page, "Engine realtime-tex").click()
-    await experiment(page).click()
-    await expect(choice(page, "realtime-tex")).toHaveCount(0)
-    // Also where somebody had chosen it.
-    await expect(choice(page, "Automatic")).toBeChecked()
-    await page.keyboard.press("Escape")
-    await expect(engine(page, "Engine Texyon Approximate")).toBeVisible()
-    await page.reload()
-    await expect(engine(page, "Engine Texyon Approximate")).toBeVisible()
-    await isBuilt(page, { timeout: 30_000 })
-  })
 })
 
 test("offers project settings once when the preview uses a different engine", async ({
@@ -171,10 +141,10 @@ test("offers project settings once when the preview uses a different engine", as
   await compiler.click()
   await page.getByRole("option", { name: "XeLaTeX" }).click()
   await settings.getByRole("button", { name: "Save" }).click()
-  await turnOn(page)
   const notice = page
     .getByRole("status")
     .filter({ hasText: "Preview made with LuaLaTeX" })
+  await engine(page, "Engine Texyon Exact").click()
   await expect(choice(page, "Automatic")).toBeChecked()
   await expect(notice).toHaveCount(0)
   await choice(page, "realtime-tex").click()
@@ -194,22 +164,17 @@ test.describe("without TeX Live on the server", () => {
   test("says so where the engine would be chosen", async ({ page }) => {
     await page.route(manifest, (route) => route.fulfill({ status: 404 }))
     await openThreePages(page, "No files")
-    await turnOn(page)
+    await engine(page, "Engine Texyon Approximate").click()
     await expect(choice(page, "realtime-tex")).toBeDisabled()
     await expect(choice(page, "realtime-tex")).toContainText(
       "TeX Live is not on the server"
     )
-    await page.keyboard.press("Escape")
-    await expect(engine(page, "Engine Texyon Approximate")).toBeVisible()
   })
 })
 
 test("a bibliography fills the second page", async ({ page }) => {
   test.slow()
   await openThreePages(page, "References")
-  await turnOn(page)
-  await choice(page, "realtime-tex").click()
-  await expect(engine(page, "Engine realtime-tex")).toBeVisible()
   await replaceAll(
     page,
     String.raw`\documentclass{article}

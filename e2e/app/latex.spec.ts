@@ -21,7 +21,7 @@ import { fromMenu } from "../menus.ts"
 import { expect, test } from "./server.ts"
 
 // Everything here runs the real Texyon.
-test.beforeEach(({ page }) => useEngines(page, "real"))
+test.beforeEach(({ page }) => useEngines(page, "texyon"))
 
 const article = (preamble: string, body: string) =>
   `\\documentclass{article}\n${preamble}\n\\begin{document}\n${body}\n\\end{document}\n`

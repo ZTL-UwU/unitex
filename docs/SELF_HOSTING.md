@@ -309,9 +309,9 @@ you still serve. The list alone contains neither the texts nor the sources.
 
 ## Optional TeX Live files for LuaLaTeX
 
-The new LaTeX engine is an experiment. People turn it on in the menu *Engine* of
-a LaTeX project, each on their own device. It needs the files below. Without them
-the menu says that TeX Live is not on the server, and Texyon works as before.
+New LaTeX projects use LuaLaTeX, and realtime-tex builds it exactly in the
+browser. It needs the files below. Without them the menu *Engine* says that TeX
+Live is not on the server, and Texyon previews these projects approximately.
 
 Build on Linux with 15 GB free, Node from `.node-version`, Python 3.13 or later,
 Bash, curl, xz, GNU coreutils and GnuPG with `--assert-signer`.

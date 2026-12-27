@@ -27,7 +27,7 @@ Not in the first version: two-way sync with a project folder, Git integration, a
 | Collaboration | Yjs 13, the client of Hocuspocus 4, and our own server on `ws` | Mature. Loro's CodeMirror and Monaco bindings are both older than a year. Hocuspocus's own server acknowledges edits before it stores them, see [Editing together](#editing-together). |
 | Monaco binding | Our own | `y-monaco` was last released in July 2024 and has open bugs that affect us. |
 | Typst in the browser | typst.ts 0.8.0-rc4 | Incremental compilation in WASM. Only the release candidate has Typst 0.15.1. Tested in [S5](spikes/S5-typst.md). |
-| LaTeX in the browser | Texyon 0.4.0, and realtime-tex as an [experiment](RTEX_MIGRATION.md) | Keeps the document open and redraws only changed pages. Tested in [S2](spikes/S2-texyon.md), which found a [release blocker](#open-risks). |
+| LaTeX in the browser | [realtime-tex](RTEX_MIGRATION.md) for LuaLaTeX, and Texyon 0.4.0 | Keeps the document open and redraws only changed pages. Tested in [S2](spikes/S2-texyon.md), which found a [release blocker](#open-risks). |
 | LaTeX on a server | latexmk with pinned TeX Live images | Exact pdfLaTeX, XeLaTeX and LuaLaTeX output. |
 | API | Hono 5, Zod, Better Auth | Better Auth does not depend on Hono, so 5 works with it. |
 | Data | Postgres through Drizzle and `pg` | Metadata, Yjs state and the job queue. |
@@ -368,7 +368,7 @@ type Requirement =
 | Live preview | User's override, browser, local toolchain, server |
 | Final build | User's override, matching local toolchain, matching browser engine, server |
 
-If nothing matches exactly, the app offers what is available and labels the result **approximate**. Texyon is based on XeTeX, so its preview of a pdfLaTeX or LuaLaTeX project is always approximate. realtime-tex builds LuaLaTeX exactly. It is an experiment, so the list of engines has it only after someone turns it on in the menu *Engine*, on each device. The app never switches engines silently. New LaTeX projects ask for LuaLaTeX. Existing projects keep their settings. With the experiment off, Texyon gives an approximate preview. With it on, a preview made by realtime-tex for another engine carries a notice, even if the final PDF can be built exactly. Only people who can edit get a link to the project settings.
+If nothing matches exactly, the app offers what is available and labels the result **approximate**. Texyon is based on XeTeX, so its preview of a pdfLaTeX or LuaLaTeX project is always approximate. realtime-tex builds LuaLaTeX exactly. The app never switches engines silently. New LaTeX projects ask for LuaLaTeX. Existing projects keep their settings. If the server lacks the TeX Live files that realtime-tex needs, Texyon gives an approximate preview. A preview made by realtime-tex for another engine carries a notice, even if the final PDF can be built exactly. Only people who can edit get a link to the project settings.
 
 On import, a supported `!TeX program` comment in the main file takes precedence over a literal `$pdf_mode` assignment in a root `latexmkrc` or `.latexmkrc` (1 for pdfLaTeX, 4 for LuaLaTeX, 5 for XeLaTeX). For mode 1, a literal command in $pdflatex can name another engine. Otherwise the app looks at the class, packages and engine checks in the preamble. Older font packages, inputenc and IEEEtran suggest pdfLaTeX. With no hints, the app chooses LuaLaTeX. After import the saved target takes precedence over magic comments. It never runs the configuration file.
 

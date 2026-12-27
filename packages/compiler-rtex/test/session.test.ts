@@ -484,14 +484,26 @@ test.concurrent(
   }
 )
 
+/**
+ * Takes for ever, and LuaTeX does not ask for the time meanwhile: LPeg tries both
+ * ends for each of the letters.
+ */
+const stuck =
+  "\\directlua{lpeg.P{lpeg.P'a' * lpeg.V(1) * 'b' + lpeg.P'a' * lpeg.V(1) * 'c' + 'a'}:match(string.rep('a', 90))}"
+
 describe("documents that never end or take too much", () => {
   const good = article("Fine.")
 
-  test.concurrent("an endless loop ends only the engine", async ({ open }) => {
+  test.concurrent.for([
+    "\\loop\\iftrue\\repeat",
+    // Only expands macros, and never gets to a command.
+    "\\def\\again{\\again}\\again",
+  ])("an endless loop ends only the engine: %s", async (loop, { open }) => {
     const bench = await open({ "main.tex": good }, { timeoutMs: 20_000 })
     await bench.compile()
-    const loop = article("Text.\n\n\\loop\\iftrue\\repeat")
-    const { last, messages } = await bench.compile({ "main.tex": loop })
+    const { last, messages } = await bench.compile({
+      "main.tex": article(`Text.\n\n${loop}`),
+    })
     expect(last).toEqual(done(false))
     expect(messages.join()).toContain("after 18 seconds")
     const after = await bench.compile({ "main.tex": good })
@@ -519,9 +531,8 @@ describe("documents that never end or take too much", () => {
     }
   )
 
-  // LuaTeX does not ask for the time while it only expands macros.
   test.concurrent("so does one that nobody can interrupt", async ({ open }) => {
-    const loop = "\\AtEndDocument{\\def\\again{\\again}\\again}"
+    const loop = `\\AtEndDocument{${stuck}}`
     const bench = await open(
       { "main.tex": article("Text", loop) },
       { timeoutMs: 40_000 }
@@ -551,7 +562,7 @@ describe("documents that never end or take too much", () => {
   test.concurrent("one in a paragraph ends the session", async ({ open }) => {
     const bench = await open({ "main.tex": good }, { timeoutMs: 40_000 })
     await bench.compile()
-    const loop = article("Fine. \\def\\again{\\again}\\again")
+    const loop = article(`Fine. ${stuck}`)
     const { last } = await bench.compile({ "main.tex": loop })
     expect(last).toMatchObject({ type: "failed", reason: "timeout" })
   })
@@ -701,7 +712,7 @@ describe("work that nobody waits for", () => {
         if (prefix) started.push(prefix)
         postMessage.call(this, message, options as object)
       })
-    const body = "Text\\AtEndDocument{\\def\\again{\\again}\\again}"
+    const body = `Text\\AtEndDocument{${stuck}}`
     const bench = await open(
       { "main.tex": article(body) },
       { timeoutMs: 16_000 }

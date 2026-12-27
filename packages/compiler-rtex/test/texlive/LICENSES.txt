@@ -34,3 +34,7 @@ https://ctan.org/
 
 lualatex.fmt is the LaTeX kernel with babel's hyphenation patterns as LuaTeX loads
 them. tooling/texlive/build.sh makes it from the same release.
+
+The caches of the lm fonts are what luaotfload writes when it reads a font.
+tooling/texlive/build.sh makes them from the same release, and they keep the
+licence of the fonts.
