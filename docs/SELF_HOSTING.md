@@ -5,7 +5,7 @@ Run unitex on your own Linux server with Docker Compose.
 ## What you need
 
 - **Machine:** any Linux server (`x86_64` or `arm64`). Browsers compile Typst and LaTeX (Texyon or LuaLaTeX) locally in WebAssembly, so the server only handles accounts, projects, file storage, and package caching.
-- **Memory:** at least 2 GB RAM. At idle, the server container uses about 80 MiB and Postgres about 28 MiB. Eight uploads of 50 MiB at once bring the server to about 700 MiB, or 950 MiB with S3, so do not cap its container at 1 GB without swap. With less memory it frees some earlier: 512 MB and as much swap were enough.
+- **Memory:** at least 2 GB RAM. At idle, the server container uses about 80 MiB and Postgres about 28 MiB. Eight uploads of 50 MiB at once bring the server to about 700 MiB, or 950 MiB with S3, so do not cap its container at 1 GB without swap. With less memory it frees some earlier: 256 MB with 512 MB of swap were enough, but took 11 s instead of 2 s.
 - **Disk:**
   - Container images: about 940 MB (487 MB for the server image and 449 MB for `postgres:18.7-alpine`), plus temporary build cache while building.
   - Package cache: up to 4 GB by default (`UNITEX_PACKAGES_MAX_GB=4`; a full Texyon TeX Live mirror is about 1.9 GB).
@@ -162,7 +162,8 @@ This runs the server without a machine of your own, and small groups cost little
 or nothing. Check the current prices of [Fly.io](https://fly.io/docs/about/pricing/),
 [Neon](https://neon.com/pricing) and [R2](https://developers.cloudflare.com/r2/pricing/)
 first. [fly.toml](../fly.toml) has the settings. It starts one machine that never
-stops, because **only one server may run** and people stay connected to it.
+stops, because **only one server may run** and people stay connected to it. It has
+256 MB of memory. Raise `memory` in `fly.toml` if it gets slow or restarts.
 
 You need:
 
