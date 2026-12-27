@@ -7,7 +7,7 @@
 | `hash.wasm`             | A checksum of the engine's memory                      | MIT            |
 
 LuaTeX itself is under the GPL 2 or later, but the library of MetaPost in it needs
-version 3. unitex made its changes on 2026-12-25.
+version 3. unitex made its changes on 2026-12-25 and 2026-12-26.
 
 `NOTICES.txt` has the notices and licences of everything inside, except for Rust's
 standard library, which is in `NOTICES-rust.html`.

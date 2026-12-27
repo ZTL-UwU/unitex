@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { gzipSync } from "node:zlib"
 import { root, sha } from "./engine.mjs"
 
@@ -20,13 +20,14 @@ function put(data) {
 }
 
 const files = JSON.parse(readFileSync("files.json"))
-const { engine, names } = JSON.parse(readFileSync("generated.json"))
+const { engine, names, caches } = JSON.parse(readFileSync("generated.json"))
 const sources = new Map(
   Object.keys(files).map((path) => [root + "/" + path, "tree/" + path])
 )
 sources.set(root + "/ls-R", "tree/ls-R")
 sources.set(root + "/web2c/lualatex.fmt", "tree/web2c/lualatex.fmt")
 sources.set(names, "names.gz")
+for (const path of caches) sources.set(path, basename(path))
 const index = []
 let total = 0
 function pack(paths) {
