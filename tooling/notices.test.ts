@@ -86,6 +86,7 @@ describe("the notices", () => {
     const notices = noticesOf([engine], withTexyon)
     expect(notices).toContain(source)
     expect(notices).toContain("LuaTeX, with parts of pdfTeX")
+    expect(notices).toContain("\n\nFILES OF TEX LIVE FOR LUALATEX\n")
     // From a page, as text.
     expect(notices).not.toMatch(/<\/?(?:h2|pre|li)\b|&#\d+;/)
     expect(noticesOf([], withTexyon)).not.toContain("rtex-engine")

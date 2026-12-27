@@ -1,0 +1,1003 @@
+FILES OF TEX LIVE FOR LUALATEX
+
+A document that is built with realtime-tex loads files of TeX Live from the
+server. They are not part of unitex. The files of the packages below are
+unchanged, from the release of 1 March 2026. Formats, font caches and other files
+that TeX makes from them come from the scripts in
+https://github.com/ZTL-UwU/unitex/tree/main/tooling/texlive
+
+The complete packages, with their licence texts, copyright notices,
+documentation and sources, are in the original release:
+https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/texlive-20260301-texmf.tar.xz
+https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/texlive-20260301-source.tar.xz
+Each package also has a page at https://ctan.org/pkg/ followed by its name.
+Many are named differently there, and the page can be of a later version.
+
+The names of the licences are those of the TeX Catalogue, which explains them at
+https://ctan.org/license. "lppl" is the LaTeX Project Public License,
+https://www.latex-project.org/lppl/. Packages with several have parts under each.
+
+Bundle 77fda76f861349c08c08e4b0f3874f6eb277adf9525fe95321f26cd925ba8b2d
+
+0bsd
+  luakeyval lualineno
+
+TeX Live distribution
+  00texlive.image hyphen-afrikaans hyphen-albanian hyphen-ancientgreek
+  hyphen-arabic hyphen-armenian hyphen-base hyphen-belarusian
+  hyphen-bulgarian hyphen-catalan hyphen-chinese hyphen-churchslavonic
+  hyphen-coptic hyphen-czech hyphen-english hyphen-esperanto hyphen-estonian
+  hyphen-ethiopic hyphen-farsi hyphen-french hyphen-friulan hyphen-galician
+  hyphen-georgian hyphen-german hyphen-hebrew hyphen-indic hyphen-indonesian
+  hyphen-interlingua hyphen-irish hyphen-kazakh hyphen-kurmanji
+  hyphen-latvian hyphen-lithuanian hyphen-macedonian hyphen-mongolian
+  hyphen-norwegian hyphen-occitan hyphen-piedmontese hyphen-portuguese
+  hyphen-romanian hyphen-romansh hyphen-russian hyphen-sanskrit hyphen-slovak
+  hyphen-slovenian hyphen-swedish hyphen-thai hyphen-turkmen hyphen-ukrainian
+  hyphen-uppersorbian hyphen-vietnamese hyphen-welsh latexconfig
+  texlive-scripts
+
+agpl3 lppl1.3c
+  tokglobalstack tokgroupmark
+
+apache2
+  arimo curriculum-vitae easy-todo emotion grid-system jupynotex ktbox
+  luatex-cn ryersonsgsthesis tonevalue topletter traffic-light-protocol
+  tufte-latex uwthesis
+
+apache2 cc-by-4
+  twoxtwogame
+
+apache2 lppl
+  caladea clearsans tinos
+
+apache2 lppl1.3c
+  opensans
+
+apache2 ofl lppl
+  roboto
+
+artistic
+  uwmslide
+
+bsd
+  apa6e bbold context-transliterator correctmathalign docutils enigma euro-ce
+  gillcm kanaparser lisp-on-tex luatexja morisawa tex-ewd wsemclassic
+
+bsd2
+  bxjscls chemobabel feyn jlreq mathpunctspace scsnowman
+
+bsd3
+  ascmac endnotesj gentombow graphicscache japanese-otf mathfam256 mendex-doc
+  metsymb nidanfloat photobook platex-tools plautopatch ptex-fonts songproj
+  texsurgery tlc-article uptex-fonts
+
+bsd4
+  citeref
+
+cc-by-4
+  dashrulex hagenberg-thesis helmholtz-ellis-ji-notation lectureslides llncs
+  passopt quantikz spbmark stellenbosch-2 texdraw tidyres zennote
+
+cc-by-4 lppl1.3
+  byo-twemojis
+
+cc-by-4 ofl lppl1.3c
+  luciole
+
+cc-by-sa-1
+  tikz-kalender
+
+cc-by-sa-3
+  cartonaugh karnaugh-map
+
+cc-by-sa-4
+  beamertheme-trigon customdice eqexpl exam-lite figput genealogy-profiles
+  hexboard jourcl jourrr milsymb modernposter moloch non-decimal-units
+  oststud retosmatematicos tictactoe tikz-planets undar-digitacion
+  unicode-alphabets wargame
+
+cc-by-sa-4 apache2
+  twemoji-colr
+
+cc-by-sa-4 lppl1.3c
+  sillypage
+
+cc-by-sa-4 other-free
+  hmtrump
+
+cc0
+  authoraftertitle mfb-oldstyle mlawriter orientation simpleicons
+  utexasthesis utfsym
+
+cc0 lppl1.3c
+  doclicense
+
+collection
+  eijkhout fragments frankenstein gothic ltxmisc preprint tlgs.windows was
+
+fdl lppl
+  tikz-ext
+
+gfl
+  almfixed cyklop iwona kurier lm lm-math newcomputermodern poltawski talos
+  tex-gyre tex-gyre-math variablelm
+
+gfl gpl3+
+  aesupp
+
+gfsl
+  antt uppunctlm
+
+gpl
+  accfonts adtrees altfont antiqua avantgar bartel-chess-fonts
+  beamertheme-detlevcm beamertheme-phnompenh beamerthemejltree begriff
+  bibarts bibhtml biblist bibtex8 bibtopic biocon bizcard boites boldtensors
+  bookman cd cd-cover chem-journal circ cm-lgc cm-super cmsrb
+  combinedgraphics concprog context-gnuplot context-simpleslides cooking
+  courier crossrefware cs ctib currvita cv cweb-latex diagnose dot2texi
+  dottex dramatist duerer-latex dvipdfmx ean eco egplot emp enctex endfloat
+  epigrafica eqell esk esvect ethiop ethiop-t1 examdesign example examplep
+  exceltex exteps fancyref fandol featpost feynmf fjodor flacards flagderiv
+  foekfont fontname footnpag formlett frege ftcap gchords germkorr greenpoint
+  grotesq helvetic hfoldsty hpsdiss hypernat hyphen-hungarian hyphen-serbian
+  ibygrk imac ionumbers jknapltx jura juraabbrev jurabib jurarsp keystroke
+  ktv-texdata lapdf latex-make lhelp listbib lkproof mafr makeglos margbib
+  mathdesign mathpazo mceinleger mcite mdwtools metatex metauml montex
+  mptopdf musixtex-fonts nath ncntrsbk neuralnetwork newlfm ocr-latex omega
+  othello outerhbox outliner palatino paper pawpict pdfmarginpar pdftex
+  pdftricks pecha petri-nets pgf-umlsd plari pmgraph pracjourn prftree
+  pst-qtree punk-latex pxfonts python qsymbols rcs recycle refcheck rmpage
+  ruler sauterfonts savefnmark scale screenplay semaphor sides simplewick
+  skull srbook-mem statistik stubs symbol syntax t-angles tapir texpower
+  textopo thinsp thumb tikz-qtree times topfloat tpslifonts trfsigns txfonts
+  units universa variations velthuis verbasef wnri xmpincl xypic zapfchan
+  zapfding
+
+gpl lppl
+  alchemist
+
+gpl lppl pd
+  cjk-ko
+
+gpl lppl1
+  txfontsb
+
+gpl lppl1.3
+  stanli
+
+gpl ofl lppl
+  libertine
+
+gpl pd
+  cm-mf-extra-bold
+
+gpl2
+  barracuda bigfoot boisik cjk comment edmac exercise fc fontools gnuplottex
+  grundgesetze levy lgreek lualibs luamplib luaotfload mathpartir musixtnt
+  pbox pdftricks2 pmx pmxchords ptex2pdf qcircuit quotchap serbian-date-lat
+  simurgh songs sympytexpackage tdclock tempora texshade unfonts-core
+  unfonts-extra unibidi-lua wnri-latex yannisgr
+
+gpl2 lppl
+  fpl prerex urlbst
+
+gpl2 lppl1.3
+  tkz-orm
+
+gpl2 lppl1.3c
+  pgf-pie pgf-umlcd
+
+gpl2 ofl lppl
+  libertinus-type1
+
+gpl2+
+  classicthesis familytree flashcards luatex luatex-type-definitions mparhack
+  musixtex picinpar
+
+gpl2+ lppl
+  accanthis gillius universalis
+
+gpl2+ lppl1.3
+  baskervaldx
+
+gpl2+ lppl1.3 other-free
+  fonts-tlwg
+
+gpl3
+  appendixnumberbeamer beamertheme-focus beamertheme-light bjfuthesis chklref
+  colourchange emf eqnarray fontsetup frimurer fullminipage gfnotation
+  gnu-freefont gregoriotex h2020proposal harveyballs identkey inkpaper
+  latexgit logical-markup-utils milestonetimeline numericplots onepgnote
+  outoruby preview program setdeck seuthesis seuthesix shtthesis
+  simpleinvoice subtext tensormatrix texfindpkg tfrupee thesis-gwu thumby
+  tutodoc txuprcal umbclegislation
+
+gpl3 cc-by-sa-3
+  mgltex
+
+gpl3 lppl
+  newtxtt
+
+gpl3 pd
+  beamertheme-npbt
+
+gpl3+
+  addfont algobox axodraw2 beamertheme-pure-minimalistic beamerthemelalic
+  biblatex-vancouver byrne cellprops clojure-pamphlet cluttex easyformat
+  envelope-letter gatherenum hereapplies ifis-macros invoice2 ketcindy
+  korigamik linguistix lt3rawobjects mecaso metapost-colorbrewer njustthesis
+  pdfpc pgfplots plain-widow plimsoll statistics structmech styledcmd
+  tikz-feynhand tikz-network tikz-shields unam-thesis utf8add webquiz
+  xcpdftips
+
+gpl3+ cc-by-sa-4
+  aeskwadraat arabluatex fiziko icite
+
+gpl3+ fdl
+  crossrefenum datestamp ekdosis gfdl muling tipauni udiss unisc
+
+gpl3+ other-free fdl
+  aalok chhaya marathi
+
+isc
+  matrix-skeleton tikz-trackschematic
+
+knuth
+  apalike2 authordate bibtex cm concrete cweb etex fixjfm hyphen-polish
+  ifxptex knuth-lib letterspacing manfnt-font mflogo-font mltex ofs plain
+  punk trigonometry upzhkinsoku
+
+knuth lppl1.3c ofl other-free pd
+  mpfonts
+
+lgpl
+  colorwav cool coollist coolstr dyntree extarrows forloop hyphen-italian
+  metapost pst-cox
+
+lgpl2.1
+  algorithms kpathsea songbook
+
+lgpl3
+  asymptote greektonoi inline-images playcards pst-poker upmethodology
+
+lppl
+  12many 2up a0poster abstract acmconf active-conf ae aeguill aguplus aiaa
+  aichej ajl akktex akletter alg algorithm2e algorithmicx allrunes alnumsec
+  animate anonchap answers anyfontsize apa apacite arabi arabtex archaic arcs
+  arev arrayjobx arsclassica ascelike ascii-font askmaps aspectratio
+  assignment astro asyfig augie auncial-new aurical authorindex autoarea
+  automata background bangtex bankstatement barcodes bardiag bbding
+  bbm-macros beamer-fuberlin beamer2thesis beameraudience beamersubframe
+  beamertheme-upenn-bc beamerthemenirma bengali besjournals betababel beton
+  bgteubner bguq bib-fr biblatex-historian biblatex-juradiss biblatex-musuos
+  biblatex-readbbl biblatex-spbasic bibtools bibtopicprefix bibunits bigints
+  binomexp bitpattern blindtext blkarray blockdraw_mp bodegraph bold-extra
+  bookest bookhands boolexpr bophook bosisio boxhandler bpchem bpolynomial
+  breakurl burmese calctab callouts capt-of captcont captdef carlisle
+  carolmin-ps cascadilla cbcoptic cbfonts ccfonts cclicenses cdpbundl
+  cellspace changelayout chappg chapterfolder chbibref chembst chemcompounds
+  chemcono chessboard chessfss chicago-annote chletter chngcntr cjhebrew
+  clrscode clrscode3e cmap cmarrows cmbright cmdstring cmll cmpj cmsd cmupint
+  cnbwp codedoc colorinfo colortab colortbl comma commath compactbib concepts
+  concmath concmath-fonts confproc constants contour cookingsymbols coolthms
+  cooltooltips coordsys copyrightbox count1to crbox crop crossreference
+  crosswrd cryst cuisine curve custom-bib cyrplain dad dantelogo dashbox
+  dashrule dateiliste dejavu delimtxt diadia diagmac2 dialogl dice
+  digiconfigs dinbrief dingbat directory dirtree ditaa dithesis dlfltxb
+  dnaseq docmfp doi doipubmed dotarrow dpfloat dprogress drac draftcopy
+  dratex drv dsptricks dutchcal dvdcoll dvgloss easy easylist easyreview
+  ebezier ebsthesis ecc ecltree economic edmargin eemeir egameps eiad-ltx
+  elbioimp elmath elocalloc elpres els-cas-templates eltex emulateapj
+  encxvlna endheads engpron engrec envbig environ envlab epiolmec epsdice
+  epspdfconversion eqlist erdc esami esieecv esint eskd estcpmm etaremune
+  etextools eukdate euler eulervm euro europecv exp-testopt expdlist expex
+  export expressg extsizes facsimile faktor fascicules fbs fenixpar
+  feupphdteses fge fifo-stack figbas figbib figsize filedate fink fix2col
+  fixfoot flabels flipbook float floatrow fmp fncylab fnspe foilhtml fontch
+  fontinst footbib forarray formular fouridx fourier fouriernc fp frame
+  frontespizio ftnxtra fullblck fullwidth functan gaceta galois garrigues
+  gates gauss gcard genealogy genmpage german geschichtsfrkl getfiledate
+  getmap ghab ginpenc gloss gmdoc gmdoc-enhance gmiflink gmutils gmverb
+  gmverse graphics-pln graphicx-psmin graphicxbox greekdates grfpaste grid gu
+  ha-prosper har2nat harvard hep hepnames hepparticles hepthesis hepunits
+  hexgame hfbright hhtensor hideproofs historische-zeitschrift hitec hobete
+  hrlatex hvfloat hvindex hvlogos hyper hyphen-danish hyphen-dutch
+  hyphen-icelandic hyphen-latin ibycus-babel icsv idxlayout ieeeconf ieeepes
+  ifmtarg ifthenx iitem ijmart ijqc image-gallery imtekda initials inlinebib
+  inlinedef interactiveworkbook interpreter iopart-num iso iso10303 isodate
+  isomath isonums isopt isorot isotope itnumpar jkmath jlabels jneurosci jpsj
+  juramisc jvlisting kerntest keycommand koma-script-sfs kotex-utils labbook
+  labyrinth lambda-lists lastbib latex-context-ppchtex latex-fonts latex-uni8
+  layaureo lcd lcg leading lecturer leftidx lexikon lfb lh librarian lineara
+  linearregression lineno linguex listing listliketab listofsymbols liturg
+  logpap longdivision lpform lps lsc ltablex ltabptch ltxdockit ltxkeys ly1
+  makebarcode makebox makecell makecirc makecmds makedtx makeplot manfnt
+  manuscript marginfix mathabx mathabx-type1 mathcomp mathdots mathexam
+  mathspic maybemath mcaption mciteplus mdframed media4svg media9 memexsupp
+  mentis metago metalogo metaobj metaplot method metre mflogo mfnfss
+  mfpic4ode mftinc midpage miller milog minibox minipage-marginpar miniplot
+  minutes mkpattern mla-paper mlist mmap modref modroman mongolian-babel
+  moresize moreverb movie15 mp3d mpcolornames msg mtgreek multibbl multibib
+  multicap multido multiobjective multitoc munich musikui musuos muthesis
+  mweights mxedruli mylatex nag namespc natbib nature navigator ncclatex
+  ncctools newfile newspaper newvbtm nextpage niceframe niceframe-type1 nih
+  noitcrul nomencl nomentbl nopageno notes nox nrc ntheorem nuc numname
+  numprint objectz obnov ocg-p ocgx2 ocherokee octavo oinuit oldlatin
+  oldstyle onlyamsmath opcit opteng optional ordinalpt orkhun outline
+  outlines pacioli pagecont pagerange papercdcase papertex paracol paralist
+  parallel paratype parrun pas-cours pas-crosswords pas-cv pas-tableur
+  patchcmd pauldoc pbsheet pdfcprot pdfreview pdfscreen pdfslide pdfsync pdfx
+  perception perltex permute petiteannonce pgf-soroban phaistos philex
+  phonetic photo physics piano pictex2 piechartmp pinlabel pitex pittetd
+  plantslabels plates play plipsum plnfss polynomial polytable postcards
+  poster-mac powerdot-fuberlin ppr-prv present printlen proba probsoln
+  prociagssymp proflabo progress progressbar properties proposal protex
+  przechlewski-book psbao pseudocode psfragx psgo pslatex psnfss pspicture
+  pst-2dplot pst-3d pst-3dplot pst-abspos pst-am pst-antiprism pst-arrow
+  pst-asr pst-bar pst-barcode pst-bezier pst-blur pst-calendar pst-cie
+  pst-circ pst-coil pst-contourplot pst-dart pst-dbicons pst-diffraction
+  pst-electricfield pst-eps pst-eucl pst-exa pst-feyn pst-fill pst-fit
+  pst-fourbarlinkage pst-fr3d pst-fractal pst-fun pst-func pst-gantt
+  pst-gears pst-geo pst-gr3d pst-grad pst-graphicx pst-hsb pst-infixplot
+  pst-intersect pst-kepler pst-knot pst-labo pst-layout pst-lens pst-light3d
+  pst-lsystem pst-magneticfield pst-massspring pst-math pst-mirror pst-node
+  pst-nutation pst-ob3d pst-ode pst-optic pst-osci pst-ovl pst-pad pst-pdgr
+  pst-platon pst-plot pst-poly pst-rubans pst-shell pst-sigsys pst-slpe
+  pst-solarsystem pst-soroban pst-spectra pst-sphericaltrochoid pst-spinner
+  pst-stru pst-text pst-thick pst-tools pst-tree pst-turtle pst-uml
+  pst-vectorian pst-venn pst-vowel pstricks-add ptptex pxtxalfa qcm qobitree
+  qstest qtree quotmark randbild randtext rcs-multi rcsinfo recipecard
+  rectopma refman refstyle regcount reotex repeatindex revtex4 rlepsf
+  robustcommand rojud romannum rotfloat rotpages rrgtrees rsfso rtkinenc
+  rtklage ruhyphen russ rviewport rvwrite sageep sanskrit sanskrit-t1 sauerj
+  savesym scalebar schemabloc scholax schulschriften sciposter sdrt secdot
+  section sectionbox sectsty semantic semioneside sepnum seqsplit sffms sfg
+  sfmath sgame shadethm shadow shadowtext shorttoc show2e showdim silence
+  simplecv sistyle skak skaknew slantsc smalltableof smartref soton
+  sparklines spectralsequences spie splitbib splitindex spotcolor spverbatim
+  sseq stack statex statex2 staves stdclsdv steinmetz stellenbosch stex
+  stmaryrd suanpan subdepth subfig subfigmat subfigure subfloat subsupscripts
+  sudoku sudokubundle sugconf superiors susy svgcolor svn-multi svn-prov
+  swimgraf syllogism synproof syntrace synttree t2 tableaux tablists tablor
+  tabularcalc tabularew tabulary talk tcldoc tdsfrmath technics ted
+  tengwarscript tensor termlist tex4ht texapi texilikechaps texilikecover
+  texlogos texmate texments texsis textcase textgreek textpath
+  thesis-titlepage-fhac thmbox threeddice threeparttablex ticollege tikz-inet
+  tikz-timing tikzorbital tikzpagenodes tikzpfeile timetable tipa tipfr
+  titlefoot titling tocbibind tokenizer toolbox totcount totpages trajan tram
+  trimspaces trivfloat tui turabian turkmen turnstile twoup type1cm typehtml
+  typewriter typogrid uafthesis uassign ucharcat uebungsblatt uhc uiucthesis
+  ukrhyph ulqda umich-thesis uml umlaute umoline umthesis underlin underscore
+  unitsdef upca urcls url urwchancal ushort vak varindex varwidth vaucanson-g
+  venn venndiagram verbatimbox verbatimcopy verbdef verse vmargin vocaltract
+  volumes vpe wallcalendar wallpaper warpcol williams wordcount wordlike
+  wrapfig xargs xcomment xdoc xfor xhfill xifthen xnewcommand xoptarg xq
+  xsavebox xskak xtab xyling xytree yafoot yagusylo yax yfonts yplan
+  zhmetrics ziffer zwpagelayout
+
+lppl gfl
+  newpx
+
+lppl gpl
+  beamer-varbox beamerposter biochemistry-colors circuitikz css-colors
+  kpfonts pax translator
+
+lppl gpl2
+  theoremref tikz-dependency
+
+lppl lppl
+  ocgx
+
+lppl ofl
+  bitter librefranklin linguisticspro noto theanodidot
+
+lppl other-free
+  atkinson
+
+lppl pd
+  pgf-blur
+
+lppl1
+  a4wide arydshln babelbib biolett-bst cmdtrack colordoc decimal dehyph ed
+  errata esdiff g-brief grafcet karnaugh kix latex2man multenum pdfpagediff
+  phonrule pictex ran_toks relenc sacsymb shade substr svninfo tabbing
+  termcal tikz-karnaugh tikz-ladder tikz-relay tikz-sfc todo tree-dvips
+  vruler youngtab
+
+lppl1.2
+  abc arraysort articleingud asciilist autopdf basque-book basque-date
+  bookcover centerlastline checklistings chemschemex chess-problem-diagrams
+  chscite cleveref computational-complexity conv-xkv courier-scaled coverpage
+  datenumber delim documentation ejpecp ekaia embedall emptypage endnotes
+  endnotes-hy eq-pin2corr eso-pic exercises fancybox fancylabel fancytooltips
+  forms16be frcursive gb4e grayhints gtrlib-largetrees havannah hletter
+  ifmslide karnaughmap keyvaltable knowledge komacv-rg labels lazylist
+  listings-ext lmake luatodonotes macroswap mailmerge manyind mi-solns
+  minorrevision multilang mversion mwcls nddiss nonumonpart
+  oup-authoring-template polski prosper pst-pdf rccol rgltxdoc rjlparshap
+  robustindex rterface seminar sf298 showexpl simplecd stdpage swebib
+  tabularborder thesis-ekf tikzposter tile-graphic treesvr trsym
+  typed-checklist ucdavisthesis uiucredborder upquote verbments vhistory
+  xbmks ytableau
+
+lppl1.3
+  abntex2 abraces acmart acronym acroterm adjmulticol adjustbox adrconv
+  advdate alertmessage alphalph alterqcm altsubsup amnestyreport amsrefs
+  anonymous-acm aomart apptools apxproof arabi-add aramaic-serto archaeologie
+  armtex arraycols asapsym askinclude assoccnt atbegshi attachfile
+  aucklandthesis autobreak autonum auxhook avremu axessibility b1encoding
+  babel babel-albanian babel-azerbaijani babel-basque babel-bosnian
+  babel-breton babel-bulgarian babel-catalan babel-croatian babel-czech
+  babel-danish babel-dutch babel-english babel-esperanto babel-estonian
+  babel-finnish babel-friulan babel-galician babel-georgian babel-german
+  babel-greek babel-hebrew babel-hungarian babel-icelandic babel-indonesian
+  babel-interlingua babel-irish babel-japanese babel-kurmanji babel-latin
+  babel-latvian babel-lithuanian babel-macedonian babel-malay babel-norsk
+  babel-occitan babel-piedmontese babel-polish babel-portuges babel-romanian
+  babel-romansh babel-samin babel-scottish babel-serbian babel-serbianc
+  babel-slovak babel-slovenian babel-sorbian babel-spanish babel-swedish
+  babel-thai babel-turkish babel-vietnamese babel-welsh bagpipe
+  bangorcsthesis bangorexam barr bashful basicarith bclogo beamer-reveal
+  beamer-theme-albi beamer-verona beamercolorthemeowl beamertheme-cuerna
+  beamertheme-epyt beamerthemeamurmaple beuron bewerbung bez123 bibexport
+  biblatex biblatex-accursius biblatex-anonymous biblatex-arthistory-bonn
+  biblatex-bookinarticle biblatex-bookinother biblatex-bwl
+  biblatex-caspervector biblatex-chicago biblatex-claves biblatex-cv
+  biblatex-dw biblatex-enc biblatex-fiwi biblatex-ijsra biblatex-iso690
+  biblatex-lni biblatex-luh-ipw biblatex-manuscripts-philology biblatex-mla
+  biblatex-morenames biblatex-ms biblatex-multiple-dm biblatex-nejm
+  biblatex-nottsclassic biblatex-opcit-booktitle biblatex-philosophy
+  biblatex-phys biblatex-publist biblatex-realauthor biblatex-sbl
+  biblatex-science biblatex-shortfields biblatex-socialscienceshuberlin
+  biblatex-software biblatex-source-division biblatex-subseries
+  biblatex-swiss-legal biblatex-true-citepages-omit bibleref bibleref-french
+  bibleref-german bibleref-lds bibleref-mouth bibleref-parse bigintcalc
+  binarytree bitelist bitset blochsphere bloques blowup blox bohr bondgraph
+  bondgraphs bonum-otf bookdb booklet br-lex bracketkey braille
+  brandeis-dissertation breqn bropd bullcntr bussproofs cachepic calcage
+  calculation calculator callouts-box cals canoniclayout caption
+  carbohydrates cascade cascadiamono-otf catchfile catchfilebetweentags
+  catcodes catechis catoptions causets cbfonts-fd ccaption celtic censor
+  cfr-initials changebar changepage changes checkcites chemexec chemgreek
+  chemsec chemstyle chet chextras chickenize chifoot childdoc chkfloat
+  chordbox chronology chronosys citeall cjkpunct classics classpack
+  cleanthesis cleveref-usedon clipboard clrdblpg cmtiup cnltx cntformats
+  cntperchap codesection codicefiscaleitaliano collcell collectbox collref
+  colophon color-edits coloring colorweb combelow combine commado commedit
+  competences conteq continue copyedit coseoul counttexruns covington
+  cprotect cquthesis crossreftools cryptocode csvmerge csvsimple ctablestack
+  currency curves cutwin cyrillic darkmode dataref datatool datatool-english
+  datatool-regions datax datetime datetime2 datetime2-bahasai
+  datetime2-basque datetime2-breton datetime2-bulgarian datetime2-catalan
+  datetime2-croatian datetime2-czech datetime2-danish datetime2-dutch
+  datetime2-en-fulltext datetime2-english datetime2-esperanto
+  datetime2-estonian datetime2-finnish datetime2-french datetime2-galician
+  datetime2-greek datetime2-hebrew datetime2-icelandic datetime2-irish
+  datetime2-it-fulltext datetime2-italian datetime2-latin datetime2-lsorbian
+  datetime2-magyar datetime2-norsk datetime2-polish datetime2-portuges
+  datetime2-romanian datetime2-russian datetime2-samin datetime2-scottish
+  datetime2-serbian datetime2-slovak datetime2-slovene datetime2-spanish
+  datetime2-swedish datetime2-turkish datetime2-ukrainian datetime2-usorbian
+  datetime2-welsh dblfloatfix dcpic decimalcomma decorule dejavu-otf
+  delimseasy delimset derivative deutschesmuseum dhua diagbox dictsym didec
+  dimnum disser docmute doctools domaincoloring dowith download dox dozenal
+  draftfigure drawstack drm droit-fr drs dtxdescribe duotenzor dynblocks
+  e-french ean13isbn easing easyfig easyfloats ebproof ecclesiastic ecgdraw
+  ecobiblatex econometrics edfnotes efbox egpeirce eledform eledmac ellipse
+  elsarticle elzcards emarks embrac endiagram endofproofwd engtlc
+  enumitem-zref epcqrcode epstopdf-pkg eqnalign eqnlines eqnnumwarn eskdx
+  esrelation etex-pkg etexcmds euenc eulerpx europasscv everyhook exam
+  exam-randomizechoices exercisepoints exesheet exframe expex-acro
+  expex-glossonly exsheets exsol extpfeil extract fancyhdr fancypar
+  fancyslides fancytabs fancyvrb fast-diagram fcavtex fcltxdoc fcolumn
+  fetamont feynmp-auto ffslides fgruler fhj-script filecontentsdef fileinfo
+  filemod fillpages finstrut firamath-otf fistrum fitbox fitch fithesis
+  fixlatvian fixme flashmovie floatflt flowchart flowfram fmtcount fncychap
+  fnpara fnumprint fontawesome fontsize footmisx footnotebackref foreign
+  forest formal-grammar francais-bst frenchmath fretplot ftc-notebook
+  fundus-cyr fundus-sueterlin fvextra gamebook gamebooklib gastex gb4e-next
+  gcite gender genealogytree gensymb gentium-otf getitems gettitlestring
+  ghsystem gincltex gitfile-info gitinfo gitinfo2 gitlog gitstatus glossaries
+  glossaries-danish glossaries-dutch glossaries-english glossaries-estonian
+  glossaries-extra glossaries-finnish glossaries-french glossaries-german
+  glossaries-irish glossaries-italian glossaries-magyar glossaries-norsk
+  glossaries-nynorsk glossaries-polish glossaries-portuges glossaries-serbian
+  glossaries-slovene glossaries-spanish gmp gobble gradientframe
+  gradstudentresume graph35 graphbox graphviz greek-inputenc grfext
+  gridpapers gsemthesis gtrcrd guitar guitarchordschemes hacm halloweenmath
+  handout hang hanging hardwrap harmony hausarbeit-jura he-she hebrew-fonts
+  heros-otf hf-tikz histogr hopatch hrefhide huaz hulipsum hvextern hvqrurl
+  hycolor hypdvips hyperref hyphen-croatian hyphenat ibrackets idxcmds
+  ieeetran ifallfalse iffont ifnextok ifoddpage ijsra imakeidx impnattypo
+  incgraph index indextools infwarerr inputenx inputnormalization inputtrc
+  intcalc interfaces interval inversepath invoice-class iodhbwm iscram
+  isphysicalmath issuulinks jmlr jobname-suffix jslectureplanner jumplines
+  kanbun kdgdocs keyfloat keyreader keyval2e knitting knittingpattern
+  koma-moderncvclassic komacv ksfh_nat ksp-thesis kvoptions kvsetkeys
+  langcode langnames lastpackage latexbangla latexcolors latexdemo
+  latexfileinfo-pkgs layouts lcyw leadsheets leaflet ledmac leipzig
+  lengthconvert letltxmacro letterswitharrows lettre lexref libertinegc
+  libertinus libertinus-otf liederbuch linebreaker linegoal ling-macros linop
+  lion-msc lipsum listingsutf8 listlbls locality logbox logicproof
+  logicpuzzle logictools logreq longfbox longfigure longmath longnamefilelist
+  loops lpic lplfitch lroundrect lstaddons lstbayes lt3graph ltb2bib ltxnew
+  ltxtools lua-regression lua-uni-algos luaaddplot luabibentry luacode
+  luacolor luahyphenrules luaindex luamesh luapstricks luarandom luasseq
+  luatex85 luatexbase luavlna lwarp macrolist make4ht makebase makeshape
+  marginfit matc3 matc3mem mathcommand mathfixs matlab-prettifier
+  medstarbeamer meetingmins membranecomputing memory memorygraphs menucard
+  mercatormap messagepassing metalogox metastr mfirstuc mfpic minidocument
+  minifp minitoc minted-code mismath mleftright mnhyphn mnotes mnras
+  moderntimeline modular monofill moodle moreenum morehype moremath
+  movement-arrows mpgraphics mpostinl msc msu-thesis mucproc mugsthesis
+  multiaudience multibibliography multidef multienv multirow musical
+  musicography musixguit mwe mycv mylatexformat nameauth natded navydocs
+  nchairx ndsu-thesis nevelok newenviron newfloat newtx nicematrix nicetext
+  nihbiosketch ninecolors nlctdoc nmbib nndraw nnext noconflict nodetree
+  normalcolor nostarch notespages notestex nowidow ntgclass nucleardata
+  numberedblock numnameru numspell octave old-arrows omgtudoc-asoiu onedown
+  onrannual oplotsymbl optidef options orcidlink oscola ot-tableau
+  othelloboard outlining overpic pagegrid pagella-otf pagenote palette
+  parades paramcalc parnotes parselines pdf14 pdfcolfoot pdfcomment pdfescape
+  pdfxup perfectcut persian-bib pfarrei pgf-go pgf-interference
+  pgf-periodictable pgf-spectra pgfkeyx pgfmolbio pgfopts pgfornament phfcc
+  phfextendedabstract phffullpagefigure phfnote phfparen phfqit phfquotetext
+  phfsvnwatermark phfthm philosophersimprint phonenumbers pict2e picture
+  piton pixelart pkgloader placeat plainpkg plex-otf pmdraw pmhanguljamo
+  poetrytex polynom powerdot powerdot-tuliplab pressrelease proof-at-the-end
+  protocol pst-bspline pst-calculate pst-jtree pst-optexp pst-perspective
+  pst-pulley pst-solides3d pst-tvz pstricks pxgreeks pygmentex qrcode
+  qrcodetikz quicktype quoting randomlist readablecv readarray realboxes
+  realscripts rebuttal recipebook recorder-fingering refcount refenums
+  reflectgraphics register reledmac resphilosophica responsive revquantum
+  revtex4-1 ribbonproofs rmathbr robotarm romanbarpagenumber roundbox
+  roundrect rsc rubik rulercompass runtexfile rutitlepage ryethesis sa-tikz
+  sanitize-umlaut sansmathaccent sapthesis sasnrdisplay savetrees scalerel
+  scanpages schemata schola-otf schooldocs schule schulmathematik
+  sclang-prettifier scrambledenvs screenplay-pkg scrjrnl scrlttr2copy
+  sduthesis sectionbreak seealso selinput selnolig semantic-markup
+  semesterplanner semesterplannerlua semproc sepfootnotes serbian-apostrophe
+  serbian-def-cyr serbian-lig sesamanuel sesstime setspace shapes shdoc
+  shipunov showcharinbox sidecap sidenotes signchart simpler-wick sitem
+  siunits skb skdoc skeycommand skeyval skills skmath skrapport smartdiagram
+  smartunits soul soup spacingtricks spalign spelatex spelling splines spot
+  sslides stackengine stage standalone statmath storebox storecmd strands
+  stringenc stringstrings sttools studenthandouts subfiles substances suftesi
+  svn syntaxdi tabfigures table-fct tablefootnote tableof tablvar
+  tabriz-thesis tabstackengine tabto-ltx tabu tabvar tagging tagpair
+  tamefloats tcolorbox templatetools termes-otf termmenu testidx tex-label
+  tex-locale tex4ebook texosquery textfit textglos texvc thaienum thaispec
+  thalie thermodynamics threadcol thuaslogos thucoursework thumbpdf ticket
+  tikz-3dplot tikz-bayesnet tikz-cd tikz-feynman tikz-imagelabels
+  tikz-lake-fig tikz-layers tikz-opm tikz-optics tikz-page tikz-palattice
+  tikzfill tikzinclude tikzpeople tikzscale tikzviolinplots timing-diagrams
+  titlecaps tkz-base tkz-doc tkz-fct tkz-graph tkz-tab tkzexample tocdata
+  tocvsec2 todonotes totalcount tqft tracklang tugboat turabian-formatting
+  txgreeks typeface typicons uantwerpendocs ucbthesis ucph-revy ucs ucthesis
+  udesoftec uestcthesis uhrzeit unamthesis unbtex underoverlap uni-wtal-ger
+  uni-wtal-lin uninormalize uniquecounter unitconv univie-ling unizgklasa
+  unswcover uothesis uowthesis usebib uspatent uwa-colours uwa-letterhead
+  uwa-pcf uwa-pif vancouver vdmlisting verifiche verifycommand versions
+  versonotes vexillology vgrid vwcol widetable windycity withargs witharrows
+  worldflags xassoccnt xcntperchap xcolor-material xcolor-solarized
+  xcookybooky xduthesis xebaposter xellipsis xkeyval xlop xltabular xpatch
+  xpeek xpiano xpicture xprintlen xtufte xtuthesis xurl xwatermark xymtex
+  yaletter york-thesis zhmetrics-uptex zhspacing zlmtt zwgetfdate
+
+lppl1.3 bsd pd
+  pkuthss
+
+lppl1.3 bsd2
+  greek-fontenc
+
+lppl1.3 bsd3
+  pythontex
+
+lppl1.3 cc-by-4
+  beamerdarkthemes twemojis
+
+lppl1.3 cc-by-sa-3
+  textcsc
+
+lppl1.3 gpl
+  kinematikz sankey tangocolors
+
+lppl1.3 gpl2
+  culmus gridslides
+
+lppl1.3 mit
+  xindex
+
+lppl1.3 mit other-free
+  autotype
+
+lppl1.3 ofl
+  jetbrainsmono-otf juliamono luacensor
+
+lppl1.3 other-free
+  bmstu venturisadf
+
+lppl1.3a
+  bytefield guitlogo hithesis
+
+lppl1.3c
+  aastex abnt accessibility accsupp acro actuarialangle actuarialsymbol
+  addlines advice affilauthor aiplans akshar algpseudocodex algxpar
+  aligned-overset alpha-persian amsaddr amscdx amscls amsmath anima
+  annee-scolaire anonymouspro antanilipsum aobs-tikz apa6 apa7 apalike-ejor
+  apalike-german appendix argumentation aspen association-matrix asypictureb
+  atableau atenddvi attachfile2 atveryend auto-pst-pdf auto-pst-pdf-lua
+  autoaligne autofancyhdr babel-belarusian babel-french babel-italian
+  babel-russian babel-ukrainian backnaur bath-bst beamer-rl
+  beamerappendixnote beamerauxtheme beamerswitch beamertheme-bilkent-econ
+  beamertheme-csh beamertheme-durham beamertheme-mirage beamertheme-rainbow
+  beamertheme-saintpetersburg beamertheme-spectrum beamertheme-tcolorbox
+  beamerthemecelestia beamerthemeconcrete beamerthemenord beamertools
+  bearwear beaulivre beautybook beautynote begingreek beilstein bezierplot
+  bfh-ci bib2qr bibbreeze biblatex-abnt biblatex-ajc2020unofficial
+  biblatex-apa biblatex-apa6 biblatex-archaeology biblatex-bath biblatex-chem
+  biblatex-cse biblatex-ext biblatex-gb7714-2015 biblatex-german-legal
+  biblatex-gost biblatex-ieee biblatex-jura2 biblatex-license biblatex-lncs
+  biblatex-nature biblatex-oxref biblatex-trad biblatex-unified
+  biblatex2bibitem bidi bilingualpages bithesis bnumexpr bodeplot
+  book-of-common-prayer bookmark bookshelf booktabs boxedminipage bracealign
+  braids brandeis-problemset brandeis-thesis bredzenie broydensolve
+  bubblesort bundledoc bussproofs-colorful bussproofs-extra cahierprof
+  calcfrac calculatoritems calxxxx-yyyy ccool cdcmd centeredline cesenaexam
+  cfr-lm changelog char2path chemfig chemformula chemformula-ru chemmacros
+  chemnum chemplants chinesechess chordbars chronos chuushaku cidarticle
+  circledsteps circledtext circuit-macros cistercian citeright cje clefval
+  cleveref-forward clistmap cloze clrstrip cmathbb codeanatomy codebox
+  codehigh collargs colorblind coloredtheorem colorframed colorist combofont
+  commalists-tools complexity complexpolylongdiv conditext contracard
+  contract convert-jpfonts cooking-units coolfn couleurs-fr counterz
+  cprotectinside cqjtuthesis create-theorem creationboites crefthe cs-techrep
+  csbulletin csquotes csthm ctable ctex currfile curve2e cvss dashundergaps
+  datetime2-german dbshow ddphonism decision-table defoldfonts denisbdoc
+  didactic diffcoeff dijkstra dlrg-templates doibanner draftwatermark dtk
+  dtk-bibliography ducksay duckuments dynkin-diagrams easybook
+  ebgaramond-maths econ-bst econlipsum edichokey eigo einfart ektype-tanka
+  elegantbook elegantnote elegantpaper elements ellipsis embedfile emisa
+  emoji emojicite enotez ensps-colorscheme enumext enumsub enverb eoldef
+  epigraph epigraph-keys eqparbox erw-l3 essaykit etl etoc etoolbox
+  etoolbox-generic etsvthor euclidean-lattice euclideangeometry euflag
+  everypage everysel everyshi exam-n exam-zh examz exercisebank
+  exercisesheets expkv-bundle ezedits factura fadingimage fancyhandout
+  fancyqr farbe fariscovernew fbox fduthesis fei fenetrecas fetchcls
+  fewerfloatpages figchild figureversions filecontents filehook fillwith
+  firstaid fixcmex fixdif fixltxhyph fixmath fixtounicode flexipage flippdf
+  floatbytocbasic floatrowbytocbasic fnbreak fnpct fodot foliono
+  fontawesomescaled fontaxes fontscale fontscripts fontspec fonttable
+  footmisc footnotehyper footnoterange forest-ext fragoli framedsyntax
+  freealign freemath froufrou frpseudocode functional gammas gbt7714 geometry
+  geradwp gitinfo-lua gitver globalvals glosmathtools glossaries-ukrainian
+  gost grabbox gradient-text grading-scheme graphics graphics-def graphpaper
+  gratzer-color-scheme grffile gridset gs1 gtl guitartabs gzt hackthefootline
+  hamnosys handin handoutwithnotes hduthesis hebdomon hecthese hep-acronym
+  hep-bibliography hep-float hep-font hep-graphic hep-math hep-math-font
+  hep-paper hep-reference hep-text hep-title heria hfutexam highlightx
+  hitreport hitszbeamer hitszthesis hlist hobby hobsub hologo homework
+  huffman hustthesis hustvisual hvarabic hvpygmentex hypcap hypdestopt hypdoc
+  hyperbar hyperxmp iacrj iaria iaria-lite ideavault ifplatform iftex
+  includernw indextra inlinegraphicx innerscript interlinear intexgral
+  intopdf invoice ipsum iran-bibtex isodoc isosigns istgame iwonamath jacow
+  japanese-mathformulas jigsaw jmsdelim jnuexam joinbox jsonparse jwjournal
+  jyu-chem-thesis kalendarium kantlipsum kerkis keyindex keyparse keytheorems
+  koma-script kotex-oblivoir kotex-plain kotex-utf kvdefinekeys kvmap
+  l3backend l3build l3experimental l3kernel l3packages lambdax langsci-avm
+  lastpage latex latex-lab latex-tagging-status latex2pydata latexbug lccaps
+  lebhart leftindex leporello letgut lettrine lgrmath libgreek lie-hasse
+  liftarm ligtype lilyglyphs limap limecv linkedthm listings listofitems
+  listparskip litetable lithuanian liturgy-cw llncsconf lni longtwocolumn
+  lparse lscapeenhanced lstfiracode lt3luabridge ltx-talk ltxcmds ltxguidex
+  lua-placeholders lua-tikz3dtools lua-typo lua-ul lua-unicode-math luacas
+  luacomplex luafindfont luagcd luahttp luakeys lualatex-math
+  lualatex-truncate lualinalg luamathalign luamaths luamml luamodulartables
+  luanumint luapackageloader luaplot luaset luatexko luatruthtable lxfonts
+  macros2e magicnum magicwatermark mailing maine-thesis makelabels maker
+  makerobust mandi marginalia marginnote markdown matapli math-operator
+  mathalpha mathastext mathfont mathgreeks mathtools mattens maze mcexam
+  mcmthesis medmath memoir memoize memoize-ext mensa-tex menukeys metacapture
+  metrix mf2pt1 mhchem microtype mindflow minimalist mlacls mlmodern
+  modeles-factures-belges-assocs moderncv modernnewspaper modiagram modulus
+  morefloats morewrites mp-geom2d mp-neuralnetwork mpkiviat mptrees
+  multi-sudoku multicolrule multiexpand multifootnote multinotes
+  multiple-choice mynsfc namedef ndsu-thesis-2022 needspace neoschool
+  newcastle-bst newpax newunicodechar newverbs nfssext-cfr nicefilelist
+  njurepo njuthesis njuvisual nl-interval nodepthtext noindentafter
+  notebeamer notes2bib novabeamer-theme nstc-proposal numberpt numerica
+  numerica-plus numerica-tables nwafuthesis nwejm nxuthesis oberdiek
+  odesandpdes odsfile open-everyday-symbols optikz ou-tma outilsgeomtikz
+  overarrows overlays packdoc padcount pagecolor pagelayout pagesel pageslts
+  panda pangram papermas papiergurvan paresse parskip pascaltriangle pbalance
+  pdfannotations pdfcol pdfcolmk pdflscape pdfmanagement-testphase pdfoverlay
+  pdfpages pdfpc-movie pdfprivacy pdfrender pdftexcmds pegmatch pfdicons
+  pgfgantt pgfmath-xfp pgfmorepages pgfornament-han pgfplotsthemebeamer
+  philokalia phimisci physconst physics-patch physics2 physics3 physunits
+  pictochrono pigpen pinoutikz pixelarttikz plantuml pm-isomath pmboxdraw
+  poemscol poetry polexpr polyhedra polyomino poormanlog postage postit
+  postnotes ppmcheckpdf practicalreports precattl prelim2e prettytok
+  principia prisma-flow-diagram profcollege profmaquette profsio projlib
+  pronunciation proofread prooftrees pst-flags pst-geometrictools pst-marble
+  pst-moire pst-rputover pst-vehicle pstool ptolemaicastronomy pxpic
+  pynotebook pythonimmediate q-and-a qsharp quantum-chemistry-bonn
+  quantumarticle quickreaction quiz2socrative quizztex quran quran-bn
+  quran-ur qworld ragged2e rainbowbrackets randexam randintlist randomwalk
+  rank-2-roots rbt-mathnotes regexpatch regstats regulatory repere repltext
+  reptheorem rerunfilecheck rescansync resolsysteme rest-api returntogrid
+  reverxii revtex rigidnotation romanbar rorlink rosario rouequestions
+  rpgicons rub-kunstgeschichte rulerbox runcode rwth-ci sansmathfonts saveenv
+  scaletextbullet schedule schwalbe-chess scientific-thesis-cover scontents
+  scrabble scratch scratch3 scratchx scrhack scripture scrlayer-fancyhdr
+  scrwfile sdaps se2thesis seatingchart secnum secretx semantex semtex
+  seqcalc setspaceenhanced sfee shortmathj showhyphenation showkerning
+  showlabels sidenotesplus sim-os-menus simplekv simpleoptics
+  simples-matrices simplivre siunitx sjtutex slixte smart-eqn smflatex
+  snapshot snaptodo snotez spacekern spath3 spreadtab sr-vorl srdp-mathematik
+  sshrc-insight standardsectioning stealcaps stocksize stricttex
+  string-diagrams struktex suanpan-l3 subeqn subeqnarray sunpath supertabular
+  suppose svg svrsymbols swfigure swungdash symbats3 sympycalc synthslant
+  systeme sysuthesis tabular2 tabularray tabularray-abnt tagpdf tango
+  tangramtikz tasks tblr-extras telprint temporal-logic termcal-de termsim
+  testhyphens teubner texdate texdimens texnegar textpos textualicomma
+  thematicpuzzle thmtools thubeamer thumbs thuthesis tikz-among-us tikz-bagua
+  tikz-bbox tikz-bpmn tikz-cookingsymbols tikz-mirror-lens tikz-nfold
+  tikz-osci tikz-triminos tikz2d-fr tikz3d-fr tikzbrickfigurines tikzbricks
+  tikzcodeblocks tikzducks tikzlings tikzmark tikzmarmots tikzpingus
+  tikzsymbols tilings timbreicmc timechart timeop tiscreen tkz-berge
+  tkz-bernoulli tkz-elements tkz-euclide tkz-grapheur tkz-interval tocloft
+  tokcycle tokmap tools toptesi translations transparent trivialpursuit
+  truthtable tuda-ci tudscr tuple turnthepage tuzuk typoaid typog tzplot
+  ucsmonograph udepcolor udes-genie-these uhhassignment ukbill ullrcorners
+  ulthese undolabl uni-titlepage unicode-math unicode-math-input
+  unicodefonttable unifith unifront unigrazpub unravel uol-physics-report
+  updatemarks uri useclass ut-thesis varsfromjobname vcell verifica vertbars
+  visualtoks warning wasysym weiqi whatsnote wheelchart widows-and-orphans
+  willowtreebook wordcloud wordle worksheet wrapfig2 wrapstuff writeongrid
+  xcite xcjk2uni xcolor xdvipsk-support xecyrmongolian xepersian xfakebold
+  xfrac xgreek ximera xint xint-regression xintsession xistercian xkeymask
+  xmeaning xmuthesis xpinyin xpunctuate xsim xsipa xstix2 xstring yathesis
+  ycbook ydoc yhmath yquant zebra-goodies zeckendorf zhlineskip zhlipsum
+  zhnumber zootaxa-bst zref zref-check zref-clever zref-vario zugferd
+
+lppl1.3c 0bsd
+  edmaths
+
+lppl1.3c agpl3
+  afperpack codedescribe democodetools pgfkeysearch pkginfograb starray
+  switch tikzcalendarnotes tikzdotncross tikzfxgraph tikzquads tikzquests
+  ufrgscca xpeekahead xstacks
+
+lppl1.3c apache2
+  droid
+
+lppl1.3c apache2 other-free ofl
+  emo
+
+lppl1.3c bsd2
+  authorarchive
+
+lppl1.3c bsd3
+  qrbill
+
+lppl1.3c cc-by-2
+  logoetalab
+
+lppl1.3c cc-by-3 cc-by-4 other-free gpl2
+  vectorlogos
+
+lppl1.3c cc-by-4
+  dccpaper hwemoji
+
+lppl1.3c cc-by-sa-3
+  coloredbelts luaquotes panneauxroute tramlines
+
+lppl1.3c cc-by-sa-4
+  beamertheme-gotham cjs-rcs-article openmoji tikz-decofonts
+  uowthesistitlepage
+
+lppl1.3c cc-by-sa-4 mit
+  vscodeicons
+
+lppl1.3c cc0
+  xkcdcolors
+
+lppl1.3c cc0 cc-by-4 mit cc-by-sa-4
+  customenvs
+
+lppl1.3c cc0 mit cc-by-sa-3
+  proflycee
+
+lppl1.3c gpl
+  tikz-swigs
+
+lppl1.3c gpl2
+  adforn baskervaldadf berenisadf electrumadf libris romandeadf
+
+lppl1.3c gpl2 bsd3
+  hu-berlin-bundle
+
+lppl1.3c gpl2 fdl
+  pgf
+
+lppl1.3c gpl2+
+  adfsymbols expltools mpchess
+
+lppl1.3c gpl2+ fdl
+  beamer
+
+lppl1.3c isc
+  lucide-icons
+
+lppl1.3c lgpl2.1 pd cc-by-sa-4 pd mit
+  jeuxcartes
+
+lppl1.3c lppl1.3 bsd3
+  minted
+
+lppl1.3c mit
+  blopentype luabidi luatikz tablericons
+
+lppl1.3c ofl
+  academicons bangla ccicons fancymag lexend luwiantype lydtype novel
+
+lppl1.3c ofl other-free
+  domitian
+
+lppl1.3c other-free
+  achemso circularglyphs makegobbler mathador unicode-data
+
+lppl1.3c pd
+  euromoney
+
+mit
+  abspos accents addtoluatexpath adigraph annotate-equations arabicfront
+  asmeconf asmejour asternote autopuncitems bahaistar bchart
+  beamertheme-arguelles bibcop bibletext bmstu-iu8 bootstrapicons bxbase
+  bxcalc bxcjkjatype bxcoloremoji bxdpx-beamer bxdvidriver bxenclose bxghost
+  bxjaholiday bxjalipsum bxjaprnind bxjatoucs bxnewfont bxorigcapt
+  bxpapersize bxpdfver bxtexlogo bxwareki catppuccinpalette cheatsheet
+  checkend chicagolinks chinese-jfm churchslavonic clicks colorspace
+  commonunicode commutative-diagrams coop-writing cora-macs crumbs
+  csassignments cstypo cyber cybercic debate docshots dotlessi dpcircling
+  drawmatrix dynamicnumber ehhline elteiktdk elteikthesis enumitem eolang
+  esindex evangelion-jfm fail-fast ffcode fontmfizz futharksymb gckanbun
+  gindex gotoh grant graphicxpsd hideanswer highlightlatex href-ul huawei
+  hyph-utf8 hyphen-spanish ieejtran iexec ifptex inlinelabel jieeetran
+  jlreq-deluxe jpneduenumerate jpnedumathsymbols jsonresume kblocks kdpcover
+  keisennote kfupm-math-exam kkluaverb kkran kksymbols ku-template
+  l3sys-query labels4easylist ladder lecturenotes lectures light-latex-make
+  lua-alt-getopt lua-check-hyphen lua-physical lua-tinyyaml lua-uca
+  lua-visual-debug luaimageembed luaoptions luaprogtable luatbls
+  lutabulartools luwa-ul lyluatex m-tx maritime mathsemantics mcf2graph
+  measurebox metanorma mitthesis mluexercise modernruler naive-ebnf
+  namedtensor nimsticks numbersets opencolor pats-resume pdfarticle pdfmsym
+  pdftoolbox penlight penlightplus ppt-slides prtec pseudo ptlatexcommands
+  puyotikz pxchfon pxcjkcat pxjodel pxpgfmark pxtatescale pxufont
+  quantumcubemodel quiver qyxf-book realhats realtranspose resmes
+  robust-externalize runtexshebang scikgtex seu-ml-assign show-pdf-tags
+  simplebnf simplenodes skeldoc soulpos stretchy subdocs tensind terminalcode
+  tiet-question-paper tikz-nef tikz-truchet tikzpackets titlesec
+  to-be-determined topiclongtable ualberta ucalgmthesis unitn-bimrep uspace
+  uvaletter vtable wtref xreview yamlvars yb-book zx-calculus zxjafbfont
+  zxjafont zxjatype zztex
+
+mit cc-by-1
+  mahjong
+
+mit cc0 cc-by-sa-3
+  citation-style-language
+
+mit lppl
+  dehyph-exptl garamond-libre
+
+mit lppl1.3
+  etbb
+
+mit lppl1.3 cc0
+  polyglossia
+
+mit lppl1.3c
+  pyluatex
+
+ofl
+  alfaslabone alkalami amiri amsfonts arsenal-math asana-math awami carlito
+  cm-unicode comicneue cuprum cyrillic-modern doulossil eczar esstix firamath
+  fonts-churchslavonic frederika2016 garamond-math gentium-sil gfsbodoni
+  gfscomplutum gfsdidotclassic gfsneohellenicmath gfssolomos haranoaji
+  haranoaji-extra imfellenglish khatalmaqala libertinus-fonts lxgw-fonts
+  marvosym mdsymbol nanumtype1 noto-emoji overlock parsimatn parsinevis
+  prodint ruscap shobhika splentinex step stepgreek stix2-otf umtypewriter
+  xits
+
+ofl apache2 lppl1.3
+  inconsolata
+
+ofl gfl lppl fdl
+  oldstandard
+
+ofl gpl2+
+  clara qualitype
+
+ofl lppl
+  alegreya almendra andika archivo arvo boondox cabin cascadia-code charissil
+  cinzel coelacanth cooperhewitt cormorantgaramond countriesofeurope crimson
+  crimsonpro ebgaramond fira forum gelasio gudea heuristica hindmadurai
+  ibarra inriafonts inter josefin junicode junicodevf libertinust1math
+  librebaskerville librebodoni librecaslon lobster2 magra marcellus
+  merriweather mintspirit nunito oswald playfair plex poiretone quattrocento
+  sourcecodepro spectral theanomodern theanooldstyle
+
+ofl lppl1.3
+  baskervillef cochineal dsserif erewhon fbb gelasiomath kpfonts-otf miama
+  missaali monaspace-otf montserrat newtxsf notomath raleway rit-fonts
+  sourcesanspro sourceserifpro spark-otf srbtiks stickstoo stix stix2-type1
+  yfonts-otf
+
+ofl lppl1.3c
+  algolrevived arsenal cantarell chivo comfortaa concmath-otf erewhon-math
+  euler-math fdsymbol fontawesome5 fontawesome6 fontawesome7
+  inconsolata-nerd-font lato lete-sans-math logix pennstander-otf
+  xcharter-math
+
+ofl lppl1.3c cc-by-4 pd
+  aboensis
+
+ofl pd other-free
+  ysabeau
+
+other-free
+  aaai-named abstyles annotate arphic arphic-ttf awesomebox baekmuk bbm
+  bbold-type1 bboldx beamertheme-metropolis bera blacklettert1 borceux
+  breakcites bxeepic calligra calligra-type1 cases charter cherokee chicago
+  chicagoa cite clock codepage colorprofiles context courierten courseoutline
+  coursepaper crossword cv4tw dancers diabetes-logbook din1505 dk-bib
+  docbytex dotseqn doublestroke dvips ec ecv elvish eqname eurosym fancynum
+  fbithesis figflow finbib fltpoint fonetika font-change framed
+  fundus-calligra fwlw gene-logic germbib getoptk gfsartemisia gfsbaskerville
+  gfsdidot gfsneohellenic gfsporson harvmac hc hyphen-basque hyphen-greek
+  hyphen-turkish hyphenex ifsym ipaex ipaex-type1 is-bst jamtimes jbact jmb
+  kastrup kixfont lhcyr localloc luaxml magaz makeindex mathlig mdputu menu
+  midnight mkgrkindex mslapa nar nestquot newsletr ocr-b ocr-b-outline
+  oubraces path pb-diagram pdfextra plainyr plweb pnas2009 productbox psfrag
+  punknova pythonhighlight r_und_s rsfs shapepar slideshow sort-by-letters
+  sphack swrule tabls threeparttable tikz-dimline tsvtemplate tucv
+  tugboat-plain ulem utopia version vntex wadalab wsuipa yfonts-t1 zed-csp
+
+other-free cc-by-sa-4
+  extractbb lua-widow-control
+
+other-free lppl
+  gofonts
+
+other-free lppl1.3
+  nimbus15 xcharter
+
+pd
+  a5comb abbr abntexto abntexto-uece addliga adfathesis afthesis anysize
+  apnum asaetr atendofenv aurl bbcard beamertheme-cleaneasy
+  beamertheme-simpledarkblue beamertheme-simpleplus beebe belleek bestpapers
+  block braket brushscr c-pascal calrsfs cancel casyl cc-pl cell chemarrow
+  chess cmcyr cmextra cmpica cns coffeestains compare dichokey dinat
+  dirtytalk duerer dviincl ebook eepic eiad epigram epsf epsf-dvipdfmx
+  epsincl esint-type1 excludeonly fixmetodonotes fixpdfmag fn2end fntproof
+  frletter go graphics-cfg greektex hands hanoi harnon-cv harpoon hatching
+  here horoscop hyphen-finnish hyplain import insbox js-misc knuth-local
+  labelschanged latexmp latino-sine-flexione lewis luainputenc luatextra
+  mhequ mnsymbol mparrows mpattern nkarta nolbreaks nonfloat notex-bst
+  notoccite nth ogham olsak-misc pdf-trans piff pl placeins placeins-plain
+  plstmary prettyref pstring pwebmac random rec-thy recipe relsize resumemac
+  romanneg sansmath selectp showtags shuffle sphdthesis srcltx starfont
+  startex tabto-generic tap tex-ini-files tex-ps textmerg titlepic titleref
+  treetex truncate tsemlines twoinone uaclasses varisize wasy wasy-type1
+  yinit-otf
+
+pd cc-by-sa-3
+  chs-physics-report
+
+pd gpl3
+  ptex-fontmaps
+
+x11
+  hitex
