@@ -76,6 +76,46 @@ test("an accent over a letter joins it", () => {
   expect(wordsOf([glyphs(1, [0x5e, 1, 20, 5])])).toEqual([["^"]])
 })
 
+test.each([
+  ["over a letter without its dot", [0xb4, 0x131], "í"],
+  ["over a j without its dot", [0x2c6, 0x237], "ĵ"],
+  ["over each other, the upper one first", [0xb4, 0x5e, 0x61], "ấ"],
+  ["after their letter", [0x65, 0x301], "é"],
+  ["after their letter, several", [0x61, 0x302, 0x301], "ấ"],
+])("accents %s join it", (_, characters, letter) => {
+  const over = characters.map(
+    (character, i): [number, number, number, number] => [character, i, 25, 5]
+  )
+  const items = [glyphs(1, [0x78, 9, 20, 5], ...over, [0x79, 9, 30, 5])]
+  expect(wordsOf(items)).toEqual([[`x${letter}y`]])
+})
+
+test("a word of only marks takes no time", () => {
+  const marks = Array.from(
+    { length: 60_000 },
+    (_, i): [number, number, number, number] => [
+      i % 2 ? 0x316 : 0x301,
+      1,
+      20,
+      0,
+    ]
+  )
+  const start = Date.now()
+  wordsOf([glyphs(1, [0x65, 1, 20, 5], ...marks)])
+  expect(Date.now() - start).toBeLessThan(250)
+})
+
+test("text without a size is nowhere", () => {
+  for (const size of [0, 1e-300]) {
+    const matrix = [size, 0, 0, size] as const
+    const items: Item[] = [
+      { type: "matrix", x: 0, y: 0, matrix },
+      write("gone", 20, 50),
+    ]
+    expect(textRows(page(), items, none)).toEqual([])
+  }
+})
+
 test("symbols that TeX puts together are one character", () => {
   const texts = () => ({ 1: "\u0338", 2: "=", 3: "↦", 4: "→" })
   const symbols = [1, 2, 3, 4].map(

@@ -202,6 +202,27 @@ describe("Type 1 fonts", () => {
     expect(prepareType1(endless, undefined, plain)).toBeNull()
   })
 
+  test("run a glyph once, and only as much as a font needs", () => {
+    const encoding = `x${Array.from({ length: 256 }, (_, i) => `\ndup ${i} /A put`).join("")}`
+    const loops = ["1 hlineto ".repeat(9).trim()]
+    for (let i = 1; i < 6; i++) {
+      loops.push(`${`${i - 1} callsubr `.repeat(9)}return`)
+    }
+    const at = (depth: number) => {
+      const file = type1(
+        { A: `0 9 hsbw ${depth} callsubr endchar` },
+        { subroutines: loops, encoding }
+      )
+      const start = Date.now()
+      const found = prepareType1(file, undefined, plain)
+      expect(Date.now() - start).toBeLessThan(250)
+      return found
+    }
+    // 81 lines, and 59,049 for one glyph, which is too much 256 times.
+    expect(at(1)).not.toBeNull()
+    expect(at(4)).toBeNull()
+  })
+
   test("that are broken have no glyphs, or fewer", () => {
     const good = type1({ A: box })
     for (let length = 0; length < good.length; length += 7) {
@@ -267,6 +288,17 @@ describe("OpenType fonts", () => {
     }
     expect(prepareSfnt(file, 2)).toEqual(prepareSfnt(made.data, 0))
     expect(() => prepareSfnt(file, 3)).toThrow(TypeError)
+  })
+
+  test("whose tables lie over each other are refused", () => {
+    const file = made.data.slice()
+    const view = new DataView(file.buffer)
+    const [first, second] = [12, 12 + 16]
+    for (const at of [first, second]) {
+      view.setUint32(at + 8, 0)
+      view.setUint32(at + 12, file.length)
+    }
+    expect(() => prepareSfnt(file, 1)).toThrow("overlapping")
   })
 
   test("that are cut off or of another kind are refused", () => {

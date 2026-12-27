@@ -167,6 +167,8 @@ test("reads the colours that TeX writes", () => {
     "1e9 g",
     "NaN g",
     "1 0 0 rg 5",
+    "1 0 0 rg /GS1 G",
+    "1 0 0 rg 1 2 3 4 5 RG",
     "red",
   ]) {
     expect(readColor(other), other).toBeNull()

@@ -151,6 +151,8 @@ export class Painter {
   }
 
   private rule({ x, y, width, height }: Extract<Item, { type: "rule" }>): void {
+    // TeX leaves these out of the PDF. They only hold a line or a word apart.
+    if (width === 0 || height === 0) return
     const [a, b, c, d, e, f] = multiply(this.base, this.matrix)
     this.context.setTransform(a, b, c, d, e, f)
     const atLeast = (size: number, scale: number) =>

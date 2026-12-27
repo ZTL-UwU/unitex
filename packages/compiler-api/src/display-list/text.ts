@@ -29,6 +29,8 @@ export interface TextWord {
   width: number
 }
 
+/** Smaller text, in points, cannot be seen, and nothing may be divided by 0. */
+const minSize = 0.01
 /** A gap of this part of the font's size separates words. */
 const wordGap = 0.15
 /** Glyphs belong to one row up to this distance, for fractions and indexes. */
@@ -54,6 +56,10 @@ const marks = new Map([
 ])
 /** Crosses out the next symbol. It has no width, so it is always one of these. */
 const slash = "\u0338"
+
+const onlyMarks = /^\p{M}+$/u
+/** A letter with its marks. Many more of them would take long to sort. */
+const marked = /\P{M}\p{M}{1,8}/gu
 
 /** What glyphs mean, by the key of their font. From `PreparedFont.text`. */
 export type GlyphTexts = (key: string) => Readonly<Record<string, string>>
@@ -106,6 +112,7 @@ export function textRows(
       Math.hypot(matrix[0], matrix[1]),
       (font.size * Math.hypot(matrix[2], matrix[3])) / spPerPoint,
     ]
+    if (size < minSize) continue
     const meanings = texts(fontKey(font))
     const { glyphs } = item
     for (let i = 0; i < glyphs.length; i += glyphSize) {
@@ -193,12 +200,17 @@ class Row {
         next.end > glyph.x
       const isMark = marks.has(glyph.text) && isOver
       if (isMark || (glyph.text === slash && next)) {
-        mark = marks.get(glyph.text) ?? slash
+        // Of several, the outermost one comes first.
+        mark = (marks.get(glyph.text) ?? slash) + mark
         continue
       }
-      const text = mark ? (glyph.text + mark).normalize("NFC") : glyph.text
-      mark = ""
       const word = words.at(-1)
+      if (word && onlyMarks.test(glyph.text)) {
+        word.text += glyph.text
+        continue
+      }
+      const text = glyph.text + mark
+      mark = ""
       const gap = last ? glyph.x - last.end : Infinity
       const near = wordGap * Math.min(glyph.size, last?.size ?? Infinity)
       if (word && Math.abs(gap) < near) {
@@ -211,7 +223,13 @@ class Row {
     }
     if (words.length === 0) return []
     // TeX makes this arrow from a bar, which has the arrow's name, and a line.
-    for (const word of words) word.text = word.text.replaceAll("↦→", "↦")
+    for (const word of words) {
+      word.text = word.text
+        .replaceAll("↦→", "↦")
+        .replace(marked, (letter) =>
+          letter.replace("ı", "i").replace("ȷ", "j").normalize("NFC")
+        )
+    }
     // Fractions and symbols may be the first, so where most of it is.
     const heights = new Map<number, number>()
     for (const { y } of glyphs) heights.set(y, (heights.get(y) ?? 0) + 1)

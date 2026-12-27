@@ -182,7 +182,9 @@ async function decode(
   size: number,
   proportion: number
 ): Promise<Picture | null> {
-  if (image.width * image.height > maxPixels) return null
+  const pixels = image.width * image.height
+  // With 0, the file does not say how large it is.
+  if (pixels === 0 || pixels > maxPixels) return null
   // On the page, an image can have other proportions than in the file.
   const [width, height] =
     proportion > 1 ? [size, size / proportion] : [size * proportion, size]
@@ -263,7 +265,8 @@ export function readJpeg(data: Bytes): ImageFile | null {
       at++
       continue
     }
-    if (marker < 0xff01) return null
+    // Those without a length do not come before the size.
+    if (marker < 0xffc0 || (marker >= 0xffd0 && marker <= 0xffd9)) return null
     const end = at + 2 + view.getUint16(at + 2)
     const isFrame =
       marker >= 0xffc0 &&
