@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os"
 import { playwright } from "@vitest/browser-playwright"
 import { defineProject } from "vitest/config"
 
@@ -14,6 +15,9 @@ export default defineProject({
     testTimeout: 120_000,
     // An engine takes a few hundred MB, and most of the time.
     maxConcurrency: 3,
+    // Three engines per file. On small runners, competing files can take
+    // CPU time away from the tests of real deadlines.
+    fileParallelism: availableParallelism() >= 8,
     // After the tests of all others, which would run out of time beside it.
     sequence: { groupOrder: 1 },
     browser: {
