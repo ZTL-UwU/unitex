@@ -66,7 +66,7 @@ test("missing, linked and oversized objects are not served", async () => {
 test("a burst is bounded, and a different client can still read", async () => {
   const browser = server.browser()
   const responses = Promise.all(
-    Array.from({ length: 120 }, async () => {
+    Array.from({ length: 450 }, async () => {
       const response = await browser.fetch(prefix + hash)
       if (response.ok) expect(await response.bytes()).toEqual(data)
       return response.status
@@ -77,5 +77,17 @@ test("a burst is bounded, and a different client can still read", async () => {
   ).toEqual(data)
   const statuses = await responses
   expect(statuses).toContain(429)
-  expect(statuses.filter((s) => s === 200).length).toBeGreaterThanOrEqual(100)
+  expect(statuses.filter((s) => s === 200).length).toBeGreaterThanOrEqual(400)
+})
+
+test("a class behind one address can open a project at the same moment", async () => {
+  // Five objects ahead of time, and one for each of the two workers.
+  const statuses = await Promise.all(
+    Array.from({ length: 40 * 7 }, async () => {
+      const response = await server.browser().fetch(prefix + hash)
+      await response.bytes()
+      return response.status
+    })
+  )
+  expect(new Set(statuses)).toEqual(new Set([200]))
 })

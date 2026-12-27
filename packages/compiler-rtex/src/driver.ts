@@ -14,6 +14,7 @@ import type { FileChange } from "@unitex/project-model"
 
 import { started, type Program, type Result } from "./program.ts"
 import * as text from "./text.ts"
+import { loadAhead, objectsAhead, type Ahead } from "./ahead.ts"
 import { assetUrls } from "./assets.ts"
 import { EventQueue } from "./event-queue.ts"
 import { AwakeClock, patienceFor, Watch } from "./heartbeat.ts"
@@ -71,10 +72,15 @@ export function createRtexDriver({
         const detail = "The server has no TeX Live files for this engine"
         throw new CompilerError({ reason: "missing", detail, missing: lacks })
       }
-      const session = new RtexProxy(await openFolder(), texlive, options)
       const contents = new Map(
         files.map(({ path, content }) => [path, content])
       )
+      const ahead = loadAhead(
+        newWorker,
+        texlive.url,
+        objectsAhead(contents, requirement.main)
+      )
+      const session = new RtexProxy(await openFolder(), texlive, options, ahead)
       await session.open(contents, requirement.main)
       return session
     },
@@ -106,6 +112,9 @@ interface Waiting {
   reject(error: CompilerError): void
 }
 
+const newWorker = () =>
+  new Worker(new URL("./rtex-worker.ts", import.meta.url), { type: "module" })
+
 /** The session is in the workers. This side ends them when it takes too long. */
 class RtexProxy implements Session {
   readonly #folder: SessionFolder | null
@@ -116,6 +125,7 @@ class RtexProxy implements Session {
   readonly #texlive: Setup["texlive"]
   readonly #watch: Watch
   readonly #timeoutMs: number
+  readonly #ahead: Ahead
   readonly #waiting = new Map<number, Waiting>()
   #nextId = 0
   #events: EventQueue | null = null
@@ -129,8 +139,10 @@ class RtexProxy implements Session {
   constructor(
     folder: SessionFolder | null,
     texlive: Setup["texlive"],
-    { timeoutMs }: BuildOptions
+    { timeoutMs }: BuildOptions,
+    ahead: Ahead
   ) {
+    this.#ahead = ahead
     this.#folder = folder
     this.#timeoutMs = timeoutMs
     this.#watch = new Watch(patienceFor(timeoutMs))
@@ -151,26 +163,25 @@ class RtexProxy implements Session {
     }
   }
 
-  #newWorker() {
-    return new Worker(new URL("./rtex-worker.ts", import.meta.url), {
-      type: "module",
-    })
-  }
-
   #start(role: Setup["role"], port: MessagePort, prefix: string): Worker {
-    const worker = this.#newWorker()
+    const worker = newWorker()
     worker.onerror = ({ message }) =>
       // Empty if the script itself could not be loaded.
       this.#end(crash(message || "The LaTeX worker could not start"))
+    const { port1, port2 } = new MessageChannel()
     const setup: Setup = {
       role,
       port,
+      ahead: port2,
       urls: assetUrls(),
       texlive: this.#texlive,
       folder: this.#folder?.path ?? null,
       prefix,
     }
-    worker.postMessage(setup, [port])
+    worker.postMessage(setup, [port, port2])
+    const { index, start } = this.#ahead
+    void index.then(() => port1.postMessage("index"))
+    void start.then(() => port1.postMessage("start"))
     return worker
   }
 
@@ -190,7 +201,7 @@ class RtexProxy implements Session {
         reply!.close()
         return
       }
-      const worker = this.#newWorker()
+      const worker = newWorker()
       const finish = (result: Result) => {
         clearTimeout(timer)
         // A message may still be on its way.
@@ -351,6 +362,7 @@ class RtexProxy implements Session {
   #end(error: CompilerError) {
     if (this.#ended) return
     this.#ended = error
+    this.#ahead.stop()
     this.#worker.terminate()
     this.#stopProgram?.()
     this.#passes.terminate()

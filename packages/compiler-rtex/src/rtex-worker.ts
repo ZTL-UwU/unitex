@@ -1,12 +1,14 @@
 /**
  * The workers of a session share this script. One has the core and the engine that
  * typesets single paragraphs, and talks to the page. The other one has the engine
- * for the full runs. Short-lived workers run BibTeX and MakeIndex.
+ * for the full runs. Short-lived workers run BibTeX and MakeIndex, and load files
+ * of TeX Live ahead of time.
  * The file name selects the policy in policy.ts.
  */
 import { CompilerError, type CompilerErrorData } from "@unitex/compiler-api"
 import create from "@unitex/rtex-engine/host.mjs"
 
+import { loadObjects, type LoadRequest } from "./ahead-load.ts"
 import { References } from "./references.ts"
 import { runProgram, started, type Program, type Result } from "./program.ts"
 import * as text from "./text.ts"
@@ -75,6 +77,16 @@ const pathOf = ({ folder, prefix }: Setup, name: string) =>
 
 async function openStore(setup: Setup, heart: Heart) {
   const { url, version } = setup.texlive
+  const [index, start] = ["index", "start"].map(
+    (stage) =>
+      new Promise<void>((resolve) =>
+        setup.ahead.addEventListener("message", ({ data }) => {
+          if (data === stage) resolve()
+        })
+      )
+  )
+  setup.ahead.start()
+  await index
   const fetchObject = fetchFrom(url)
   const texlive = new Texlive(version, engineHash, (hash, isAgain) => {
     heart.beat("loads")
@@ -98,6 +110,8 @@ async function openStore(setup: Setup, heart: Heart) {
   for (const path of ["/w/project", "/w/build", "/tmp", "/home/user", "/etc"]) {
     store.makeFolder(path)
   }
+  await start
+  setup.ahead.close()
   return { store, texlive }
 }
 
@@ -323,7 +337,7 @@ function startProgram(job: Program) {
 onmessage = ({
   data,
   ports,
-}: MessageEvent<Setup | { role: "program"; url: string }>) => {
+}: MessageEvent<Setup | LoadRequest | { role: "program"; url: string }>) => {
   if (data.role === "program") {
     ports[0]!.onmessage = ({ data: job }: MessageEvent<Program>) =>
       void load(data.url)
@@ -335,6 +349,10 @@ onmessage = ({
           (result) => postMessage(result),
           () => postMessage({ error: text.unreachable })
         )
+  } else if (data.role === "ahead") {
+    void loadObjects(data, (hash) => postMessage(hash)).then(() =>
+      postMessage(null)
+    )
   } else if (data.role === "session") runSession(data)
   else runPasses(data)
 }

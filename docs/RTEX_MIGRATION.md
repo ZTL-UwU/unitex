@@ -183,6 +183,25 @@ Each program runs in a worker of its own. The page ends it five seconds after it
 
 A bundle of our own with TeX Live 2026, the LuaLaTeX format made by our WebAssembly build, and the font index. The browser downloads only what a document needs. Servers pass it on as they do Texyon's now.
 
+**Loading ahead.** The engine reads files synchronously, so on its own it asks for one object after another, and each one costs a round trip. An article with seven packages needs 65 of them, a homework with TikZ 96. So when a session opens, a short-lived worker loads those that the document will most likely need, five at a time, and the engine then finds them in the browser's cache.
+
+- **Which ones** comes from `ahead.json` in the driver, which has the objects that every document needs, and those of some 370 common classes, packages, TikZ libraries, Beamer themes and headings. The page looks for these names in the main file and in the project's files that it loads. [ahead.mjs](../tooling/texlive/ahead.mjs) writes the table by running a small document for each name with the real engine. Run it again after a change of the bundle or the engine. A test fails if the table belongs to another bundle.
+- **Nothing depends on it.** Anything else is loaded when the engine asks, as before. The worker stops at the first problem, after three seconds without a byte, and when the session closes. The hash of each object is still checked where it is used.
+- **Five at a time,** because browsers open six connections to a server without HTTP/2, and the engine's own requests need one.
+- **The engines wait for the first files,** those that every document needs, but at most 20 seconds. If a worker asks for an object that is still on its way, Chromium lets it wait for that. Firefox and WebKit load it a second time, which would cost several MB for the index and the format. A small file of a package can still be loaded twice.
+- **A worker of its own,** because Chromium keeps in memory what a page has loaded, even after a garbage collection. When the worker ends, nothing is left.
+- **A second visit** starts no such worker and waits for nothing, because the page notes in `localStorage` what it has loaded in the last 24 hours.
+
+Time from the page's start to the first pages, in Chromium with the development server, on 27 December 2026. Medians of three runs:
+
+| Document | First visit, 60 ms for each request | First visit, no delay | Second visit | Files |
+| --- | --- | --- | --- | --- |
+| One line | 2.5 → 1.9 s | 2.0 → 2.0 s | 1.8 → 1.8 s | 12, 7.1 MB |
+| Article with seven packages | 6.4 → 2.7 s | 2.9 → 2.7 s | 2.6 → 2.6 s | 67, 8.5 MB |
+| Homework with TikZ | 8.8 → 3.6 s | 3.2 → 3.0 s | 2.9 → 3.0 s | 100, 9.2 MB |
+| Beamer, theme Madrid | 8.2 → 3.3 s | 3.3 → 3.1 s | 3.0 → 3.0 s | 89, 8.5 MB |
+| Packages that the table does not know | 5.8 → 5.1 s | 2.5 → 2.4 s | 2.3 → 2.3 s | 56, 7.8 MB |
+
 ### Licences
 
 The engine gets a package and worker of its own, so its GPL code stays apart from ours. Whoever serves it must offer its source with our changes. The rules in `tooling/` for Texyon change to match. This is our reading, not a lawyer's.

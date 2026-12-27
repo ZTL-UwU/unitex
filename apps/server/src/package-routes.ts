@@ -10,17 +10,20 @@ export type Packages = ReturnType<typeof createPackageProxy>
 
 /**
  * Nobody signs in for packages, because projects in the browser work without an
- * account. So these limits keep a stranger from taking everything. An engine
- * asks for one file after another, and a file from the cache takes about a
- * millisecond, so people behind one address hardly wait for each other.
+ * account. So these limits keep a stranger from taking everything. A LaTeX
+ * project asks for at most 7 files at once, and a file from the cache takes about
+ * a millisecond, so people behind one address hardly wait for each other.
  */
 const PER_CLIENT = {
   /** Waiting for a download. The proxy runs 8, of which these are up to 6. */
   running: 3,
   /** Also being sent. */
   open: 16,
-  /** Further ones wait, and only more than these are refused. */
-  waiting: 100,
+  /**
+   * Further ones wait, and only more than these are refused. Enough for a class
+   * that opens a LaTeX project at the same moment.
+   */
+  waiting: 400,
 }
 /** Each has a file open, or up to two blocks of 1 MiB in memory. */
 const OPEN_FOR_ALL = 128

@@ -771,9 +771,9 @@ Nobody needs to sign in for these files, because projects in the browser work wi
 |---|---|---|
 | Downloads that requests wait for | 3 requests | 8 downloads, and 32 waiting |
 | Answers being sent, with those above | 16 | 128 |
-| Further requests that wait their turn | 100, then status 429 | |
+| Further requests that wait their turn | 400, then status 429 | |
 
-A LaTeX project with seven larger packages asked for 67 files and 8.4 MB, one after the other, whether they were cached or not. So several people behind one address fit in: four building at once took 2 to 3 seconds each, and one alone 2 seconds. A browser that leaves doesn't free the place of its download, and a missing file keeps its place for a second, against guessing names. A connection that takes less than 64 KiB in a minute is closed, and so is any answer after 15 minutes. When all 128 places are taken, clients take turns. How much someone downloads in a day is not limited, nor how many addresses they use, such as many /64 of one provider. Whoever runs a server can limit both in the reverse proxy.
+With Texyon, a project with seven larger packages asked for 67 files and 8.4 MB, one after the other, whether they were cached or not. So several people behind one address fit in: four building at once took 2 to 3 seconds each, and one alone 2 seconds. The driver of realtime-tex asks for five files at once ahead of time, and its two workers for one each. So 40 people can open a project at the same moment before anyone is refused. A browser that leaves doesn't free the place of its download, and a missing file keeps its place for a second, against guessing names. A connection that takes less than 64 KiB in a minute is closed, and so is any answer after 15 minutes. When all 128 places are taken, clients take turns. How much someone downloads in a day is not limited, nor how many addresses they use, such as many /64 of one provider. Whoever runs a server can limit both in the reverse proxy.
 
 A local desktop project has no server in between, so it downloads missing packages directly from Texyon's site or Typst's package registry. The app asks first and offers Texyon's full download for offline use.
 
