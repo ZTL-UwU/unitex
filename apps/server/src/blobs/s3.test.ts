@@ -1,6 +1,11 @@
 import { once } from "node:events"
-import { ClientRequest, createServer } from "node:http"
-import type { AddressInfo } from "node:net"
+import {
+  ClientRequest,
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http"
+import type { AddressInfo, Socket } from "node:net"
 
 import { describe, expect, onTestFinished, test, vi } from "vitest"
 
@@ -422,12 +427,8 @@ describe("S3 blob store specifics", () => {
   })
 
   test("a large file is sent only as fast as it is taken", async () => {
-    let takeAll = () => {}
     const received: Buffer[] = []
-    const server = createServer((request, response) => {
-      request.on("end", () => response.setHeader("etag", "x").end())
-      takeAll = () => request.on("data", (part: Buffer) => received.push(part))
-    }).listen(0, "127.0.0.1")
+    const server = createServer().listen(0, "127.0.0.1")
     const write = vi.spyOn(ClientRequest.prototype, "write")
     onTestFinished(() => {
       write.mockRestore()
@@ -443,8 +444,12 @@ describe("S3 blob store specifics", () => {
       secretAccessKey: FAKE_SECRET_KEY,
     })
     const content = new Uint8Array(30 * 1024 * 1024).map((_, i) => i >> 12)
+    const arrived = once(server, "request")
     const stored = store.put(content)
-    await vi.waitFor(() => expect(write).toHaveBeenCalled())
+    const [request, response] = (await arrived) as [
+      IncomingMessage,
+      ServerResponse,
+    ]
     // Nobody reads yet, so it stops once the system's buffers are full.
     let count = 0
     while (count !== write.mock.calls.length) {
@@ -453,9 +458,36 @@ describe("S3 blob store specifics", () => {
     }
     const parts = write.mock.calls.map(([part]) => (part as Uint8Array).length)
     expect(parts.reduce((a, b) => a + b)).toBeLessThan(content.length / 2)
-    takeAll()
+    request.on("data", (part: Buffer) => received.push(part))
+    request.on("end", () => response.setHeader("etag", "x").end())
     await stored
     expect(Buffer.concat(received).equals(content)).toBe(true)
+  })
+
+  test("a refused upload ends its connection, although nobody read it", async () => {
+    const server = createServer((_, response) => {
+      response.writeHead(403).end("<Error><Code>AccessDenied</Code></Error>")
+    }).listen(0, "127.0.0.1")
+    onTestFinished(() => {
+      server.close()
+      server.closeAllConnections()
+    })
+    const connected = once(server, "connection")
+    await once(server, "listening")
+    const store = createS3BlobStore({
+      endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      region: "us-east-1",
+      bucket: "test-bucket",
+      accessKeyId: FAKE_ACCESS_KEY,
+      secretAccessKey: FAKE_SECRET_KEY,
+    })
+    const stored = store.put(new Uint8Array(30 * 1024 * 1024))
+    const [socket] = (await connected) as [Socket]
+    const closed = new Promise((resolve) => socket.once("close", resolve))
+    socket.on("error", () => {})
+    await expect(stored).rejects.toThrow("403")
+    socket.resume()
+    await closed
   })
 
   test("rejects invalid hashes before sending any request", async () => {

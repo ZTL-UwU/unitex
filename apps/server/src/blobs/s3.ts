@@ -324,6 +324,10 @@ async function sendBytes(
       sendMore()
     }
   )
+  // An answer that refuses the file can come before all of it is sent.
+  response.once("end", () => {
+    if (!request.writableEnded) request.destroy()
+  })
   const status = response.statusCode!
   const hasBody = status !== 204 && status !== 304
   if (!hasBody) response.resume()
