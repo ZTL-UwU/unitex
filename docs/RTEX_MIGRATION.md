@@ -1,6 +1,6 @@
 # Moving LaTeX in the browser from Texyon to realtime-tex
 
-Written 25 December 2026. Status: the trials [R1](spikes/R1-luatex-wasm.md), [R2](spikes/R2-snapshots.md) and [R3](spikes/R3-core-without-threads.md) passed. Typing is fast enough. [R3b](spikes/R3b-memory.md) brought memory to about 1 GB or less in Chromium and Firefox, but not in WebKit. In the real Safari the prototype stayed below 1 GB, so [R6](#driver) could begin. The app uses the new engine for LuaLaTeX since 26 December 2026.
+Written 25 December 2026. The app has used realtime-tex for LuaLaTeX since 26 December. [R11](spikes/R11-comparison.md) passed on the thesis and the FPGA book. The HoTT book missed the marks for p95 and memory, so the recommendation is to keep Texyon for now.
 
 [realtime-tex](https://github.com/HenryXiaoYang/realtime-tex) (rtex) keeps LuaLaTeX running with the preamble loaded and typesets only the paragraph that changed. A full run in the background then corrects the pages. It has no WebAssembly support, so we would build our own version for the web.
 
@@ -226,7 +226,7 @@ They run one after the other, and each ends with a report in `docs/spikes/`. For
 
 **R10.** New LaTeX projects ask for LuaLaTeX. Imports keep the engine named by the main file or latexmkrc when supported, then use the preamble to guess. Existing projects keep their setting. When realtime-tex previews a project written for another engine, a dismissible notice explains the difference. Editors can open the project settings from there. See [Choosing an engine](ARCHITECTURE.md#choosing-an-engine).
 
-**R11.** *Done when:* S2's marks pass on all three documents: median under 100 ms, p95 under 300 ms, a tab under 1 GB, and no crash in 500 edits.
+**R11.** *Done when:* S2's marks pass on all three documents: median under 100 ms, p95 under 300 ms, a tab under 1 GB, and no crash in 500 edits. [Failed](spikes/R11-comparison.md). All three had a median of 13 ms and no crash in 555 edits each. Even counting an error shown for a half-typed command, HoTT had a p95 of 362 ms and reached 1,183 MB.
 
 **R12.** *Done when:* nothing refers to Texyon but the source of BibTeX (R8), and `bun run verify` passes.
 
