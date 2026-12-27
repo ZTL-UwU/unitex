@@ -30,6 +30,7 @@ const MAX_RETRIES = 4
 const INITIAL_RETRY_MS = 50
 const IDLE_TIMEOUT_MS = 30_000
 const BYTES_PER_EXTRA_SECOND = 100_000
+const PART_BYTES = 256 * 1024
 
 /**
  * Stores files in an S3-compatible bucket under `<prefix><hash>`.
@@ -292,7 +293,8 @@ const createClient = (options: S3BlobStoreOptions) =>
 
 /**
  * What `fetch` does, but without its three copies of the body. Eight uploads of
- * 50 MiB at once would need 1.2 GB for these.
+ * 50 MiB at once would need 1.2 GB for these. In parts, because Bun always
+ * copies what it is given, and Node does for HTTPS.
  */
 async function sendBytes(
   { url, method, headers }: Request,
@@ -310,7 +312,16 @@ async function sendBytes(
   const response = await new Promise<http.IncomingMessage>(
     (resolve, reject) => {
       // Stays, because the connection may also fail after the answer.
-      request.on("error", reject).on("response", resolve).end(body)
+      request.on("error", reject).on("response", resolve)
+      let sent = 0
+      const sendMore = () => {
+        while (sent < body.byteLength) {
+          const part = body.subarray(sent, (sent += PART_BYTES))
+          if (!request.write(part)) return void request.once("drain", sendMore)
+        }
+        request.end()
+      }
+      sendMore()
     }
   )
   const status = response.statusCode!

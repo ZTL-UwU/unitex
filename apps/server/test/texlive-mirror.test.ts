@@ -177,6 +177,8 @@ test("an answer survives when its file is deleted to make room", async ({
   const get = createTexliveMirror({ ...source, maxBytes: 3000 })
   await read(await get(ids[0]!))
   const answer = await get(ids[0]!)
+  // New files get the time of the last tick, which can be before this one.
+  await pause(15)
   for (const id of ids.slice(1)) await read(await get(id))
   const kept = await readdir(source.cacheFolder)
   expect(kept.some((name) => name.includes(ids[0]!))).toBe(false)

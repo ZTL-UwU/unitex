@@ -1,4 +1,8 @@
-import { describe, expect, test, vi } from "vitest"
+import { once } from "node:events"
+import { ClientRequest, createServer } from "node:http"
+import type { AddressInfo } from "node:net"
+
+import { describe, expect, onTestFinished, test, vi } from "vitest"
 
 import {
   hashContent,
@@ -415,6 +419,43 @@ describe("S3 blob store specifics", () => {
       globalThis.fetch = originalFetch
       vi.useRealTimers()
     }
+  })
+
+  test("a large file is sent only as fast as it is taken", async () => {
+    let takeAll = () => {}
+    const received: Buffer[] = []
+    const server = createServer((request, response) => {
+      request.on("end", () => response.setHeader("etag", "x").end())
+      takeAll = () => request.on("data", (part: Buffer) => received.push(part))
+    }).listen(0, "127.0.0.1")
+    const write = vi.spyOn(ClientRequest.prototype, "write")
+    onTestFinished(() => {
+      write.mockRestore()
+      server.close()
+      server.closeAllConnections()
+    })
+    await once(server, "listening")
+    const store = createS3BlobStore({
+      endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      region: "us-east-1",
+      bucket: "test-bucket",
+      accessKeyId: FAKE_ACCESS_KEY,
+      secretAccessKey: FAKE_SECRET_KEY,
+    })
+    const content = new Uint8Array(30 * 1024 * 1024).map((_, i) => i >> 12)
+    const stored = store.put(content)
+    await vi.waitFor(() => expect(write).toHaveBeenCalled())
+    // Nobody reads yet, so it stops once the system's buffers are full.
+    let count = 0
+    while (count !== write.mock.calls.length) {
+      count = write.mock.calls.length
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    const parts = write.mock.calls.map(([part]) => (part as Uint8Array).length)
+    expect(parts.reduce((a, b) => a + b)).toBeLessThan(content.length / 2)
+    takeAll()
+    await stored
+    expect(Buffer.concat(received).equals(content)).toBe(true)
   })
 
   test("rejects invalid hashes before sending any request", async () => {

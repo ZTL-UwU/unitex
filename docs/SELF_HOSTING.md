@@ -320,7 +320,9 @@ The default image serves both LaTeX engines to browsers, even if you never
 configure a TeX Live folder. Keep `/third-party-notices.txt` accessible. Open
 the notices from About as a visitor and check that the source downloads work
 without extra payment or a separate account. If you pass the image on, give
-recipients the same notices and directions with it.
+recipients the same notices and directions with it. That includes
+`/usr/local/share/licenses/bun.txt`: Bun, which runs the server, contains parts
+under the LGPL.
 
 - LuaHBTeX as built here is GPL 3 or later because it includes MetaPost's
   library. The realtime-tex core uses MIT and BSD licences. Offer the exact

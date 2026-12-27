@@ -64,7 +64,7 @@ USER bun
 EXPOSE 3000
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=3 \
-  CMD ["bun", "-e", "fetch(`http://127.0.0.1:${process.env.UNITEX_PORT||3000}/api/health`,{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+  CMD ["bun", "--no-env-file", "--no-install", "-e", "fetch(`http://127.0.0.1:${process.env.UNITEX_PORT||3000}/api/health`,{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 
 ENTRYPOINT []
 # Bun would also read `.env` files, and install packages that are missing.
