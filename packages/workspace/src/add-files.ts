@@ -12,6 +12,7 @@ import {
   type SkippedFile,
 } from "@unitex/project-model"
 
+import type { DeviceFile } from "./device-files.ts"
 import { readFiles } from "./projects.ts"
 
 export type AddedFiles =
@@ -39,7 +40,8 @@ export type AddedFiles =
 export async function addFilesTo(
   { project, blobs }: { project: Project; blobs: BlobStore },
   folder: string,
-  files: readonly File[],
+  /** In folders of their own if the names have slashes. */
+  files: Iterable<DeviceFile> | AsyncIterable<DeviceFile>,
   mayReplace: (paths: ProjectPath[]) => Promise<boolean>,
   isReadOnly = () => false
 ): Promise<AddedFiles> {

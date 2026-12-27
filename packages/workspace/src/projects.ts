@@ -21,6 +21,7 @@ import {
 } from "@unitex/project-model"
 import * as Y from "yjs"
 
+import type { DeviceFile } from "./device-files.ts"
 import { guessMain } from "./guess-main.ts"
 import { whileClosed } from "./project-lock.ts"
 import { withLeftOver } from "./server/left-over.ts"
@@ -164,11 +165,11 @@ async function readFolder(files: readonly File[]) {
 }
 
 /** One after the other, so that no more is read than the limits allow. */
-export async function* readFiles(
-  files: readonly File[],
-  pathOf: (file: File) => string
+export async function* readFiles<T extends DeviceFile>(
+  files: Iterable<T> | AsyncIterable<T>,
+  pathOf: (file: T) => string
 ): AsyncGenerator<RawFile> {
-  for (const file of files) {
+  for await (const file of files) {
     const path = pathOf(file)
     // Git's own files are of no use here, and there can be thousands.
     if (path.startsWith(".git/")) continue

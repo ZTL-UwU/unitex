@@ -20,6 +20,55 @@ export function pickFiles(options: {
   }).finally(() => input.remove())
 }
 
+/** What the app reads of a file. The name of a dropped one can be a path. */
+export type DeviceFile = Pick<File, "name" | "arrayBuffer">
+
+/**
+ * The files that someone dropped, also those in folders. The browser tells what
+ * they are only during the event, and reads folders later, one after the other.
+ */
+export function droppedFiles({
+  items,
+}: DataTransfer): AsyncIterable<DeviceFile> {
+  const dropped = [...items].flatMap((item) => {
+    const entry = item.kind === "file" ? item.webkitGetAsEntry() : null
+    return (entry?.isDirectory ? entry : item.getAsFile()) ?? []
+  })
+  return (async function* () {
+    for (const item of dropped) {
+      if (item instanceof File) yield item
+      else yield* filesIn(item as FileSystemDirectoryEntry, item.name)
+    }
+  })()
+}
+
+async function* filesIn(
+  folder: FileSystemDirectoryEntry,
+  path: string
+): AsyncGenerator<DeviceFile> {
+  const reader = folder.createReader()
+  for (;;) {
+    // It comes in parts, and the last one is empty.
+    const entries = await new Promise<FileSystemEntry[]>((resolve, reject) =>
+      reader.readEntries(resolve, reject)
+    )
+    if (entries.length === 0) return
+    for (const entry of entries) {
+      const name = `${path}/${entry.name}`
+      if (entry.isDirectory) {
+        // Of no use here, as in `readFiles`.
+        if (entry.name === ".git") continue
+        yield* filesIn(entry as FileSystemDirectoryEntry, name)
+      } else {
+        const file = await new Promise<File>((resolve, reject) =>
+          (entry as FileSystemFileEntry).file(resolve, reject)
+        )
+        yield { name, arrayBuffer: () => file.arrayBuffer() }
+      }
+    }
+  }
+}
+
 export function saveFile(
   name: string,
   content: Uint8Array<ArrayBuffer>,

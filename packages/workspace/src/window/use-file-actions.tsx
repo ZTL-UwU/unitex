@@ -23,7 +23,7 @@ import type {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { addFilesTo } from "../add-files.ts"
-import { pickFiles } from "../device-files.ts"
+import { droppedFiles, pickFiles, type DeviceFile } from "../device-files.ts"
 import { findNameProblem } from "../name-problem.ts"
 import { useStore } from "../store.ts"
 import type { Workbench } from "../workbench.ts"
@@ -69,14 +69,39 @@ export function useFileActions(
     [files]
   )
 
+  /** What renaming, with a name or a path, and dragging have in common. */
+  const renameItem = useCallback(
+    (item: TreeItem, path: string): Refusal => {
+      if (isReadOnly()) return text.readOnlyDetail
+      const result =
+        item.kind === "file"
+          ? project.renameFile(item.id as FileId, path)
+          : project.renameFolder(item.path, path)
+      if (!result.ok) return describeProblem(result.problem, text)
+      if (item.kind === "folder") {
+        const { expandedFolders } = files.getState()
+        const moved = [...expandedFolders].map((folder) =>
+          folder === item.path || folder.startsWith(`${item.path}/`)
+            ? path + folder.slice(item.path.length)
+            : folder
+        )
+        files.setExpandedFolders(new Set(moved))
+      }
+      showFolders(path)
+      return null
+    },
+    [project, files, isReadOnly, text, showFolders]
+  )
+
   const actions = useMemo<FileActions>(() => {
     const canBeMain = (path: string) => {
       const { target } = project.view
       return target ? documents[target.language].test(path) : isDocument(path)
     }
-    const addFiles = async (folder: string) => {
-      const picked = await pickFiles({ multiple: true })
-      if (picked.length === 0) return
+    const addFiles = async (
+      folder: string,
+      added: Iterable<DeviceFile> | AsyncIterable<DeviceFile>
+    ) => {
       const askFirst = (paths: ProjectPath[]) =>
         new Promise<boolean>((answer) => showReplace({ paths, answer }))
       try {
@@ -84,7 +109,7 @@ export function useFileActions(
         const result = await addFilesTo(
           { project, blobs },
           folder,
-          picked,
+          added,
           askFirst,
           isReadOnly
         )
@@ -112,8 +137,19 @@ export function useFileActions(
         if (folder) showFolders(`${folder}/`)
         setNamed({ kind: "new", folder })
       },
-      onAddFiles: (folder) => void addFiles(folder),
+      onAddFiles: (folder) =>
+        void pickFiles({ multiple: true }).then((picked) =>
+          picked.length > 0 ? addFiles(folder, picked) : undefined
+        ),
+      onDropFiles: (folder, data) => void addFiles(folder, droppedFiles(data)),
       onRename: setNamed,
+      onMove: (item, path) => {
+        const refusal = renameItem(item, path)
+        if (refusal === null) return true
+        const title = text.notMoved(baseName(item.path))
+        report({ title, detail: refusal })
+        return false
+      },
       onDelete: showRemove,
       onSetMain: (id) => project.setMain(id as FileId),
       canBeMain,
@@ -126,6 +162,7 @@ export function useFileActions(
     text,
     report,
     showFolders,
+    renameItem,
     showRemove,
     showReplace,
     showAdded,
@@ -159,25 +196,6 @@ export function useFileActions(
       files.open(id)
       files.focus()
     } else showFolders(path)
-    return null
-  }
-
-  const renameItem = (item: TreeItem, path: string): Refusal => {
-    const result =
-      item.kind === "file"
-        ? project.renameFile(item.id as FileId, path)
-        : project.renameFolder(item.path, path)
-    if (!result.ok) return describeProblem(result.problem, text)
-    if (item.kind === "file") showFolders(path)
-    else {
-      const { expandedFolders } = files.getState()
-      const moved = [...expandedFolders].map((folder) =>
-        folder === item.path || folder.startsWith(`${item.path}/`)
-          ? path + folder.slice(item.path.length)
-          : folder
-      )
-      files.setExpandedFolders(new Set(moved))
-    }
     return null
   }
 

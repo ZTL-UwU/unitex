@@ -26,6 +26,7 @@ import { baseName, FileName } from "./file-name.tsx"
 import { NameInput, type Naming } from "./name-input.tsx"
 import { PeopleDots } from "../people/people-dots.tsx"
 import type { Person } from "../people/collaborators.tsx"
+import { folderAt, isWithin } from "./tree-drop.ts"
 import {
   foldersOf,
   type NewRow,
@@ -33,6 +34,7 @@ import {
   type TreeRow,
   treeRows,
 } from "./tree-rows.ts"
+import { useTreeDrop } from "./use-tree-drop.ts"
 
 /** Each kind has its own shape, and a quiet tint that finds it faster. */
 const kinds = [
@@ -78,8 +80,12 @@ export interface FileActions {
    */
   onNewFile: (folder: string) => void
   onAddFiles: (folder: string) => void
+  /** Adds what was dropped. Reads it before it returns. */
+  onDropFiles: (folder: string, data: DataTransfer) => void
   /** Renames or moves, and asks with `naming` too. */
   onRename: (item: TreeItem) => void
+  /** The same without asking. Returns whether it moved. */
+  onMove: (item: TreeItem, path: string) => boolean
   onDelete: (item: TreeItem) => void
   onSetMain: (id: string) => void
   /** Whether a file could be the main file. */
@@ -91,7 +97,8 @@ export interface FileActions {
  * keys move, open and close, Enter opens a file, and typing finds a name.
  *
  * With `actions`, every row has a menu: a right click, a long press, the menu
- * key or the three dots open it. F2 renames and Delete deletes.
+ * key or the three dots open it. F2 renames and Delete deletes. Rows can be
+ * dragged into folders, and files from the computer too.
  */
 export function FileTree({
   files,
@@ -170,7 +177,7 @@ export function FileTree({
       )
       ?.focus()
 
-  /** The focus goes from the input to a row. */
+  /** The focus goes from the input to a row, or along with a row that moves. */
   const comesBack = useRef(false)
   useEffect(() => {
     if (naming || !comesBack.current) return
@@ -181,7 +188,7 @@ export function FileTree({
     // An empty tree has none, but is in something that can have the focus.
     const around = list.current?.closest<HTMLElement>('[tabindex="-1"]')
     ;(row ?? around)?.focus()
-  }, [naming])
+  }, [naming, files])
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.target instanceof HTMLInputElement) return
@@ -223,6 +230,18 @@ export function FileTree({
     return rows.find(({ path }) => path === element?.dataset.row) ?? null
   }
 
+  const drop = useTreeDrop({
+    files,
+    rowAt,
+    expandedFolders,
+    onExpandedFoldersChange,
+    actions,
+    onMoved: (path) => {
+      comesBack.current = true
+      setFocused(path)
+    },
+  })
+
   // Deep folders keep half of the width for the name.
   const indent = (depth: number) => ({
     paddingLeft: `min(${depth * 0.875 + 0.5}rem, 50%)`,
@@ -239,8 +258,12 @@ export function FileTree({
       ref={list}
       role="tree"
       aria-label={text.files}
-      className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2"
+      className={cn(
+        "flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto rounded-xl px-2 pb-2",
+        drop.folder === "" && "bg-sidebar-accent"
+      )}
       onKeyDown={onKeyDown}
+      {...drop.tree}
     >
       {shown.map((row) => {
         if (naming && isNamed(row)) {
@@ -283,7 +306,11 @@ export function FileTree({
             className={cn(
               "group/row flex h-8 shrink-0 cursor-default items-center gap-2 rounded-lg pr-1 text-sm ring-sidebar-ring outline-none select-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-inset pointer-coarse:h-10",
               active &&
-                "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
+              drop.folder &&
+                isWithin(row.path, drop.folder) &&
+                "bg-sidebar-accent",
+              drop.folder === row.path && "ring-2 ring-inset"
             )}
             style={indent(row.depth)}
             onFocus={() => {
@@ -291,6 +318,7 @@ export function FileTree({
               onSelect?.(row)
             }}
             onClick={() => activate(row)}
+            {...drop.row(row)}
           >
             {row.kind === "folder" ? (
               <FolderIcon expanded={row.expanded} />
@@ -379,10 +407,7 @@ function RowMenu({
   onOpen: (row: TreeRow) => void
 }) {
   const text = useText()
-  const folder =
-    row?.kind === "folder"
-      ? row.path
-      : (foldersOf(row?.path ?? "").at(-1) ?? "")
+  const folder = folderAt(row)
   return (
     <>
       {row?.kind === "file" ? (

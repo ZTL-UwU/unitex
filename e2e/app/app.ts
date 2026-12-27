@@ -116,6 +116,23 @@ export async function choose(
   await (await asked).setFiles(files)
 }
 
+/** Drops files and folders of this computer on something. */
+export async function dragFromComputer(
+  page: Page,
+  to: Locator,
+  files: string[]
+) {
+  const box = (await to.boundingBox())!
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  const devtools = await page.context().newCDPSession(page)
+  // 1 lets the page copy, and nothing else.
+  const data = { items: [], files, dragOperationsMask: 1 }
+  for (const type of ["dragEnter", "dragOver", "drop"] as const) {
+    await devtools.send("Input.dispatchDragEvent", { type, ...point, data })
+  }
+  await devtools.detach()
+}
+
 export async function download(
   page: Page,
   click: () => Promise<void>

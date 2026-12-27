@@ -1,7 +1,14 @@
 import type { Page } from "@playwright/test"
 import { strFromU8, unzipSync } from "fflate"
 
-import { choose, download, file, lines, tab } from "../app/app.ts"
+import {
+  choose,
+  download,
+  dragFromComputer,
+  file,
+  lines,
+  tab,
+} from "../app/app.ts"
 import { expect, test, type Person } from "./sync.ts"
 
 // Each test has its own server, database and network connections.
@@ -276,6 +283,9 @@ test("what someone may do changes while they are there", async ({
   await file(page, "main.tex").press("F2")
   await expect(page.getByRole("menu")).toHaveCount(0)
   await expect(page.getByRole("tree").getByRole("textbox")).toHaveCount(0)
+  await expect(page.locator("[draggable=true]")).toHaveCount(0)
+  await dragFromComputer(page, file(page, "main.tex"), [import.meta.filename])
+  await expect(file(page, /./)).toHaveCount(2)
   await ben.type("Not allowed. ")
   await expect(ben.text).not.toContainText("Not allowed.")
 

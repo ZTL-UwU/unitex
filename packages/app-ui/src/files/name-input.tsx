@@ -107,7 +107,15 @@ export function NameInput({
     // The row that someone presses stays under the pointer until the click.
     const tree = target.closest('[role="tree"]')
     if (relatedTarget?.matches(":active") && tree?.contains(relatedTarget)) {
-      addEventListener("mouseup", () => setTimeout(leave), { once: true })
+      // Dragging the row ends without a `mouseup`.
+      const released = new AbortController()
+      for (const type of ["mouseup", "dragend"]) {
+        const onRelease = () => {
+          released.abort()
+          setTimeout(leave)
+        }
+        addEventListener(type, onRelease, { signal: released.signal })
+      }
     } else leave()
   }
 

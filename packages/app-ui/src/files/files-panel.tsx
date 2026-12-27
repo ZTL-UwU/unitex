@@ -43,12 +43,15 @@ export function FilesPanel({
           />
         )}
       </div>
-      {tree.files.length === 0 && !tree.naming && (
-        <p className="px-4 py-1 text-sm text-muted-foreground">
-          {text.noFiles}
-        </p>
-      )}
-      <FileTree {...tree} />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {tree.files.length === 0 && !tree.naming && (
+          // Over the tree, which takes files that are dropped here.
+          <p className="pointer-events-none absolute px-4 py-1 text-sm text-muted-foreground">
+            {text.noFiles}
+          </p>
+        )}
+        <FileTree {...tree} />
+      </div>
     </div>
   )
 }
