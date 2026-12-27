@@ -1,7 +1,7 @@
 import { once } from "node:events"
 import { request, type IncomingMessage } from "node:http"
 import type { AddressInfo } from "node:net"
-import { setTimeout as sleep } from "node:timers/promises"
+import { setImmediate as settle } from "node:timers/promises"
 
 import { serve } from "@hono/node-server"
 import { Hono } from "hono"
@@ -34,7 +34,6 @@ function holdDownloads() {
     app.request(path, { headers: { "x-address": address }, signal })
   return { running, get }
 }
-const settle = () => sleep(20)
 
 test("one client can't take all downloads, and leaving frees none", async () => {
   const { running, get } = holdDownloads()
@@ -72,7 +71,7 @@ test("clients take turns when all places are taken", async () => {
   // 8 clients with 16 places each, who all want more.
   for (let i = 0; i < 128; i++) {
     const answer = get(`old ${i % 8}`)
-    await sleep(1)
+    await settle()
     expect(running).toHaveLength(i + 1)
     running[i]!(ok())
     answers.push(await answer)
@@ -123,6 +122,7 @@ test("a client is an IPv4 address or a /64, however it is written", () => {
 })
 
 test("whoever guesses names gets few answers", async () => {
+  vi.useFakeTimers()
   const { running, get } = holdDownloads()
   for (let i = 0; i < 3; i++) {
     const answer = get("a")
@@ -133,7 +133,10 @@ test("whoever guesses names gets few answers", async () => {
   const waiting = get("a")
   await settle()
   expect(running).toHaveLength(3)
-  await vi.waitFor(() => expect(running).toHaveLength(4), 2000)
+  await vi.advanceTimersByTimeAsync(999)
+  expect(running).toHaveLength(3)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(running).toHaveLength(4)
   running[3]!(ok())
   await (await waiting).text()
 })
@@ -143,7 +146,8 @@ test("answers that nobody reads use up only their own client's places", async ()
   const answers: Response[] = []
   for (let i = 0; i < 16; i++) {
     const answer = get("a")
-    await vi.waitFor(() => expect(running).toHaveLength(i + 1))
+    await settle()
+    expect(running).toHaveLength(i + 1)
     running[i]!(ok())
     answers.push(await answer)
   }
@@ -164,6 +168,7 @@ test("answers that nobody reads use up only their own client's places", async ()
 
 const closing: (() => unknown)[] = []
 afterEach(async () => {
+  vi.useRealTimers()
   while (closing.length) await closing.pop()!()
 })
 
@@ -194,28 +199,39 @@ async function serveBody(source: {
 }
 /** `once` would reject, because it also ends with an error. */
 const closed = (response: IncomingMessage) =>
-  new Promise<void>((resolve) => response.on("close", resolve))
-const endless = {
-  pull: (controller: ReadableStreamDefaultController<Uint8Array>) =>
-    controller.enqueue(new Uint8Array(2 ** 20)),
-}
+  new Promise<void>((resolve) => {
+    if (response.closed) resolve()
+    else response.once("close", resolve)
+  })
 
 test("a browser that leaves or stops reading ends its answer", async () => {
-  const { open, cancel } = await serveBody(endless)
+  let pulled: (() => void) | undefined
+  const { open, cancel } = await serveBody({
+    pull(controller) {
+      controller.enqueue(new Uint8Array(2 ** 20))
+      pulled?.()
+    },
+  })
   const left = await open()
   left.destroy()
   await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(1))
 
-  // Slower than usual is fine.
+  // Keep the socket real. Advance the stall clock only after the server has
+  // made progress, even when the runner takes a while to drain its buffers.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
   const slow = await open()
   for (let i = 0; i < 4; i++) {
+    const next = new Promise<void>((resolve) => {
+      pulled = resolve
+    })
     slow.resume()
-    await sleep(20)
+    await next
     slow.pause()
-    await sleep(150)
+    await vi.advanceTimersByTimeAsync(150)
+    expect(cancel).toHaveBeenCalledTimes(1)
   }
-  expect(cancel).toHaveBeenCalledTimes(1)
-  await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(2))
+  vi.advanceTimersByTime(300)
+  expect(cancel).toHaveBeenCalledTimes(2)
   slow.resume()
   await closed(slow)
   expect(slow.complete).toBe(false)
@@ -250,5 +266,4 @@ test("logs a few problems and counts the others", () => {
   expect(lines[5]).toMatch(/^95 more/)
   log("Could not get it", new Error("down"))
   expect(lines).toHaveLength(7)
-  vi.useRealTimers()
 })

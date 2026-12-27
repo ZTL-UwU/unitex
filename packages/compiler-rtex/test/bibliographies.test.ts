@@ -127,7 +127,9 @@ describe("several bibliographies", () => {
       "refs.bib": book("key", "Zebra"),
     })
     const first = await compile()
-    expect(first.shown.match(/One\[1\]|Two\[1\]|Zebra/g)).toHaveLength(4)
+    expect(first.shown).toContain("One[1]")
+    expect(first.shown).toContain("Two[1]")
+    expect(first.shown.match(/Zebra/g)).toHaveLength(2)
     expect(first.messages).toEqual([])
     const next = await compile({ "refs.bib": book("key", "Horse") })
     expect(next.shown.match(/Horse/g)).toHaveLength(2)
@@ -302,6 +304,7 @@ test.concurrent("a change of the bibliography package", async ({ open }) => {
 
   const bibtex = await compile({ "main.tex": main("backend=bibtex") })
   expect(bibtex.shown).toContain("A[1]")
+  expect(bibtex.shown).toContain("Zebra")
   expect(bibtex.messages).toEqual([
     expect.stringContaining("Using fall-back bibtex backend"),
   ])

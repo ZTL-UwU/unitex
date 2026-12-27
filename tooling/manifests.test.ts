@@ -35,13 +35,12 @@ test("finds the workspace packages", () => {
   expect(files.length).toBeGreaterThanOrEqual(15)
 })
 
+test.each(files)("%s is named after its folder", (file) => {
+  expect(load(file).name).toBe(`@unitex/${basename(dirname(file))}`)
+})
+
 describe.each(["package.json", ...files])("%s", (file) => {
   const manifest = load(file)
-
-  test("is named after its folder", () => {
-    if (file === "package.json") return
-    expect(manifest.name).toBe(`@unitex/${basename(dirname(file))}`)
-  })
 
   test("takes versions from the catalog or the workspace", () => {
     const all = { ...runtime(manifest), ...manifest.devDependencies }

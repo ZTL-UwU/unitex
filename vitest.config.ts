@@ -1,4 +1,10 @@
+import { availableParallelism } from "node:os"
 import { defineConfig } from "vitest/config"
+
+// The Node and browser pools each get this many workers. Starting a PGlite
+// database or a compiler in every one at once can exhaust memory. Project
+// config files do not inherit maxWorkers from this file.
+if (availableParallelism() > 7) process.env.VITEST_MAX_WORKERS ??= "6"
 
 // Each package is its own project, named after its package.json. A package that
 // needs special setup, such as browser mode, adds its own vitest.config.ts.
