@@ -11,6 +11,7 @@
   "scripts": {
     "dev": "bun run --filter '@unitex/*' dev",
     "build": "bun run --filter '@unitex/*' build",
+    "verify:changed": "node tooling/test-plan.ts verify",
     "verify": "bun fmt --check && bun lint && bun run check && bun run test && bun run build && bun run licences && bun run licences:off && bun run test:e2e",
     "check": "bun check --no-script && bun run --filter '@unitex/*' check",
     "test": "playwright install --only-shell chromium && vitest run",

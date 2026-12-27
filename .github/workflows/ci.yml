@@ -13,12 +13,87 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Together the steps of `bun run verify`. Two jobs, so that the browser tests
-  # don't wait for the unit tests. Not more: private repositories are billed per
-  # job, rounded up, and each one installs everything again.
-  check:
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.plan.outputs.full }}
+      units: ${{ steps.plan.outputs.units }}
+      server: ${{ steps.plan.outputs.server }}
+      rtex: ${{ steps.plan.outputs.rtex }}
+      browsers: ${{ steps.plan.outputs.browsers }}
+      multi: ${{ steps.plan.outputs.multi }}
+      folder: ${{ steps.plan.outputs.folder }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - id: plan
+        run: node tooling/test-plan.ts ci
+
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - *node
+      - run: bun ci
+      - run: bun fmt --check
+      - run: bun lint
+      - run: bun run check
+      - run: bun run build
+      - run: bun run licences
+      - run: bun run licences:off
+
+  unit:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *bun
+      - *node
+      - run: bun ci
+      - run: node tooling/test-plan.ts unit
+        env:
+          FULL: ${{ needs.plan.outputs.full }}
+          UNITS: ${{ needs.plan.outputs.units }}
+
+  rtex:
+    needs: plan
+    if: needs.plan.outputs.rtex == 'true'
+    # Each file can already run three engines. Give the heavy files separate
+    # runners so the real-time limits are tested without CPU contention.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *bun
+      - *node
+      - run: bun ci
+      - run: bun run test --project @unitex/compiler-rtex --shard=${{ matrix.shard }}/3
+
+  server:
+    needs: plan
+    if: needs.plan.outputs.server == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:18-alpine
@@ -29,52 +104,49 @@ jobs:
           --health-cmd pg_isready --health-interval 2s --health-retries 15
           --tmpfs /var/lib/postgresql
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
+      - *checkout
+      - *bun
+      - *node
       - run: bun ci
-      - run: bun fmt --check
-      - run: bun lint
-      - run: bun run check
-      # The server's tests only run on a real Postgres, the next step. That runs
-      # all of them, and can have two transactions at a time.
-      - run: bun run test --project '!@unitex/server'
       - run: bun run vitest run --project @unitex/server
         env:
           UNITEX_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/postgres
 
-  e2e:
+  browser:
+    needs: plan
+    if: needs.plan.outputs.browsers != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.plan.outputs.browsers) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
+      - *checkout
+      - *bun
+      - *node
       - run: bun ci
+      # A local build takes 6–9 seconds. It also keeps shards independent.
       - run: bun run build
-      - run: bun run licences
-      - run: bun run licences:off
-      # Ubuntu lets no program make the namespaces of Electron's sandbox, and
-      # Electron does not start without it.
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: bun run test:e2e
+      # Ubuntu restricts the namespaces of Electron's sandbox.
+      - if: matrix.suite == 'desktop'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: matrix.suite != 'desktop'
+        run: bun run playwright install --only-shell chromium
+      - run: |
+          case "$SUITE" in
+            desktop) bun run test:e2e --project=desktop ;;
+            server) bun run playwright test --project=chromium e2e/server/ ;;
+            web-*) bun run playwright test --project=chromium --shard="${SUITE#web-}/4" ;;
+            *) exit 1 ;;
+          esac
+        env:
+          SUITE: ${{ matrix.suite }}
       # What the page looked like when a test failed.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-results
+          name: test-results-${{ matrix.suite }}
           # Not the apps that the tests built.
           path: |
             test-results/*/error-context.md
@@ -82,3 +154,30 @@ jobs:
             test-results/*/*.zip
           if-no-files-found: ignore
           retention-days: 7
+
+  multi-user:
+    needs: plan
+    if: needs.plan.outputs.multi == 'true'
+    uses: ./.github/workflows/multi-user.yml
+
+  project-folder:
+    needs: plan
+    if: needs.plan.outputs.folder == 'true'
+    uses: ./.github/workflows/project-folder.yml
+
+  # Keep both established check names. The last gate also covers the other
+  # jobs, even if a failed plan kept all conditional jobs from starting.
+  e2e:
+    needs: [plan, browser, multi-user]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps: &gate
+      - run: test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = false
+
+  check:
+    needs: [plan, quality, unit, server, rtex, project-folder, e2e]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps: *gate

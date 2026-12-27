@@ -4,6 +4,8 @@ import { basename, dirname } from "node:path"
 
 import { describe, expect, test } from "vitest"
 
+import { testPlan } from "./test-plan.ts"
+
 type Manifest = {
   name: string
   dependencies?: Record<string, string>
@@ -138,5 +140,8 @@ test("the server image passes both engine switches to the build and check", () =
     expect(compose).toContain(key + ": ${" + key + ":-on}")
   }
   expect(docker).toContain("node tooling/licences.ts --server")
-  expect(read(".github/workflows/multi-user.yml")).toContain("- tooling/**")
+  expect(testPlan(["tooling/licences.ts"]).multi).toBe(true)
+  expect(read(".github/workflows/ci.yml")).toContain(
+    "uses: ./.github/workflows/multi-user.yml"
+  )
 })

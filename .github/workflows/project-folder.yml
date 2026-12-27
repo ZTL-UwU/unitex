@@ -1,19 +1,10 @@
 name: Project folder
 
-# Links, names and locks differ on each system. `ci.yml` covers Linux. A minute
-# on macOS costs as much as ten, so this only runs when it can find something.
 on:
-  pull_request:
-    paths:
-      - packages/project-folder/**
-      - .github/workflows/project-folder.yml
+  workflow_call:
 
 permissions:
   contents: read
-
-concurrency:
-  group: project-folder-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   test:
