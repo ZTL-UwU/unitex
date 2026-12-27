@@ -187,7 +187,13 @@ test("only the person's approval lets a document run programs", async () => {
 
 const isRunning = (pid: number) => {
   try {
-    return process.kill(pid, 0)
+    process.kill(pid, 0)
+    // On Linux, one that was stopped has its number until its parent asks how
+    // it ended. If that is the system's first process, it can take a while.
+    return (
+      process.platform !== "linux" ||
+      !/^State:\s+[ZX]/m.test(readFileSync(`/proc/${pid}/status`, "utf8"))
+    )
   } catch {
     return false
   }
@@ -217,7 +223,7 @@ test("cancel stops the build", async () => {
   const { session, events, pid } = await startWaiting(connected)
   session.cancel()
   expect((await events).at(-1)).toMatchObject({ type: "cancelled" })
-  await vi.waitFor(() => expect(isRunning(pid)).toBe(false))
+  expect(isRunning(pid)).toBe(false)
   await connected.host.stop()
 })
 
@@ -227,7 +233,7 @@ test("builds end with their page, also one that is just opening", async () => {
   const driver = connected.driverOf(id, connected.compilers[0]!)
   void driver.open(latex({ "main.tex": "\\wait" }), options)
   await connected.connection.end()
-  await vi.waitFor(() => expect(isRunning(pid)).toBe(false))
+  expect(isRunning(pid)).toBe(false)
   await connected.host.forget(id)
   expect(existsSync(join(folder, id))).toBe(false)
 })
@@ -265,7 +271,7 @@ test("a page cannot hide a build, or start any number", async () => {
     await connection.call(id, { type: "open", id: 100, session, ...open })
   }
   await host.stop(id)
-  await vi.waitFor(() => expect(isRunning(pid)).toBe(false))
+  expect(isRunning(pid)).toBe(false)
 
   const sent: SessionResponse[] = []
   const other = host.connect((response) => sent.push(response))

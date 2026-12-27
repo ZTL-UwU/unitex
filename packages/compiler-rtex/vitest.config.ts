@@ -15,9 +15,6 @@ export default defineProject({
     testTimeout: 120_000,
     // An engine takes a few hundred MB, and most of the time.
     maxConcurrency: 3,
-    // Three engines per file. On small runners, competing files can take
-    // CPU time away from the tests of real deadlines.
-    fileParallelism: availableParallelism() >= 8,
     // After the tests of all others, which would run out of time beside it.
     sequence: { groupOrder: 1 },
     browser: {
@@ -25,7 +22,12 @@ export default defineProject({
       headless: true,
       screenshotFailures: false,
       provider: playwright(),
-      instances: [{ browser: "chromium" }],
+      // Three engines per file, with two workers each. More files at a time
+      // would take the processor away from the tests of real deadlines. Set
+      // here, because VITEST_MAX_WORKERS wins over the same option above.
+      instances: [
+        { browser: "chromium", maxWorkers: availableParallelism() > 7 ? 2 : 1 },
+      ],
     },
   },
 })

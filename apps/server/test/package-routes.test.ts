@@ -186,7 +186,13 @@ async function serveBody(source: {
     createPackageRoutes(packages, () => "one", { stallMs: 300, totalMs: 5000 })
   )
   const http = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 })
-  closing.push(() => new Promise((resolve) => http.close(resolve)))
+  closing.push(async () => {
+    const end = once(http, "close")
+    http.close()
+    // A test that failed can leave an answer that nobody reads.
+    if ("closeAllConnections" in http) http.closeAllConnections()
+    await end
+  })
   await once(http, "listening")
   const { port } = http.address() as AddressInfo
   const open = async () => {
@@ -221,8 +227,9 @@ test("a browser that leaves or stops reading ends its answer", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
   const slow = await open()
   for (let i = 0; i < 4; i++) {
-    const next = new Promise<void>((resolve) => {
+    const next = new Promise<void>((resolve, reject) => {
       pulled = resolve
+      slow.once("close", () => reject(new Error("The answer ended too early")))
     })
     slow.resume()
     await next

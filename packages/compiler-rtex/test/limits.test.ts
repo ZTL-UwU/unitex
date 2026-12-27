@@ -1,4 +1,4 @@
-import { describe, expect, vi } from "vitest"
+import { describe, expect, onTestFinished, vi } from "vitest"
 
 import { article, lettersOf } from "./setup.ts"
 import { done, lastPage, test } from "./session.ts"
@@ -201,6 +201,7 @@ describe("work that nobody waits for", () => {
         if (prefix) started.push(prefix)
         postMessage.call(this, message, options as object)
       })
+    onTestFinished(() => spy.mockRestore())
     const body = `Text\\AtEndDocument{${stuck}}`
     const bench = await open(
       { "main.tex": article(body) },
@@ -210,6 +211,5 @@ describe("work that nobody waits for", () => {
     expect((await bench.compile()).last.type).toBe("cancelled")
     // The worker cannot hear that it has to stop, so another one comes.
     await expect.poll(() => started, { timeout: 12_000 }).toContain("passes2")
-    spy.mockRestore()
   })
 })
