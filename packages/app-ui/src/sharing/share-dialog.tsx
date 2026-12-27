@@ -196,7 +196,8 @@ function MemberRow({
       className={cn(
         "min-h-12 flex-nowrap gap-3 px-0",
         // On a phone, the name needs the whole width.
-        isManager && "max-sm:flex-wrap max-sm:gap-y-2"
+        isManager && "max-sm:flex-wrap max-sm:gap-y-2",
+        "@max-3xs:flex-wrap @max-3xs:gap-y-2"
       )}
     >
       <ItemMedia>
@@ -228,7 +229,7 @@ function MemberRow({
       </ItemContent>
       <ItemActions
         className={cn(
-          "min-w-0 gap-1 @max-3xs:flex-wrap",
+          "min-w-0 gap-1 @max-3xs:basis-full @max-3xs:flex-wrap",
           isManager && "max-sm:basis-full @3xs:max-sm:pl-11"
         )}
       >
