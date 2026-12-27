@@ -87,6 +87,7 @@ export class Book {
   readonly #options: Omit<EngineOptions, "aliases" | "pool">
   readonly #store: Store
   readonly #blocks: Blocks
+  readonly #onWrite: (id: number, path: string) => void
   readonly #aliases = new Aliases()
   #engine: Engine | null = null
   /** The first one is where the document starts. */
@@ -104,9 +105,12 @@ export class Book {
 
   constructor(
     options: Omit<EngineOptions, "aliases" | "pool">,
-    blocks: Blocks
+    blocks: Blocks,
+    /** A run opens a file to write it. */
+    onWrite: (id: number, path: string) => void
   ) {
     this.#options = options
+    this.#onWrite = onWrite
     this.#store = options.store
     this.#blocks = blocks
   }
@@ -238,6 +242,7 @@ export class Book {
       if (path === "/dev/rtex-scan-off") this.#isScanning = false
       const mode = typeof flags === "string" ? modes[flags]! : flags
       if (mode & 3) {
+        if (this.run) this.#onWrite(this.run.id, path)
         this.#isWriting = true
         try {
           const stream = open(path, flags, ...rest)

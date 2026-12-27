@@ -53,6 +53,8 @@ const unitLimit = 6000
 const grace = 1000
 /** How long an engine gets ready in ms before the worker reads its messages. */
 const slice = 10
+/** How long an edit waits in ms for the layout of a run that has all its pages. */
+const layoutLimit = 1000
 /** How much of the time for a compile the full runs can take. */
 const share = 0.9
 const exportPath = `${buildFolder}/export.pdf`
@@ -136,6 +138,8 @@ export class RtexSession {
   /** The run whose first pages come before it ends, and those pages. */
   #opening: { id: number; lists: Uint8Array<ArrayBuffer>[] | null } | null =
     null
+  /** Until then, edits wait for the first layout, which is about to come. */
+  #heldUntil = -Infinity
   #isCancelled = false
   #revision = -1
   #export: Export | null = null
@@ -348,7 +352,7 @@ export class RtexSession {
       const hasNews =
         this.#responses.length > 0 ||
         this.#tasks.length > 0 ||
-        this.#compile?.changes != null ||
+        (this.#compile?.changes != null && !this.#isHeld) ||
         this.#isCancelled
       if (isBusy || hasNews) await this.#tools.turn()
       else if (isActive && processes.prepare(slice)) await this.#tools.turn()
@@ -390,7 +394,9 @@ export class RtexSession {
 
     if (this.#isCancelled) this.#stop()
     const compile = this.#compile
-    if (compile?.changes) this.#start(compile, compile.changes)
+    if (compile?.changes && !this.#isHeld) {
+      this.#start(compile, compile.changes)
+    }
     if (compile && this.#opening?.lists) await this.#showOpening(compile)
     if (this.#export?.id === null) {
       this.#unsuspend()
@@ -414,6 +420,14 @@ export class RtexSession {
       return (await this.#show(this.#compile, isBusy)) || isBusy
     }
     return isBusy
+  }
+
+  /**
+   * Without a layout, the core needs another full run to show an edit. With one, it
+   * can typeset the paragraph alone.
+   */
+  get #isHeld() {
+    return awake() < this.#heldUntil
   }
 
   #stayActive() {
@@ -445,7 +459,9 @@ export class RtexSession {
     if (message.type === "beat") return this.#tools.watch.hear(message.beat)
     if (message.type === "crash") throw new Error(message.detail)
     if (message.type === "opening") {
-      if (this.#opening?.id === message.id) this.#opening.lists = message.lists
+      if (this.#opening?.id !== message.id) return
+      this.#opening.lists = message.lists
+      if (message.isAll) this.#heldUntil = awake() + layoutLimit
       return
     }
     if (message.type === "pages") {
@@ -690,6 +706,7 @@ export class RtexSession {
   #takeLayout(event: LayoutEvent, lists: Uint8Array<ArrayBuffer>[]) {
     const { convergence, versions, compile } = event
     const { state, reasons = [], pending_since: next } = convergence
+    this.#heldUntil = -Infinity
     if (compile.state !== "Failed") this.#tools.processes.takeLayout()
     const isStale = state === "Stale"
     const revision = isStale ? next! - 1 : versions.source_revision

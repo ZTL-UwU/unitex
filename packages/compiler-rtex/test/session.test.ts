@@ -135,6 +135,69 @@ describe("opening a long document", () => {
 
 describe("opening a short document", () => {
   test.concurrent(
+    "shows its pages before the run has ended",
+    async ({ open }) => {
+      const body = "One.\n\\newpage\nTwo."
+      const bench = await open({
+        "main.tex": article(
+          body,
+          "\\AddToHook{enddocument/end}{\\loop\\iftrue\\repeat}"
+        ),
+      })
+      const [first] = await compileAndStop(bench, {})
+      expect(first).toMatchObject({ full: true, complete: false, pageCount: 2 })
+      expect(first!.pages.map(lettersOf)).toEqual(["One.", "Two."])
+      const { last, previews } = await bench.compile({
+        "main.tex": article(body),
+      })
+      expect(last).toEqual(done(true))
+      expect(previews[0]).toMatchObject({ full: true, pageCount: 2 })
+      expect(previews.at(-1)).toMatchObject({ complete: true, pageCount: 2 })
+    }
+  )
+
+  test.concurrent(
+    "shows a single page before the layout replaces it",
+    async ({ open }) => {
+      const bench = await open({ "main.tex": article("Text") })
+      const { last, previews } = await bench.compile()
+      expect(last).toEqual(done(true))
+      const full = previews.filter(({ full }) => full)
+      expect(full).toHaveLength(2)
+      expect(full[0]).toMatchObject({ complete: false, pageCount: 1 })
+      expect(full[0]!.pages.map(({ parts }) => parts)).toEqual(
+        full[1]!.pages.map(({ parts }) => parts)
+      )
+      expect(previews.at(-1)?.complete).toBe(true)
+    }
+  )
+
+  test.concurrent(
+    "typesets an edit alone that comes right after them",
+    async ({ open }) => {
+      const main = (word: string) => article(`One ${word} three.`)
+      const bench = await open({ "main.tex": main("two") })
+      await compileAndStop(bench, {})
+      const { last, previews } = await bench.compile({
+        "main.tex": main("zwei"),
+      })
+      expect(last).toEqual(done(true))
+      const pages = previews.flatMap(({ pages }) => pages)
+      const edited = pages.find((page) => lettersOf(page).includes("zwei"))!
+      // The other part is from the run before the edit.
+      expect(edited.parts).toHaveLength(2)
+    }
+  )
+
+  test.concurrent("shows none that ends without a PDF", async ({ open }) => {
+    const main = article("One.\n\\newpage\n\\input{nowhere}")
+    const bench = await open({ "main.tex": main })
+    const { last, previews } = await bench.compile()
+    expect(last).toEqual(done(false))
+    expect(previews).toEqual([])
+  })
+
+  test.concurrent(
     "reads the preamble for the pages and for typing at the same time",
     async ({ open }) => {
       // Files in this folder go to the other worker with each run that starts.

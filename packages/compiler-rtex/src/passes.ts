@@ -87,7 +87,9 @@ export class PassRunner {
     references: References
   ) {
     this.#options = options
-    this.#book = new Book(options, blocks)
+    this.#book = new Book(options, blocks, (id, path) =>
+      this.#firstPages(id, path)
+    )
     this.#send = send
     this.#turn = turn
     this.#heart = heart
@@ -267,7 +269,6 @@ export class PassRunner {
   }
 
   #turnPages(job: Job) {
-    if (this.#opening === job.id) this.#firstPages(job)
     const now = awake()
     if (now - job.toldAt < 1000 || !this.#hasPage(job, job.pages + 1)) return
     while (this.#hasPage(job, job.pages + 1)) job.pages++
@@ -276,13 +277,19 @@ export class PassRunner {
   }
 
   /**
-   * Capture closes each page before starting the next. Only borrow the first
-   * three, once. The ordinary layout still takes all pages from the core.
+   * Capture closes each page before it starts the next, and the last one before it
+   * writes the `.rtex.json` about all of them. Only borrow the first three, once:
+   * when the fourth begins, or when there are no more. The engine still has to
+   * write the PDF then, and does not pause meanwhile, so this happens inside of
+   * its call. The ordinary layout still takes all pages from the core.
    */
-  #firstPages({ id, folder, name }: Job) {
+  #firstPages(id: number, written: string) {
+    const job = this.#jobs.get(id)
+    if (!job || this.#opening !== id) return
+    if (!/\.rtex(?:-page4\.bin|\.json)$/.test(written)) return
     const { store } = this.#options
+    const { folder, name } = job
     const path = (n: number) => `${folder}/${name}.rtex-page${n}.bin`
-    if (!store.find(path(4))) return
     this.#opening = null
     const lists: Uint8Array<ArrayBuffer>[] = []
     let left = 2 ** 20
@@ -293,7 +300,7 @@ export class PassRunner {
       lists.push(store.copy(file) as Uint8Array<ArrayBuffer>)
     }
     this.#send(
-      { type: "opening", id, lists },
+      { type: "opening", id, lists, isAll: written.endsWith(".json") },
       lists.map((list) => list.buffer)
     )
   }
