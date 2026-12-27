@@ -24,6 +24,8 @@ import type { ServerHome } from "../src/server/server-document.ts"
 /** Stands for the connections. A test says what the server does on them. */
 export interface FakeLink extends LinkOptions {
   provider: Link["provider"]
+  /** The server says nothing before this. */
+  isStarted: boolean
 }
 export const links: FakeLink[] = []
 
@@ -32,10 +34,11 @@ export const fakeLink: typeof createLink = (options) => {
     awareness: {},
     on: () => {},
   } as unknown as Link["provider"]
-  links.push({ ...options, provider })
+  const link: FakeLink = { ...options, provider, isStarted: false }
+  links.push(link)
   return {
     provider,
-    start: () => {},
+    start: () => void (link.isStarted = true),
     retry: () => {},
     stop: () => {},
   }

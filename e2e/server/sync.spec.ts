@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test"
 import { strFromU8, unzipSync } from "fflate"
 
 import { choose, download, file, lines, tab } from "../app/app.ts"
+import { fromMenu } from "../menus.ts"
 import { expect, test, type Person } from "./sync.ts"
 
 // Each test has its own server, database and network connections.
@@ -63,6 +64,12 @@ test("two people work on one project, together and apart", async ({
   }
   const [first, second] = [await textOf(ann), await textOf(ben)]
   expect(first).toBe(second)
+
+  // The connection of a browser without a network can stay open for long.
+  await ann.page.context().setOffline(true)
+  await expect(button(ann.page, "Offline")).toBeVisible({ timeout: 5000 })
+  await ann.goOnline()
+  await expect(button(ann.page, "Offline")).toHaveCount(0)
   // Nothing is there twice.
   expect(first).toHaveLength(
     "Written on a train. Written on a plane. Ben too. Ann is here. The beginning."
@@ -100,12 +107,22 @@ test("a project opens without a connection, and keeps what is added", async ({
   await again.reload()
   await expect(row(again, "Poster")).toBeVisible()
   await expect(row(again, "Poster")).not.toContainText("not sent")
+  const incomplete = ben.page.getByText("The download is not complete")
+  const downloadAll = () =>
+    download(ben.page, () => fromMenu(ben.page, "File", "Download project"))
+  const pictures = "**/files/*"
+  await ben.page.route(pictures, (route) => route.abort())
   await ben.open(id)
   await expect(ben.text).toContainText("Without a connection.")
+  await downloadAll()
+  await expect(incomplete).toBeVisible()
+  await ben.page.unroute(pictures)
   await file(ben.page, "dot.png").click()
   await expect(
     ben.page.getByRole("img", { name: "Image dot.png" })
-  ).toBeVisible()
+  ).toBeVisible({ timeout: 20_000 })
+  await downloadAll()
+  await expect(incomplete).toHaveCount(0)
 })
 
 test("signing out deletes the copies, and warns before it loses any", async ({
@@ -278,6 +295,10 @@ test("what someone may do changes while they are there", async ({
   await expect(page.getByRole("tree").getByRole("textbox")).toHaveCount(0)
   await ben.type("Not allowed. ")
   await expect(ben.text).not.toContainText("Not allowed.")
+  await page.goto("/")
+  await expect(row(page, "Report")).toContainText("Viewer")
+  await expect(row(page, "Report")).not.toContainText("only on this device")
+  await ben.open(id)
 
   const member = await ann.memberPath(id, "Ben Example")
   await ann.call("PATCH", member, { role: "editor" })

@@ -8,6 +8,7 @@ import {
   TopBar,
   useDialog,
   useText,
+  whyNotAName,
   whyNotStored,
   whyRefused,
   type ImportFrom,
@@ -19,7 +20,7 @@ import {
   type UploadDialogProps,
 } from "@unitex/app-ui"
 import type { ProjectId, ProjectStorage } from "@unitex/project-model"
-import { ApiError } from "@unitex/server-api"
+import { ApiError, routes } from "@unitex/server-api"
 import { TriangleAlertIcon } from "lucide-react"
 import {
   useCallback,
@@ -126,17 +127,15 @@ export function ProjectsPage({
       ? noProjects
       : here.projects
   const isPatient = usePatience()
-  // The list comes at once and complete, so that no project pushes others
-  // away. A server that takes long does not keep people from those here.
-  const isWaiting =
-    isPatient &&
-    states.some(
-      ({ status, account }, i) =>
-        status === "checking" || (account !== null && !lists[i]!.projects)
-    )
-  const projects = useMemo(
+  /** Some server may have projects that nothing here knows of yet. */
+  const isAsking = states.some(({ status, account }, i) => {
+    const { projects, hasAnswered } = lists[i]!
+    if (status === "checking") return true
+    return account !== null && !(status === "ready" ? hasAnswered : projects)
+  })
+  const known = useMemo(
     () =>
-      local && !isWaiting
+      local
         ? [
             ...local,
             ...sites.flatMap((site, i) =>
@@ -147,8 +146,13 @@ export function ProjectsPage({
             ),
           ].sort(newestFirst)
         : null,
-    [local, sites, lists, isWaiting]
+    [local, sites, lists]
   )
+  // The list comes at once and complete, so that no project pushes others
+  // away. A server that takes long does not keep people from those known here,
+  // but until it answers, nobody can say that there are none.
+  const isWaiting = isAsking && (isPatient || known?.length === 0)
+  const projects = isWaiting ? null : known
 
   const signedIn = sites.filter((_, i) => states[i]!.account)
   /** The browser suggests its server, and the desktop app itself. */
@@ -241,7 +245,10 @@ export function ProjectsPage({
             ? await importProject(storage, source)
             : await importToServer(homeAt(place), source)
         if (!outcome.ok) {
-          const detail = text.importProblem[outcome.problem]
+          const detail =
+            outcome.problem === "not-utf8"
+              ? text.importNotUtf8(outcome.path)
+              : text.importProblem[outcome.problem]
           return onReport({ title: text.importFailed, detail })
         }
         onStored?.()
@@ -317,6 +324,7 @@ export function ProjectsPage({
       <TopBar account={accountMenu} app={app} />
       <ProjectsScreen
         projects={projects}
+        isAsking={isWaiting && !isPatient}
         places={places}
         account={accountKind(sites, states)}
         busy={busy}
@@ -396,7 +404,7 @@ export function ProjectsPage({
               await go(addressOf(id, place))
               return null
             } catch (error) {
-              return whyNameRefused(error, text)
+              return whyNameRefused(name, error, text)
             }
           }
           try {
@@ -426,7 +434,7 @@ export function ProjectsPage({
               body: { name },
             })
           } catch (error) {
-            return whyNameRefused(error, text)
+            return whyNameRefused(name, error, text)
           }
           reloadAll()
           renaming.close()
@@ -497,9 +505,9 @@ function accountKind(
   return first.options.signUp === "first" ? "first" : "signed-out"
 }
 
-const whyNameRefused = (error: unknown, text: Text) =>
+const whyNameRefused = (name: string, error: unknown, text: Text) =>
   error instanceof ApiError && error.code === "invalid-request"
-    ? text.nameNotAllowed
+    ? whyNotAName(routes.renameProject.body.safeParse({ name }).error, text)
     : whyRefused(error, text)
 
 /** True for a moment, in which nearly every server answers. */

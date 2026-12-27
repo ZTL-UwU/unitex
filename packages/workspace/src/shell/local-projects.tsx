@@ -38,7 +38,7 @@ export interface ListReport {
 export function useLocalProjects(
   storage: ProjectStorage,
   /** Keep the same one. */
-  onReport: (report: ListReport) => void
+  onReport: (report: ListReport | null) => void
 ) {
   const text = useText()
   /** Null while they load. */
@@ -87,6 +87,7 @@ export function useLocalProjects(
   }
 
   const downloadZip = async ({ id, name }: StoredProject) => {
+    onReport(null)
     const result = await exportStoredProject(id, storage)
     if (!result) return onReport({ title: text.projectDamaged })
     saveFile(`${fileNameOf(name)}.zip`, result.zip, "application/zip")

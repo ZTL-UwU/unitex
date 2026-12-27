@@ -14,7 +14,12 @@ import { SignInForm, SignUpForm, type Provider } from "./sign-in.tsx"
 export interface OpenedInvitation {
   invitedBy: string
   /** Null if it only creates an account. */
-  project: { name: string; role: Role } | null
+  project: {
+    name: string
+    role: Role
+    /** What whoever is signed in is in it already, or null. */
+    ownRole: Role | null
+  } | null
   /** Null if it never expires. */
   expiresAt: Date | null
 }
@@ -43,19 +48,25 @@ export function InvitationScreen({
   onOtherAccount: () => void
 }) {
   const text = useText()
+  const ownRole = (account && project?.ownRole) ?? null
+  const role = ownRole ?? project?.role
   const [way, setWay] = useState<"signUp" | "signIn">("signUp")
   return (
     <FormPage
       title={
-        project ? text.invitedTo(`“${project.name}”`) : text.invitedToServer
+        !project
+          ? text.invitedToServer
+          : ownRole
+            ? text.alreadyIn(`“${project.name}”`)
+            : text.invitedTo(`“${project.name}”`)
       }
       detail={server}
     >
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
         <Fact label={text.invitedBy}>{invitedBy}</Fact>
-        {project && (
-          <Fact label={text.yourRole} detail={text.roleDetail[project.role]}>
-            {text.role[project.role]}
+        {role && (
+          <Fact label={text.yourRole} detail={text.roleDetail[role]}>
+            {text.role[role]}
           </Fact>
         )}
         {expiresAt && (
@@ -67,9 +78,15 @@ export function InvitationScreen({
           </Fact>
         )}
       </dl>
+      {ownRole && (
+        <p className="text-sm text-muted-foreground">{text.alreadyInDetail}</p>
+      )}
       {account ? (
         <div className="flex flex-col gap-3">
-          <ServerForm submit={text.join} onSubmit={onJoin}>
+          <ServerForm
+            submit={ownRole ? text.openProject : text.join}
+            onSubmit={onJoin}
+          >
             {null}
           </ServerForm>
           <Button variant="outline" onClick={onOtherAccount}>

@@ -44,6 +44,13 @@ export function InvitationPage({
   )
 }
 
+/** What the server said about it, and to whom. */
+interface Answer {
+  accountId: string | undefined
+  invitation?: OpenedInvitation
+  error?: unknown
+}
+
 function Invitation({
   site,
   token,
@@ -57,46 +64,58 @@ function Invitation({
   const go = useGo()
   const { connection, pages } = site
   const { client } = connection
-  const [invitation, setInvitation] = useState<OpenedInvitation | null>(null)
-  const [error, setError] = useState<unknown>(null)
+  const [answer, setAnswer] = useState<Answer | null>(null)
   /** Signing in is one step of joining, so it does not change the page. */
-  const [isJoining, setJoining] = useState(false)
-  const account = isJoining ? null : state.account
+  const [joining, setJoining] = useState<Pick<ReadyServer, "account"> | null>(
+    null
+  )
+  const { account } = joining ?? state
+  const accountId = account?.id
+  const isJoining = joining !== null
 
-  const load = useCallback(
-    () =>
-      client.viewInvitation({ body: { token } }).then(
-        ({ expiresAt, ...rest }) => {
-          setInvitation({
+  /** Returns how to ignore the answer. */
+  const load = useCallback(() => {
+    let isOver = false
+    const show = (answer: Omit<Answer, "accountId">) => {
+      if (!isOver) setAnswer({ ...answer, accountId })
+    }
+    client.viewInvitation({ body: { token } }).then(
+      ({ expiresAt, ...rest }) =>
+        show({
+          invitation: {
             ...rest,
             expiresAt: expiresAt === null ? null : new Date(expiresAt),
-          })
-          setError(null)
-        },
-        (error: unknown) => setError(error)
-      ),
-    [client, token]
-  )
-  useEffect(() => void load(), [load])
+          },
+        }),
+      (error: unknown) => show({ error })
+    )
+    return () => void (isOver = true)
+  }, [client, token, accountId])
+  // Again for another account, which can have another role in the project. Not
+  // while joining, which uses it up.
+  useEffect(() => (isJoining ? undefined : load()), [load, isJoining])
 
   const goTo = (project: Project | null | undefined) =>
     go(project ? pages.project(project.id) : home)
 
   const join = async (work: () => Promise<Project | null | undefined>) => {
-    setJoining(!state.account)
+    setJoining({ account: state.account })
     const problem = await attempt(text, async () => {
       try {
         const project = await work()
         await connection.accountChanged()
         await goTo(project)
       } catch (error) {
-        if (isInvalid(error)) setError(error)
         // Signing in may have worked, and only joining not.
         await connection.accountChanged()
+        if (isInvalid(error)) {
+          const { account } = connection.getState()
+          setAnswer({ accountId: account?.id, error })
+        }
         throw error
       }
     })
-    if (problem) setJoining(false)
+    if (problem) setJoining(null)
     return problem
   }
   const other = useSignOut({
@@ -104,6 +123,9 @@ function Invitation({
   })
   const accept = () => client.acceptInvitation({ body: { token } })
 
+  // What it says is only for whoever it was asked for.
+  if (!answer || answer.accountId !== accountId) return <PageLoading />
+  const { invitation, error } = answer
   if (isInvalid(error))
     return <Problem problem="invalid" site={site} state={state} />
   if (error) {
@@ -113,7 +135,7 @@ function Invitation({
         title={text.somethingFailed}
         detail={whyRefused(error, text)}
         actions={
-          <Button size="sm" onClick={() => void load()}>
+          <Button size="sm" onClick={() => load()}>
             {text.tryAgain}
           </Button>
         }

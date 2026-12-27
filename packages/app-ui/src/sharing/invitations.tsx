@@ -179,9 +179,10 @@ export function OpenInvitations({
             key={id}
             role="listitem"
             size="xs"
-            className="flex-nowrap gap-3 px-0"
+            className="gap-x-3 gap-y-2 px-0"
           >
-            <ItemContent className="min-w-0 gap-0">
+            {/* If it would get less, the button goes below. */}
+            <ItemContent className="min-w-0 basis-32 gap-0">
               <ItemTitle>{what}</ItemTitle>
               <ItemDescription className="text-xs">{times}</ItemDescription>
             </ItemContent>

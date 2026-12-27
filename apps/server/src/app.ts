@@ -85,6 +85,7 @@ export function createApp(parts: Parts): Hono {
   const { config, db, auth, blobs, packages, sync } = parts
   const addresses = new WeakMap<Request, string>()
   const addressOf = (request: Request) => addresses.get(request) ?? ""
+  const guard = createGuard(parts)
   const accounts = createAccountRoutes({ auth, db, config, addressOf })
 
   const app = new Hono()
@@ -155,10 +156,10 @@ export function createApp(parts: Parts): Hono {
       {
         getTexliveObject: createTexliveRoute(config, addressOf),
         ...accounts.handlers,
-        ...createProjectRoutes(db, sync),
+        ...createProjectRoutes(db, sync, guard.accountOf),
         ...createFileRoutes(db, blobs),
       },
-      createGuard(parts)
+      guard
     )
   )
   app.all("/api/*", () => errorResponse("not-found", "There is no such route"))

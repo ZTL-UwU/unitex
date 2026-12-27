@@ -355,7 +355,12 @@ const invalidInvitation = () =>
     "The invitation was used or revoked, or has expired"
   )
 
-export async function viewInvitation(db: Database, token: string) {
+export async function viewInvitation(
+  db: Database,
+  token: string,
+  /** Whoever asks, if they are signed in. */
+  userId?: string
+) {
   const [row] = await db
     .select({ invitation, projectName: project.name, invitedBy: user.name })
     .from(invitation)
@@ -365,9 +370,12 @@ export async function viewInvitation(db: Database, token: string) {
   if (!row) throw invalidInvitation()
   const { projectName: name, invitedBy } = row
   const { role, expiresAt } = toInvitation(row.invitation)
+  const projectId = row.invitation.projectId as ProjectId | null
+  const ownRole =
+    projectId && userId ? await roleIn(db, projectId, userId) : null
   return {
     invitedBy,
-    project: name === null ? null : { name, role },
+    project: name === null ? null : { name, role, ownRole },
     expiresAt,
   }
 }

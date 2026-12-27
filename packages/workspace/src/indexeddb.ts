@@ -70,9 +70,9 @@ export interface CopyInfos {
   /**
    * Adds what is not there yet. Without a role, only if it is there. What the
    * server has is added to what other windows know that it has, and only
-   * `filesNotOnServer` takes something away.
+   * `filesNotOnServer` takes something away. Says whether it is there now.
    */
-  change(id: ProjectId, changes: CopyChanges): Promise<void>
+  change(id: ProjectId, changes: CopyChanges): Promise<boolean>
   delete(id: ProjectId): Promise<void>
 }
 
@@ -470,12 +470,12 @@ class IndexedDbCopyInfos implements CopyInfos {
   change(
     id: ProjectId,
     { filesNotOnServer = [], ...changes }: CopyChanges
-  ): Promise<void> {
+  ): Promise<boolean> {
     return this.#database.run(["copies"], "readwrite", async (transaction) => {
       const store = transaction.objectStore("copies")
       const before = await result<CopyInfo | undefined>(store.get(id))
       const { role } = { ...before, ...changes }
-      if (!role) return
+      if (!role) return false
       const [old, more] = [before?.confirmed, changes.confirmed]
       const files = new Set(before?.filesOnServer)
       for (const hash of filesNotOnServer) files.delete(hash)
@@ -492,6 +492,7 @@ class IndexedDbCopyInfos implements CopyInfos {
         id,
         role,
       } satisfies CopyInfo)
+      return true
     })
   }
 

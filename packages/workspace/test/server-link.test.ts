@@ -168,6 +168,28 @@ test("coming back to the tab does not end a slow first download", async () => {
   link.stop()
 })
 
+test("notices at once when the browser goes offline", async () => {
+  const answers: Admission[] = ["ok", "ok", "unreachable"]
+  const { link, onStatus } = start({
+    admit: async () => answers.shift() ?? "unreachable",
+  })
+  await vi.advanceTimersByTimeAsync(100)
+  SilentSocket.all[0]!.dispatchEvent(
+    new MessageEvent("message", { data: roleMessage })
+  )
+  expect(onStatus).toHaveBeenLastCalledWith(true)
+  const isOnline = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+  // A server on this computer still answers.
+  dispatchEvent(new Event("offline"))
+  await vi.advanceTimersByTimeAsync(100)
+  expect(onStatus).toHaveBeenLastCalledWith(true)
+  dispatchEvent(new Event("offline"))
+  await vi.advanceTimersByTimeAsync(100)
+  expect(onStatus).toHaveBeenLastCalledWith(false)
+  isOnline.mockRestore()
+  link.stop()
+})
+
 test("clients that lose the server together come back apart", () => {
   const waits = Array.from({ length: 11 }, (_, i) => waitBefore(1, i / 10))
   expect(Math.max(...waits) - Math.min(...waits)).toBeGreaterThan(4000)

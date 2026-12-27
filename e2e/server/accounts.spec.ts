@@ -104,6 +104,30 @@ test("signing out hides what is on the server, and signing in shows it", async (
   await expect(title(page, "Projects")).toBeVisible()
 })
 
+test("a server that takes long to answer hides no projects", async ({
+  page,
+  browser,
+  baseURL,
+  signIn,
+}) => {
+  await signIn(page, "ann")
+  await createProject(page, "Slides")
+  await page.goto("/")
+  await expect(project(page, "Slides")).toBeVisible()
+  // It is asked for its version first, and says nothing.
+  await page.route("**/api/version", () => {})
+  await page.reload()
+  await expect(project(page, "Slides")).toBeVisible({ timeout: 8000 })
+
+  const guest = await newPage(browser, baseURL)
+  await guest.route("**/api/version", () => {})
+  await guest.goto("/")
+  await expect(guest.getByText("Asking the server")).toBeVisible()
+  await expect(button(guest, "New project")).toBeVisible()
+  await expect(guest.getByText("No projects yet")).toHaveCount(0)
+  await guest.context().close()
+})
+
 test("invites someone, changes what they may do, and removes them", async ({
   page,
   browser,
@@ -115,7 +139,18 @@ test("invites someone, changes what they may do, and removes them", async ({
   await share(page, "Thesis")
   const link = await createLink(page)
 
+  // It has nothing for someone who is in the project, and stays for others.
+  await page.goto(link)
+  await expect(title(page, "You are already in “Thesis”")).toBeVisible()
+  await expect(page.getByRole("main")).toContainText("Your roleOwner")
+  await button(page, "Open project").click()
+  await expect(opened(page, "Thesis")).toBeVisible()
+
   const ben = await newPage(browser, baseURL)
+  let views = 0
+  ben.on("request", (request) => {
+    if (request.url().endsWith("/invitations/view")) views++
+  })
   await ben.goto(link)
   await expect(title(ben, "Join “Thesis”")).toBeVisible()
   await expect(ben.getByRole("main")).toContainText(people.ann.name)
@@ -125,6 +160,8 @@ test("invites someone, changes what they may do, and removes them", async ({
   await field(ben, "Password").fill(password)
   await button(ben, "Create account and join").click()
   await expect(opened(ben, "Thesis")).toBeVisible()
+  // Joining uses the link up, so nothing asks about it after that.
+  expect(views).toBe(1)
   await ben.goto("/")
   await expect(project(ben, "Thesis")).toContainText("Editor")
   const kept = await ben.evaluate(() =>
@@ -158,6 +195,15 @@ test("invites someone, changes what they may do, and removes them", async ({
   await expectDead(ben, link)
   await expectDead(ben, second)
   await ben.context().close()
+
+  // What the page says to Ann is not for Ben, who signs in after her.
+  await page.goto(await createLink(page))
+  await expect(button(page, "Open project")).toBeVisible()
+  await page.route("**/invitations/view", () => {})
+  await signIn(page, "ben")
+  await page.evaluate(() => dispatchEvent(new Event("focus")))
+  await expect(page.getByText("Asking the server")).toBeVisible()
+  await expect(button(page, "Open project")).toHaveCount(0)
 })
 
 test("a revoked link lets nobody in", async ({
@@ -179,6 +225,80 @@ test("a revoked link lets nobody in", async ({
   const guest = await newPage(browser, baseURL)
   await expectDead(guest, link)
   await guest.context().close()
+})
+
+test("everything can be reached on a phone at 200 % zoom", async ({
+  page,
+  browser,
+  baseURL,
+  signIn,
+}) => {
+  await signIn(page, "ann")
+  await createProject(page, "A project with quite a long name")
+  // What a page of 390 px has left at this zoom.
+  await page.setViewportSize({ width: 195, height: 422 })
+  await page.goto("/")
+  for (const name of ["Import", "New project"]) {
+    await expect(button(page, name)).toBeInViewport({ ratio: 1 })
+  }
+  const dialog = await share(page, "A project with quite a long name")
+  const link = await createLink(page)
+  await expect(button(dialog, /^Revoke/)).toBeVisible()
+  // Nothing sticks out of the dialog, or lies on something else in its row.
+  const problemsOf = (dialog: Locator) =>
+    dialog.evaluate((dialog) => {
+      const { left, right } = dialog.getBoundingClientRect()
+      const boxes = [
+        ...dialog.querySelectorAll("button, input, h2, h3, label, p, span"),
+      ].flatMap((element) => {
+        const box = element.getBoundingClientRect()
+        return box.width > 1 && box.height > 1 ? [{ element, box }] : []
+      })
+      const outside = boxes.filter(
+        ({ box }) => box.left < left || box.right > right
+      )
+      const overlapping = [
+        ...dialog.querySelectorAll('[role="listitem"]'),
+      ].flatMap((row) => {
+        const [content, actions] = ["item-content", "item-actions"].map(
+          (slot) =>
+            row.querySelector(`[data-slot="${slot}"]`)!.getBoundingClientRect()
+        )
+        const isBelow = actions!.top >= content!.bottom
+        const isBeside = actions!.left >= content!.right
+        // Room for a short word. More goes on the next line.
+        const hasRoom = content!.width >= 64
+        return (isBelow || isBeside) && hasRoom ? [] : [row]
+      })
+      const cut = [
+        ...dialog.querySelectorAll('[data-slot="select-value"]'),
+      ].filter((value) => value.scrollWidth > value.clientWidth)
+      return [
+        ...outside.map(({ element }) => element),
+        ...overlapping,
+        ...cut,
+      ].map((element) => element.outerHTML.slice(0, 200))
+    })
+  expect(await problemsOf(dialog)).toEqual([])
+
+  // Someone who cannot change anything sees the members in another way.
+  const cem = await newPage(browser, baseURL)
+  await cem.goto(link)
+  await field(cem, "Name").fill("Cem Example")
+  await field(cem, "Email").fill("cem@example.com")
+  await field(cem, "Password").fill(password)
+  await button(cem, "Create account and join").click()
+  await expect(opened(cem, "A project with quite a long name")).toBeVisible()
+  await cem.setViewportSize({ width: 195, height: 422 })
+  await cem.goto("/")
+  await choose(cem, /^Actions for/, "Members")
+  const members = cem.getByRole("dialog")
+  await expect(members.getByRole("listitem")).toHaveCount(2)
+  expect(await problemsOf(members)).toEqual([])
+  await cem.context().close()
+  await share(page, "A project with quite a long name")
+  await expect(button(dialog, "Remove Cem Example")).toBeVisible()
+  expect(await problemsOf(dialog)).toEqual([])
 })
 
 test("the pages have no accessibility problems", async ({

@@ -1,6 +1,6 @@
 import { MAX_DOCUMENT_BYTES } from "@unitex/server-api"
 
-import type { Handlers } from "./api.ts"
+import type { Guard, Handlers } from "./api.ts"
 import type { Database } from "./database.ts"
 import { createUploadLimit } from "./files.ts"
 import { noProject } from "./http.ts"
@@ -26,7 +26,11 @@ import {
 import type { Sync } from "./sync/sync.ts"
 import { addVersion, listVersions } from "./uploads.ts"
 
-export function createProjectRoutes(db: Database, sync: Sync) {
+export function createProjectRoutes(
+  db: Database,
+  sync: Sync,
+  accountOf: Guard["accountOf"]
+) {
   const startUpload = createUploadLimit()
 
   return {
@@ -77,7 +81,8 @@ export function createProjectRoutes(db: Database, sync: Sync) {
       createServerInvitation(db, account.id, body.days),
     revokeServerInvitation: ({ params: { invitation } }) =>
       revokeServerInvitation(db, invitation),
-    viewInvitation: ({ body }) => viewInvitation(db, body.token),
+    viewInvitation: async ({ body, request }) =>
+      viewInvitation(db, body.token, (await accountOf(request.headers))?.id),
     acceptInvitation: ({ account, body }) =>
       acceptInvitation(db, account.id, body.token),
   } satisfies Partial<Handlers>
