@@ -104,6 +104,30 @@ test("signing out hides what is on the server, and signing in shows it", async (
   await expect(title(page, "Projects")).toBeVisible()
 })
 
+test("a server that takes long to answer hides no projects", async ({
+  page,
+  browser,
+  baseURL,
+  signIn,
+}) => {
+  await signIn(page, "ann")
+  await createProject(page, "Slides")
+  await page.goto("/")
+  await expect(project(page, "Slides")).toBeVisible()
+  // It is asked for its version first, and says nothing.
+  await page.route("**/api/version", () => {})
+  await page.reload()
+  await expect(project(page, "Slides")).toBeVisible({ timeout: 8000 })
+
+  const guest = await newPage(browser, baseURL)
+  await guest.route("**/api/version", () => {})
+  await guest.goto("/")
+  await expect(guest.getByText("Asking the server")).toBeVisible()
+  await expect(button(guest, "New project")).toBeVisible()
+  await expect(guest.getByText("No projects yet")).toHaveCount(0)
+  await guest.context().close()
+})
+
 test("invites someone, changes what they may do, and removes them", async ({
   page,
   browser,
@@ -114,6 +138,13 @@ test("invites someone, changes what they may do, and removes them", async ({
   await createProject(page, "Thesis")
   await share(page, "Thesis")
   const link = await createLink(page)
+
+  // It has nothing for someone who is in the project, and stays for others.
+  await page.goto(link)
+  await expect(title(page, "You are already in “Thesis”")).toBeVisible()
+  await expect(page.getByRole("main")).toContainText("Your roleOwner")
+  await button(page, "Open project").click()
+  await expect(opened(page, "Thesis")).toBeVisible()
 
   const ben = await newPage(browser, baseURL)
   await ben.goto(link)
@@ -179,6 +210,57 @@ test("a revoked link lets nobody in", async ({
   const guest = await newPage(browser, baseURL)
   await expectDead(guest, link)
   await guest.context().close()
+})
+
+test("everything can be reached on a phone at 200 % zoom", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "ann")
+  await createProject(page, "A project with quite a long name")
+  // What a page of 390 px has left at this zoom.
+  await page.setViewportSize({ width: 195, height: 422 })
+  await page.goto("/")
+  for (const name of ["Import", "New project"]) {
+    await expect(button(page, name)).toBeInViewport({ ratio: 1 })
+  }
+  const dialog = await share(page, "A project with quite a long name")
+  await createLink(page)
+  await expect(button(dialog, /^Revoke/)).toBeVisible()
+  // Nothing sticks out of the dialog, or lies on something else in its row.
+  const problems = await dialog.evaluate((dialog) => {
+    const { left, right } = dialog.getBoundingClientRect()
+    const boxes = [
+      ...dialog.querySelectorAll("button, input, h2, h3, label, p, span"),
+    ].flatMap((element) => {
+      const box = element.getBoundingClientRect()
+      return box.width > 1 && box.height > 1 ? [{ element, box }] : []
+    })
+    const outside = boxes.filter(
+      ({ box }) => box.left < left || box.right > right
+    )
+    const overlapping = [
+      ...dialog.querySelectorAll('[role="listitem"]'),
+    ].flatMap((row) => {
+      const [content, actions] = ["item-content", "item-actions"].map((slot) =>
+        row.querySelector(`[data-slot="${slot}"]`)!.getBoundingClientRect()
+      )
+      const isBelow = actions!.top >= content!.bottom
+      const isBeside = actions!.left >= content!.right
+      // Room for a short word. More goes on the next line.
+      const hasRoom = content!.width >= 64
+      return (isBelow || isBeside) && hasRoom ? [] : [row]
+    })
+    const cut = [
+      ...dialog.querySelectorAll('[data-slot="select-value"]'),
+    ].filter((value) => value.scrollWidth > value.clientWidth)
+    return [
+      ...outside.map(({ element }) => element),
+      ...overlapping,
+      ...cut,
+    ].map((element) => element.outerHTML.slice(0, 200))
+  })
+  expect(problems).toEqual([])
 })
 
 test("the pages have no accessibility problems", async ({
