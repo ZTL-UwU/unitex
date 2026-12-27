@@ -17,6 +17,8 @@ const writtenLists = [
 const texyonList = join(packages, "compiler-texyon/THIRD_PARTY_NOTICES.txt")
 /** The same for realtime-tex and LuaTeX, whose texts are in their package. */
 const rtexList = join(packages, "compiler-rtex/THIRD_PARTY_NOTICES.txt")
+/** What the server passes on to it, from tooling/texlive/licences.mjs. */
+const texliveList = join(import.meta.dirname, "./licenses/texlive.txt")
 
 /**
  * Typst's crates are in `typst-crates.txt`, and the few grammars that the editor
@@ -141,7 +143,7 @@ export function noticesOf(
       ? [join(packages, "bibtex/THIRD_PARTY_NOTICES.txt")]
       : []
     ).map(textOf),
-    ...(hasRtex ? [rtexList] : []).map(textOf),
+    ...(hasRtex ? [rtexList, texliveList] : []).map(textOf),
   ]
     .join(line)
     .replace(/\r\n?/g, "\n")
