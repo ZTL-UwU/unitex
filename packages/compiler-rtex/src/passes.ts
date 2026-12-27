@@ -87,7 +87,9 @@ export class PassRunner {
     references: References
   ) {
     this.#options = options
-    this.#book = new Book(options, blocks)
+    this.#book = new Book(options, blocks, (id, path) =>
+      this.#firstPages(id, path)
+    )
     this.#send = send
     this.#turn = turn
     this.#heart = heart
@@ -267,7 +269,6 @@ export class PassRunner {
   }
 
   #turnPages(job: Job) {
-    if (this.#opening === job.id) this.#firstPages(job)
     const now = awake()
     if (now - job.toldAt < 1000 || !this.#hasPage(job, job.pages + 1)) return
     while (this.#hasPage(job, job.pages + 1)) job.pages++
@@ -276,24 +277,37 @@ export class PassRunner {
   }
 
   /**
-   * Capture closes each page before starting the next. Only borrow the first
-   * three, once. The ordinary layout still takes all pages from the core.
+   * Capture closes each page before it starts the next, and the last one before it
+   * writes the `.rtex.json` about all of them. Only borrow the first three, once:
+   * when the fourth begins, or when there are no more. The engine still has to
+   * write the PDF then, and does not pause meanwhile, so this happens inside of
+   * its call. The ordinary layout still takes all pages from the core, so the run
+   * goes on whatever happens here.
    */
-  #firstPages({ id, folder, name }: Job) {
+  #firstPages(id: number, written: string) {
+    const job = this.#jobs.get(id)
+    if (!job || this.#opening !== id) return
     const { store } = this.#options
+    const { folder, name } = job
     const path = (n: number) => `${folder}/${name}.rtex-page${n}.bin`
-    if (!store.find(path(4))) return
+    const isAll = written === `${folder}/${name}.rtex.json`
+    if (!isAll && written !== path(4)) return
     this.#opening = null
     const lists: Uint8Array<ArrayBuffer>[] = []
     let left = 2 ** 20
-    for (let n = 1; n <= 3; n++) {
-      const file = store.find(path(n))
-      if (!file || file.kids || file.size > left) break
-      left -= file.size
-      lists.push(store.copy(file) as Uint8Array<ArrayBuffer>)
+    try {
+      for (let n = 1; n <= 3; n++) {
+        const file = store.find(path(n))
+        if (!file || file.kids || file.size > left) break
+        left -= file.size
+        lists.push(store.copy(file) as Uint8Array<ArrayBuffer>)
+      }
+    } catch {
+      // Such as a page that the browser cannot read back from the disk.
     }
+    if (lists.length === 0) return
     this.#send(
-      { type: "opening", id, lists },
+      { type: "opening", id, lists, isAll },
       lists.map((list) => list.buffer)
     )
   }

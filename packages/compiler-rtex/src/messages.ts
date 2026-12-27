@@ -89,7 +89,13 @@ export type PassRequest =
   | { type: "suspend"; isSuspended: boolean }
 
 export type PassResponse =
-  | { type: "opening"; id: number; lists: Uint8Array<ArrayBuffer>[] }
+  /** The first pages of a run that goes on. `isAll`: it has no others. */
+  | {
+      type: "opening"
+      id: number
+      lists: Uint8Array<ArrayBuffer>[]
+      isAll: boolean
+    }
   /**
    * A run gets on: it has more pages than a second ago, or all of them. BibTeX and
    * MakeIndex come after the last one.

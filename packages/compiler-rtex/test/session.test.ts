@@ -1,5 +1,5 @@
 import { projectPath, type ContentHash } from "@unitex/project-model"
-import { describe, expect } from "vitest"
+import { describe, expect, vi } from "vitest"
 
 import type { LayoutEvent } from "../src/core.ts"
 import { Pages } from "../src/pages.ts"
@@ -109,6 +109,23 @@ describe("opening a long document", () => {
   )
 
   test.concurrent(
+    "is not misled by files that the document writes",
+    async ({ open }) => {
+      const files = ["\\jobname.json", "own.rtex.json", "own.rtex-page4.bin"]
+      const lua = files
+        .map((file) => `io.open('${file}', 'w'):close()`)
+        .join(" ")
+      const main = "paper.rtex.tex"
+      const body = `\\directlua{${lua}}${pages(8)}`
+      const bench = await open({ [main]: article(body, slowly(0.3)) }, { main })
+      const { last, previews } = await bench.compile()
+      expect(last).toEqual(done(true))
+      expect(previews[0]).toMatchObject({ complete: false, pageCount: 3 })
+      expect(previews.at(-1)).toMatchObject({ complete: true, pageCount: 8 })
+    }
+  )
+
+  test.concurrent(
     "says what went wrong if the rest cannot be typeset",
     async ({ open }) => {
       const body = pages(8)
@@ -131,6 +148,134 @@ describe("opening a long document", () => {
       })
     }
   )
+})
+
+describe("opening a short document", () => {
+  test.concurrent(
+    "shows its pages before the run has ended",
+    async ({ open }) => {
+      const body = "One.\n\\newpage\nTwo."
+      const bench = await open({
+        "main.tex": article(
+          body,
+          "\\AddToHook{enddocument/end}{\\loop\\iftrue\\repeat}"
+        ),
+      })
+      const [first] = await compileAndStop(bench, {})
+      expect(first).toMatchObject({ full: true, complete: false, pageCount: 2 })
+      expect(first!.pages.map(lettersOf)).toEqual(["One.", "Two."])
+      const { last, previews } = await bench.compile({
+        "main.tex": article(body),
+      })
+      expect(last).toEqual(done(true))
+      expect(previews[0]).toMatchObject({ full: true, pageCount: 2 })
+      expect(previews.at(-1)).toMatchObject({ complete: true, pageCount: 2 })
+    }
+  )
+
+  test.concurrent(
+    "shows a single page before the layout replaces it",
+    async ({ open }) => {
+      const bench = await open({ "main.tex": article("Text") })
+      const { last, previews } = await bench.compile()
+      expect(last).toEqual(done(true))
+      const full = previews.filter(({ full }) => full)
+      expect(full).toHaveLength(2)
+      expect(full[0]).toMatchObject({ complete: false, pageCount: 1 })
+      expect(full[0]!.pages.map(({ parts }) => parts)).toEqual(
+        full[1]!.pages.map(({ parts }) => parts)
+      )
+      expect(previews.at(-1)?.complete).toBe(true)
+    }
+  )
+
+  test.concurrent(
+    "typesets an edit alone that comes right after them",
+    async ({ open }) => {
+      const main = (word: string) => article(`One ${word} three.`)
+      const bench = await open({ "main.tex": main("two") })
+      await compileAndStop(bench, {})
+      const start = performance.now()
+      bench.session.update(write({ "main.tex": main("zwei") }))
+      let edited: DrawnPages["pages"][number] | undefined
+      for await (const event of bench.session.compile({ revision: 101 })) {
+        if (event.type !== "preview") continue
+        edited ??= (event.output as DrawnPages).pages.find((page) =>
+          lettersOf(page).includes("zwei")
+        )
+        if (edited) bench.session.cancel()
+      }
+      // The layout can take longer than an edit waits, if the computer is busy.
+      if (performance.now() - start > 1000) return
+      // The other part is from the run before the edit.
+      expect(edited!.parts).toHaveLength(2)
+    }
+  )
+
+  test.concurrent("shows none that ends without a PDF", async ({ open }) => {
+    const main = article("One.\n\\newpage\n\\input{nowhere}")
+    const bench = await open({ "main.tex": main })
+    const { last, previews } = await bench.compile()
+    expect(last).toEqual(done(false))
+    expect(previews).toEqual([])
+  })
+
+  test.concurrent(
+    "reads the preamble for the pages and for typing at the same time",
+    async ({ open }) => {
+      // Files in this folder go to the other worker with each run that starts.
+      const file = "/var/lib/texmf/live"
+      const preamble = [
+        "\\directlua{isLive = not status.output_directory:find('/bg/')",
+        `local f = io.open('${file}') hasWaited = f if f then f:close() end}`,
+        "\\directlua{start = os.clock()}",
+        "\\loop\\ifnum\\directlua{tex.print(os.clock() - start < 1 and 1 or 0)}=1 \\repeat",
+        `\\directlua{if isLive then local f = io.open('${file}', 'a') f:write('x') f:close() end}`,
+        "\\newcommand{\\waited}{\\directlua{tex.sprint(hasWaited and 'after' or 'beside')}}",
+        `\\newcommand{\\reads}{\\directlua{local f = io.open('${file}') tex.sprint(string.len(f:read('*a'))) f:close()}}`,
+      ].join("\n")
+      const bench = await open({ "main.tex": article("\\waited", preamble) })
+      const { previews } = await bench.compile()
+      expect(lettersOf(lastPage(previews))).toContain("beside")
+      // The engine that got ready meanwhile is the one that is used.
+      const next = await bench.compile({
+        "main.tex": article("Text\n\\newpage\nReads:\\reads", preamble),
+      })
+      expect(lettersOf(lastPage(next.previews))).toContain("Reads:1")
+    }
+  )
+})
+
+describe("typing after a bad start", () => {
+  const isLive = ({ previews }: { previews: DrawnPages[] }, word: string) =>
+    previews.some(
+      ({ full, pages }) =>
+        !full &&
+        pages.some(
+          (page) => page.parts.length === 2 && lettersOf(page).includes(word)
+        )
+    )
+
+  test.concurrent("a document without a PDF", async ({ open }) => {
+    const bench = await open({ "main.tex": article("One\\input{nowhere}") })
+    expect((await bench.compile()).last).toEqual(done(false))
+    await bench.compile({ "main.tex": article("One two.") })
+    const typed = await bench.compile({ "main.tex": article("One zwei.") })
+    expect(isLive(typed, "zwei")).toBe(true)
+  })
+
+  test.concurrent("a preamble edited before the layout", async ({ open }) => {
+    const main = (word: string, end: string) =>
+      article(
+        `One \\word{} ${end}.${"\n\\newpage\nMore.".repeat(4)}`,
+        `\\newcommand{\\word}{${word}}${slowly(0.5)}`
+      )
+    const bench = await open({ "main.tex": main("old", "a") })
+    await compileAndStop(bench, {})
+    await bench.compile({ "main.tex": main("new", "a") })
+    const typed = await bench.compile({ "main.tex": main("new", "zwei") })
+    expect(isLive(typed, "newzwei")).toBe(true)
+  })
 })
 
 describe("typing", () => {
@@ -380,6 +525,28 @@ describe("what the lists do not show", () => {
       const next = await layout(2, false)
       expect(next!.pages[0]!.pdf).toBeNull()
       expect(next!.images).toHaveLength(1)
+    }
+  )
+
+  test.concurrent(
+    "a font that comes after the first pages is found",
+    async ({ open }) => {
+      const bench = await open({ "main.tex": article("Text") })
+      const { list } = lastPage((await bench.compile()).previews).parts[0]!
+      const read = vi.fn((_: string) => null)
+      const find = (path: string) => ({ path, stamp: 1 })
+      const pages = new Pages({ read, find, search: (name) => name })
+      expect(await pages.opening([list])).toBeNull()
+      const [missing] = read.mock.calls[0]!
+      const event = {
+        pages_changed: [{ page: 1 }],
+        pages_total: 1,
+        placements: [],
+      } as unknown as LayoutEvent
+      pages.layout(event, [list], null, "1.pdf", 1)
+      read.mockClear()
+      await pages.next(undefined, true)
+      expect(read).toHaveBeenCalledWith(missing)
     }
   )
 

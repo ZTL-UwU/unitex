@@ -87,6 +87,7 @@ export class Book {
   readonly #options: Omit<EngineOptions, "aliases" | "pool">
   readonly #store: Store
   readonly #blocks: Blocks
+  readonly #onWrite: (id: number, path: string) => void
   readonly #aliases = new Aliases()
   #engine: Engine | null = null
   /** The first one is where the document starts. */
@@ -104,9 +105,12 @@ export class Book {
 
   constructor(
     options: Omit<EngineOptions, "aliases" | "pool">,
-    blocks: Blocks
+    blocks: Blocks,
+    /** A run has opened a file to write it. Gets its real path. */
+    onWrite: (id: number, path: string) => void
   ) {
     this.#options = options
+    this.#onWrite = onWrite
     this.#store = options.store
     this.#blocks = blocks
   }
@@ -243,6 +247,7 @@ export class Book {
           const stream = open(path, flags, ...rest)
           if (stream.path?.startsWith(work)) {
             this.#files.addWritten(stream.path, stream.node)
+            if (this.run) this.#onWrite(this.run.id, this.#real(stream.path))
           }
           return stream
         } finally {
