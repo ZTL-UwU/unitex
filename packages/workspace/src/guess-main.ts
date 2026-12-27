@@ -3,10 +3,17 @@ import type { ImportedFile, ProjectPath, Target } from "@unitex/project-model"
 import { latexHints, latexmkEngine } from "./latex-engine.ts"
 import { defaultTarget } from "./templates.ts"
 
+export interface Guess {
+  main: ProjectPath
+  target: Target
+  /** Without a class, so it is most likely part of another file. */
+  isFragment: boolean
+}
+
+const FRAGMENT = -100
+
 /** Which file of an imported project to build, and for what. */
-export function guessMain(
-  files: readonly ImportedFile[]
-): { main: ProjectPath; target: Target } | null {
+export function guessMain(files: readonly ImportedFile[]): Guess | null {
   let best: { main: ProjectPath; text: string; score: number } | null = null
   for (const file of files) {
     if (file.kind !== "text") continue
@@ -16,7 +23,10 @@ export function guessMain(
   }
   if (!best) return null
   const { main, text } = best
-  if (/\.typ$/i.test(main)) return { main, target: defaultTarget("typst") }
+  const isFragment = best.score === FRAGMENT
+  if (/\.typ$/i.test(main)) {
+    return { main, target: defaultTarget("typst"), isFragment }
+  }
   const { requested, inferred } = latexHints(text)
   const rc = files.find(
     ({ path }) => path === "latexmkrc" || path === ".latexmkrc"
@@ -26,6 +36,7 @@ export function guessMain(
   const target = defaultTarget("latex")
   return {
     main,
+    isFragment,
     target:
       engine && target.language === "latex" ? { ...target, engine } : target,
   }
@@ -37,7 +48,7 @@ function scoreOf(path: ProjectPath, text: string): number | null {
   if (!isLatex && !/\.typ$/i.test(path)) return null
   let score = 0
   if (isLatex) {
-    if (!/^[^%\n]*\\documentclass\b/m.test(text)) return -100
+    if (!/^[^%\n]*\\documentclass\b/m.test(text)) return FRAGMENT
     if (/^[^%\n]*\\begin\s*\{document\}/m.test(text)) score += 20
     // The subfiles package gives chapters a class too.
     if (/\\documentclass\s*(?:\[[^\]\\]*\]\s*)?\{subfiles\}/.test(text))
