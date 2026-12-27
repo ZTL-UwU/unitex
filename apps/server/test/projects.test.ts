@@ -172,6 +172,12 @@ describe("invitations", () => {
   test("do not change the role of a member, and stay for someone else", async () => {
     const params = await sharedProject()
     const token = await invite(ann, params)
+    // The page says what someone is already, and only to themselves.
+    const ownRoleOf = async ({ client }: Pick<typeof ben, "client">) =>
+      (await client.viewInvitation({ body: { token } })).project?.ownRole
+    expect(await ownRoleOf(ben)).toBe("owner")
+    expect(await ownRoleOf(cem)).toBeNull()
+    expect(await ownRoleOf(server.browser())).toBeNull()
     expect(
       await ben.client.acceptInvitation({ body: { token } })
     ).toMatchObject({ role: "owner" })
