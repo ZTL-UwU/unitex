@@ -410,6 +410,69 @@ describe("permissions", () => {
     )
   })
 
+  describe("while nobody does anything", () => {
+    let quiet: TestServer
+    let address: string
+    let owner: Person
+    let member: Person
+    let id: ProjectId
+    beforeAll(async () => {
+      quiet = await startServer({}, undefined, undefined, 500)
+      address = await quiet.listen()
+      owner = await quiet.person("owner")
+      member = await quiet.person("member")
+      id = await newProject(owner)
+      await quiet.addMember(id, member, "editor")
+    })
+    afterAll(() => quiet.close())
+    const openBoth = async () => {
+      const both = [owner, member].map((person) =>
+        connectTo(address, person, id)
+      )
+      clients.push(...both)
+      for (const client of both) await client.saved()
+      await sleep(1000)
+      return both as [(typeof both)[0], (typeof both)[0]]
+    }
+
+    test("the database is left alone, and asked before the next edit", async () => {
+      const [a, b] = await openBoth()
+      const queries = vi.spyOn(quiet.db, "select")
+      await sleep(2500)
+      expect(queries).not.toHaveBeenCalled()
+
+      // As if from another process, so nothing here hears of it.
+      await quiet.db.delete(session).where(eq(session.userId, member.id))
+      const before = b.text()
+      a.main().insert(0, "Not for everyone")
+      await a.saved()
+      await vi.waitFor(() => expect(b.closed).toEqual(["signed-out"]))
+      expect(b.text()).toBe(before)
+      expect(a.closed).toEqual([])
+      expect(queries).toHaveBeenCalled()
+    })
+
+    test("an edit of someone who lost their access is not taken", async () => {
+      member = await quiet.person("another")
+      await quiet.addMember(id, member, "editor")
+      const [a, b] = await openBoth()
+      await quiet.db.delete(session).where(eq(session.userId, member.id))
+      b.main().insert(0, "Too late")
+      await vi.waitFor(() => expect(b.closed).toEqual(["signed-out"]))
+      expect(a.text()).not.toContain("Too late")
+    })
+
+    test("being removed still ends the connection", async () => {
+      member = await quiet.person("third")
+      await quiet.addMember(id, member, "editor")
+      const [a, b] = await openBoth()
+      const params = { project: id, user: member.id }
+      await owner.client.removeMember({ params })
+      await vi.waitFor(() => expect(b.closed).toEqual(["no-access"]))
+      expect(a.closed).toEqual([])
+    })
+  })
+
   test("an edit that arrives after the project is gone says so", async () => {
     const id = await shared([])
     const a = connect(ann, id)

@@ -37,6 +37,12 @@ const MAX_CONNECTIONS_PER_PROJECT = 100
 
 /** How long someone who lost their access can still be there. */
 const CHECK_ACCESS_MS = 2000
+/**
+ * How long after the last thing that someone did we stop asking, so that a
+ * database can sleep while projects are only open. Whoever does something then
+ * has to wait until we have asked again.
+ */
+const QUIET_MS = 60_000
 /** How long the database may take to say who they are. */
 const ANSWER_MS = 3000
 /** How long people may stay while the database does not answer. */
@@ -65,13 +71,14 @@ export interface SyncOptions {
   db: Database
   auth: Auth
   blobs: BlobStore
+  quietMs?: number
 }
 
 export type Sync = ReturnType<typeof createSync>
 
 /** Lets people edit projects together. The parts of the server use it too. */
 export function createSync(options: SyncOptions) {
-  const { config, db, auth, blobs } = options
+  const { config, db, auth, blobs, quietMs = QUIET_MS } = options
   const rooms = new Map<ProjectId, Room>()
   const connections = new Map<Connection, ProjectId>()
   /** By account. Kept, or coming back would be a way to get a new one. */
@@ -204,9 +211,11 @@ export function createSync(options: SyncOptions) {
         room: roomOf(person.project),
         ...person,
         budget,
+        onWork: work,
         onClose: () => connections.delete(connection),
       })
       connections.set(connection, person.project)
+      void work()
     })
   }
 
@@ -272,27 +281,47 @@ export function createSync(options: SyncOptions) {
   let timer: NodeJS.Timeout
   let checkedAt = Date.now()
   let couldCheck = true
+  /** Never rejects. */
+  const check = () =>
+    checkAccess().then(
+      () => {
+        checkedAt = Date.now()
+        couldCheck = true
+      },
+      (error: unknown) => {
+        if (couldCheck) logError("Cannot check who may stay", error)
+        couldCheck = false
+        if (Date.now() - checkedAt < MAX_UNCHECKED_MS) return
+        // Without the database nobody can save anything either.
+        for (const connection of [...connections.keys()]) {
+          connection.close("try-again")
+        }
+      }
+    )
+
+  /** When someone last did something. */
+  let workedAt = Date.now()
+  const isQuiet = () => Date.now() - workedAt > quietMs
+  /** The first check after a quiet time. */
+  let waking: Promise<void> | undefined
+  /** Call this when someone does something. Never rejects. */
+  function work(): Promise<void> | undefined {
+    if (isQuiet() && !waking) {
+      waking = check().finally(() => (waking = undefined))
+    }
+    workedAt = Date.now()
+    return waking
+  }
+
   const keepChecking = () => {
     timer = setTimeout(() => {
-      void checkAccess()
-        .then(
-          () => {
-            checkedAt = Date.now()
-            couldCheck = true
-          },
-          (error: unknown) => {
-            if (couldCheck) logError("Cannot check who may stay", error)
-            couldCheck = false
-            if (Date.now() - checkedAt < MAX_UNCHECKED_MS) return
-            // Without the database nobody can save anything either.
-            for (const connection of [...connections.keys()]) {
-              connection.close("try-again")
-            }
-          }
-        )
-        .finally(() => {
-          if (!isStopping) keepChecking()
-        })
+      if (isQuiet()) {
+        checkedAt = Date.now()
+        return keepChecking()
+      }
+      void check().finally(() => {
+        if (!isStopping) keepChecking()
+      })
     }, CHECK_ACCESS_MS).unref()
   }
   keepChecking()
@@ -309,6 +338,11 @@ export function createSync(options: SyncOptions) {
           socket.destroy()
         })
       })
+    },
+
+    /** Someone changed something that can end the access of others. */
+    accessMayHaveChanged(): void {
+      void work()
     },
 
     /** Tells everyone who has the project open, such as after a new name. */

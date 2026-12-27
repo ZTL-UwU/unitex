@@ -1,0 +1,45 @@
+# How to use this is in docs/SELF_HOSTING.md. Give the name of your app with
+# `--app`. The address and all secrets are set with `fly secrets`.
+primary_region = "sjc"
+# Long enough to store what people typed last.
+kill_signal = "SIGTERM"
+kill_timeout = 20
+# Several large uploads at once need more than the memory.
+swap_size_mb = 512
+
+[deploy]
+# Only one server may run, so the old one stops first.
+strategy = "immediate"
+
+[env]
+# Fly's proxy adds the client's address and then its own.
+UNITEX_TRUSTED_PROXIES = "2"
+# The disk is empty after each start. Both fit into its 8 GB.
+UNITEX_PACKAGES_MAX_GB = "2"
+UNITEX_TEXLIVE_CACHE_MB = "2048"
+
+[http_service]
+internal_port = 3000
+force_https = true
+auto_stop_machines = "off"
+auto_start_machines = false
+
+[http_service.concurrency]
+# Each open project is a connection for as long as it is open.
+type = "connections"
+soft_limit = 500
+hard_limit = 1000
+
+[http_service.http_options.response.headers]
+Strict-Transport-Security = "max-age=31536000"
+
+[[http_service.checks]]
+# Not /api/health, which asks the database and would keep it from sleeping.
+path = "/api/version"
+grace_period = "20s"
+interval = "30s"
+timeout = "5s"
+
+[[vm]]
+size = "shared-cpu-1x"
+memory = "512mb"

@@ -156,6 +156,75 @@ server {
 
 `proxy_set_header X-Forwarded-For $remote_addr;` discards any forged header when nginx faces the internet directly (use `UNITEX_TRUSTED_PROXIES=1`). If another trusted proxy sits in front of nginx, use `$proxy_add_x_forwarded_for` and increase `UNITEX_TRUSTED_PROXIES` to match. nginx's `gzip` module never compresses `206 Partial Content` responses, so Texyon range requests stay uncompressed.
 
+## On Fly.io, with Neon and R2
+
+This runs the server without a machine of your own, and small groups cost little
+or nothing. Check the current prices of [Fly.io](https://fly.io/docs/about/pricing/),
+[Neon](https://neon.com/pricing) and [R2](https://developers.cloudflare.com/r2/pricing/)
+first. [fly.toml](../fly.toml) has the settings. It starts one machine that never
+stops, because **only one server may run** and people stay connected to it.
+
+You need:
+
+- A **Neon** project with Postgres 18, in a region near the machine. Take the
+  connection string with *Connection pooling* turned off, so without `-pooler`
+  in the host. unitex holds locks that a pooler loses.
+- A private bucket for [uploaded files](#files-on-s3). The machine's disk is
+  emptied whenever it starts.
+- For LuaLaTeX, a second [bucket with TeX Live's files](#a-bucket).
+
+1. Choose a name, which also becomes the address, and a region. The region is
+   `primary_region` in `fly.toml`.
+
+   ```sh
+   fly apps create <name>
+   ```
+
+2. Write the settings into a file outside of the repository that only you can
+   read, and delete it afterwards:
+
+   ```dotenv
+   UNITEX_URL=https://<name>.fly.dev
+   UNITEX_SECRET=<openssl rand -hex 32>
+   DATABASE_URL=<connection string>
+   UNITEX_S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
+   UNITEX_S3_REGION=auto
+   UNITEX_S3_BUCKET=<bucket for uploaded files>
+   UNITEX_S3_ACCESS_KEY_ID=<key that may read and write>
+   UNITEX_S3_SECRET_ACCESS_KEY=<its secret>
+   UNITEX_TEXLIVE_S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
+   UNITEX_TEXLIVE_S3_REGION=auto
+   UNITEX_TEXLIVE_S3_BUCKET=<bucket with TeX Live>
+   UNITEX_TEXLIVE_S3_ACCESS_KEY_ID=<key that may only read>
+   UNITEX_TEXLIVE_S3_SECRET_ACCESS_KEY=<its secret>
+   UNITEX_TEXLIVE_VERSION=<version>
+   ```
+
+   ```sh
+   fly secrets import --stage --app <name> < settings.env
+   ```
+
+3. Deploy, always with `--ha=false`, or Fly.io starts two servers:
+
+   ```sh
+   fly deploy --app <name> --ha=false
+   fly logs --app <name> --no-tail
+   ```
+
+   The log has the setup code for the first account.
+
+To update, take a backup and repeat step 3. To reset a password, use
+`fly ssh console --app <name> --command "node dist/main.js reset-password <email>"`.
+
+A database that nobody uses falls asleep, which saves Neon's compute hours.
+unitex leaves it alone once nobody has edited for a minute, also with projects
+open. `/api/health` asks the database, so don't have a monitor call it. Use
+`/api/version`.
+
+**Backup:** Neon keeps only a short history on its free plan. Dump the database
+regularly with Postgres 18's `pg_dump -Fc`. R2 has no versions of files, so a
+dump that is older than a day can refer to files that people have deleted since.
+
 ## Accounts
 
 Control who can create accounts with `UNITEX_SIGN_UP` in `.env`:
