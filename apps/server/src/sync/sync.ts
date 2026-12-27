@@ -398,6 +398,9 @@ export function createSync(options: SyncOptions) {
       if (await hasContent(db, { project: id, kind: "source" })) throw filled()
       const content = await read()
       await work()
+      if (isStopping) {
+        throw new RequestError("storage-unavailable", "The server is stopping")
+      }
       await withRoom(id, async (room) => {
         while (!room.isReady) await room.ready()
         const start = performance.now()
@@ -482,6 +485,8 @@ export function createSync(options: SyncOptions) {
       )
       for (const connection of open) connection.close("try-again")
       await Promise.all(left)
+      // Nobody is left to ask about, and someone may still wait for that.
+      nobodyIsUnknown()
     },
   }
 }

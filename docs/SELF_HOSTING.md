@@ -213,6 +213,12 @@ You need:
 
    The log has the setup code for the first account.
 
+**Your own domain:** set `UNITEX_URL` to it from the start, because sign-ins,
+invitations and offline copies belong to one address. After the first deploy, run
+`fly certs add <domain> --app <name>` and add the DNS records that it shows. With
+Cloudflare, choose *DNS only*. Its proxy would be one more in front of unitex, and
+`UNITEX_TRUSTED_PROXIES` would be wrong.
+
 To update, take a backup and repeat step 3. To reset a password, use
 `fly ssh console --app <name> --command "node dist/main.js reset-password <email>"`.
 

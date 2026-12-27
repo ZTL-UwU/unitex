@@ -109,8 +109,8 @@ export class Connection implements Member {
    */
   private readonly asked: boolean[] = []
 
-  /** What this client last shared about itself. */
-  private shared: { client: number; state: string } | null = null
+  /** What this client last shared, as it sent it. */
+  private shared = ""
 
   private readonly onWork: () => Promise<void> | undefined
   private readonly onClose: () => void
@@ -270,10 +270,14 @@ export class Connection implements Member {
       const decoder = createDecoder(message)
       readVarString(decoder)
       if (readVarUint(decoder) !== messages.awareness) return false
-      const { shared } = this
-      const given = readState(readVarUint8Array(decoder))
-      if (!given || !shared) return !given
-      return given.client !== shared.client || given.state === shared.state
+      const update = readVarUint8Array(decoder)
+      if (update.length > MAX_PRESENCE_BYTES) return false
+      const given = readState(update)
+      if (!given) return true
+      // The others may have stopped seeing it, and then this would change that.
+      const client = this.room.presence.clientOf(this)
+      if (client === undefined) return false
+      return given.client !== client || given.state === this.shared
     } catch {
       return false
     }
@@ -412,12 +416,9 @@ export class Connection implements Member {
     const given = readState(update)
     if (!given) return
     const start = performance.now()
-    const { client } = given
-    const state = parseJson(given.state)
-    this.room.presence.set(this, client, state)
-    if (!this.shared || this.shared.client === client) {
-      this.shared = state === null ? null : given
-    }
+    const { client, state } = given
+    this.room.presence.set(this, client, parseJson(state))
+    if (this.room.presence.clientOf(this) === client) this.shared = state
     this.budget.spend(costOfTime(performance.now() - start))
   }
 }
