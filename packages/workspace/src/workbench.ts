@@ -7,7 +7,6 @@ import {
   type CompileSession,
 } from "./compile-session.ts"
 import {
-  hasExperiments,
   memoryPlace,
   openProjectMemory,
   type ProjectMemory,
@@ -90,7 +89,6 @@ export async function openWorkbench(
     blobs: storage.blobs,
     engines,
     override: memory.state.engine,
-    hasExperiments: hasExperiments(),
     shellEscape,
     onPageClick: (location) => void jumpToSource(location),
     onOpenLink: (url) => window.open(url, "_blank", "noopener,noreferrer"),

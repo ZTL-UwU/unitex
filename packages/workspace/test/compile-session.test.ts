@@ -56,7 +56,6 @@ function open(
     ],
     override: null,
     shellEscape: false,
-    hasExperiments: false,
     onPageClick: () => {},
     onOpenLink: () => {},
   })
@@ -106,45 +105,6 @@ test("starts again with other options when programs may run, and once", async ()
     { options: { shellEscape: false } },
     { options: { shellEscape: true } },
   ])
-})
-
-test("uses an experimental engine only while that is turned on", async () => {
-  const driver = exact()
-  open({ browser: approximate() }, [
-    { name: "New", driver, place: "browser", isExperimental: true },
-  ])
-  const chosen = () => session.getState().choice?.chosen?.driver.id
-  await isBuilt()
-  expect(chosen()).toBe("approximate")
-  // Also not for the PDF, although it would be the better one for that.
-  expect((await session.exportPdf()).engine.driver.id).toBe("approximate")
-  expect(session.getState().choice!.alternatives).toEqual([])
-  expect(callsOf(driver, "probe")).toHaveLength(0)
-
-  session.setExperiments(true)
-  await vi.waitFor(() => expect(chosen()).toBe("exact"))
-  session.setExperiments(false)
-  await vi.waitFor(() => expect(chosen()).toBe("approximate"))
-  await vi.waitFor(() => expect(callsOf(driver, "close")).toHaveLength(1))
-})
-
-test("ignores an experimental engine that was chosen while that was on", async () => {
-  const driver = exact()
-  open({ local: approximate() }, [
-    { name: "New", driver, place: "browser", isExperimental: true },
-  ])
-  const ref = { id: "exact", place: "browser" as const }
-  session.setOverride(ref)
-  await isBuilt()
-  expect(session.getState().choice).toMatchObject({
-    chosen: { driver: { id: "approximate" } },
-    problem: null,
-  })
-  // It is still remembered.
-  session.setExperiments(true)
-  await vi.waitFor(() =>
-    expect(session.getState().choice?.chosen?.driver.id).toBe("exact")
-  )
 })
 
 test("makes the PDF with the preview's engine if that is the same", async () => {
@@ -226,12 +186,11 @@ test("warns only when the chosen LuaLaTeX preview conflicts with the target or s
     },
   })
   const project = open({ browser: exact() }, [
-    { name: "realtime-tex", driver, place: "browser", isExperimental: true },
+    { name: "realtime-tex", driver, place: "browser" },
   ])
   const mismatch = () => session.getState().luaMismatch
   await isBuilt()
   expect(mismatch()).toBe(false)
-  session.setExperiments(true)
   session.setOverride({ id: "rtex", place: "browser" })
   await vi.waitFor(() => expect(mismatch()).toBe(true))
   project.setTarget({ language: "latex", engine: "lualatex", texlive: "2026" })
@@ -244,6 +203,6 @@ test("warns only when the chosen LuaLaTeX preview conflicts with the target or s
   await vi.waitFor(() => expect(mismatch()).toBe(false))
   project.setTarget({ language: "latex", engine: "xelatex", texlive: "2026" })
   await vi.waitFor(() => expect(mismatch()).toBe(true))
-  session.setExperiments(false)
+  session.setOverride(null)
   await vi.waitFor(() => expect(mismatch()).toBe(false))
 })

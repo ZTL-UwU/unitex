@@ -46,7 +46,7 @@ packages/project-folder   writes a project into a folder on disk, only for Node
 packages/project-model    project format, file tree, storage interface
 packages/compiler-api     interfaces, engine selection, scheduling
 packages/compiler-typst   typst.ts driver
-packages/compiler-rtex    driver for realtime-tex and LuaTeX, an experiment
+packages/compiler-rtex    driver for realtime-tex, which runs LuaLaTeX
 packages/compiler-texyon  Texyon driver
 packages/compiler-node    runs command-line compilers and language servers
 packages/language-typst   completes and explains Typst, with Tinymist
