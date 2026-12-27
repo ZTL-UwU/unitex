@@ -846,7 +846,7 @@ Project files come from other people, and TeX is a programming language.
 - **What the sign-in provider answers** comes back in the address, where anyone can write. The app only looks up the code in its own texts.
 - **Nobody can appear as someone else.** The server puts the account's ID and name on each caret, and a connection can move only its own.
 - **A collaborator cannot break a project** by sending damaged edits, or by raising its schema version so that no app opens it. They can still delete its content, like every editor, or use up its limits, so that others have to continue in a copy. [Editing together](#editing-together) has the limits.
-- **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is stored. Further ones get status 429. Eight files of 50 MiB at once brought the server from 170 MiB to about 800 MiB with a disk, and to between 840 and 920 MiB with S3.
+- **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is stored. Further ones get status 429. Eight files of 50 MiB at once brought the server from 80 MiB to about 700 MiB with a disk, and to 950 MiB with S3. With 512 MB of memory and as much swap, it stored them too.
 - **Commands are never synced.** Custom toolchains live only on the user's machine.
 - **No shell.** Commands are argument lists, and latexmk starts its tools without a shell. A version of latexmk where that does not work is refused.
 - **Nothing a collaborator adds is written outside the project folder,** through links or otherwise, and files that programs run by themselves are not written at all. See [Project folder on desktop](#project-folder-on-desktop).
