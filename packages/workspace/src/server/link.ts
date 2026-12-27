@@ -235,9 +235,21 @@ export function createLink(options: LinkOptions): Link {
     else failed()
   }, CHECK_MS)
 
+  /**
+   * The browser has lost its network, which connections can outlive for long
+   * without a word. Those to this computer itself still work.
+   */
+  async function checkNetwork() {
+    if (!isRunning || !isConnected) return
+    const number = attempt
+    if ((await admit()) !== "unreachable" || navigator.onLine) return
+    if (number === attempt && isRunning && isConnected) socket.drop()
+  }
+  const onOffline = () => void checkNetwork()
   const onVisible = () => {
     if (document.visibilityState === "visible") wake()
   }
+  addEventListener("offline", onOffline)
   addEventListener("online", wake)
   addEventListener("pageshow", wake)
   document.addEventListener("visibilitychange", onVisible)
@@ -263,6 +275,7 @@ export function createLink(options: LinkOptions): Link {
       halt()
       setConnected(false)
       clearInterval(checking)
+      removeEventListener("offline", onOffline)
       removeEventListener("online", wake)
       removeEventListener("pageshow", wake)
       document.removeEventListener("visibilitychange", onVisible)
