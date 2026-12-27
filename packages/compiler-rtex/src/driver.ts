@@ -185,10 +185,16 @@ class RtexProxy implements Session {
       target: eventTarget,
     }: MessageEvent<Program["name"]>) => {
       const [input, reply] = ports
-      if (this.#ended || this.#passes !== eventTarget) return
+      if (this.#ended || this.#passes !== eventTarget) {
+        input!.close()
+        reply!.close()
+        return
+      }
       const worker = this.#newWorker()
       const finish = (result: Result) => {
         clearTimeout(timer)
+        // A message may still be on its way.
+        worker.onmessage = worker.onerror = null
         worker.terminate()
         reply!.postMessage(result)
         reply!.close()
