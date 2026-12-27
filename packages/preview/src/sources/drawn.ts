@@ -35,6 +35,13 @@ interface LoadedFont {
   text: Readonly<Record<string, string>>
 }
 type Fonts = ReadonlyMap<string, LoadedFont>
+interface AddedFonts {
+  fonts: (readonly [string, LoadedFont])[]
+  /** The browser refused some. */
+  lacks: boolean
+}
+
+const noFonts: AddedFonts = { fonts: [], lacks: false }
 
 /** A line of text on the page. Without rows, only its place counts. */
 interface TextLine {
@@ -70,6 +77,8 @@ export class DrawnSource extends PagesSource {
   readonly parallel = 1
 
   private fonts: Fonts = new Map()
+  /** Those of the preview that comes next. */
+  private added = noFonts
   private lacksFont = false
   /** The pages that lack a picture, and the names of what they looked like. */
   private readonly lacksPicture = new Map<number, string>()
@@ -90,19 +99,25 @@ export class DrawnSource extends PagesSource {
 
   override async apply(preview: Preview, reader: Reader) {
     if (preview.kind !== this.kind) throw new Error("Another kind of preview")
-    const added = await loadFonts(preview.fonts)
-    const before = this.fonts
-    this.fonts = new Map([...(preview.full ? [] : before), ...added.fonts])
-    this.lacksFont = added.lacks || (this.lacksFont && !preview.full)
-    const used = new Set(this.fonts.values())
-    for (const font of before.values()) {
-      if (!used.has(font)) document.fonts.delete(font.face)
+    this.added = await loadFonts(preview.fonts)
+    const known = [...this.fonts, ...this.added.fonts]
+    try {
+      return await super.apply(preview, reader)
+    } finally {
+      this.added = noFonts
+      // The old ones, or the new ones if the preview was refused.
+      const used = new Set(this.fonts.values())
+      for (const [, font] of known) {
+        if (!used.has(font)) document.fonts.delete(font.face)
+      }
     }
-    return super.apply(preview, reader)
   }
 
   protected received(preview: Preview): void {
     if (preview.kind !== "drawn-pages") return
+    const { fonts, lacks } = this.added
+    this.fonts = new Map([...(preview.full ? [] : this.fonts), ...fonts])
+    this.lacksFont = lacks || (this.lacksFont && !preview.full)
     if (preview.full) this.images.clear()
     for (const image of preview.images) this.images.add(image)
     if (preview.full || preview.pdf) this.closePdf()
@@ -140,9 +155,14 @@ export class DrawnSource extends PagesSource {
         return { list, lines, pictures: await this.picturesOf(part, uses) }
       })
     )
-    const canvas = await this.background(known, request, isOld)
+    const pdf = known.pdf && this.openPdf()
+    const canvas = await this.background(known, pdf, request, isOld)
     if (!canvas) return null
-    if (isOld()) {
+    // Closed, because another one with its name came meanwhile.
+    const isClosed = parts.some(({ pictures }) =>
+      [...pictures.values()].some((picture) => picture?.image.width === 0)
+    )
+    if (isOld() || isClosed) {
       // At once, and not when the browser gets to it.
       canvas.width = 0
       return null
@@ -165,7 +185,7 @@ export class DrawnSource extends PagesSource {
       ...frame,
       element: canvas,
       scale,
-      overlay: area ? undefined : this.overlay(known, lists),
+      overlay: area ? undefined : this.overlay(known, lists, pdf),
     }
   }
 
@@ -187,11 +207,12 @@ export class DrawnSource extends PagesSource {
 
   /** White, or a page of the PDF without what is out of date in it. */
   private async background(
-    { pdf }: DrawnPage,
+    { pdf: part }: DrawnPage,
+    pdf: Promise<PdfDocument> | null,
     request: DrawRequest,
     isOld: () => boolean
   ): Promise<HTMLCanvasElement | null> {
-    if (pdf) return this.pdfBackground(pdf, request, isOld)
+    if (part) return this.pdfBackground(part, pdf, request, isOld)
     const { area, pixelWidth, pixelHeight } = request
     const canvas = document.createElement("canvas")
     canvas.width = area?.pixelWidth ?? pixelWidth
@@ -204,20 +225,23 @@ export class DrawnSource extends PagesSource {
 
   private async pdfBackground(
     { page, covered }: NonNullable<DrawnPage["pdf"]>,
+    pdf: Promise<PdfDocument> | null,
     request: DrawRequest,
     isOld: () => boolean
   ): Promise<HTMLCanvasElement | null> {
-    const { drawPdfPage } = await import("./pdf-document.ts")
-    const source = this.pdf
     let canvas: HTMLCanvasElement | null
     try {
-      const proxy = (await this.openPdf())?.pages[page]
+      const [{ drawPdfPage }, document] = await Promise.all([
+        import("./pdf-document.ts"),
+        pdf,
+      ])
+      const proxy = document?.pages[page]
       if (isOld()) return null
       if (!proxy) throw new Error("The PDF does not have this page")
       canvas = await drawPdfPage(proxy, request)
     } catch (error) {
       // A newer PDF has replaced it. It has the same page.
-      if (source !== this.pdf || isOld()) return null
+      if (pdf !== this.pdf || isOld()) return null
       throw error
     }
     if (!canvas) return null
@@ -252,14 +276,17 @@ export class DrawnSource extends PagesSource {
 
   private async overlay(
     page: DrawnPage,
-    lists: readonly DisplayList[]
+    lists: readonly DisplayList[],
+    pdf: Promise<PdfDocument> | null
   ): Promise<Overlay> {
     // The page is on the screen first.
     await nextTask()
     const text = textLayer(this.rowsOf(page, lists))
     if (!page.pdf) return { links: page.links, text }
     const { pdfOverlay } = await import("./pdf-document.ts")
-    const proxy = (await this.openPdf())?.pages[page.pdf.page]
+    // A newer PDF can have another page there, and the old one is closed.
+    const document = pdf === this.pdf ? await pdf : null
+    const proxy = document?.pages[page.pdf.page]
     if (!proxy) return { links: page.links, text }
     const old = await pdfOverlay(proxy)
     const isCovered = (x: number, y: number) =>
@@ -359,7 +386,7 @@ export class DrawnSource extends PagesSource {
   }
 }
 
-async function loadFonts(fonts: readonly DrawnFont[]) {
+async function loadFonts(fonts: readonly DrawnFont[]): Promise<AddedFonts> {
   let lacks = false
   const loaded = await Promise.all(
     fonts.map(async ({ key, data, glyphs, text }) => {

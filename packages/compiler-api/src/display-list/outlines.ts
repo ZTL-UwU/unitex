@@ -18,24 +18,17 @@ export function fontOf(
 ): PreparedFont | null {
   if (characters.every(({ length }) => length === 0)) return null
   const outlines = [[], ...characters]
-  const all = outlines.flat(2)
-  const range = (values: number[], start: number) =>
-    values.reduce(
-      ([min, max], value) => [
-        Math.min(min!, Math.floor(value)),
-        Math.max(max!, Math.ceil(value)),
-      ],
-      [start, start]
-    ) as [number, number]
-  const [left, right] = range(
-    all.filter((_, i) => i % 2 === 0),
-    0
-  )
-  const [bottom, top] = range(
-    all.filter((_, i) => i % 2 === 1),
-    0
-  )
-  const box = [left, bottom, right, top].map((value) =>
+  const [least, most] = [
+    [0, 0],
+    [0, 0],
+  ]
+  for (const points of new Set(outlines.flat())) {
+    for (const [i, value] of points.entries()) {
+      least[i % 2] = Math.min(least[i % 2]!, Math.floor(value))
+      most[i % 2] = Math.max(most[i % 2]!, Math.ceil(value))
+    }
+  }
+  const box = [...least, ...most].map((value) =>
     Math.max(-32768, Math.min(32767, value))
   )
   const glyphs = outlines.length

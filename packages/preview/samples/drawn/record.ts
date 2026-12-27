@@ -206,6 +206,15 @@ async function record(name: string, sample: Sample): Promise<void> {
     const pages = await Promise.all(
       lists.map((bytes, page) => maker.page(bytes, page))
     )
+    const files = textFiles(folder)
+    // Others are of files that TeX wrote, whose paths belong to this computer.
+    const own = units!
+      .map((unit) => ({
+        ...unit,
+        path: projectPath(unit.file.replace("./", "")),
+      }))
+      .filter(({ path }) => path in files)
+    const used = new Set<string>(own.map(({ path }) => path))
     const recording: Recording = {
       start: {
         kind: "drawn-pages",
@@ -217,13 +226,16 @@ async function record(name: string, sample: Sample): Promise<void> {
         images: [...maker.images.values()],
         pages,
       },
-      units: units!.map(({ uid, file, first_line, last_line }) => ({
+      units: own.map(({ uid, path, first_line, last_line }) => ({
         id: uid,
-        path: projectPath(file.replace("./", "")),
+        path,
         first: first_line,
         last: last_line,
       })),
-      files: textFiles(folder),
+      // The folder also has the other documents.
+      files: Object.fromEntries(
+        Object.entries(files).filter(([path]) => used.has(path))
+      ),
     }
 
     if (sample.edit) {
