@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises"
+import { chmod, mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { Page } from "@playwright/test"
@@ -436,12 +436,65 @@ test("adds files and folders that are dropped on the tree", async ({
 
   // Beside the tree, nothing happens, and the app stays open.
   const url = page.url()
-  for (const place of [page.getByRole("tablist").first(), editor(page)]) {
-    await dragFromComputer(page, place, [dot])
+  for (const place of [
+    page.getByRole("tablist").first(),
+    page.getByText("Drop").first(),
+  ]) {
+    expect(await dragFromComputer(page, place, [dot])).toBe("none")
   }
-  await dragFromComputer(page, page.getByText("Drop").first(), [dot])
+  // Monaco takes it, and has no use for it.
+  expect(await dragFromComputer(page, editor(page), [dot])).not.toBeNull()
   expect(page.url()).toBe(url)
   expect(await rowNames(page)).toEqual(all)
+})
+
+test("adds one drop after the other, and what can be read of it", async ({
+  page,
+}, testInfo) => {
+  await createProject(page, "Drops", "Typst")
+  await waitForEditor(page)
+  await newFile(page, "a/one.typ")
+  const path = (name: string) => testInfo.outputPath(name)
+  // Both before the first one has asked anything.
+  await page.getByRole("tree").evaluate((tree) => {
+    for (const names of [
+      ["references.bib", "extra1"],
+      ["main.typ", "extra2"],
+    ]) {
+      const dataTransfer = new DataTransfer()
+      for (const name of names) dataTransfer.items.add(new File(["new"], name))
+      tree.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer }))
+    }
+  })
+  for (const name of ["references.bib", "main.typ"]) {
+    await page
+      .getByRole("alertdialog", { name: `Replace ${name}?` })
+      .getByRole("button", { name: "Keep existing" })
+      .click()
+  }
+  await expect(file(page, "extra1")).toHaveCount(1)
+  await expect(file(page, "extra2")).toHaveCount(1)
+  await expect(page.getByRole("alertdialog")).toHaveCount(0)
+
+  // Git's own files are not even mentioned.
+  for (const folder of [".git", "plots/.GIT"]) {
+    await mkdir(path(folder), { recursive: true })
+    await writeFile(path(`${folder}/config`), "")
+  }
+  await writeFile(path("plots/good.csv"), "1,2")
+  // Chromium reads an empty file without asking.
+  await writeFile(path("plots/secret.csv"), "3,4")
+  await chmod(path("plots/secret.csv"), 0)
+  const dropped = [path(".git"), path("plots")]
+  expect(await dragFromComputer(page, file(page, "one.typ"), dropped)).toBe(
+    "copy"
+  )
+  const report = page.getByRole("dialog", { name: "Some files were not added" })
+  await expect(report.getByRole("listitem")).toHaveText([
+    /^a\/plots\/secret\.csv.*Could not be read$/,
+  ])
+  await report.getByRole("button", { name: "Close" }).click()
+  await expect(tab(page, "good.csv")).toHaveAttribute("aria-selected", "true")
 })
 
 test("moves files and folders by dragging them", async ({ page }) => {
@@ -467,6 +520,15 @@ test("moves files and folders by dragging them", async ({ page }) => {
   await expect(file(page, "main.typ")).toContainText("Main")
   await expect(tab(page, "main.typ")).toHaveAttribute("aria-selected", "true")
 
+  // Not once more by a row of another window.
+  const isTaken = await page.getByRole("tree").evaluate((tree) => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.setData("application/x-unitex-row", "")
+    const init = { bubbles: true, cancelable: true, dataTransfer }
+    return !tree.dispatchEvent(new DragEvent("dragover", init))
+  })
+  expect(isTaken).toBe(false)
+
   // A closed folder opens under the pointer, and closes if nothing drops there.
   await file(page, "other").click()
   await over("references.bib")
@@ -487,6 +549,17 @@ test("moves files and folders by dragging them", async ({ page }) => {
   await file(page, /^x$/).dragTo(page.getByRole("tree"))
   await expect(file(page, /^x$/)).toHaveAttribute("title", "x")
   await expect(file(page, /^x$/)).toHaveAttribute("aria-expanded", "true")
+
+  // A name that someone was typing is used when they drag something else.
+  await file(page, "one.typ").press("F2")
+  await otherName(page).fill("x/first.typ")
+  await file(page, "main.typ").dragTo(file(page, /^other$/))
+  await expect(file(page, "main.typ")).toHaveAttribute(
+    "title",
+    "other/main.typ"
+  )
+  await expect(otherName(page)).toHaveCount(0)
+  await expect(file(page, "first.typ")).toHaveCount(1)
 
   // In the words of renaming.
   await file(page, "references.bib").focus()

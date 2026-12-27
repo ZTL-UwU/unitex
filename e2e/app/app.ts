@@ -116,7 +116,10 @@ export async function choose(
   await (await asked).setFiles(files)
 }
 
-/** Drops files and folders of this computer on something. */
+/**
+ * Drops files and folders of this computer on something. Returns what the page
+ * would do with them: "copy", "none", or null if it leaves them to the browser.
+ */
 export async function dragFromComputer(
   page: Page,
   to: Locator,
@@ -124,6 +127,17 @@ export async function dragFromComputer(
 ) {
   const box = (await to.boundingBox())!
   const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  await page.evaluate(() => {
+    const page = window as { dropWould?: string | null }
+    page.dropWould = null
+    addEventListener(
+      "dragover",
+      ({ defaultPrevented, dataTransfer }) => {
+        page.dropWould = defaultPrevented ? dataTransfer!.dropEffect : null
+      },
+      { once: true }
+    )
+  })
   const devtools = await page.context().newCDPSession(page)
   // 1 lets the page copy, and nothing else.
   const data = { items: [], files, dragOperationsMask: 1 }
@@ -131,6 +145,9 @@ export async function dragFromComputer(
     await devtools.send("Input.dispatchDragEvent", { type, ...point, data })
   }
   await devtools.detach()
+  return page.evaluate(
+    () => (window as { dropWould?: string | null }).dropWould
+  )
 }
 
 export async function download(

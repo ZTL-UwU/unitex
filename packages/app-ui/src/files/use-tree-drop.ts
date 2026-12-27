@@ -8,7 +8,7 @@ import {
 
 import type { FileActions, TreeItem } from "./file-tree.tsx"
 import { folderAt, movedPath } from "./tree-drop.ts"
-import { foldersOf, type ProjectFile, type TreeRow } from "./tree-rows.ts"
+import { foldersOf, type TreeRow } from "./tree-rows.ts"
 
 /** Browsers show the type to every page, and the content only to a drop. */
 const ROW = "application/x-unitex-row"
@@ -19,14 +19,12 @@ const OPENS_AFTER = 500
  * `actions`, nothing can be dragged or dropped.
  */
 export function useTreeDrop({
-  files,
   rowAt,
   expandedFolders,
   onExpandedFoldersChange,
   actions,
   onMoved,
 }: {
-  files: readonly ProjectFile[]
   rowAt: (target: EventTarget) => TreeRow | null
   expandedFolders: ReadonlySet<string>
   onExpandedFoldersChange: (folders: ReadonlySet<string>) => void
@@ -37,9 +35,9 @@ export function useTreeDrop({
   const [folder, setFolder] = useState<string | null>(null)
   /** The closed folder under the pointer. */
   const [closed, setClosed] = useState<string | null>(null)
-  const dragged = useRef<TreeItem | null>(null)
-  /** What the pointer entered last. */
-  const entered = useRef<EventTarget | null>(null)
+  const dragged = useRef<{ item: TreeItem; element: Element } | null>(null)
+  /** What is under the pointer. */
+  const entered = useRef<Node | null>(null)
   const opened = useRef<string[]>([])
   const isTouch = useRef(false)
 
@@ -57,6 +55,7 @@ export function useTreeDrop({
   const end = (landed: string | null) => {
     setFolder(null)
     setClosed(null)
+    entered.current = null
     const kept = landed === null ? [] : foldersOf(`${landed}/`)
     const closing = opened.current.filter((path) => !kept.includes(path))
     opened.current = []
@@ -66,13 +65,20 @@ export function useTreeDrop({
     )
   }
 
-  /** Someone else can move or delete the file meanwhile. */
-  const draggedItem = (): TreeItem | null => {
-    const item = dragged.current
-    if (item?.kind !== "file") return item
-    const file = files.find(({ id }) => id === item.id)
-    return file ? { ...item, path: file.path } : null
+  const stop = () => {
+    dragged.current = null
+    end(null)
   }
+
+  // Without a row that others move or delete, or the right to edit, the browser
+  // tells the tree nothing more about a drag.
+  const check = useEffectEvent(() => {
+    const { element } = dragged.current ?? {}
+    if (!element && !entered.current) return
+    if (!actions || element?.isConnected === false) stop()
+    else if (entered.current?.isConnected === false) end(null)
+  })
+  useEffect(() => check())
 
   /** What a drop here would do, or null if it may not. */
   const dropAt = ({ target, dataTransfer }: DragEvent) => {
@@ -82,7 +88,9 @@ export function useTreeDrop({
     if (dataTransfer.types.includes("Files")) {
       return { row, folder, effect: "copy", item: null } as const
     }
-    const item = dataTransfer.types.includes(ROW) ? draggedItem() : null
+    const item = dataTransfer.types.includes(ROW)
+      ? (dragged.current?.item ?? null)
+      : null
     const path = item && movedPath(item, folder)
     return item && path !== null
       ? ({ row, folder, effect: "move", item, path } as const)
@@ -90,6 +98,7 @@ export function useTreeDrop({
   }
 
   const onDragOver = (event: DragEvent) => {
+    entered.current = event.target as Node
     const drop = dropAt(event)
     setFolder(drop && drop.folder)
     const { row } = drop ?? {}
@@ -102,10 +111,7 @@ export function useTreeDrop({
   return {
     folder,
     tree: {
-      onDragEnter: (event: DragEvent) => {
-        entered.current = event.target
-        onDragOver(event)
-      },
+      onDragEnter: onDragOver,
       onDragOver,
       onDragLeave: ({ target }: DragEvent) => {
         // The next element is entered before this one is left.
@@ -113,6 +119,8 @@ export function useTreeDrop({
       },
       onDrop: (event: DragEvent) => {
         const drop = dropAt(event)
+        // The row gets another path, and never hears of the end.
+        dragged.current = null
         end(drop && drop.folder)
         if (!drop) return
         event.preventDefault()
@@ -130,14 +138,11 @@ export function useTreeDrop({
         onDragStart: (event: DragEvent) => {
           // A long press opens the menu.
           if (isTouch.current) return event.preventDefault()
-          dragged.current = row
+          dragged.current = { item: row, element: event.currentTarget }
           event.dataTransfer.setData(ROW, "")
           event.dataTransfer.effectAllowed = "move"
         },
-        onDragEnd: () => {
-          dragged.current = null
-          end(null)
-        },
+        onDragEnd: stop,
       },
   }
 }

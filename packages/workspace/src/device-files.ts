@@ -37,35 +37,36 @@ export function droppedFiles({
   return (async function* () {
     for (const item of dropped) {
       if (item instanceof File) yield item
-      else yield* filesIn(item as FileSystemDirectoryEntry, item.name)
+      else yield* filesOf(item, item.name)
     }
   })()
 }
 
-async function* filesIn(
-  folder: FileSystemDirectoryEntry,
-  path: string
+/** What cannot be read rejects in `arrayBuffer`, also a whole folder. */
+async function* filesOf(
+  entry: FileSystemEntry,
+  name: string
 ): AsyncGenerator<DeviceFile> {
-  const reader = folder.createReader()
+  if (!entry.isDirectory) {
+    const read = () =>
+      new Promise<File>((resolve, reject) =>
+        (entry as FileSystemFileEntry).file(resolve, reject)
+      )
+    yield { name, arrayBuffer: async () => (await read()).arrayBuffer() }
+    return
+  }
+  // Of no use here, as in `readFiles`.
+  if (/^\.git$/i.test(entry.name)) return
+  const reader = (entry as FileSystemDirectoryEntry).createReader()
   for (;;) {
     // It comes in parts, and the last one is empty.
-    const entries = await new Promise<FileSystemEntry[]>((resolve, reject) =>
+    const part = new Promise<FileSystemEntry[]>((resolve, reject) =>
       reader.readEntries(resolve, reject)
     )
-    if (entries.length === 0) return
-    for (const entry of entries) {
-      const name = `${path}/${entry.name}`
-      if (entry.isDirectory) {
-        // Of no use here, as in `readFiles`.
-        if (entry.name === ".git") continue
-        yield* filesIn(entry as FileSystemDirectoryEntry, name)
-      } else {
-        const file = await new Promise<File>((resolve, reject) =>
-          (entry as FileSystemFileEntry).file(resolve, reject)
-        )
-        yield { name, arrayBuffer: () => file.arrayBuffer() }
-      }
-    }
+    const entries = await part.catch(() => null)
+    if (!entries) yield { name, arrayBuffer: () => part as Promise<never> }
+    if (!entries?.length) return
+    for (const child of entries) yield* filesOf(child, `${name}/${child.name}`)
   }
 }
 

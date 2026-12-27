@@ -1,3 +1,4 @@
+import type { LeftOutFile } from "@unitex/app-ui"
 import {
   importFiles,
   pathClashKey,
@@ -9,7 +10,6 @@ import {
   type OperationProblem,
   type Project,
   type ProjectPath,
-  type SkippedFile,
 } from "@unitex/project-model"
 
 import type { DeviceFile } from "./device-files.ts"
@@ -19,7 +19,7 @@ export type AddedFiles =
   | {
       ok: true
       ids: FileId[]
-      skipped: SkippedFile[]
+      skipped: LeftOutFile[]
       keptAsBinary: KeptAsBinary[]
     }
   | {
@@ -45,13 +45,19 @@ export async function addFilesTo(
   mayReplace: (paths: ProjectPath[]) => Promise<boolean>,
   isReadOnly = () => false
 ): Promise<AddedFiles> {
+  const unreadable: LeftOutFile[] = []
   const read = await importFiles(
-    readFiles(files, ({ name }) => (folder ? `${folder}/${name}` : name))
+    readFiles(
+      files,
+      ({ name }) => (folder ? `${folder}/${name}` : name),
+      (path) => unreadable.push({ path, reason: "unreadable" })
+    )
   )
   if (!read.ok) {
     return { ok: false, problem: read.problem as "too-large" }
   }
-  const { skipped, keptAsBinary } = read
+  const { keptAsBinary } = read
+  const skipped = [...read.skipped, ...unreadable]
 
   /** Whether a path may be replaced, for those that were asked about. */
   const answers = new Map<string, boolean>()

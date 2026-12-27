@@ -150,7 +150,10 @@ export function NewProjectDialog({
   )
 }
 
-function whySkipped(file: SkippedFile, text: Text): string {
+/** What was not added. The device can refuse to read a file. */
+export type LeftOutFile = SkippedFile | { path: string; reason: "unreadable" }
+
+function whySkipped(file: LeftOutFile, text: Text): string {
   return file.reason === "path"
     ? text.pathProblem(file.problem)
     : text.skippedBecause[file.reason]
@@ -166,7 +169,7 @@ export function ImportReport({
 }: {
   open: boolean
   title: string
-  skipped: readonly SkippedFile[]
+  skipped: readonly LeftOutFile[]
   keptAsBinary: readonly KeptAsBinary[]
   onClose: () => void
 }) {

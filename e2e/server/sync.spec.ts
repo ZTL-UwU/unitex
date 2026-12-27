@@ -284,8 +284,9 @@ test("what someone may do changes while they are there", async ({
   await expect(page.getByRole("menu")).toHaveCount(0)
   await expect(page.getByRole("tree").getByRole("textbox")).toHaveCount(0)
   await expect(page.locator("[draggable=true]")).toHaveCount(0)
-  await dragFromComputer(page, file(page, "main.tex"), [import.meta.filename])
-  await expect(file(page, /./)).toHaveCount(2)
+  expect(
+    await dragFromComputer(page, file(page, "main.tex"), [import.meta.filename])
+  ).toBe("none")
   await ben.type("Not allowed. ")
   await expect(ben.text).not.toContainText("Not allowed.")
 

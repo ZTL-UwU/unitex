@@ -167,13 +167,23 @@ async function readFolder(files: readonly File[]) {
 /** One after the other, so that no more is read than the limits allow. */
 export async function* readFiles<T extends DeviceFile>(
   files: Iterable<T> | AsyncIterable<T>,
-  pathOf: (file: T) => string
+  pathOf: (file: T) => string,
+  /** Goes on without a file that cannot be read. */
+  onUnreadable?: (path: string) => void
 ): AsyncGenerator<RawFile> {
   for await (const file of files) {
     const path = pathOf(file)
     // Git's own files are of no use here, and there can be thousands.
-    if (path.startsWith(".git/")) continue
-    yield { path, bytes: new Uint8Array(await file.arrayBuffer()) }
+    if (/(^|\/)\.git\//i.test(path)) continue
+    let bytes
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer())
+    } catch (error) {
+      if (!onUnreadable) throw error
+      onUnreadable(path)
+      continue
+    }
+    yield { path, bytes }
   }
 }
 

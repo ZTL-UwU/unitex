@@ -60,6 +60,9 @@ export function NameInput({
   /** Using the name moves the focus, which would use it once more. */
   const isDone = useRef(false)
   const message = useRef<HTMLDivElement>(null)
+  /** Until the button of the mouse is up. */
+  const released = useRef<AbortController>(null)
+  useEffect(() => () => released.current?.abort(), [])
 
   const name = value.trim()
   const path = isNew && naming.folder ? `${naming.folder}/${name}` : name
@@ -107,15 +110,15 @@ export function NameInput({
     // The row that someone presses stays under the pointer until the click.
     const tree = target.closest('[role="tree"]')
     if (relatedTarget?.matches(":active") && tree?.contains(relatedTarget)) {
-      // Dragging the row ends without a `mouseup`.
-      const released = new AbortController()
-      for (const type of ["mouseup", "dragend"]) {
-        const onRelease = () => {
-          released.abort()
-          setTimeout(leave)
-        }
-        addEventListener(type, onRelease, { signal: released.signal })
+      // Dragging the row ends without a `mouseup`, and only the row itself hears
+      // of it if it moved.
+      const { signal } = (released.current = new AbortController())
+      const onRelease = () => {
+        released.current?.abort()
+        setTimeout(leave)
       }
+      addEventListener("mouseup", onRelease, { signal })
+      relatedTarget.addEventListener("dragend", onRelease, { signal })
     } else leave()
   }
 

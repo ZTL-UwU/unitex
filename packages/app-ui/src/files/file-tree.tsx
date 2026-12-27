@@ -226,12 +226,14 @@ export function FileTree({
   }
 
   const rowAt = (target: EventTarget) => {
-    const element = (target as Element).closest<HTMLElement>("[data-row]")
+    // Firefox can say that a drag is over the text itself.
+    const over =
+      target instanceof Element ? target : (target as Node).parentElement
+    const element = over?.closest<HTMLElement>("[data-row]")
     return rows.find(({ path }) => path === element?.dataset.row) ?? null
   }
 
   const drop = useTreeDrop({
-    files,
     rowAt,
     expandedFolders,
     onExpandedFoldersChange,

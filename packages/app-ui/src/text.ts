@@ -388,6 +388,7 @@ export const english = {
     damaged: "Damaged",
     "name-encoding": "Unreadable name",
     "system-file": "Not part of the project",
+    unreadable: "Could not be read",
     clash: "Same name as another file",
   },
   andMore: (count: number) => `and ${count} more`,

@@ -342,7 +342,7 @@ function OpenProject({
   }, [onSaveProblem, canLose])
 
   const [report, setReport] = useState<Report | null>(null)
-  const fileActions = useFileActions(workbench, setReport)
+  const fileActions = useFileActions(workbench, setReport, isReadOnly)
   const { actions: allActions, dialogs } = fileActions
   const actions = isReadOnly ? undefined : allActions
   const onNewFile =
