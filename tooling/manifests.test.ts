@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import { globSync, readFileSync } from "node:fs"
 import { basename, dirname } from "node:path"
+import { gunzipSync } from "node:zlib"
 
 import { describe, expect, test } from "vitest"
 
@@ -89,6 +90,37 @@ test("the driver for LuaLaTeX names the engine that is installed", () => {
   )
   const [, bundle] = /texliveVersion =\s*"([0-9a-f]{64})"/.exec(pinned) ?? []
   expect(read("tooling/licenses/texlive.txt")).toContain(`Bundle ${bundle}\n`)
+})
+
+test("the files that LaTeX loads ahead of time are in the pinned bundle", () => {
+  const folder = "packages/compiler-rtex/"
+  const { texliveVersion, always, names, objects } = JSON.parse(
+    read(`${folder}src/ahead.json`)
+  ) as {
+    texliveVersion: string
+    always: number
+    names: Record<string, string>
+    objects: string[]
+  }
+  // If this fails after a new bundle, run tooling/texlive/ahead.mjs again.
+  expect(read(`${folder}src/pinned.ts`)).toContain(`"${texliveVersion}"`)
+  const load = (hash: string) =>
+    readFileSync(`${root}${folder}test/texlive/${hash}`)
+  const { index } = JSON.parse(load(texliveVersion).toString()) as {
+    index: string
+  }
+  const packs = JSON.parse(gunzipSync(load(index)).toString()) as [string][]
+  expect(objects.slice(0, 2)).toEqual([texliveVersion, index])
+  const known = new Set(packs.map(([hash]) => hash))
+  expect(objects.slice(2).filter((hash) => !known.has(hash))).toEqual([])
+  expect(new Set(objects).size).toBe(objects.length)
+  // Without the ones for everyone, which each document gets anyway.
+  const numbers = Object.values(names).flatMap((list) =>
+    list.split(" ").map(Number)
+  )
+  expect(new Set(numbers).size).toBe(objects.length - always)
+  expect(Math.min(...numbers)).toBe(always)
+  expect(Math.max(...numbers)).toBe(objects.length - 1)
 })
 
 test("the container image installs the same packages and versions", () => {

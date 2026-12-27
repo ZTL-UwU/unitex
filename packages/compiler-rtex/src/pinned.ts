@@ -1,8 +1,9 @@
 /**
  * What belongs together: a format can only be loaded by the engine that wrote it.
  * All three change at once, when there is a new release of the engine. So do its
- * address in the root `package.json`, and the one of its source in
- * `THIRD_PARTY_NOTICES.txt`. tooling/manifests.test.ts compares them.
+ * address in the root `package.json`, the one of its source in
+ * `THIRD_PARTY_NOTICES.txt`, and `ahead.json`, which tooling/texlive/ahead.mjs
+ * writes. tooling/manifests.test.ts compares them.
  */
 
 /** The version of `@unitex/rtex-engine`. */

@@ -65,9 +65,10 @@ export function createPackageRoutes(
 
 export function createPackageSender(
   addressOf: (request: Request) => string,
-  timeouts: PackageTimeouts = { stallMs: 60_000, totalMs: 15 * 60_000 }
+  timeouts: PackageTimeouts = { stallMs: 60_000, totalMs: 15 * 60_000 },
+  maxWaiting = PER_CLIENT.waiting
 ) {
-  const enter = createGate()
+  const enter = createGate(maxWaiting)
   return async (
     request: Request,
     outgoing: ServerResponse | undefined,
@@ -111,7 +112,7 @@ interface Client {
 }
 
 /** Lets each client's requests in as they came, and clients take turns. */
-function createGate() {
+function createGate(maxWaiting: number) {
   const clients = new Map<string, Client>()
   let open = 0
 
@@ -143,7 +144,7 @@ function createGate() {
       sending: 0,
       waiting: [],
     }
-    if (client.waiting.length >= PER_CLIENT.waiting) {
+    if (client.waiting.length >= maxWaiting) {
       throw new RequestError("too-many-requests", "Too many requests", 5)
     }
     clients.set(address, client)

@@ -67,6 +67,8 @@ export interface Setup {
   role: "session" | "passes"
   /** To the other worker. */
   port: MessagePort
+  /** Says "index" and "start" when it is time to read these: see ahead.ts. */
+  ahead: MessagePort
   urls: AssetUrls
   /** Where the files of TeX Live are, and which bundle of them. */
   texlive: { url: string; version: string }

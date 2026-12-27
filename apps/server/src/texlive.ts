@@ -11,12 +11,18 @@ import { createTexliveMirror } from "./packages/texlive.ts"
 
 export const TEXLIVE_CACHE = "public, max-age=31536000, immutable"
 
+/**
+ * realtime-tex asks for up to 7 files at once. So this is enough for a class
+ * that opens a project at the same moment.
+ */
+const MAX_WAITING = 400
+
 export function createTexliveRoute(
   { texliveFolder: folder, texliveSource }: Config,
   addressOf: (request: Request) => string
 ): Handlers["getTexliveObject"] {
   const mirror = texliveSource && createTexliveMirror(texliveSource)
-  const send = createPackageSender(addressOf)
+  const send = createPackageSender(addressOf, undefined, MAX_WAITING)
   return async ({ request, outgoing, params: { hash } }) => {
     if (!folder && !mirror)
       return errorResponse("not-found", "TeX Live is not installed")
