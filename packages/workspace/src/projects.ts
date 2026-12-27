@@ -86,13 +86,16 @@ export const cleanName = (name: string) =>
 export type ImportSource =
   { kind: "zip"; file: File } | { kind: "folder"; files: readonly File[] }
 
-interface ImportRefusal {
-  ok: false
-  problem:
-    | Extract<ImportResult, { ok: false }>["problem"]
-    /** Nothing in it that could be built. */
-    | "no-document"
-}
+type ImportRefusal = { ok: false } & (
+  | {
+      problem:
+        | Extract<ImportResult, { ok: false }>["problem"]
+        /** Nothing in it that could be built. */
+        | "no-document"
+    }
+  /** `path` could be built if it were UTF-8, and nothing else could. */
+  | { problem: "not-utf8"; path: ProjectPath }
+)
 interface Imported {
   ok: true
   name: string
@@ -122,11 +125,37 @@ export async function readImport(
       : await readFolder(source.files)
   if (!result.ok) return result
   const guess = guessMain(result.files)
-  if (!guess) return { ok: false, problem: "no-document" }
+  if (!guess) {
+    const path = findUnreadableMain(result)
+    return path
+      ? { ok: false, problem: "not-utf8", path }
+      : { ok: false, problem: "no-document" }
+  }
   const files = await storeImported(result.files, blobs)
   const { skipped, keptAsBinary } = result
   const content = { ...guess, files }
   return { ok: true, name: cleanName(name), content, skipped, keptAsBinary }
+}
+
+/** The file to build among those that are not UTF-8, if one is a document. */
+function findUnreadableMain({
+  files,
+  keptAsBinary,
+}: Extract<ImportResult, { ok: true }>): ProjectPath | undefined {
+  const paths = new Set(
+    keptAsBinary.flatMap(({ path, reason }) =>
+      reason === "not-utf8" ? [path] : []
+    )
+  )
+  // Good enough for its commands, and nobody gets to see it.
+  const decoder = new TextDecoder("latin1")
+  return guessMain(
+    files.flatMap((file) =>
+      file.kind === "binary" && paths.has(file.path)
+        ? [{ path: file.path, kind: "text", text: decoder.decode(file.bytes) }]
+        : []
+    )
+  )?.main
 }
 
 async function readZip(file: File) {

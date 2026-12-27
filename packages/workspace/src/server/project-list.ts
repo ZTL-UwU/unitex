@@ -23,6 +23,8 @@ export interface ProjectListState {
    * is what this device knows from last time.
    */
   projects: readonly ProjectOnServer[] | null
+  /** The server has listed them, or failed to. Until then, some can be missing. */
+  hasAnswered: boolean
   /** Why the server did not list them. It is asked again. */
   problem: { error: unknown } | null
 }
@@ -41,7 +43,11 @@ const RETRY_MS = 10_000
 /** A file that the server refuses is not sent over and over. */
 const LONGEST_RETRY_MS = 5 * 60_000
 
-const nothing: ProjectListState = { projects: null, problem: null }
+const nothing: ProjectListState = {
+  projects: null,
+  hasAnswered: false,
+  problem: null,
+}
 
 /** The projects of whoever is signed in on one server. */
 export function createProjectList(
@@ -53,6 +59,8 @@ export function createProjectList(
   /** Whose projects the list has. */
   let of: string | undefined
   let latest = 0
+  /** The last one that the list shows. An older one has nothing to add. */
+  let shown = 0
   /** The answer of the server ends with the copies too. */
   let isBusy = false
   let retryTimer: ReturnType<typeof setTimeout> | undefined
@@ -61,7 +69,7 @@ export function createProjectList(
 
   function reset() {
     of = undefined
-    latest++
+    shown = ++latest
     isBusy = false
     store.set(nothing)
   }
@@ -71,10 +79,13 @@ export function createProjectList(
     if (of !== undefined && accountNow()?.id !== of) reset()
   })
 
-  /** What this device has comes from the disk, and so mostly at once. */
+  /**
+   * What this device has comes from the disk, and so mostly at once. It is there
+   * also while the server says nothing.
+   */
   async function load(isAsking: boolean) {
     const { status, account } = server.getState()
-    if (status === "checking" || !account || (isBusy && !isAsking)) return
+    if (!account || (isBusy && !isAsking)) return
     clearTimeout(retryTimer)
     const number = ++latest
     isBusy = isAsking
@@ -96,15 +107,16 @@ export function createProjectList(
       console.warn("The offline copies could not be read:", error)
       return []
     })
-    if (number !== latest) return
-    isBusy = false
+    if (number === latest) isBusy = false
+    if (number < shown) return
+    shown = number
     if (accountNow()?.id !== account.id) return
     // Without the storage of this device, the server's own list has to do.
     const isPoor = known.length === 0 && !listed && of === account.id
     of = account.id
     store.set({
       ...(isPoor ? {} : { projects: merge(listed, known, status) }),
-      ...(isAsking && { problem }),
+      ...(isAsking && { problem, hasAnswered: true }),
     })
     if (problem && followers > 0) retryTimer = setTimeout(reload, RETRY_MS)
   }

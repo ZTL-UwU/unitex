@@ -77,7 +77,8 @@ function Invitation({
       ),
     [client, token]
   )
-  useEffect(() => void load(), [load])
+  // Again for another account, which can have another role in the project.
+  useEffect(() => void load(), [load, state.account?.id])
 
   const goTo = (project: Project | null | undefined) =>
     go(project ? pages.project(project.id) : home)

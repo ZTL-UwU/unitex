@@ -4,6 +4,7 @@
  */
 export * from "./account/account-dialog.tsx"
 export * from "./account/account-menu.tsx"
+export { whyNotAName } from "./account/check-form.ts"
 export type { SubmitForm } from "./account/form.tsx"
 export * from "./account/invitation-screen.tsx"
 export * from "./account/sign-in.tsx"

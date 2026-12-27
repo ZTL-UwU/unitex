@@ -97,6 +97,7 @@ const matches = (name: string, query: string) =>
 /** The projects here and on servers. Fills the window below a `TopBar`. */
 export function ProjectsScreen({
   projects,
+  isAsking = false,
   places,
   account = "none",
   busy = null,
@@ -115,6 +116,8 @@ export function ProjectsScreen({
 }: {
   /** Null while they load. */
   projects: readonly ListedProject[] | null
+  /** They still load, because a server takes long to answer. */
+  isAsking?: boolean
   /** Where projects can be. If it is only one, nothing says which. */
   places: readonly ProjectPlace[]
   account?: ServerAccount
@@ -215,8 +218,17 @@ export function ProjectsScreen({
         {notice}
         <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <PageTitle>{text.projects}</PageTitle>
-          {count > 0 && <div className="flex gap-2">{buttons}</div>}
+          {(count > 0 || isAsking) && (
+            <div className="flex flex-wrap gap-2">{buttons}</div>
+          )}
         </div>
+        {/* It has to be there before the text, or nobody hears of it. */}
+        <p
+          role="status"
+          className="py-8 text-center text-sm text-muted-foreground empty:hidden"
+        >
+          {isAsking && text.connecting}
+        </p>
         {projects && (
           <StorageNote
             account={account}

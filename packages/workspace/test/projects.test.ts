@@ -175,6 +175,28 @@ test("imports an archive and exports the same", async () => {
   })
 })
 
+test("names the main file if nothing can be built because it is not UTF-8", async () => {
+  const problemOf = async (files: Record<string, string | Uint8Array>) => {
+    const file = zipFile("Paper.zip", files)
+    const outcome = await importProject(newStorage(), { kind: "zip", file })
+    return outcome.ok ? null : outcome
+  }
+  const latin1 = (text: string) =>
+    Uint8Array.from(text, (letter) => letter.charCodeAt(0))
+  const main = latin1("\\documentclass{article}\n\\begin{document}caf\xe9")
+  expect(
+    await problemOf({
+      "a.tex": latin1("caf\xe9"),
+      "paper.tex": main,
+      "notes.md": "x",
+    })
+  ).toEqual({ ok: false, problem: "not-utf8", path: "paper.tex" })
+  expect(await problemOf({ "notes.txt": main })).toEqual({
+    ok: false,
+    problem: "no-document",
+  })
+})
+
 test("leaves the outer folder if a name would not be allowed without it", async () => {
   const storage = newStorage()
   const pathsOf = async (inner: string) => {
