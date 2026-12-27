@@ -71,6 +71,12 @@ jobs:
   rtex:
     needs: plan
     if: needs.plan.outputs.rtex == 'true'
+    # Each file can already run three engines. Give the heavy files separate
+    # runners so the real-time limits are tested without CPU contention.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -78,7 +84,7 @@ jobs:
       - *bun
       - *node
       - run: bun ci
-      - run: bun run test --project @unitex/compiler-rtex
+      - run: bun run test --project @unitex/compiler-rtex --shard=${{ matrix.shard }}/3
 
   server:
     needs: plan
