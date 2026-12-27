@@ -153,8 +153,31 @@ Each program runs in a worker of its own. The page ends it five seconds after it
 
 - Every edit was shown live, before a full run. The memory is that of the tab's own process, without the viewer. The most is reached while a document opens, in WebKit also during later runs.
 - **Safari frees more than this WebKit,** which is a test version for Linux. The prototype of R3b with the released engine reached 911 MB in Safari 27.2 on a Mac, with 555 edits in nine places of the FPGA book, a median of 9 ms and a p95 of 36 ms. The driver itself has not run there yet.
-- **Since then the first three pages come earlier,** in Chromium and Firefox after 4 and 5 s for the FPGA book, 4 and 5 s for the thesis, and 5 and 7 s for the HoTT book. The other times of this table are from before that.
 - A document of one page is there after about 2 s, and its PDF after 1 s more.
+- **The times to open are from before two changes.** The first pages now come earlier, and BibTeX and MakeIndex run between the full runs.
+
+**Opening since then,** measured on the same day in Chromium with version 0.0.11-unitex.2 of the engine, once for each document:
+
+| Document | First pages | All pages | Settled | Memory, most |
+| --- | --- | --- | --- | --- |
+| FPGA book, 263 pages | 4 s | 32 s | 45 s | 919 MB |
+| Thesis, 177 pages | 3 s | 52 s | 75 s | 1011 MB |
+| HoTT book, 490 pages | 5 s | 49 s | 97 s | 1075 MB |
+
+- The HoTT book now has its bibliography and index, which makes it 28 pages longer. It takes about 30 s more to settle, because LaTeX runs again with them.
+- The test page no longer keeps its downloads, which had added about 70 MB to the memory in the first table.
+
+**The 555 edits of S2** are harder than those of the first table: words, half-typed formulas, new paragraphs, headings and page breaks, and commands in the preamble, all over the text. Measured with the same engine in Chromium, before the two changes:
+
+| Document | Shown within 300 ms | Median / p95 / longest |
+| --- | --- | --- |
+| FPGA book | 94% | 13 / 386 / 13,495 ms |
+| Thesis | 91% | 13 / 613 / 32,878 ms |
+| HoTT book | 79% | 13 / 17,921 / 30,670 ms |
+
+- Slow edits are those that wait for a full run. That cannot be avoided after a change of the preamble, a heading or a page break. In the HoTT book, some paragraphs with much maths wait too.
+- A half-typed command is not on the page until it is complete. Its error comes at once.
+- A paragraph with a diagram drawn by PDF commands, such as one from Xy-pic, always waits, because the viewer takes such drawings from the PDF.
 
 ### Files
 

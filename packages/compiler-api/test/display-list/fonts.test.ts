@@ -202,6 +202,32 @@ describe("Type 1 fonts", () => {
     expect(prepareType1(endless, undefined, plain)).toBeNull()
   })
 
+  describe("with one glyph for every character", () => {
+    const every = Array.from({ length: 256 }, (_, i) => `dup ${i} /A put`)
+    /** Its glyph does the first thing once, and the second 6,561 times. */
+    const fontWith = (once: string, often: string) => {
+      const subroutines = [often]
+      for (let i = 0; i < 4; i++) {
+        subroutines.push(`${`${i} callsubr `.repeat(9)}return`)
+      }
+      const glyph = `0 9 hsbw ${once} 4 callsubr endchar`
+      const encoding = `x\n${every.join("\n")}`
+      return prepareType1(
+        type1({ A: glyph }, { subroutines, encoding }),
+        undefined,
+        plain
+      )
+    }
+
+    test("run it once", () => {
+      // For each character again, these would be 2 million steps.
+      expect(fontWith("9 hlineto", "closepath")).not.toBeNull()
+    })
+    test("are refused if they would get too large", () => {
+      expect(fontWith("9 hlineto", "9 hlineto")).toBeNull()
+    })
+  })
+
   test("that are broken have no glyphs, or fewer", () => {
     const good = type1({ A: box })
     for (let length = 0; length < good.length; length += 7) {
@@ -267,6 +293,17 @@ describe("OpenType fonts", () => {
     }
     expect(prepareSfnt(file, 2)).toEqual(prepareSfnt(made.data, 0))
     expect(() => prepareSfnt(file, 3)).toThrow(TypeError)
+  })
+
+  test("whose tables lie over each other are refused", () => {
+    const file = made.data.slice()
+    const view = new DataView(file.buffer)
+    const [first, second] = [12, 12 + 16]
+    for (const at of [first, second]) {
+      view.setUint32(at + 8, 0)
+      view.setUint32(at + 12, file.length)
+    }
+    expect(() => prepareSfnt(file, 1)).toThrow("overlapping")
   })
 
   test("that are cut off or of another kind are refused", () => {

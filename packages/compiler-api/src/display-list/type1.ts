@@ -33,22 +33,32 @@ export function prepareType1(
   const names = encoding ?? font.encoding
   const scale = 1000 / font.unitsPerEm
   const text: Record<string, string> = {}
-  const outlines = Array.from({ length: 256 }, (_, character) => {
-    const outline: Outline = []
+  const budget = { steps: maxSteps }
+  /** Several characters can have the same glyph. */
+  const known = new Map<string, Outline>()
+  let drawn = 0
+  const outlines: Outline[] = []
+  for (let character = 0; character < 256; character++) {
     const name = names[character]
-    if (!name || name === ".notdef" || !font.glyphs.has(name)) return outline
+    const outline: Outline = (name && known.get(name)) || []
+    outlines.push(outline)
+    if (!name || name === ".notdef" || !font.glyphs.has(name)) continue
     const meaning = textOfName(name)
     if (meaning) text[character + 1] = meaning
-    new Runner(font, (points) => {
-      const placed = points.map((value, i) =>
-        i % 2 === 0
-          ? scale * (extend * value + slant * points[i + 1]!)
-          : scale * value
-      )
-      outline.push(placed)
-    }).run(name)
-    return outline
-  })
+    if (!known.has(name)) {
+      known.set(name, outline)
+      new Runner(font, budget, (points) => {
+        const placed = points.map((value, i) =>
+          i % 2 === 0
+            ? scale * (extend * value + slant * points[i + 1]!)
+            : scale * value
+        )
+        outline.push(placed)
+        if (++drawn > maxDrawn) budget.steps = 0
+      }).run(name)
+    } else drawn += outline.length
+    if (budget.steps < 0 || drawn > maxDrawn) return null
+  }
   return fontOf(outlines, text)
 }
 
@@ -142,8 +152,13 @@ function readType1(file: Uint8Array): Type1Font {
   }
 }
 
-/** Many times what a real glyph needs. A broken font must not run forever. */
-const maxSteps = 100_000
+/**
+ * For all glyphs of a font, and many times what a real one needs. A broken font
+ * must not run forever.
+ */
+const maxSteps = 1_000_000
+/** Moves, lines and curves, also counted again for each use of a glyph. */
+const maxDrawn = 200_000
 const maxNesting = 12
 
 /**
@@ -153,8 +168,9 @@ const maxNesting = 12
  */
 class Runner {
   private readonly font: Type1Font
+  /** Below 0 if the font took too many. */
+  private readonly budget: { steps: number }
   private readonly draw: (points: number[]) => void
-  private steps = 0
   private stack: number[] = []
   private x = 0
   private y = 0
@@ -163,8 +179,13 @@ class Runner {
   private isFlex = false
   private isDone = false
 
-  constructor(font: Type1Font, draw: (points: number[]) => void) {
+  constructor(
+    font: Type1Font,
+    budget: { steps: number },
+    draw: (points: number[]) => void
+  ) {
     this.font = font
+    this.budget = budget
     this.draw = draw
   }
 
@@ -205,7 +226,7 @@ class Runner {
   private execute(code: Uint8Array, nesting: number): void {
     if (nesting > maxNesting) return
     for (let i = 0; i < code.length && !this.isDone;) {
-      if (++this.steps > maxSteps) return
+      if (--this.budget.steps < 0) return
       const byte = code[i++]!
       const next = () => code[i++] ?? 0
       if (byte >= 32) {

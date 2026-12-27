@@ -389,7 +389,12 @@ export const routes = {
       invitedBy: z.string(),
       /** Null if the invitation is only for an account. */
       project: z
-        .object({ name: z.string(), role: invitedRoleSchema })
+        .object({
+          name: z.string(),
+          role: invitedRoleSchema,
+          /** Of whoever asks. Null if they are signed out or no member. */
+          ownRole: roleSchema.nullable(),
+        })
         .nullable(),
       expiresAt: z.int().nullable(),
     }),

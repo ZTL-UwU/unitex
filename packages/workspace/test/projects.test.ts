@@ -175,6 +175,46 @@ test("imports an archive and exports the same", async () => {
   })
 })
 
+test("names the main file if nothing can be built because it is not UTF-8", async () => {
+  const outcomeOf = (files: Record<string, string | Uint8Array>) =>
+    importProject(newStorage(), {
+      kind: "zip",
+      file: zipFile("Paper.zip", files),
+    })
+  const problemOf = async (files: Record<string, string | Uint8Array>) => {
+    const outcome = await outcomeOf(files)
+    return outcome.ok ? null : outcome
+  }
+  const latin1 = (text: string) =>
+    Uint8Array.from(text, (letter) => letter.charCodeAt(0))
+  const main = latin1("\\documentclass{article}\n\\begin{document}caf\xe9")
+  expect(
+    await problemOf({
+      "a.tex": latin1("caf\xe9"),
+      "paper.tex": main,
+      "notes.md": "x",
+    })
+  ).toEqual({ ok: false, problem: "not-utf8", path: "paper.tex" })
+  expect(await problemOf({ "notes.txt": main })).toEqual({
+    ok: false,
+    problem: "no-document",
+  })
+  // Neither a folder around it nor a chapter makes a difference.
+  expect(
+    await problemOf({ "Paper/main.tex": main, "Paper/chapter.tex": "Text" })
+  ).toEqual({ ok: false, problem: "not-utf8", path: "main.tex" })
+  // Another whole document can be built.
+  expect(
+    await outcomeOf({
+      "Paper/old.tex": main,
+      "Paper/main.tex": "\\documentclass{article}",
+    })
+  ).toMatchObject({
+    ok: true,
+    keptAsBinary: [{ path: "old.tex", reason: "not-utf8" }],
+  })
+})
+
 test("leaves the outer folder if a name would not be allowed without it", async () => {
   const storage = newStorage()
   const pathsOf = async (inner: string) => {

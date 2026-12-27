@@ -171,6 +171,74 @@ test("only what the server acknowledged or sent counts as sent", async () => {
   expect(await hasUnsent(copies, id)).toBe(false)
 })
 
+test("a viewer who only opened a project has nothing unsent", async () => {
+  // Someone else's project, and this device knows nothing of it.
+  const other = await newCopy()
+  const { updates } = await other.copies.storage.documents.load(other.id)
+  const copies = openCopies(crypto.randomUUID(), newAccount())
+  const { client } = fakeClient()
+  client.getProject = async () => {
+    await new Promise((done) => setTimeout(done, 50))
+    return listed(other.id, "viewer")
+  }
+  const opening = open(homeWith(copies, client), other.id)
+  await vi.waitFor(() => expect(links[0]?.isStarted).toBe(true))
+  const link = links[0]!
+  link.onStatus(true)
+  link.onScope(false)
+  for (const update of updates) Y.applyUpdate(link.doc, update, link.provider)
+  link.onSynced()
+  const { session } = await opening
+  // The page can end at any moment, so the text is never here first.
+  const expectStored = async (text: string) => {
+    await vi.waitFor(async () =>
+      expect(await storedText(copies, other.id)).toBe(text)
+    )
+    expect(await stateOf(copies, other.id)).toMatchObject({
+      role: "viewer",
+      hasUnsent: false,
+    })
+  }
+  await expectStored("Hello")
+  await other.change((text) => text.insert(5, " Ben"))
+  const { updates: now } = await other.copies.storage.documents.load(other.id)
+  Y.applyUpdate(link.doc, Y.mergeUpdates(now), link.provider)
+  await expectStored("Hello Ben")
+  await session.close()
+})
+
+test("the text of a project waits until this device knows of the project", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  const other = await newCopy()
+  const { updates } = await other.copies.storage.documents.load(other.id)
+  const copies = openCopies(crypto.randomUUID(), newAccount())
+  const { client } = fakeClient()
+  let answer = () => {}
+  const isAnswered = new Promise<void>((resolve) => (answer = resolve))
+  client.getProject = vi
+    .fn(async () => {
+      await isAnswered
+      return listed(other.id, "viewer")
+    })
+    .mockRejectedValueOnce(new ApiError(503, "internal", "Not now"))
+  const opening = open(homeWith(copies, client), other.id)
+  await vi.waitFor(() => expect(links[0]?.isStarted).toBe(true))
+  const link = links[0]!
+  link.onStatus(true)
+  link.onScope(false)
+  for (const update of updates) Y.applyUpdate(link.doc, update, link.provider)
+  link.onSynced()
+  const { session } = await opening
+  expect(await session.save()).toBe(false)
+  answer()
+  await vi.waitFor(
+    async () => expect(await storedText(copies, other.id)).toBe("Hello"),
+    { timeout: 6000 }
+  )
+  expect(await hasUnsent(copies, other.id)).toBe(false)
+  await session.close()
+})
+
 test("writes down again what was sent if that failed once", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {})
   const { copies, id, hash } = await newCopy()

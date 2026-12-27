@@ -87,13 +87,16 @@ export const cleanName = (name: string) =>
 export type ImportSource =
   { kind: "zip"; file: File } | { kind: "folder"; files: readonly File[] }
 
-interface ImportRefusal {
-  ok: false
-  problem:
-    | Extract<ImportResult, { ok: false }>["problem"]
-    /** Nothing in it that could be built. */
-    | "no-document"
-}
+type ImportRefusal = { ok: false } & (
+  | {
+      problem:
+        | Extract<ImportResult, { ok: false }>["problem"]
+        /** Nothing in it that could be built. */
+        | "no-document"
+    }
+  /** `path` could be built if it were UTF-8, and nothing else could. */
+  | { problem: "not-utf8"; path: ProjectPath }
+)
 interface Imported {
   ok: true
   name: string
@@ -112,6 +115,8 @@ export async function importProject(
   return { ...imported, id: await store(storage, read.name, content) }
 }
 
+type ReadFiles = Extract<ImportResult, { ok: true }>
+
 /** What the project is going to be. Its binary files are in `blobs` then. */
 export async function readImport(
   source: ImportSource,
@@ -123,17 +128,43 @@ export async function readImport(
       : await readFolder(source.files)
   if (!result.ok) return result
   const guess = guessMain(result.files)
+  if (!guess || guess.isFragment) {
+    const unreadable = guessUnreadableMain(result)
+    // Only a chapter can be read, and what it belongs to cannot.
+    if (unreadable && !(guess && unreadable.isFragment)) {
+      return { ok: false, problem: "not-utf8", path: unreadable.main }
+    }
+  }
   if (!guess) return { ok: false, problem: "no-document" }
   const files = await storeImported(result.files, blobs)
   const { skipped, keptAsBinary } = result
-  const content = { ...guess, files }
+  const { main, target } = guess
+  const content = { main, target, files }
   return { ok: true, name: cleanName(name), content, skipped, keptAsBinary }
+}
+
+/** The same among the files that are not UTF-8. */
+function guessUnreadableMain({ files, keptAsBinary }: ReadFiles) {
+  const paths = new Set(
+    keptAsBinary.flatMap(({ path, reason }) =>
+      reason === "not-utf8" ? [path] : []
+    )
+  )
+  // Good enough for its commands, and nobody gets to see it.
+  const decoder = new TextDecoder("latin1")
+  return guessMain(
+    files.flatMap((file) =>
+      file.kind === "binary" && paths.has(file.path)
+        ? [{ path: file.path, kind: "text", text: decoder.decode(file.bytes) }]
+        : []
+    )
+  )
 }
 
 async function readZip(file: File) {
   const name = file.name.replace(/\.zip$/i, "").replace(/ \(\d+\)$/, "")
   const result = await unpackZip(new Uint8Array(await file.arrayBuffer()))
-  if (result.ok) removeOuterFolder(name, result.files)
+  if (result.ok) removeOuterFolder(name, result)
   return { name, result }
 }
 
@@ -142,7 +173,10 @@ async function readZip(file: File) {
  * in a folder with the name of the archive. Paths in the documents start inside
  * of it.
  */
-function removeOuterFolder(name: string, files: { path: ProjectPath }[]): void {
+function removeOuterFolder(
+  name: string,
+  { files, skipped, keptAsBinary }: ReadFiles
+): void {
   const folder = `${name.normalize("NFC")}/`
   const inside = files.map(({ path }) =>
     path.startsWith(folder) ? parseProjectPath(path.slice(folder.length)) : null
@@ -152,6 +186,14 @@ function removeOuterFolder(name: string, files: { path: ProjectPath }[]): void {
     const parsed = inside[i]
     if (parsed?.ok) file.path = parsed.path
   })
+  // What is said about them has to name the same files.
+  const inner = <P extends string>(path: P) =>
+    (path.startsWith(folder) ? path.slice(folder.length) : path) as P
+  for (const file of keptAsBinary) file.path = inner(file.path)
+  for (const file of skipped) {
+    file.path = inner(file.path)
+    if (file.reason === "clash") file.existing = inner(file.existing)
+  }
 }
 
 async function readFolder(files: readonly File[]) {

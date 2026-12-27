@@ -62,6 +62,9 @@ export function prepareSfnt(
     if (meaning) text[glyph] = meaning
   }
   const drawn = [...tables].filter(([name]) => kept.includes(name))
+  // Several tables can lie over the same bytes, but only a made-up font has that.
+  const size = drawn.reduce((sum, [, { length }]) => sum + length, 0)
+  if (size > file.length) throw malformed("overlapping tables")
   return { data: writeSfnt(signature, new Map(drawn), glyphs), glyphs, text }
 }
 

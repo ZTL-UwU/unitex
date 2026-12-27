@@ -6,9 +6,15 @@ export type Rgb = readonly [number, number, number]
 
 export const black: Rgb = [0, 0, 0]
 
-const operands: Record<string, number> = { g: 1, rg: 3, k: 4 }
-/** Colours for lines, of which these lists have none, and saved states. */
-const ignored = /^(G|RG|K)$/
+/** Capitals set the colour of lines, of which these lists have none. */
+const operands: Record<string, number> = {
+  g: 1,
+  rg: 3,
+  k: 4,
+  G: 1,
+  RG: 3,
+  K: 4,
+}
 
 /**
  * The colour that PDF operators such as `1 0 0 rg 1 0 0 RG` set for text. Null
@@ -24,8 +30,8 @@ export function readColor(data: string): Rgb | null {
     }
     const values = words.length > 0 ? numbers(words.join(" ")) : []
     words = []
-    if (operands[word] === values.length) color = toRgb(values)
-    else if (!ignored.test(word)) return null
+    if (operands[word] !== values.length) return null
+    if (word === word.toLowerCase()) color = toRgb(values)
   }
   return words.length === 0 ? color : null
 }

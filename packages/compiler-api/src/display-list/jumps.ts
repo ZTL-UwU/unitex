@@ -84,7 +84,8 @@ export class Jumps {
   sourceToPage({ path, line, column }: SourceLocation): PageBox[] {
     const units = [...this.source.units]
       .filter(([, unit]) => unit.path === path)
-      .map(([id, { first, last }]) => ({
+      .map(([id, unit]) => ({ id, ...linesOf(unit) }))
+      .map(({ id, first, last }) => ({
         id,
         distance: Math.max(first - line, line - last, 0),
         length: last - first,
@@ -97,7 +98,7 @@ export class Jumps {
       if (rows.length === 0) continue
       const found = distance === 0 ? this.wordsOf(id, line, column) : []
       if (found.length > 0) return found
-      const { first, last } = this.source.units.get(id)!
+      const { first, last } = linesOf(this.source.units.get(id)!)
       const place = Math.min(
         Math.max((line - first) / (last - first + 1), 0),
         1
@@ -159,8 +160,9 @@ export class Jumps {
     }
     const own = this.rowsOf(id!)
     const place = Math.max(own.indexOf(row), 0) / Math.max(own.length, 1)
-    const count = unit.last - unit.first + 1
-    return { path: unit.path, line: unit.first + Math.floor(place * count) }
+    const { first, last } = linesOf(unit)
+    const line = first + Math.floor(place * (last - first + 1))
+    return { path: unit.path, line }
   }
 
   /**
@@ -256,6 +258,12 @@ export class Jumps {
   }
 }
 
+/** For a paragraph at the end of a file, rtex can give an end before its start. */
+const linesOf = ({ first, last }: SourceUnit) => ({
+  first: Math.max(first, 1),
+  last: Math.max(first, last, 1),
+})
+
 const boxOf = ({ page, y, height }: Row, x: number, width: number) => ({
   page,
   x,
@@ -265,7 +273,12 @@ const boxOf = ({ page, y, height }: Row, x: number, width: number) => ({
 })
 
 const wordPattern = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu
-const plain = (word: string) => word.normalize("NFKC").toLowerCase()
+/** Without most of too many marks, which would take long to sort. */
+const plain = (word: string) =>
+  word
+    .replace(/(\p{M}{8})\p{M}+/gu, "$1")
+    .normalize("NFKC")
+    .toLowerCase()
 
 function wordsIn({ words, x: left, angle }: TextRow) {
   return words.flatMap(({ text, x, width }) =>
@@ -282,7 +295,8 @@ function wordsIn({ words, x: left, angle }: TextRow) {
 }
 
 /** The words of the source, without comments and the names of commands. */
-function tokensOf(text: string, { first, last }: SourceUnit): Token[] {
+function tokensOf(text: string, unit: SourceUnit): Token[] {
+  const { first, last } = linesOf(unit)
   const lines = text.split(/\r\n?|\n/).slice(first - 1, last)
   return lines.flatMap((line, i) => {
     const visible = line

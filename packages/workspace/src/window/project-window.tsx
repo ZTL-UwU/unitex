@@ -403,6 +403,7 @@ function OpenProject({
     !experiments &&
     experimental.some((engine) => keyOf(refOf(engine)) === rememberedKey)
   const downloadProject = async () => {
+    setReport(null)
     try {
       const { zip, problems } = await exportProject(
         project,

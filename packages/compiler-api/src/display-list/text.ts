@@ -29,6 +29,8 @@ export interface TextWord {
   width: number
 }
 
+/** Smaller text, in points, cannot be seen, and nothing may be divided by 0. */
+const minSize = 0.01
 /** A gap of this part of the font's size separates words. */
 const wordGap = 0.15
 /** Glyphs belong to one row up to this distance, for fractions and indexes. */
@@ -54,6 +56,14 @@ const marks = new Map([
 ])
 /** Crosses out the next symbol. It has no width, so it is always one of these. */
 const slash = "\u0338"
+
+/** Marks without a place of their own. OpenType fonts have them for accents. */
+const onlyMarks = /^[\p{Mn}\p{Me}]+$/u
+/** So far from its letter a mark can be, in ems: slanted ones lean over. */
+const markReach = 0.3
+/** No letter has more. Many of them would take long to sort. */
+const maxMarks = 8
+const marked = /\P{M}\p{M}{1,8}/gu
 
 /** What glyphs mean, by the key of their font. From `PreparedFont.text`. */
 export type GlyphTexts = (key: string) => Readonly<Record<string, string>>
@@ -106,6 +116,7 @@ export function textRows(
       Math.hypot(matrix[0], matrix[1]),
       (font.size * Math.hypot(matrix[2], matrix[3])) / spPerPoint,
     ]
+    if (size < minSize) continue
     const meanings = texts(fontKey(font))
     const { glyphs } = item
     for (let i = 0; i < glyphs.length; i += glyphSize) {
@@ -184,6 +195,11 @@ class Row {
     const words: TextWord[] = []
     let last: Glyph | undefined
     let mark = ""
+    /** Combining marks before their letter, and how many the last one has. */
+    let ahead: Glyph[] = []
+    let count = 0
+    /** The first glyph from here on that is no such mark. */
+    let base = 0
     const { glyphs } = this
     for (const [i, glyph] of glyphs.entries()) {
       const next = glyphs[i + 1]
@@ -193,12 +209,34 @@ class Row {
         next.end > glyph.x
       const isMark = marks.has(glyph.text) && isOver
       if (isMark || (glyph.text === slash && next)) {
-        mark = marks.get(glyph.text) ?? slash
+        // Of several, the outermost one comes first.
+        if (mark.length < maxMarks) {
+          mark = (marks.get(glyph.text) ?? slash) + mark
+        }
         continue
       }
-      const text = mark ? (glyph.text + mark).normalize("NFC") : glyph.text
-      mark = ""
       const word = words.at(-1)
+      if (onlyMarks.test(glyph.text)) {
+        // TeX puts it after its letter, or before if an accent has an accent.
+        while (base <= i || onlyMarks.test(glyphs[base]?.text ?? "")) base++
+        const [before, after] = [last, glyphs[base]].map((letter) =>
+          letter ? apart(letter, glyph) : Infinity
+        ) as [number, number]
+        if (Math.min(before, after) > markReach * glyph.size) continue
+        if (after < before) {
+          if (ahead.length < maxMarks) ahead.push(glyph)
+        } else if (count < maxMarks) {
+          count += glyph.text.length
+          word!.text += glyph.text
+        }
+        continue
+      }
+      // The lower ones are closer to the letter.
+      const own = ahead.sort((a, b) => b.y - a.y).map(({ text }) => text)
+      const text = glyph.text + own.join("") + mark
+      mark = ""
+      ahead = []
+      count = 0
       const gap = last ? glyph.x - last.end : Infinity
       const near = wordGap * Math.min(glyph.size, last?.size ?? Infinity)
       if (word && Math.abs(gap) < near) {
@@ -211,7 +249,13 @@ class Row {
     }
     if (words.length === 0) return []
     // TeX makes this arrow from a bar, which has the arrow's name, and a line.
-    for (const word of words) word.text = word.text.replaceAll("↦→", "↦")
+    for (const word of words) {
+      word.text = word.text
+        .replaceAll("↦→", "↦")
+        .replace(marked, (letter) =>
+          letter.replace("ı", "i").replace("ȷ", "j").normalize("NFC")
+        )
+    }
     // Fractions and symbols may be the first, so where most of it is.
     const heights = new Map<number, number>()
     for (const { y } of glyphs) heights.set(y, (heights.get(y) ?? 0) + 1)
@@ -221,6 +265,9 @@ class Row {
     return [{ x, y, angle: this.angle, size: this.size, words }]
   }
 }
+
+/** How far one is beside the other, and 0 if it is over it. */
+const apart = (a: Glyph, b: Glyph) => Math.max(a.x - b.end, b.x - a.end, 0)
 
 const isPrivate = (character: number) =>
   character >= 0xf0000 || (character >= 0xe000 && character < 0xf900)

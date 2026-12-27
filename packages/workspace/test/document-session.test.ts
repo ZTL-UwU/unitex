@@ -279,6 +279,7 @@ async function openCopy(
 ) {
   const kept = await keepDocument(storage, id, {
     scope: "ann",
+    beforeStoring: async () => true,
     server: {},
     isReadOnly: () => false,
     onEdit: () => {},
@@ -298,6 +299,7 @@ test("a copy keeps no repairs of people who can only read, and tells no other ac
   const openCopy = async (scope: string, isReadOnly: boolean) => {
     const kept = await keepDocument(storage, id, {
       scope,
+      beforeStoring: async () => true,
       server,
       isReadOnly: () => isReadOnly,
       onEdit: () => {},

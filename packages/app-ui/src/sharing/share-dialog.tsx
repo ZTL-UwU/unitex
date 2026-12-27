@@ -100,7 +100,7 @@ export function ShareDialog({
 
   return (
     <Dialog open={open} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90svh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90%] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="pr-8 wrap-anywhere">
             {isManager
@@ -120,7 +120,7 @@ export function ShareDialog({
           </Section>
         )}
         <Section ref={title} title={text.members} isTitleHidden={!isManager}>
-          <ItemGroup aria-label={text.members} className="gap-0!">
+          <ItemGroup aria-label={text.members} className="@container gap-0!">
             {members.map((member) => (
               <MemberRow
                 key={member.id}
@@ -196,15 +196,19 @@ function MemberRow({
       className={cn(
         "min-h-12 flex-nowrap gap-3 px-0",
         // On a phone, the name needs the whole width.
-        isManager && "max-sm:flex-wrap max-sm:gap-y-2"
+        isManager && "max-sm:flex-wrap max-sm:gap-y-2",
+        "@max-3xs:flex-wrap @max-3xs:gap-y-2"
       )}
     >
       <ItemMedia>
         <MemberAvatar name={name} />
       </ItemMedia>
       <ItemContent className="min-w-0 gap-0">
-        <div className="flex min-w-0 items-center gap-2">
-          <span title={name} className="truncate font-medium">
+        <div className="flex min-w-0 items-center gap-x-2 @max-3xs:flex-wrap">
+          <span
+            title={name}
+            className="truncate font-medium @max-3xs:wrap-anywhere @max-3xs:whitespace-normal"
+          >
             {name}
           </span>
           {isSelf && <Badge variant="secondary">{text.you}</Badge>}
@@ -212,7 +216,7 @@ function MemberRow({
         {email && (
           <ItemDescription
             title={email}
-            className="line-clamp-1 text-xs wrap-anywhere"
+            className="line-clamp-1 text-xs wrap-anywhere @max-3xs:line-clamp-none"
           >
             {email}
           </ItemDescription>
@@ -224,7 +228,10 @@ function MemberRow({
         )}
       </ItemContent>
       <ItemActions
-        className={cn("gap-1", isManager && "max-sm:basis-full max-sm:pl-11")}
+        className={cn(
+          "min-w-0 gap-1 @max-3xs:basis-full @max-3xs:flex-wrap",
+          isManager && "max-sm:basis-full @3xs:max-sm:pl-11"
+        )}
       >
         {isManager ? (
           <>
@@ -235,13 +242,13 @@ function MemberRow({
               value={role}
               disabled={isOnlyOwner}
               onChange={onChangeRole}
-              className="w-32 max-sm:flex-1"
+              className="w-32 min-w-0 max-sm:flex-1 @max-3xs:basis-full @max-3xs:gap-0 @max-3xs:px-2"
             />
             {/* Leaving is in the list of projects. Keep the place. */}
             <IconButton
               label={text.removeMember(name)}
               disabled={isSelf}
-              className={isSelf ? "invisible" : undefined}
+              className={isSelf ? "invisible @max-3xs:hidden" : undefined}
               onClick={onRemove}
             >
               <XIcon />
@@ -339,7 +346,7 @@ export function InviteToServerDialog({
   const title = useFocusIfLost(open, invitations)
   return (
     <Dialog open={open} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90svh] grid-cols-[minmax(0,1fr)] overflow-y-auto">
+      <DialogContent className="max-h-[90%] grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle ref={title} tabIndex={-1} className="outline-none">
             {text.inviteToServer}

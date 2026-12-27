@@ -301,11 +301,13 @@ async function openRunner(
 function startProgram(job: Program) {
   return new Promise<Result>((resolve) => {
     const { port1, port2 } = new MessageChannel()
+    const input = new MessageChannel()
     port1.onmessage = ({ data }: MessageEvent<Result>) => {
       port1.close()
+      // Not before: Firefox loses the job if its other end is still on the way.
+      input.port1.close()
       resolve(data)
     }
-    const input = new MessageChannel()
     postMessage(job.name, { transfer: [input.port2, port2] })
     // A store view may refer to a much larger buffer with unrelated files.
     const files = new Map(
@@ -315,7 +317,6 @@ function startProgram(job: Program) {
       { ...job, files },
       [...files.values()].map((data) => data.buffer)
     )
-    input.port1.close()
   })
 }
 

@@ -92,6 +92,22 @@ describe("from the source to the page", () => {
     expect(jumps.sourceToPage({ path: other, line: 1 })).toEqual([])
   })
 
+  test("a unit whose end is before its start has its first line", () => {
+    const at = (first: number, last: number) =>
+      jumpsOf({ units: new Map([[2, { path: main, first, last }]]) })
+    for (const jumps of [at(2, 1), at(2, 0)]) {
+      expect(to(jumps, 1)).toEqual([[0, 20, 52]])
+      expect(to(jumps, 2)).toEqual([[0, 20, 52]])
+      const place = { path: main, line: 2, column: 5 }
+      expect(jumps.pageToSource({ page: 0, x: 45, y: 58 })).toEqual(place)
+    }
+    expect(to(at(0, -1), 1)).toEqual([[0, 20, 52]])
+    const without = new Map([[2, { path: main, first: 5, last: 1 }]])
+    const jumps = jumpsOf({ units: without, text: () => undefined })
+    const place = { path: main, line: 5 }
+    expect(jumps.pageToSource({ page: 0, x: 45, y: 70 })).toEqual(place)
+  })
+
   test("a unit can have several paragraphs on several pages", () => {
     const jumps = jumpsOf({
       units: new Map([[1, { path: main, first: 1, last: 3 }]]),
@@ -161,6 +177,17 @@ test("a paragraph that was typeset alone is where its rows are", () => {
     line: 2,
     column: 11,
   })
+})
+
+test("no word with many marks is sorted", () => {
+  const word = `e${"\u0316\u0301".repeat(5000)}`
+  const normalize = vi.spyOn(String.prototype, "normalize")
+  const jumps = jumpsOf({ text: () => `Tides\n${word}` })
+  jumps.sourceToPage({ path: main, line: 2 })
+  const lengths = normalize.mock.contexts.map((text) => String(text).length)
+  normalize.mockRestore()
+  expect(lengths.length).toBeGreaterThan(0)
+  expect(Math.max(...lengths)).toBeLessThan(20)
 })
 
 test("reads a page only when a jump needs it", () => {

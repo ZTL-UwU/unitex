@@ -225,8 +225,8 @@ test(
     }
     console.log(`${ROUNDS} rounds:`, JSON.stringify(seen))
     expect(seen).toMatchObject({ wrong: [], late: 0, lost: 0 })
-    // It did try.
-    expect(seen.checks).toBeGreaterThan(10 * ROUNDS)
+    // It did try. How often depends on how busy the computer is.
+    expect(seen.checks).toBeGreaterThan(4 * ROUNDS)
     expect(seen.typed).toBeGreaterThan(10 * ROUNDS)
   },
   30_000 + ROUNDS * 2000

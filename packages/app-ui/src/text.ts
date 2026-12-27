@@ -355,6 +355,8 @@ export const english = {
     browser: "Only you can open it, and only here.",
   },
   nameNotAllowed: "Use a name without line breaks or invisible characters.",
+  nameTooLong: (limit: number) =>
+    `This name is too long. Use at most ${limit} characters.`,
   deleteSharedDetail: (others: readonly string[]) =>
     others.length === 0
       ? "All files will be permanently deleted."
@@ -373,6 +375,8 @@ export const english = {
     unsupported: "This kind of zip file cannot be read. Pack it again.",
     "no-document": "It has no LaTeX or Typst file to build.",
   },
+  importNotUtf8: (path: string) =>
+    `${path} is not UTF-8 text. Save it as UTF-8 in a text editor, then import the project again.`,
   imported: (name: string) => `${name} was imported`,
   skippedFiles: (count: number) =>
     count === 1 ? "1 file was left out:" : `${count} files were left out:`,
@@ -537,6 +541,9 @@ export const english = {
   // Invitations
   invitedTo: (project: string) => `Join ${project}`,
   invitedToServer: "Create your account",
+  alreadyIn: (project: string) => `You are already in ${project}`,
+  alreadyInDetail:
+    "This link does not change your role. It still works for someone else.",
   invitedBy: "Invited by",
   yourRole: "Your role",
   worksUntil: "Works until",
