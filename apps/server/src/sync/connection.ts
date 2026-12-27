@@ -67,6 +67,17 @@ function parseJson(text: string): unknown {
   }
 }
 
+/** What a client says about itself. Null if it is about others. */
+function readState(update: Uint8Array) {
+  const decoder = createDecoder(update)
+  // Longer lists say of others that they seem to be gone, such as after the
+  // computer was asleep. A client says nothing about itself in those.
+  if (readVarUint(decoder) !== 1) return null
+  const client = readVarUint(decoder)
+  readVarUint(decoder)
+  return { client, state: readVarString(decoder) }
+}
+
 const saved = savedMessage(SOURCE_DOCUMENT)
 
 /** One WebSocket of someone who may open the project. */
@@ -98,8 +109,8 @@ export class Connection implements Member {
    */
   private readonly asked: boolean[] = []
 
-  /** What this client last shared, without its number. */
-  private shared = ""
+  /** What this client last shared about itself. */
+  private shared: { client: number; state: string } | null = null
 
   private readonly onWork: () => Promise<void> | undefined
   private readonly onClose: () => void
@@ -111,7 +122,7 @@ export class Connection implements Member {
     session: string
     role: Role
     budget: Budget
-    /** Before someone does something. It may have to wait for the answer. */
+    /** Before anything that someone does. It may have to wait. */
     onWork: () => Promise<void> | undefined
     onClose: () => void
   }) {
@@ -226,6 +237,9 @@ export class Connection implements Member {
         const { room, budget } = this
         budget.spend(1 + costOfBytes(this.unread[0]!.length))
         await budget.available()
+        if (!this.unread.length) return
+        // Before the room is asked, which can change in the meantime.
+        if (!this.isRoutine(this.unread[0]!)) await this.onWork()
         while (!room.isOpenForEdits) {
           await room.until(() => room.isOpenForEdits)
         }
@@ -246,6 +260,25 @@ export class Connection implements Member {
     }
   }
 
+  /**
+   * Whether a client sends this by itself, also when nobody is there. It has no
+   * effect, or tells the others only what they know.
+   */
+  private isRoutine(message: Uint8Array): boolean {
+    if (message.length === 1 && message[0] === messages.pong) return true
+    try {
+      const decoder = createDecoder(message)
+      readVarString(decoder)
+      if (readVarUint(decoder) !== messages.awareness) return false
+      const { shared } = this
+      const given = readState(readVarUint8Array(decoder))
+      if (!given || !shared) return !given
+      return given.client !== shared.client || given.state === shared.state
+    } catch {
+      return false
+    }
+  }
+
   /** Answers with a promise if the next message has to wait for it. */
   private handle(message: Uint8Array): Promise<void> | void {
     if (message.length === 1 && message[0] === messages.pong) {
@@ -263,7 +296,8 @@ export class Connection implements Member {
       case messages.sync:
         return this.sync(readVarUint(decoder), readVarUint8Array(decoder))
       case messages.awareness:
-        return this.shareStates(readVarUint8Array(decoder))
+        this.shareStates(readVarUint8Array(decoder))
+        break
       case messages.queryAwareness:
         this.room.presence.greet(this)
         break
@@ -289,38 +323,31 @@ export class Connection implements Member {
           this.room.presence.greet(this)
         })
       }
-      case syncMessages.update:
-        return this.work(() => {
-          const isTakenIn = this.takeIn(payload)
-          if (!this.isCounting) return
-          if (isTakenIn) return this.answer(1)
+      case syncMessages.update: {
+        const isTakenIn = this.takeIn(payload)
+        if (!this.isCounting) break
+        if (isTakenIn) this.answer(1)
+        else {
           this.unanswered++
           // Someone typed right after connecting, before we have what they
           // typed while they had no connection.
           if (this.mayWrite && !this.asked.length) {
             this.askForMissing(this.room.current, false)
           }
-        })
-      case syncMessages.missing:
-        return this.work(() => {
-          const isCounted = this.asked.shift() ?? true
-          if (isCounted) this.unanswered++
-          if (!this.takeIn(payload)) return
-          this.answer(this.unanswered)
-          this.unanswered = 0
-        })
+        }
+        break
+      }
+      case syncMessages.missing: {
+        const isCounted = this.asked.shift() ?? true
+        if (isCounted) this.unanswered++
+        if (!this.takeIn(payload)) break
+        this.answer(this.unanswered)
+        this.unanswered = 0
+        break
+      }
       default:
         throw new Refusal("There is no such kind of sync message")
     }
-  }
-
-  /** Does it once it is known that this person may still be here. */
-  private work(act: () => void): Promise<void> | void {
-    const checking = this.onWork()
-    if (!checking) return act()
-    return checking.then(() => {
-      if (this.isOpen) act()
-    })
   }
 
   /** Sends what someone does not have who has `stateVector`. */
@@ -378,25 +405,19 @@ export class Connection implements Member {
     )
   }
 
-  private shareStates(update: Uint8Array): Promise<void> | void {
+  private shareStates(update: Uint8Array): void {
     if (update.length > MAX_PRESENCE_BYTES) {
       throw new Refusal("Too much to share")
     }
-    const decoder = createDecoder(update)
-    // Longer lists say of others that they seem to be gone, such as after the
-    // computer was asleep. A client says nothing about itself in those.
-    if (readVarUint(decoder) !== 1) return
-    const client = readVarUint(decoder)
-    readVarUint(decoder)
-    const text = readVarString(decoder)
-    const share = () => {
-      const start = performance.now()
-      this.room.presence.set(this, client, parseJson(text))
-      this.budget.spend(costOfTime(performance.now() - start))
+    const given = readState(update)
+    if (!given) return
+    const start = performance.now()
+    const { client } = given
+    const state = parseJson(given.state)
+    this.room.presence.set(this, client, state)
+    if (!this.shared || this.shared.client === client) {
+      this.shared = state === null ? null : given
     }
-    // Clients repeat it every few seconds, also when nobody is there.
-    if (text === this.shared) return share()
-    this.shared = text
-    return this.work(share)
+    this.budget.spend(costOfTime(performance.now() - start))
   }
 }

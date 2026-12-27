@@ -410,66 +410,145 @@ describe("permissions", () => {
     )
   })
 
-  describe("while nobody does anything", () => {
+  describe("while nobody does anything", { timeout: 15_000 }, () => {
     let quiet: TestServer
     let address: string
     let owner: Person
-    let member: Person
-    let id: ProjectId
     beforeAll(async () => {
       quiet = await startServer({}, undefined, undefined, 500)
       address = await quiet.listen()
       owner = await quiet.person("owner")
-      member = await quiet.person("member")
-      id = await newProject(owner)
-      await quiet.addMember(id, member, "editor")
     })
     afterAll(() => quiet.close())
-    const openBoth = async () => {
-      const both = [owner, member].map((person) =>
-        connectTo(address, person, id)
-      )
-      clients.push(...both)
-      for (const client of both) await client.saved()
-      await sleep(1000)
-      return both as [(typeof both)[0], (typeof both)[0]]
+
+    /** As from another process, so the server hears nothing of it. */
+    const signOut = ({ id }: Person) =>
+      quiet.db.delete(session).where(eq(session.userId, id))
+    /** Until the server has stopped asking. */
+    const untilQuiet = () => sleep(2700)
+    const open = (person: Person, id: ProjectId) => {
+      const client = connectTo(address, person, id)
+      clients.push(client)
+      return client
+    }
+    async function openBoth() {
+      const id = await newProject(owner)
+      const member = await quiet.person("member")
+      await quiet.addMember(id, member, "editor")
+      const a = open(owner, id)
+      const b = open(member, id)
+      await a.saved()
+      await b.saved()
+      await untilQuiet()
+      return { id, member, a, b }
     }
 
     test("the database is left alone, and asked before the next edit", async () => {
-      const [a, b] = await openBoth()
+      const { member, a, b } = await openBoth()
       const queries = vi.spyOn(quiet.db, "select")
-      await sleep(2500)
+      const share = () => b.provider.awareness!.setLocalState({ note: 1 })
+      share()
+      await vi.waitFor(() => expect(queries).toHaveBeenCalled())
+      await untilQuiet()
+      queries.mockClear()
+      // Clients repeat it every 15 seconds.
+      for (let i = 0; i < 3; i++) {
+        share()
+        await sleep(800)
+      }
       expect(queries).not.toHaveBeenCalled()
 
-      // As if from another process, so nothing here hears of it.
-      await quiet.db.delete(session).where(eq(session.userId, member.id))
+      await signOut(member)
       const before = b.text()
       a.main().insert(0, "Not for everyone")
       await a.saved()
       await vi.waitFor(() => expect(b.closed).toEqual(["signed-out"]))
       expect(b.text()).toBe(before)
       expect(a.closed).toEqual([])
-      expect(queries).toHaveBeenCalled()
     })
 
     test("an edit of someone who lost their access is not taken", async () => {
-      member = await quiet.person("another")
-      await quiet.addMember(id, member, "editor")
-      const [a, b] = await openBoth()
-      await quiet.db.delete(session).where(eq(session.userId, member.id))
+      const { member, a, b } = await openBoth()
+      await signOut(member)
       b.main().insert(0, "Too late")
       await vi.waitFor(() => expect(b.closed).toEqual(["signed-out"]))
+      a.main().insert(0, "1")
+      await a.saved()
+      await aWhile()
       expect(a.text()).not.toContain("Too late")
     })
 
     test("being removed still ends the connection", async () => {
-      member = await quiet.person("third")
-      await quiet.addMember(id, member, "editor")
-      const [a, b] = await openBoth()
+      const { id, member, a, b } = await openBoth()
       const params = { project: id, user: member.id }
       await owner.client.removeMember({ params })
       await vi.waitFor(() => expect(b.closed).toEqual(["no-access"]))
       expect(a.closed).toEqual([])
+    })
+
+    test("edits wait for a database that wakes up slowly", async () => {
+      const { member, a, b } = await openBoth()
+      await signOut(member)
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const select = vi.spyOn(quiet.db, "select").mockImplementation(() => {
+        throw new Error("Not awake yet")
+      })
+      a.main().insert(0, "Later")
+      b.main().insert(0, "Never")
+      await sleep(1000)
+      expect(select).toHaveBeenCalled()
+      expect(b.text()).not.toContain("Later")
+      expect(a.text()).not.toContain("Never")
+      expect(a.provider.unsyncedChanges).toBeGreaterThan(0)
+      select.mockRestore()
+      await a.saved()
+      await vi.waitFor(() => expect(b.closed).toEqual(["signed-out"]))
+      expect(b.text()).not.toContain("Later")
+      expect(a.text()).not.toContain("Never")
+      expect(a.closed).toEqual([])
+    })
+
+    test("someone who lost their access gets no first text and none later", async () => {
+      const { id } = await owner.client.createProject({
+        body: { name: "Empty" },
+      })
+      const member = await quiet.person("member")
+      await quiet.addMember(id, member, "editor")
+      const socket = new (socketsOf(member))(address + syncPath(id))
+      const got: Buffer[] = []
+      socket.on("message", (data: Buffer) => got.push(data))
+      const closed = once(socket, "close")
+      await once(socket, "open")
+      await untilQuiet()
+      await signOut(member)
+      const [code] = await Promise.all([
+        closed.then(([code]) => closeReasonOf(code as number)),
+        owner.client.fillProject({
+          params: { project: id },
+          body: firstContent("Secret"),
+        }),
+      ])
+      expect(code).toBe("signed-out")
+      expect(Buffer.concat(got).includes("Secret")).toBe(false)
+    })
+
+    test("asking for the text counts as doing something", async () => {
+      const id = await newProject(owner, "Secret")
+      const member = await quiet.person("member")
+      await quiet.addMember(id, member, "viewer")
+      const socket = new (socketsOf(member))(address + syncPath(id))
+      const got: Buffer[] = []
+      socket.on("message", (data: Buffer) => got.push(data))
+      const closed = once(socket, "close")
+      await once(socket, "open")
+      await untilQuiet()
+      await signOut(member)
+      socket.send(
+        syncMessage(SOURCE_DOCUMENT, "stateVector", new Uint8Array([0]))
+      )
+      const [code] = await closed
+      expect(closeReasonOf(code as number)).toBe("signed-out")
+      expect(Buffer.concat(got).includes("Secret")).toBe(false)
     })
   })
 

@@ -39,8 +39,8 @@ const MAX_CONNECTIONS_PER_PROJECT = 100
 const CHECK_ACCESS_MS = 2000
 /**
  * How long after the last thing that someone did we stop asking, so that a
- * database can sleep while projects are only open. Whoever does something then
- * has to wait until we have asked again.
+ * database can sleep while projects are only open. What someone does then waits
+ * until we have asked again.
  */
 const QUIET_MS = 60_000
 /** How long the database may take to say who they are. */
@@ -65,6 +65,12 @@ const inTime = <T>(work: Promise<T>): Promise<T> =>
     const timer = setTimeout(late, ANSWER_MS)
     work.then(resolve, reject).finally(() => clearTimeout(timer))
   })
+
+function newPromise() {
+  let resolve = () => {}
+  const promise = new Promise<void>((done) => (resolve = done))
+  return { promise, resolve }
+}
 
 export interface SyncOptions {
   config: Pick<Config, "origin">
@@ -281,45 +287,63 @@ export function createSync(options: SyncOptions) {
   let timer: NodeJS.Timeout
   let checkedAt = Date.now()
   let couldCheck = true
-  /** Never rejects. */
+  /** Set while we do not know who may stay, because we stopped asking. */
+  let unknown: { promise: Promise<void>; resolve: () => void } | undefined
+  /** Someone waits for the end of that. */
+  let isAwaited = false
+  const nobodyIsUnknown = () => {
+    unknown?.resolve()
+    unknown = undefined
+    isAwaited = false
+  }
+  let checking: Promise<void> | undefined
+  /** One at a time, or an old answer could arrive last. Never rejects. */
   const check = () =>
-    checkAccess().then(
-      () => {
-        checkedAt = Date.now()
-        couldCheck = true
-      },
-      (error: unknown) => {
-        if (couldCheck) logError("Cannot check who may stay", error)
-        couldCheck = false
-        if (Date.now() - checkedAt < MAX_UNCHECKED_MS) return
-        // Without the database nobody can save anything either.
-        for (const connection of [...connections.keys()]) {
-          connection.close("try-again")
+    (checking ??= checkAccess()
+      .then(
+        () => {
+          checkedAt = Date.now()
+          couldCheck = true
+          nobodyIsUnknown()
+        },
+        (error: unknown) => {
+          if (couldCheck) logError("Cannot check who may stay", error)
+          couldCheck = false
+          if (Date.now() - checkedAt < MAX_UNCHECKED_MS) return
+          // Without the database nobody can save anything either.
+          for (const connection of [...connections.keys()]) {
+            connection.close("try-again")
+          }
+          nobodyIsUnknown()
         }
-      }
-    )
+      )
+      .finally(() => (checking = undefined)))
 
   /** When someone last did something. */
   let workedAt = Date.now()
-  const isQuiet = () => Date.now() - workedAt > quietMs
-  /** The first check after a quiet time. */
-  let waking: Promise<void> | undefined
-  /** Call this when someone does something. Never rejects. */
+  /**
+   * Call this when someone does something. If it answers with a promise, nobody
+   * may send or get anything before that. Never rejects.
+   */
   function work(): Promise<void> | undefined {
-    if (isQuiet() && !waking) {
-      waking = check().finally(() => (waking = undefined))
-    }
     workedAt = Date.now()
-    return waking
+    if (!unknown) return undefined
+    if (!isAwaited) {
+      isAwaited = true
+      // The database gets as long to wake up as it may be away.
+      checkedAt = Date.now()
+      void check()
+    }
+    return unknown.promise
   }
 
   const keepChecking = () => {
     timer = setTimeout(() => {
-      if (isQuiet()) {
-        checkedAt = Date.now()
+      if (!isAwaited && Date.now() - workedAt > quietMs) {
+        unknown ??= newPromise()
         return keepChecking()
       }
-      void check().finally(() => {
+      void check().then(() => {
         if (!isStopping) keepChecking()
       })
     }, CHECK_ACCESS_MS).unref()
@@ -373,6 +397,7 @@ export function createSync(options: SyncOptions) {
       await budget.available()
       if (await hasContent(db, { project: id, kind: "source" })) throw filled()
       const content = await read()
+      await work()
       await withRoom(id, async (room) => {
         while (!room.isReady) await room.ready()
         const start = performance.now()
