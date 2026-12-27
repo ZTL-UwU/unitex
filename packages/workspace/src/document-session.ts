@@ -118,6 +118,11 @@ export interface KeepOptions {
    * something else here.
    */
   onServerEdit(update: Uint8Array): void
+  /**
+   * Writes down that the server has what came from there. Before that is stored,
+   * because the page can end in between, and then it would seem to be unsent.
+   */
+  beforeStoring(): Promise<void>
   /** The stored document was deleted, here or in another window. */
   onDeleted(): void
   /** Nothing is lost if it cannot be stored here. */
@@ -185,6 +190,8 @@ export async function keepDocument(
   const listeners = new Set<() => void>()
   let saveProblem: SaveProblem | null = null
   let unsaved: Uint8Array[] = []
+  /** Some of `unsaved` may be nowhere else. The rest the server has. */
+  let hasOwn = false
   let saving: Promise<void> | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   let storedUpdates = 0
@@ -224,8 +231,7 @@ export async function keepDocument(
       )
       if (!rest) return
       // The window that it comes from may be gone before it is complete.
-      unsaved.push(rest)
-      return saveSoon()
+      return keep(rest, data.isFromServer)
     }
     if (data.type === "deleting") return forget()
     if (data.type === "deleted") return copy?.onDeleted()
@@ -345,8 +351,7 @@ export async function keepDocument(
     if (isForgotten || isStopped) return false
     if (!isGone || hasPartOf(doc, dropped)) {
       if (wasUnsaved || isGone) {
-        unsaved.push(dropped)
-        saveSoon()
+        keep(dropped)
       }
       return false
     }
@@ -388,6 +393,12 @@ export async function keepDocument(
     setSaveProblem(null)
   }
 
+  function keep(update: Uint8Array, isFromServer = false) {
+    unsaved.push(update)
+    if (!isFromServer) hasOwn = true
+    saveSoon()
+  }
+
   const saveSoon = (delay = SAVE_DELAY) => {
     timer ??= setTimeout(() => void save(), delay)
   }
@@ -401,8 +412,11 @@ export async function keepDocument(
 
   async function saveAll() {
     while (unsaved.length > 0) {
-      const update = Y.mergeUpdates(unsaved)
-      unsaved = [update]
+      const { length } = unsaved
+      if (!hasOwn) await copy?.beforeStoring()
+      if (isForgotten) return
+      const update = Y.mergeUpdates(unsaved.slice(0, length))
+      unsaved = [update, ...unsaved.slice(length)]
       try {
         await documents.append(id, update)
       } catch (error) {
@@ -412,6 +426,7 @@ export async function keepDocument(
         return saveSoon(RETRY_DELAY)
       }
       unsaved = unsaved.slice(1)
+      if (unsaved.length === 0) hasOwn = false
       setSaveProblem(null)
       if (++storedUpdates >= MANY_UPDATES) await quietly(compact)
       if (Date.now() - touchedAt > TOUCH_INTERVAL) await quietly(touch)
@@ -448,12 +463,11 @@ export async function keepDocument(
     if (!isRelayed) send({ type: "update", update, isFromServer })
     if (isFromServer) copy.onServerEdit(update)
     else copy?.onEdit(update)
-    unsaved.push(update)
-    saveSoon()
+    keep(update, isFromServer)
   }
   /** The page may end before it can wait for what is being stored. */
   const onLeave = () => {
-    if (saving && unsaved.length > 0) {
+    if (saving && unsaved.length > 0 && hasOwn) {
       void quietly(() => documents.append(id, Y.mergeUpdates(unsaved)))
     }
     void save()
@@ -553,9 +567,8 @@ export async function keepDocument(
     share() {
       if (isForgotten) return
       const update = Y.encodeStateAsUpdate(doc)
-      unsaved.push(update)
       send({ type: "update", update, isFromServer: false })
-      saveSoon()
+      keep(update)
     },
     getWaiting: () => waiting,
     isStuck,

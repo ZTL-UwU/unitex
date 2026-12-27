@@ -29,6 +29,7 @@ import {
   isConfirmed,
   nothingConfirmed,
 } from "./confirmed.ts"
+import { PATIENCE_MS, within } from "./connection.ts"
 import type { OfflineCopies } from "./copies.ts"
 import { createLink, type Admission, type LinkEnd } from "./link.ts"
 import { createServerFiles, type ServerFiles } from "./server-files.ts"
@@ -170,6 +171,7 @@ export async function openServerDocument(
   let stopKeeping: (() => void) | null = null
   let confirmTimer: ReturnType<typeof setTimeout> | undefined
   let confirmedAt = 0
+  let confirming = Promise.resolve()
 
   const isReadOnly = () =>
     mayWrite === null ? !can(store.getState().role, "edit") : !mayWrite
@@ -195,6 +197,7 @@ export async function openServerDocument(
       addUpdate(confirmed, update)
       confirmSoon()
     },
+    beforeStoring: () => writeConfirmed(),
     isSafe: () => !store.getState().hasUnsent,
     onDeleted() {
       isGone = true
@@ -270,11 +273,14 @@ export async function openServerDocument(
     hasUnsentText() || (await files.hasUnsent()) || hasUnsentText()
 
   /** Writes down what the server has. It is not needed at once. */
-  async function writeConfirmed() {
-    if (confirmTimer === undefined || isGone) return
+  function writeConfirmed(): Promise<void> {
+    if (confirmTimer === undefined || isGone) return confirming
     clearTimeout(confirmTimer)
     confirmTimer = undefined
     confirmedAt = Date.now()
+    return (confirming = putConfirmed())
+  }
+  async function putConfirmed() {
     try {
       await infos.change(id, { confirmed })
     } catch (error) {
@@ -432,6 +438,13 @@ export async function openServerDocument(
     return { ok: false, problem } as const
   }
 
+  // What the server has can only be written down of a project that is known
+  // here. Otherwise all of its text would seem to be unsent later.
+  if (!info && !isGone) {
+    await within(PATIENCE_MS, refresh()).catch((error: unknown) =>
+      console.warn("The project's role could not be loaded:", error)
+    )
+  }
   if (isGone) end()
   else link.start()
   let opened = openProject(doc)
