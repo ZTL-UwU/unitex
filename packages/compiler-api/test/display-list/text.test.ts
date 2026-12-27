@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { describe, expect, test } from "vitest"
 
 import {
   type GlyphTexts,
@@ -90,19 +90,111 @@ test.each([
   expect(wordsOf(items)).toEqual([[`x${letter}y`]])
 })
 
-test("a word of only marks takes no time", () => {
-  const marks = Array.from(
-    { length: 60_000 },
-    (_, i): [number, number, number, number] => [
-      i % 2 ? 0x316 : 0x301,
-      1,
-      20,
-      0,
+describe("combining marks as TeX and its fonts place them", () => {
+  /** Character, place, width and, unless it is that of the line, baseline. */
+  type Placed = readonly [string, number, number, number?]
+  const read = (...stream: Placed[]) => {
+    const items = stream.map(([character, x, width, y = 50]): Item => ({
+      ...{ type: "glyphs", font: 1, expansion: 0, baseline: points(y) },
+      glyphs: Int32Array.of(
+        character.codePointAt(0)!,
+        7,
+        points(x),
+        points(width)
+      ),
+    }))
+    return lineRows(page(), line(items, 50), none).map(({ words }) =>
+      words.map(({ text }) => text).join(" ")
+    )
+  }
+  const [acute, hat, tilde, vector] = ["\u0301", "\u0302", "\u0303", "\u20d7"]
+
+  // All are from lists that rtex made with LuaLaTeX.
+  test.each<[string, string, Placed[]]>([
+    [
+      "hi \\'\\^a x",
+      "hi ấ x",
+      [
+        ["h", 74, 5.56],
+        ["i", 79.56, 2.78],
+        [hat, 85.67, 0],
+        [acute, 85.67, 0],
+        ["a", 85.67, 5],
+        ["x", 94, 5.28],
+      ],
+    ],
+    [
+      "x\\'qy \\'q",
+      "xq́y q́",
+      [
+        ["x", 99.14, 5.28],
+        ["q", 104.42, 5.28],
+        [acute, 109.7, 0],
+        ["y", 109.7, 5.28],
+        ["q", 118.31, 5.28],
+        [acute, 123.59, 0],
+      ],
+    ],
+    [
+      "\\c{\\'q} q",
+      "q̧́ q",
+      [
+        ["q", 82.61, 5.28],
+        ["\u0327", 87.89, 0],
+        [acute, 90.69, 0],
+        ["q", 94.02, 5.28],
+      ],
+    ],
+    [
+      "$a + \\hat{b} + \\tilde{g} + \\vec{v}$",
+      "a + b̂ + g̃ + v⃗",
+      [
+        ["𝑎", 74.14, 5.29],
+        ["+", 81.65, 7.78],
+        [hat, 95.94, 0, 47.56],
+        ["𝑏", 91.65, 4.29],
+        ["+", 98.3, 7.78],
+        [tilde, 114.1, 0],
+        ["𝑔", 108.3, 4.77],
+        ["+", 115.55, 7.78],
+        [vector, 131.13, 0],
+        ["𝑣", 125.55, 4.85],
+      ],
+    ],
+    [
+      "$\\hat{\\tilde{x}}\\,\\hat{\\imath}$",
+      "x̃̂ î",
+      [
+        [hat, 79.24, 0, 47.04],
+        [tilde, 79.24, 0],
+        ["𝑥", 73.31, 5.72],
+        [hat, 85.01, 0],
+        ["𝚤", 80.69, 3.22],
+      ],
+    ],
+  ])("%s", (_, text, stream) => {
+    expect(read(...stream)).toEqual([text])
+  })
+
+  test("vowel signs that have a width stay in their word", () => {
+    const stream: Placed[] = [
+      ["क", 20, 6],
+      ["ा", 26, 4],
+      ["म", 30, 6],
     ]
-  )
-  const start = Date.now()
-  wordsOf([glyphs(1, [0x65, 1, 20, 5], ...marks)])
-  expect(Date.now() - start).toBeLessThan(250)
+    expect(read(...stream)).toEqual(["काम"])
+  })
+
+  test("a letter has only a few, and none stands alone", () => {
+    const many = Array.from({ length: 1000 }, (_, i): Placed[] => [
+      [i % 2 ? "\u0316" : acute, 25, 0],
+    ]).flat()
+    const [after] = read(["q", 20, 5], ...many)
+    expect(Array.from(after!)).toHaveLength(9)
+    const [before] = read(["x", 5, 5], ...many, ["q", 25, 5])
+    expect(Array.from(before!)).toHaveLength(11)
+    expect(read(["x", 5, 5], ...many)).toEqual(["x"])
+  })
 })
 
 test("text without a size is nowhere", () => {

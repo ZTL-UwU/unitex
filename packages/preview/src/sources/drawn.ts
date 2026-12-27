@@ -41,6 +41,8 @@ interface AddedFonts {
   lacks: boolean
 }
 
+const noFonts: AddedFonts = { fonts: [], lacks: false }
+
 /** A line of text on the page. Without rows, only its place counts. */
 interface TextLine {
   x: number
@@ -76,7 +78,7 @@ export class DrawnSource extends PagesSource {
 
   private fonts: Fonts = new Map()
   /** Those of the preview that comes next. */
-  private added: AddedFonts = { fonts: [], lacks: false }
+  private added = noFonts
   private lacksFont = false
   /** The pages that lack a picture, and the names of what they looked like. */
   private readonly lacksPicture = new Map<number, string>()
@@ -102,6 +104,7 @@ export class DrawnSource extends PagesSource {
     try {
       return await super.apply(preview, reader)
     } finally {
+      this.added = noFonts
       // The old ones, or the new ones if the preview was refused.
       const used = new Set(this.fonts.values())
       for (const [, font] of known) {
@@ -152,7 +155,8 @@ export class DrawnSource extends PagesSource {
         return { list, lines, pictures: await this.picturesOf(part, uses) }
       })
     )
-    const canvas = await this.background(known, request, isOld)
+    const pdf = known.pdf && this.openPdf()
+    const canvas = await this.background(known, pdf, request, isOld)
     if (!canvas) return null
     // Closed, because another one with its name came meanwhile.
     const isClosed = parts.some(({ pictures }) =>
@@ -181,7 +185,7 @@ export class DrawnSource extends PagesSource {
       ...frame,
       element: canvas,
       scale,
-      overlay: area ? undefined : this.overlay(known, lists, isOld),
+      overlay: area ? undefined : this.overlay(known, lists, pdf),
     }
   }
 
@@ -203,11 +207,12 @@ export class DrawnSource extends PagesSource {
 
   /** White, or a page of the PDF without what is out of date in it. */
   private async background(
-    { pdf }: DrawnPage,
+    { pdf: part }: DrawnPage,
+    pdf: Promise<PdfDocument> | null,
     request: DrawRequest,
     isOld: () => boolean
   ): Promise<HTMLCanvasElement | null> {
-    if (pdf) return this.pdfBackground(pdf, request, isOld)
+    if (part) return this.pdfBackground(part, pdf, request, isOld)
     const { area, pixelWidth, pixelHeight } = request
     const canvas = document.createElement("canvas")
     canvas.width = area?.pixelWidth ?? pixelWidth
@@ -220,20 +225,23 @@ export class DrawnSource extends PagesSource {
 
   private async pdfBackground(
     { page, covered }: NonNullable<DrawnPage["pdf"]>,
+    pdf: Promise<PdfDocument> | null,
     request: DrawRequest,
     isOld: () => boolean
   ): Promise<HTMLCanvasElement | null> {
-    const { drawPdfPage } = await import("./pdf-document.ts")
-    const opened = this.openPdf()
     let canvas: HTMLCanvasElement | null
     try {
-      const proxy = (await opened)?.pages[page]
+      const [{ drawPdfPage }, document] = await Promise.all([
+        import("./pdf-document.ts"),
+        pdf,
+      ])
+      const proxy = document?.pages[page]
       if (isOld()) return null
       if (!proxy) throw new Error("The PDF does not have this page")
       canvas = await drawPdfPage(proxy, request)
     } catch (error) {
       // A newer PDF has replaced it. It has the same page.
-      if (opened !== this.pdf || isOld()) return null
+      if (pdf !== this.pdf || isOld()) return null
       throw error
     }
     if (!canvas) return null
@@ -269,15 +277,15 @@ export class DrawnSource extends PagesSource {
   private async overlay(
     page: DrawnPage,
     lists: readonly DisplayList[],
-    isOld: () => boolean
+    pdf: Promise<PdfDocument> | null
   ): Promise<Overlay> {
     // The page is on the screen first.
     await nextTask()
     const text = textLayer(this.rowsOf(page, lists))
     if (!page.pdf) return { links: page.links, text }
     const { pdfOverlay } = await import("./pdf-document.ts")
-    // By now, the PDF can be a newer one, in which this page is another.
-    const document = isOld() ? null : await this.openPdf()
+    // A newer PDF can have another page there, and the old one is closed.
+    const document = pdf === this.pdf ? await pdf : null
     const proxy = document?.pages[page.pdf.page]
     if (!proxy) return { links: page.links, text }
     const old = await pdfOverlay(proxy)

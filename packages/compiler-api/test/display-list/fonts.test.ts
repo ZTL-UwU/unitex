@@ -202,25 +202,30 @@ describe("Type 1 fonts", () => {
     expect(prepareType1(endless, undefined, plain)).toBeNull()
   })
 
-  test("run a glyph once, and only as much as a font needs", () => {
-    const encoding = `x${Array.from({ length: 256 }, (_, i) => `\ndup ${i} /A put`).join("")}`
-    const loops = ["1 hlineto ".repeat(9).trim()]
-    for (let i = 1; i < 6; i++) {
-      loops.push(`${`${i - 1} callsubr `.repeat(9)}return`)
-    }
-    const at = (depth: number) => {
-      const file = type1(
-        { A: `0 9 hsbw ${depth} callsubr endchar` },
-        { subroutines: loops, encoding }
+  describe("with one glyph for every character", () => {
+    const every = Array.from({ length: 256 }, (_, i) => `dup ${i} /A put`)
+    /** Its glyph does the first thing once, and the second 6,561 times. */
+    const fontWith = (once: string, often: string) => {
+      const subroutines = [often]
+      for (let i = 0; i < 4; i++) {
+        subroutines.push(`${`${i} callsubr `.repeat(9)}return`)
+      }
+      const glyph = `0 9 hsbw ${once} 4 callsubr endchar`
+      const encoding = `x\n${every.join("\n")}`
+      return prepareType1(
+        type1({ A: glyph }, { subroutines, encoding }),
+        undefined,
+        plain
       )
-      const start = Date.now()
-      const found = prepareType1(file, undefined, plain)
-      expect(Date.now() - start).toBeLessThan(250)
-      return found
     }
-    // 81 lines, and 59,049 for one glyph, which is too much 256 times.
-    expect(at(1)).not.toBeNull()
-    expect(at(4)).toBeNull()
+
+    test("run it once", () => {
+      // For each character again, these would be 2 million steps.
+      expect(fontWith("9 hlineto", "closepath")).not.toBeNull()
+    })
+    test("are refused if they would get too large", () => {
+      expect(fontWith("9 hlineto", "9 hlineto")).toBeNull()
+    })
   })
 
   test("that are broken have no glyphs, or fewer", () => {

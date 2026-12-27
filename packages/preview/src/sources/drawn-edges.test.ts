@@ -119,23 +119,40 @@ describe("a page of a PDF", () => {
     await expect(draw(source, page)).rejects.toThrow()
   })
 
-  test("does not get the text of another PDF", async () => {
+  test.each([
+    ["with a new version", 100],
+    ["as it was", undefined],
+  ])("does not get the text of another PDF, %s", async (_, version) => {
     const { start } = await fetchSample("mixed")
     const source = await open(start)
     const page = start.pages.find(({ pdf }) => pdf)!
-    const drawing = await draw(source, page.page)
+    const textOf = async (drawing: Drawing | null) =>
+      (await drawing!.overlay!).text!.textContent
+    expect(await textOf(await draw(source, page.page))).toContain("paragraph")
     const { pdf } = await fetchSample("index")
-    const again = await draw(source, page.page)
+    // The overlay waits for the next task, which comes when we say so.
+    const waiting: (() => void)[] = []
+    const later = window.setTimeout.bind(window)
+    vi.spyOn(window, "setTimeout").mockImplementation(((
+      run: () => void,
+      time?: number
+    ) =>
+      time === undefined
+        ? waiting.push(run)
+        : later(run, time)) as typeof setTimeout)
+    const drawing = await draw(source, page.page)
+    expect(waiting.length).toBeGreaterThan(0)
     await source.apply(
       {
         ...start,
         ...{ full: false, fonts: [], images: [], pdf },
-        pages: [{ ...page, version: 100 }],
+        pages: version ? [{ ...page, version }] : [],
       },
       reader
     )
-    expect((await drawing!.overlay!).text!.textContent).toContain("paragraph")
-    expect((await again!.overlay!).text!.textContent).toBe("")
+    vi.restoreAllMocks()
+    for (const run of waiting) run()
+    expect(await textOf(drawing)).toBe("")
   })
 })
 
@@ -162,11 +179,18 @@ describe("pictures", () => {
     const png = (width: number, height: number) => {
       const data = new Uint8Array(33)
       const view = new DataView(data.buffer)
-      view.setUint32(0, 0x89504e47)
-      view.setUint32(16, width)
-      view.setUint32(20, height)
+      const start = [0x89504e47, 0x0d0a1a0a, 13, 0x49484452, width, height]
+      start.forEach((value, i) => view.setUint32(4 * i, value))
       return { id: "a", type: "png", data } as const
     }
+    // Its first chunk is an eXIf that looks like a size of 1 by 1.
+    const exif = [0, 0, 0, 8, 0x65, 0x58, 0x49, 0x66, 0, 0, 0, 1, 0, 0, 0, 1]
+    const { data } = png(60_000, 60_000)
+    const late = Uint8Array.from([
+      ...data.subarray(0, 8),
+      ...[...exif, 0, 0, 0, 0],
+      ...data.subarray(8),
+    ])
     const jpeg = (...rest: number[]) => {
       const data = Uint8Array.from([0xff, 0xd8, ...rest, ...Array(20).fill(0)])
       return { id: "a", type: "jpeg", data } as const
@@ -184,6 +208,7 @@ describe("pictures", () => {
     for (const image of [
       png(0, 60_000),
       png(60_000, 0),
+      { id: "a", type: "png", data: late } as const,
       jpeg(...frame(0, 60_000)),
       // Decoders pass over the first marker, and what seems to be its length.
       jpeg(0xff, 0xd0, 0, 2, ...frame(1, 1)),

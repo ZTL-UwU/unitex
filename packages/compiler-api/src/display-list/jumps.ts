@@ -273,7 +273,12 @@ const boxOf = ({ page, y, height }: Row, x: number, width: number) => ({
 })
 
 const wordPattern = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu
-const plain = (word: string) => word.normalize("NFKC").toLowerCase()
+/** Without most of too many marks, which would take long to sort. */
+const plain = (word: string) =>
+  word
+    .replace(/(\p{M}{8})\p{M}+/gu, "$1")
+    .normalize("NFKC")
+    .toLowerCase()
 
 function wordsIn({ words, x: left, angle }: TextRow) {
   return words.flatMap(({ text, x, width }) =>

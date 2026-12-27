@@ -54,9 +54,9 @@ export function prepareType1(
             : scale * value
         )
         outline.push(placed)
+        if (++drawn > maxDrawn) budget.steps = 0
       }).run(name)
-    }
-    drawn += outline.length
+    } else drawn += outline.length
     if (budget.steps < 0 || drawn > maxDrawn) return null
   }
   return fontOf(outlines, text)

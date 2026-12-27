@@ -179,6 +179,17 @@ test("a paragraph that was typeset alone is where its rows are", () => {
   })
 })
 
+test("no word with many marks is sorted", () => {
+  const word = `e${"\u0316\u0301".repeat(5000)}`
+  const normalize = vi.spyOn(String.prototype, "normalize")
+  const jumps = jumpsOf({ text: () => `Tides\n${word}` })
+  jumps.sourceToPage({ path: main, line: 2 })
+  const lengths = normalize.mock.contexts.map((text) => String(text).length)
+  normalize.mockRestore()
+  expect(lengths.length).toBeGreaterThan(0)
+  expect(Math.max(...lengths)).toBeLessThan(20)
+})
+
 test("reads a page only when a jump needs it", () => {
   const text = vi.fn(() => undefined)
   const broken = { list: new Uint8Array(3), rows: null, hidden: [] }

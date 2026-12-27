@@ -223,9 +223,11 @@ const viewOf = ({ buffer, byteOffset, byteLength }: Bytes) =>
  * the camera says, but TeX does not.
  */
 export function readPng(data: Bytes): ImageFile | null {
-  if (data.length < 24) return null
+  if (data.length < 33) return null
   const view = viewOf(data)
-  if (view.getUint32(0) !== 0x89504e47) return null
+  // The signature, and then the chunk with the size: 13 bytes named "IHDR".
+  const start = [0x89504e47, 0x0d0a1a0a, 13, 0x49484452]
+  if (start.some((value, i) => view.getUint32(4 * i) !== value)) return null
   const [width, height] = [view.getUint32(16), view.getUint32(20)]
   // In one piece: Firefox does not show an image from a blob of several.
   const kept = new Uint8Array(data.length)
