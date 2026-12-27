@@ -118,6 +118,9 @@ export function createApp(parts: Parts): Hono {
   })
   app.use("/api/*", async (context, next) => {
     await next()
+    if (!["GET", "HEAD"].includes(context.req.method)) {
+      parts.sync.accessMayHaveChanged()
+    }
     const { headers } = context.res
     if (
       context.res.status !== 200 ||

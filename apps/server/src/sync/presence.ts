@@ -87,6 +87,11 @@ export class Presence {
     })
   }
 
+  /** The client that the member speaks for, if the others see it. */
+  clientOf(member: Member): number | undefined {
+    return this.people.get(member)?.client
+  }
+
   /** What the member may do has changed. */
   update(member: Member): void {
     const person = this.people.get(member)

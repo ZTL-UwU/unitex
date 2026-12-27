@@ -67,6 +67,17 @@ function parseJson(text: string): unknown {
   }
 }
 
+/** What a client says about itself. Null if it is about others. */
+function readState(update: Uint8Array) {
+  const decoder = createDecoder(update)
+  // Longer lists say of others that they seem to be gone, such as after the
+  // computer was asleep. A client says nothing about itself in those.
+  if (readVarUint(decoder) !== 1) return null
+  const client = readVarUint(decoder)
+  readVarUint(decoder)
+  return { client, state: readVarString(decoder) }
+}
+
 const saved = savedMessage(SOURCE_DOCUMENT)
 
 /** One WebSocket of someone who may open the project. */
@@ -98,6 +109,10 @@ export class Connection implements Member {
    */
   private readonly asked: boolean[] = []
 
+  /** What this client last shared, as it sent it. */
+  private shared = ""
+
+  private readonly onWork: () => Promise<void> | undefined
   private readonly onClose: () => void
 
   constructor(options: {
@@ -107,6 +122,8 @@ export class Connection implements Member {
     session: string
     role: Role
     budget: Budget
+    /** Before anything that someone does. It may have to wait. */
+    onWork: () => Promise<void> | undefined
     onClose: () => void
   }) {
     const { socket, room } = options
@@ -116,6 +133,7 @@ export class Connection implements Member {
     this.session = options.session
     this.role = options.role
     this.budget = options.budget
+    this.onWork = options.onWork
     this.onClose = options.onClose
 
     socket.on("message", (data: Buffer, isBinary) => {
@@ -219,6 +237,9 @@ export class Connection implements Member {
         const { room, budget } = this
         budget.spend(1 + costOfBytes(this.unread[0]!.length))
         await budget.available()
+        if (!this.unread.length) return
+        // Before the room is asked, which can change in the meantime.
+        if (!this.isRoutine(this.unread[0]!)) await this.onWork()
         while (!room.isOpenForEdits) {
           await room.until(() => room.isOpenForEdits)
         }
@@ -236,6 +257,29 @@ export class Connection implements Member {
       this.close(error instanceof Refusal ? error.reason : "refused")
     } finally {
       this.isReading = false
+    }
+  }
+
+  /**
+   * Whether a client sends this by itself, also when nobody is there. It has no
+   * effect, or tells the others only what they know.
+   */
+  private isRoutine(message: Uint8Array): boolean {
+    if (message.length === 1 && message[0] === messages.pong) return true
+    try {
+      const decoder = createDecoder(message)
+      readVarString(decoder)
+      if (readVarUint(decoder) !== messages.awareness) return false
+      const update = readVarUint8Array(decoder)
+      if (update.length > MAX_PRESENCE_BYTES) return false
+      const given = readState(update)
+      if (!given) return true
+      // The others may have stopped seeing it, and then this would change that.
+      const client = this.room.presence.clientOf(this)
+      if (client === undefined) return false
+      return given.client !== client || given.state === this.shared
+    } catch {
+      return false
     }
   }
 
@@ -369,15 +413,12 @@ export class Connection implements Member {
     if (update.length > MAX_PRESENCE_BYTES) {
       throw new Refusal("Too much to share")
     }
-    const decoder = createDecoder(update)
-    // Longer lists say of others that they seem to be gone, such as after the
-    // computer was asleep. A client says nothing about itself in those.
-    if (readVarUint(decoder) !== 1) return
+    const given = readState(update)
+    if (!given) return
     const start = performance.now()
-    const client = readVarUint(decoder)
-    readVarUint(decoder)
-    const state = parseJson(readVarString(decoder))
-    this.room.presence.set(this, client, state)
+    const { client, state } = given
+    this.room.presence.set(this, client, parseJson(state))
+    if (this.room.presence.clientOf(this) === client) this.shared = state
     this.budget.spend(costOfTime(performance.now() - start))
   }
 }
