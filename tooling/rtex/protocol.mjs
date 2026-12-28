@@ -8,7 +8,7 @@ const bp = 72 / (72.27 * 65536)
 const reasons = ["end", "explicit", "tick", "line", "paragraph", "page"]
 
 export function marks(m) {
-  return m.dirty ?? m.HEAPU8.subarray(1024, 1024 + m.HEAPU8.length / 256)
+  return m.HEAPU8.subarray(1024, 1024 + m.HEAPU8.length / 256)
 }
 
 export function insert(m, line) {
@@ -94,13 +94,71 @@ function empty() {
   }
 }
 
-// LuaTeX's user actions carry PDF syntax. Accept the literal URI form
-// produced by hyperref. Preserve unknown actions and refuse reuse.
-function target(action) {
-  const uri = /\/S\s*\/URI\b[^]*?\/URI\s*\(((?:[^()\\]|\\.)*)\)/.exec(action)
-  return uri?.[1].replace(/\\([()\\]|[0-7]{1,3})/g, (_, s) =>
-    s.length === 1 && /[()\\]/.test(s) ? s : String.fromCharCode(parseInt(s, 8))
-  )
+// Accept only a complete URI action. PDF strings are byte strings, so
+// unescape octal and line continuations before decoding the UTF-8 URL.
+function target(bytes) {
+  let at = 0
+  const whitespace = (b) =>
+    b === 0 || b === 9 || b === 10 || b === 12 || b === 13 || b === 32
+  function take(token) {
+    while (whitespace(bytes[at])) at++
+    for (let i = 0; i < token.length; i++)
+      if (bytes[at + i] !== token.charCodeAt(i)) return false
+    at += token.length
+    return true
+  }
+  function literal() {
+    if (!take("(")) return
+    const raw = []
+    let depth = 1
+    while (at < bytes.length) {
+      let b = bytes[at++]
+      if (b === 92) {
+        if (at === bytes.length) return
+        b = bytes[at++]
+        if (b === 13 || b === 10) {
+          if (b === 13 && bytes[at] === 10) at++
+          continue
+        }
+        if (b >= 48 && b <= 55) {
+          b -= 48
+          for (let n = 1; n < 3 && bytes[at] >= 48 && bytes[at] <= 55; n++)
+            b = b * 8 + bytes[at++] - 48
+        } else {
+          const escape = "nrtbf".indexOf(String.fromCharCode(b))
+          if (escape >= 0) b = [10, 13, 9, 8, 12][escape]
+        }
+      } else if (b === 40) depth++
+      else if (b === 41 && --depth === 0) {
+        try {
+          return new TextDecoder("utf-8", { fatal: true }).decode(
+            Uint8Array.from(raw)
+          )
+        } catch {
+          return
+        }
+      } else if (b === 13) {
+        if (bytes[at] === 10) at++
+        b = 10
+      }
+      raw.push(b)
+    }
+  }
+  if (take("/Subtype") && !take("/Link")) return
+  if (!take("/A") || !take("<<")) return
+  let type = false,
+    uri = false,
+    url
+  while (!take(">>")) {
+    if (!type && take("/Type") && take("/Action")) type = true
+    else if (!uri && take("/S") && take("/URI")) uri = true
+    else if (url === undefined && take("/URI")) {
+      url = literal()
+      if (url === undefined) return
+    } else return
+  }
+  take("")
+  if (uri && at === bytes.length) return url
 }
 
 function decode(heap, p, n) {
@@ -134,7 +192,8 @@ export function attach(
 ) {
   const streams = reader(m, sources, onLine)
   const files = outputs(m.FS, auxiliary)
-  let page = empty()
+  let page = empty(),
+    bindings = []
   m.recording = recording
   m.event = (kind, p, n, a, b, c, d) => {
     const heap = m.HEAPU8
@@ -148,14 +207,15 @@ export function attach(
         break
       case 3: {
         const writes = files.take()
-        onPage?.({ ...page, number: a, writes })
+        const sent = page
         page = empty()
+        onPage?.({ ...sent, number: a, writes })
         break
       }
       case 4:
       case 5: {
         const value = string()
-        const url = kind === 5 ? target(value) : undefined
+        const url = kind === 5 ? target(heap.subarray(p, p + n)) : undefined
         const to = kind === 4 ? { destination: value } : url ? { url } : null
         if (to)
           page.links.push({
@@ -168,8 +228,18 @@ export function attach(
       case 6:
         page.destinations.push({ name: string(), x: a * bp, y: b * bp })
         break
-      case 7:
-        onRecord?.({ risks: a, ...(n ? decode(heap, p, n) : {}) })
+      case 7: {
+        const streams = bindings
+        bindings = []
+        onRecord?.({ risks: a, streams, ...(n ? decode(heap, p, n) : {}) })
+        break
+      }
+      case 10:
+        bindings.push({
+          stream: a,
+          path: m.FS.streams[b].path,
+          ...(d ? { readAt: c } : {}),
+        })
         break
       case 8:
         onParagraph?.({ tag: a, bytes: heap.slice(p, p + n) })
@@ -188,12 +258,21 @@ export function attach(
       try {
         status = args ? m.callMain(args) : m._host_go_on()
         const wait = m._host_waits()
-        if (wait) return { reason: reasons[wait] }
+        if (wait) {
+          const met = reasons.slice(1).filter((_, i) => wait & (1 << i))
+          return { reason: met.at(-1), reasons: met }
+        }
       } catch (e) {
         if (e.name !== "ExitStatus") throw e
         status = e.status
       }
-      return { reason: "end", status, writes: files.take(), tail: page }
+      return {
+        reason: "end",
+        reasons: ["end"],
+        status,
+        writes: files.take(),
+        tail: page,
+      }
     },
     save() {
       return {
@@ -204,6 +283,7 @@ export function attach(
       }
     },
     restore(state) {
+      bindings = []
       m.stackRestore(state.stack)
       streams.restore(state.streams)
       files.restore(state.files)

@@ -34,7 +34,7 @@ void host_shipout(void) {
   fflush(NULL);
   host_event(3, NULL, 0, total_pages, 0, 0, 0);
   host_pages++;
-  host_wait = 5;
+  host_wait |= 16;
 }
 static int record_active;
 void record_touch(int p, int f) {
@@ -46,36 +46,20 @@ void record_touch(int p, int f) {
     f &= 2;
   record_flags[p] |= f;
 }
-#define CATS 16384
-static struct {
-  int h, n;
-  unsigned char f;
-} cats[CATS];
-void record_cat(int h, int n, int f) {
-  if (!record_active)
-    return;
-  unsigned probes = 0;
-  if (h < 0 || h >= 1024 || n < 0 || n >= 0x200000) {
-    host_risks |= 4;
-    return;
-  }
-  unsigned i = (n * 31u + h * 137u) % CATS;
-  while (cats[i].f && (cats[i].h != h || cats[i].n != n)) {
-    if (++probes == CATS) {
-      host_risks |= 4;
-      return;
-    }
-    i = (i + 1) % CATS;
-  }
-  cats[i].h = h;
-  cats[i].n = n;
-  cats[i].f |= f;
-}
 static uint64_t digest;
 static void mix64(uint64_t v) {
   digest = (digest ^ v) * 1099511628211ULL;
   digest ^= digest >> 31;
 }
+void record_word(int value) { mix64(value); }
+
+void record_string(const char *s) {
+  if (s)
+    while (*s)
+      mix64((unsigned char)*s++);
+  mix64(s ? -1 : -2);
+}
+
 static void string_value(int s) {
   if (s < STRING_OFFSET) {
     mix64(s);
@@ -222,7 +206,8 @@ static void nodes(int p) {
     mix64(subtype(p));
     int kind = type(p);
     if (nodetype_has_attributes(kind) && node_attr(p)) {
-      for (int a = vlink(node_attr(p)); a; a = vlink(a)) {
+      int attr = node_attr(p);
+      for (int a = vlink(attr); a; a = vlink(a)) {
         mix64(attribute_id(a));
         mix64(attribute_value(a));
       }
@@ -235,6 +220,8 @@ static void nodes(int p) {
       mix64(y_displace(p));
       mix64(ex_glyph(p));
       mix64(lang_data(p));
+      mix64(glyph_node_data(p));
+      nodes(lig_ptr(p));
       break;
     case vlist_node:
     case hlist_node: {
@@ -246,11 +233,20 @@ static void nodes(int p) {
       mix64(glue_order(p));
       mix64(glue_sign(p));
       mix64(shift_amount(p));
+      mix64(box_dir(p));
       nodes(list_ptr(p));
     }
-    // fall through
+      mix64(width(p));
+      mix64(height(p));
+      mix64(depth(p));
+      break;
     case rule_node:
-      if (type(p) == rule_node && subtype(p) == image_rule) {
+      mix64(rule_dir(p));
+      mix64(rule_left(p));
+      mix64(rule_right(p));
+      mix64(rule_index(p));
+      mix64(rule_transform(p));
+      if (subtype(p) == image_rule) {
         image_dict *im = idict_array[rule_index(p)];
         const char *s = img_filepath(im);
         if (!s)
@@ -288,16 +284,109 @@ static void nodes(int p) {
       toks_value(mark_ptr(p));
       break;
     case disc_node:
+      mix64(disc_penalty(p));
       nodes(vlink_pre_break(p));
       nodes(vlink_post_break(p));
       nodes(vlink_no_break(p));
       break;
+    case adjust_node:
+      nodes(adjust_ptr(p));
+      break;
+    case dir_node:
+      mix64(dir_dir(p));
+      mix64(dir_level(p));
+      break;
+    case local_par_node:
+      mix64(local_par_dir(p));
+      mix64(local_pen_inter(p));
+      mix64(local_pen_broken(p));
+      mix64(local_box_left_width(p));
+      mix64(local_box_right_width(p));
+      nodes(local_box_left(p));
+      nodes(local_box_right(p));
+      break;
+    case math_node:
+      mix64(surround(p));
+      glue_value(p);
+      break;
+    case boundary_node:
+      mix64(boundary_value(p));
+      break;
+    case margin_kern_node:
+      mix64(width(p));
+      nodes(margin_char(p));
+      break;
+    case unset_node:
+      mix64(width(p));
+      mix64(height(p));
+      mix64(depth(p));
+      mix64(glue_stretch(p));
+      mix64(glue_shrink(p));
+      mix64(glue_order(p));
+      mix64(glue_sign(p));
+      mix64(box_dir(p));
+      nodes(list_ptr(p));
+      break;
     case whatsit_node:
       switch (subtype(p)) {
+      case open_node:
+        string_value(open_area(p));
+        string_value(open_name(p));
+        string_value(open_ext(p));
+        mix64(write_stream(p));
+        break;
+      case close_node:
+        mix64(write_stream(p));
+        break;
+      case write_node:
+        mix64(write_stream(p));
+        toks_value(write_tokens(p));
+        break;
+      case special_node:
+      case late_special_node:
+        toks_value(special_tokens(p));
+        break;
+      case pdf_annot_node:
+        mix64(width(p));
+        mix64(height(p));
+        mix64(depth(p));
+        mix64(pdf_ann_margin(p));
+        mix64(pdf_annot_objnum(p));
+        toks_value(pdf_annot_data(p));
+        break;
+      case pdf_setmatrix_node:
+        toks_value(pdf_setmatrix_data(p));
+        break;
+      case pdf_link_state_node:
+        mix64(pdf_link_state(p));
+        break;
+      case pdf_refobj_node:
+        mix64(pdf_obj_objnum(p));
+        break;
+      case pdf_end_link_node:
+      case save_pos_node:
+      case pdf_save_node:
+      case pdf_restore_node:
+        break;
+      case late_lua_node:
+        host_risks |= risk_pending_lua;
+        break;
+      case user_defined_node:
+        host_risks |= risk_user_node;
+        break;
+      case pdf_thread_node:
+      case pdf_start_thread_node:
+      case pdf_end_thread_node:
+      case pdf_thread_data_node:
+        host_risks |= risk_thread;
+        break;
+      case pdf_late_literal_node:
       case pdf_literal_node:
         mix64(pdf_literal_mode(p));
         if (pdf_literal_type(p) != lua_refid_literal)
           toks_value(pdf_literal_data(p));
+        else
+          host_risks |= risk_pending_lua;
         break;
       case pdf_colorstack_node:
         mix64(pdf_colorstack_cmd(p));
@@ -309,14 +398,20 @@ static void nodes(int p) {
         destination_value(p);
         break;
       case pdf_start_link_node:
+        mix64(pdf_ann_margin(p));
         toks_value(pdf_link_attr(p));
         action_value(pdf_link_action(p));
         mix64(width(p));
         mix64(height(p));
         mix64(depth(p));
         break;
+      default:
+        host_risks |= risk_whatsit;
       }
       break;
+    default:
+      host_risks |=
+          kind >= style_node && kind <= delim_node ? risk_math : risk_node;
     }
   }
   mix64(-2);
@@ -354,7 +449,156 @@ static void logical(int p, memory_word w, int level) {
     mix64(v);
   }
 }
+// PDF objects created by TeX store their bytes in the Lua registry until
+// shipout. Compare them before the backend releases those references.
+static void object_bytes(int ref) {
+  if (ref == LUA_NOREF) {
+    mix64(-1);
+    return;
+  }
+  size_t size;
+  lua_rawgeti(Luas, LUA_REGISTRYINDEX, ref);
+  const char *data = lua_tolstring(Luas, -1, &size);
+  if (!data)
+    host_risks |= risk_object;
+  else {
+    mix64(size);
+    for (size_t i = 0; i < size; ++i)
+      mix64((unsigned char)data[i]);
+  }
+  lua_pop(Luas, 1);
+}
+
+void record_object(int k) {
+  if (!record_flags)
+    return;
+  PDF pdf = static_pdf;
+  digest = prefix;
+  mix64(obj_type_obj);
+  mix64(k);
+  mix64(!!obj_data_ptr(pdf, k));
+  if (obj_data_ptr(pdf, k)) {
+    if (obj_obj_is_file(pdf, k))
+      host_risks |= risk_object;
+    mix64(obj_obj_flags(pdf, k));
+    mix64(obj_obj_pdfcompresslevel(pdf, k));
+    mix64(obj_obj_objstm_threshold(pdf, k));
+    object_bytes(obj_obj_stream_attr(pdf, k));
+    object_bytes(obj_obj_data(pdf, k));
+  }
+  prefix = digest;
+}
+
+void record_annotation(int p) {
+  if (!record_flags)
+    return;
+  digest = prefix;
+  mix64(obj_type_annot);
+  mix64(pdf_annot_objnum(p));
+  toks_value(pdf_annot_data(p));
+  prefix = digest;
+}
+
+void record_form(int k, int p) {
+  if (!record_flags)
+    return;
+  PDF pdf = static_pdf;
+  digest = prefix;
+  mix64(k);
+  mix64(obj_xform_type(pdf, k));
+  mix64(obj_xform_margin(pdf, k));
+  toks_value(obj_xform_attr(pdf, k));
+  toks_value(obj_xform_resources(pdf, k));
+  nodes(p);
+  prefix = digest;
+}
+
+// An alignment preamble interleaves tab skips and column templates. The
+// templates reuse ordinary node fields for token lists and span pointers.
+static void alignment(int first_col, int current, int span, int loop,
+                      int adjustments, int pre_adjustments) {
+  for (int p = first_col; p; p = vlink(p)) {
+    mix64(p == current);
+    mix64(p == span);
+    mix64(p == loop);
+    if (type(p) == glue_node) {
+      glue_value(p);
+    } else if (type(p) == align_record_node) {
+      mix64(width(p));
+      mix64(vinfo(p + list_offset));
+      tokens(vlink(p + depth_offset));
+      tokens(vinfo(p + depth_offset));
+      for (int q = vinfo(p + 1); q && q != end_span; q = vinfo(q + 1)) {
+        mix64(span_span(q));
+        mix64(width(q));
+      }
+      mix64(-1);
+    } else {
+      host_risks |= risk_alignment;
+      break;
+    }
+  }
+  nodes(adjustments ? vlink(adjustments) : 0);
+  nodes(pre_adjustments ? vlink(pre_adjustments) : 0);
+}
+
+static void page_builder(void) {
+  extern pointer align_ptr, cur_align, cur_span, cur_loop, cur_head,
+      cur_pre_head;
+  extern void record_colors(void), record_randoms(void);
+  mix64(align_state);
+  if (align_ptr) {
+    alignment(vlink(align_head), cur_align, cur_span, cur_loop, cur_head,
+              cur_pre_head);
+    for (int a = align_ptr; vinfo(a + 1); a = vinfo(a + 1)) {
+      mix64(vlink(a + 3));
+      int columns = vinfo(a + 2);
+      int current = vlink(a + 1);
+      int span = vlink(a + 2);
+      int loop = vinfo(a + 3);
+      int post = vinfo(a + 4);
+      alignment(columns, current, span, loop, post, vinfo(a + 5));
+    }
+  }
+  mix64(output_active);
+  mix64(dead_cycles);
+  mix64(page_max_depth);
+  mix64(least_page_cost);
+  if (least_page_cost < awful_bad) {
+    mix64(best_size);
+    for (int p = vlink(page_head); p; p = vlink(p))
+      mix64(p == best_page_break);
+  }
+  mix64(last_penalty);
+  mix64(last_kern);
+  mix64(last_node_type);
+  if (last_glue != max_halfword)
+    glue_value(last_glue);
+  record_randoms();
+  record_colors();
+  // Keep the logical TeX stream number. Descriptor numbers alone can be
+  // reused for a different file, so also report the binding to the adapter.
+  for (int k = 0; k <= last_file_selector; ++k)
+    if (write_open[k]) {
+      mix64(k);
+      host_event(10, NULL, 0, k, fileno(write_file[k]), -1, 0);
+    }
+  mix64(-1);
+  for (int k = 0; k < 16; ++k)
+    if (read_open[k] != closed) {
+      mix64(k);
+      mix64(read_open[k]);
+      if (read_file_callback_id[k + 1] || !read_file[k])
+        host_risks |= risk_pending_lua;
+      else
+        host_event(10, NULL, 0, k, fileno(read_file[k]), ftell(read_file[k]),
+                   1);
+    }
+  mix64(-1);
+}
+
 static void boundary(void) {
+  page_builder();
   mix64(cur_level);
   mix64(cur_group);
   for (int i = 0; i < save_ptr; i++) {
@@ -365,8 +609,25 @@ static void boundary(void) {
       logical(p, save_word(i), save_level(i + 1));
     } else if (k == restore_old_value || k == restore_zero)
       identity(save_value(i));
-    else if (k != saved_line)
+    else if (k == insert_token && save_value(i) >= cs_token_flag) {
+      mix64(cs_token_flag);
+      identity(save_value(i) - cs_token_flag);
+    } else if (k == saved_math) {
+      host_risks |= risk_math;
+    } else if (k == saved_attrlist || k == saved_boxattr) {
+      int attr = save_value(i);
+      for (int a = attr ? vlink(attr) : 0; a; a = vlink(a)) {
+        mix64(attribute_id(a));
+        mix64(attribute_value(a));
+      }
+      mix64(-1);
+    } else if (k != saved_line) {
+      if (k == level_boundary)
+        mix64(save_level(i));
+      if (k > saved_eqtb)
+        host_risks |= risk_save;
       mix64(save_value(i));
+    }
   }
   mix64(cur_if);
   mix64(if_limit);
@@ -385,13 +646,30 @@ static void boundary(void) {
     mix64(nest[i].mode_field);
     mix64(nest[i].pg_field);
     mix64(nest[i].prev_depth_field);
+    mix64(nest[i].space_factor_field);
+    mix64(nest[i].eTeX_aux_field);
+    mix64(nest[i].math_field);
+    mix64(nest[i].math_style_field);
+    if (nest[i].incompleat_noad_field)
+      host_risks |= risk_math;
+    nodes(nest[i].dirs_field);
     nodes(vlink(nest[i].head_field));
   }
   nodes(vlink(page_head));
   nodes(vlink(hold_head));
   for (int p = vlink(page_ins_head); p && p != page_ins_head; p = vlink(p)) {
+    mix64(type(p));
     mix64(subtype(p));
     mix64(height(p));
+    for (int q = vlink(page_head); q; q = vlink(q)) {
+      mix64(q == last_ins_ptr(p));
+      mix64(q == best_ins_ptr(p));
+      if (type(p) == split_up_node && q == broken_ins(p)) {
+        mix64(-1);
+        for (int r = ins_ptr(q); r; r = vlink(r))
+          mix64(r == broken_ptr(p));
+      }
+    }
   }
   mix64(insert_penalties);
   mix64(page_contents);
@@ -417,8 +695,35 @@ static void boundary(void) {
   /* Check definitions as well as references, before PDF close repairs
      unresolved destinations by pointing them at the last page. */
   PDF pdf = static_pdf;
+  mix64(pdf_last_obj);
+  mix64(pdf_last_annot);
+  mix64(pdf_last_link);
+  mix64(last_saved_box_index);
+  mix64(last_saved_image_index);
+  mix64(last_saved_image_pages);
+  mix64(pdf->xform_count);
+  mix64(pdf->ximage_count);
+  if (pdf->last_thread)
+    host_risks |= risk_thread;
   for (int k = 1; k <= pdf->obj_ptr; k++) {
     int t = obj_type(pdf, k);
+    if (t == obj_type_ximage) {
+      // File content equality is a host dependency, including linked PDFs.
+      int index = obj_data_ptr(pdf, k);
+      image_dict *im =
+          index > 0 && index <= pdf->ximage_count ? idict_array[index] : NULL;
+      if (!im || (!img_filename(im) && !img_filepath(im))) {
+        host_risks |= risk_image;
+        continue;
+      }
+      mix64(k);
+      record_string(img_filename(im));
+      record_string(img_filepath(im));
+      record_string(img_attr(im));
+      mix64(img_pagenum(im));
+      mix64(img_pagebox(im));
+      mix64(img_colorspace(im));
+    }
     if (t == obj_type_dest || t == obj_type_struct_dest) {
       mix64(t);
       int id = obj_info(pdf, k);
@@ -432,6 +737,11 @@ static void boundary(void) {
 }
 
 static void emit(unsigned p, int f, uint64_t v) {
+  static int capacity;
+  if (count == capacity) {
+    capacity = capacity ? capacity * 2 : 4096;
+    entries = xrealloc(entries, capacity * sizeof(record_entry));
+  }
   record_entry *row = &entries[count++];
   *row = (record_entry){p, f, v, NULL, 0};
   if (p && p <= eqtb_top && is_name(p) && cs_text(p) >= STRING_OFFSET) {
@@ -439,6 +749,95 @@ static void emit(unsigned p, int f, uint64_t v) {
     row->name = (const char *)str_string(s);
     row->length = str_length(s);
   }
+}
+
+// The outer table ID is stable across restores and independent runs. Bit 3
+// keeps a table live even if no code on the next page explicitly reads it.
+// Fold the entire logical table, including saved entries still to be restored.
+// Hashing allocated default leaves would distinguish a reverted local change.
+static void table_item(unsigned id, int code, sa_tree_item value) {
+  mix64(code);
+  int param = code % 256;
+  if (id == 7 && param >= math_param_first_mu_glue &&
+      param <= math_param_inner_inner_spacing &&
+      value.int_value > thick_mu_skip_code && valid_node(value.int_value))
+    glue_value(value.int_value);
+  else
+    mix64(value.uint_value);
+  if (id == 5)
+    mix64(value.dump_uint.value_2);
+}
+
+void record_table(unsigned id, sa_tree t, int valid) {
+  if (!t || !t->record_dirty)
+    return;
+  t->record_dirty = 0;
+  digest = 1469598103934665603ULL;
+  mix64(valid);
+  mix64(t->dflt.uint_value);
+  if (t->tree) {
+    for (int h = 0; h < HIGHPART; ++h) {
+      if (!t->tree[h])
+        continue;
+      for (int m = 0; m < MIDPART; ++m) {
+        sa_tree_item *leaf = t->tree[h][m];
+        if (!leaf)
+          continue;
+        for (int l = 0; l < LOWPART; ++l)
+          if (leaf[l].uint_value != t->dflt.uint_value ||
+              (id == 5 && leaf[l].dump_uint.value_2))
+            table_item(id, (h * MIDPART + m) * LOWPART + l, leaf[l]);
+      }
+    }
+  }
+  mix64(-1);
+  for (int j = 1; j <= t->stack_ptr; ++j) {
+    sa_stack_item item = t->stack[j];
+    if (item.level > 0) {
+      mix64(item.level);
+      table_item(id, item.code, item.value);
+    }
+  }
+  emit(0x80000000u | id, 15, digest);
+}
+
+static void record_fonts(void) {
+  static int seen = -1;
+  int last = max_font_id();
+  for (int f = 0; f <= last; ++f) {
+    texfont *t = font_tables[f];
+    if (!t || (f <= seen && !t->_record_dirty))
+      continue;
+    t->_record_dirty = 0;
+    digest = 1469598103934665603ULL;
+    record_string(font_name(f));
+    record_string(font_filename(f));
+    mix64(font_size(f));
+    mix64(font_checksum(f));
+    mix64(font_slant(f));
+    mix64(font_extend(f));
+    mix64(font_max_shrink(f));
+    mix64(font_max_stretch(f));
+    mix64(font_step(f));
+    mix64(hyphen_char(f));
+    mix64(skew_char(f));
+    mix64(t->_ligatures_disabled);
+    mix64(font_params(f));
+    for (int j = 1; j <= font_params(f); ++j)
+      mix64(font_param(f, j));
+    for (int j = 1; j <= t->_charinfo_count; ++j) {
+      charinfo *ci = &t->_charinfo[j];
+      mix64(get_charinfo_index(ci));
+      mix64(get_charinfo_lp(ci));
+      mix64(get_charinfo_rp(ci));
+      mix64(get_charinfo_ef(ci));
+      mix64(get_charinfo_tag(ci));
+      mix64(!!get_charinfo_ligatures(ci));
+      mix64(!!get_charinfo_kerns(ci));
+    }
+    emit(0xc0000000u | f, 15, digest);
+  }
+  seen = last;
 }
 
 void record_start(void) {
@@ -461,11 +860,6 @@ void record_page(void) {
   record_active = 0;
   unsigned char *flags = record_flags;
   record_flags = NULL;
-  static int capacity;
-  if (used + CATS + 2 > capacity) {
-    capacity = used + CATS + 2;
-    entries = xrealloc(entries, capacity * sizeof(record_entry));
-  }
   count = 0;
   for (int i = 0; i < used; i++) {
     int p = ids[i], f = flags[p];
@@ -483,19 +877,18 @@ void record_page(void) {
     emit(p, f, digest);
   }
   used = 0;
-  for (int i = 0; i < CATS; i++)
-    if (cats[i].f) {
-      int h = cats[i].h, n = cats[i].n;
-      emit(0x80000000u + ((unsigned)h << 21) + n, cats[i].f | 4,
-           get_cat_code(h, n));
-      cats[i].f = 0;
-    }
+  extern void record_text_tables(void), record_math_codes(void),
+      record_math_tables(void);
+  record_text_tables();
+  record_math_codes();
+  record_math_tables();
+  record_fonts();
   digest = 1469598103934665603ULL;
   boundary();
   emit(0, 0, digest);
   emit(0, 1, links);
   links = 0;
-  host_event(7, entries, count, host_risks, 0, 0, 0);
   record_flags = flags;
   record_active = 1;
+  host_event(7, entries, count, host_risks, 0, 0, 0);
 }

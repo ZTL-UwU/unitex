@@ -165,7 +165,7 @@ ${page}
   assert.equal(j.paragraphs[0].tag, 73)
   assert.equal(j.records.length, 0)
   j.step("page")
-  assert.equal(j.m._host_waits(), 5)
+  assert.equal(j.m._host_waits(), 16)
   assert.equal(j.records.length, 1)
   assert.ok(j.pages[0].missing.includes("absentXYZ"))
   j.step("page")

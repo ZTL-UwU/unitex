@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 const file = process.argv[2]
 let js = readFileSync(file, "utf8")
 const expected =
-  "5e504b8f0370d6b418cbf1e1756dd4966d7bd5ff3290f0063d8a98f5c0ed2cca"
+  "5b3debc08036aa26d02a858ce87b55a612dc4065b59aeddf57a1c58ee146c00b"
 const hash = createHash("sha256").update(js).digest("hex")
 if (hash !== expected) throw Error("Review host writes in new glue " + hash)
 
@@ -26,10 +26,8 @@ once(
   `var HEAP8;
 function markBytes(p,n){
   if (n <= 0) return
-  const dirty = Module["dirty"]
-  const flags = dirty || HEAPU8
-  const base = dirty ? 0 : 1024
-  flags.fill(1,base+(p>>>8),base+1+((p+n-1)>>>8))
+  const base = 1024
+  HEAPU8.fill(1,base+(p>>>8),base+1+((p+n-1)>>>8))
 }
 Module["markBytes"]=markBytes
 function markIndex(i,size){markBytes(i*size,size);return i}
