@@ -150,9 +150,13 @@ function target(bytes) {
     uri = false,
     url
   while (!take(">>")) {
-    if (!type && take("/Type") && take("/Action")) type = true
-    else if (!uri && take("/S") && take("/URI")) uri = true
-    else if (url === undefined && take("/URI")) {
+    if (!type && take("/Type")) {
+      if (!take("/Action")) return
+      type = true
+    } else if (!uri && take("/S")) {
+      if (!take("/URI")) return
+      uri = true
+    } else if (url === undefined && take("/URI")) {
       url = literal()
       if (url === undefined) return
     } else return

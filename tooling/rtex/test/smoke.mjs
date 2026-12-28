@@ -259,6 +259,336 @@ assert.notDeepEqual(
   "defined destination"
 )
 
+// Compare only the state affected by each assignment. Differences in
+// consumption, TeX's log and unrelated names must not satisfy these tests.
+function atPage(body, inputs) {
+  const j = job(body + "\n" + page, inputs)
+  j.step("page")
+  assert.equal(j.records.length, 1)
+  const rec = j.records[0]
+  assert.equal(rec.risks & ~3, 0, body)
+  return rec
+}
+
+const slot = (r, id) => r.rows.find((row) => row.key === id)
+const boxOne = (code) => slot(atPage(code), 267743)
+for (const [left, right] of [
+  [tex`\pdfextension linkstate 0`, tex`\pdfextension linkstate 1`],
+  [
+    tex`\pdfextension obj {a}\pdfextension obj {b}\pdfextension refobj 1 `,
+    tex`\pdfextension obj {a}\pdfextension obj {b}\pdfextension refobj 2 `,
+  ],
+  [tex`\write1{labelAB}`, tex`\write1{labelBA}`],
+  [tex`\write1{same}`, tex`\write2{same}`],
+  [tex`\openout1=aa.aux `, tex`\openout1=bb.aux `],
+  [tex`\closeout1`, tex`\closeout2`],
+  [tex`\special{ab}`, tex`\special{ba}`],
+  [tex`\vadjust{\hrule height 19pt}`, tex`\vadjust{\hrule height 91pt}`],
+  [
+    tex`\discretionary penalty 19 {}{}{}`,
+    tex`\discretionary penalty 91 {}{}{}`,
+  ],
+  [tex`\hbox dir TLT{}`, tex`\hbox dir TRT{}`],
+  [tex`\textdir TLT\relax`, tex`\textdir TRT\relax`],
+  [
+    tex`\vbox{\directlua{local b=node.new("boundary",1) b.value=19 node.write(b)}}`,
+    tex`\vbox{\directlua{local b=node.new("boundary",1) b.value=91 node.write(b)}}`,
+  ],
+  [tex`\pdfextension literal{ab}`, tex`\pdfextension literal{ba}`],
+  [
+    tex`\pdfextension annot width 1pt {ab}`,
+    tex`\pdfextension annot width 1pt {ba}`,
+  ],
+  [
+    tex`\pdfextension setmatrix{1 0 0 2}`,
+    tex`\pdfextension setmatrix{2 0 0 1}`,
+  ],
+  [tex`\pdfextension dest name{ab} xyz`, tex`\pdfextension dest name{ba} xyz`],
+]) {
+  const sample = (code) => boxOne(tex`\setbox1=\hbox{${code}}`)
+  assert.notDeepEqual(sample(left), sample(right), left)
+}
+
+// Build nodes in an already packed box so their dimensions cannot
+// indirectly change the digest via the containing box.
+for (const [kind, field] of [
+  ["local_par", "pen_inter"],
+  ["math", "surround"],
+  ["margin_kern", "width"],
+  ["rule", "left"],
+  ["rule", "right"],
+  ["glyph", "data"],
+  ["unset", "width"],
+]) {
+  const sample = (x) =>
+    boxOne(
+      tex`\setbox1=\hbox{}\directlua{local b=node.new("${kind}") b.${field}=${x} tex.box[1].list=b}`
+    )
+  assert.notDeepEqual(sample(19), sample(91), kind + "." + field)
+}
+const font = tex`\directlua{tex.definefont("test",font.define({name="foo",characters={[65]={width=5,next=66}}}))}`
+assert.ok(slot(atPage(font), 65552).flags & 2)
+for (const [id, code, a, b] of [
+  [0x40000001, font + tex`\lpcode\test65=`, 1, 2],
+  [0x40000001, font + tex`\rpcode\test65=`, 1, 2],
+  [0x40000001, font + tex`\efcode\test65=`, 1, 2],
+  [0x40000001, font + tex`\tagcode\test65=`, 0, -2],
+  [1, tex`\lccode65=`, 79, 97],
+  [2, tex`\uccode65=`, 79, 97],
+  [3, tex`\sfcode65=`, 1000, 3000],
+  [4, tex`\mathcode65=`, 65, 66],
+  [4, tex`\Umathcode65=0 0 `, 65, 66],
+  [5, tex`\delcode65=`, 65, 66],
+  [5, tex`\Udelcode65=0 `, 65, 66],
+  [
+    6,
+    tex`\directlua{tex.definefont("test",font.define({name="foo",characters={}}))}\textfont`,
+    tex`1=\test`,
+    tex`2=\test`,
+  ],
+  [0x20000, tex`\hjcode65=`, 79, 97],
+  [
+    0x10001,
+    tex`\catcode64=`,
+    tex`11 \savecatcodetable1`,
+    tex`12 \savecatcodetable1`,
+  ],
+  [0x40000000, tex`\fontdimen1\nullfont=`, "10pt", "20pt"],
+  [0x40000000, tex`\hyphenchar\nullfont=`, 45, 46],
+  [0x40000000, tex`\skewchar\nullfont=`, 45, 46],
+]) {
+  const sample = (value) => slot(atPage(code + value + " "), 0x80000000 + id)
+  const before = sample(a),
+    after = sample(b)
+  assert.equal(before?.flags, 15, code)
+  assert.equal(after?.flags, 15, code)
+  assert.notDeepEqual(before, after, code)
+}
+
+{
+  const j = job(tex`\catcode64=12 \lccode65=65 \sfcode65=1000 ${page}
+{\catcode64=11 \lccode65=97 \sfcode65=2000 ${page}}
+${page}`)
+  for (let i = 0; i < 3; i++) j.step("page")
+  for (const id of [1, 3, 0x10000]) {
+    const [before, local, restored] = j.records.map((r) =>
+      slot(r, 0x80000000 + id)
+    )
+    assert.notDeepEqual(before, local)
+    assert.deepEqual(before, restored)
+  }
+}
+for (const [a, b] of [
+  [tex`\setbox1=\hbox{\spacefactor=19 `, tex`\setbox1=\hbox{\spacefactor=91 `],
+  [
+    tex`\catcode35=6 \halign{#\kern19pt\cr \noalign{`,
+    tex`\catcode35=6 \halign{#\kern91pt\cr \noalign{`,
+  ],
+  [
+    tex`\setbox1=\hbox{\vrule width 1pt}\saveboxresource1`,
+    tex`\setbox1=\hbox{\vrule width 2pt}\saveboxresource1`,
+  ],
+  [
+    tex`\maxdepth=1pt \hrule \maxdepth=0pt `,
+    tex`\maxdepth=2pt \hrule \maxdepth=0pt `,
+  ],
+  [tex`\setrandomseed 1`, tex`\setrandomseed 2`],
+  [tex`\immediate\openout1=test.aux `, tex`\immediate\openout2=test.aux `],
+  [
+    tex`\edef\stack{\pdffeedback colorstackinit page direct {1 g}}`,
+    tex`\edef\stack{\pdffeedback colorstackinit page direct {0 g}}`,
+  ],
+  [tex`\pdfextension obj {abc}`, tex`\pdfextension obj {xyz}`],
+  [tex`\begingroup\aftergroup\a`, tex`\begingroup\aftergroup\b`],
+]) {
+  assert.notDeepEqual(atPage(a).boundary, atPage(b).boundary, a)
+}
+for (const code of [tex`\openin1=`, tex`\immediate\openout1=`]) {
+  const sample = (path) =>
+    atPage(code + path + " ", { "a.txt": "a", "b.txt": "b" }).streams
+  assert.notDeepEqual(sample("a.txt"), sample("b.txt"))
+}
+for (const [body, flag] of [
+  [tex`\setbox1=\hbox{\latelua{a=1}}`, 32],
+  [
+    tex`\setbox1=\hbox{}\directlua{tex.box[1].list=node.new("whatsit","user_defined")}`,
+    64,
+  ],
+  [tex`\setbox1=\hbox{\pdfextension thread name {a}}`, 128],
+  [tex`\setbox1=\hbox{}\directlua{tex.box[1].list=node.new("noad")}`, 256],
+  [tex`\hyphenation{ex-am-ple}`, 512],
+  [tex`\pdfextension obj file {external.dat}`, 1024],
+]) {
+  const j = job(body + "\n" + page)
+  j.step("page")
+  assert.ok(j.records[0].risks & flag, body)
+}
+for (const change of [
+  tex`\wd0=9pt`,
+  tex`\ht0=9pt`,
+  tex`\dp0=9pt`,
+  tex`\setbox2=\box0`,
+]) {
+  const j = job(tex`\setbox0=\hbox{\vrule width 5pt height 5pt} ${page}
+${change} ${page}`)
+  j.step("page")
+  j.step("page")
+  const box = slot(j.records[1], 267742)
+  assert.equal(box?.flags, 7, change)
+}
+
+{
+  const j = job(
+    tex`\setbox1=\hbox{\vrule}
+\setbox2=\hbox{\vrule}
+\directlua{tex.host_list("lines",7,true) tex.shipout(1) tex.shipout(2)}`,
+    {},
+    {
+      onLine: (_, n) => n === 6,
+    }
+  )
+  const r = j.step("page")
+  assert.deepEqual(r.reasons, ["line", "paragraph", "page"])
+  assert.equal(j.pages.length, 2)
+  assert.equal(j.records.length, 1)
+  assert.ok(j.records[0].risks & 16)
+}
+
+// A closed file leaves a hole that a pseudo-input and its nested real file
+// can occupy. Moving that real input must skip the pseudo-input entirely.
+{
+  const j = job(tex`\input a.tex \scantokens{\input b.tex } ${page}`, {
+    "a.tex": "% no text",
+    "b.tex": tex`${pause}\message{MOVED-\the\inputlineno}`,
+  })
+  j.step("explicit")
+  const state = j.api.save()
+  j.sources.set(
+    "/doc/b.tex",
+    lines(
+      "% new\n" + new TextDecoder().decode(j.sources.get("/doc/b.tex").bytes)
+    )
+  )
+  j.api.restore(state)
+  j.step("page")
+  assert.match(j.FS.readFile("main.log", { encoding: "utf8" }), /MOVED-2/)
+}
+{
+  const j = job(tex`\input twice.tex ${page}`, {
+    "twice.tex": tex`\ifdefined\entered
+${pause}
+\else\def\entered{}\input twice.tex \fi`,
+  })
+  j.step("explicit")
+  const state = j.api.save()
+  const inner = state.streams.filter((x) => x?.path === "/doc/twice.tex")
+  assert.deepEqual(inner.map((x) => x.line).sort(), [2, 3])
+  j.api.restore(state)
+  j.step("page")
+}
+{
+  const { m, FS } = job(page, { "two.tex": "first\nsecond" })
+  const p = m._malloc(12)
+  let fd
+  for (let i = 0; i < 2; i++) {
+    const handle = FS.open("two.tex", "r")
+    if (i) assert.equal(handle.fd, fd)
+    fd = handle.fd
+    assert.equal(m.sourceLine(fd, p, 12, 0), 5)
+    FS.close(handle)
+  }
+  m._free(p)
+}
+
+assert.equal(move(lines("x\nx\ny\n"), lines("x\nx\nx\ny\n"), 2), 2)
+assert.equal(move(lines("a\nb\n"), lines("a\nnew\nb\n"), 1), 1)
+assert.throws(() => move(lines("a\nb"), lines("a\nbc"), 2), /buffered/)
+
+{
+  const j = job(page)
+  const uri = (value, extra = "") => {
+    const data = encode(
+      "/Subtype/Link/A<</Type/Action/S/URI/URI(" + value + ")" + extra + ">>"
+    )
+    const p = j.m._malloc(data.length)
+    j.m.HEAPU8.set(data, p)
+    j.m.event(5, p, data.length, 1, 2, 3, 4)
+    j.m._free(p)
+    j.m.event(3, 0, 0, 1)
+    return j.pages.at(-1)
+  }
+  for (const [input, expected] of [
+    ["TeX_(software)", "TeX_(software)"],
+    [tex`\303\251`, "é"],
+    [tex`\n\r\t\b\f\q\(\)\\`, "\n\r\t\b\fq()\\"],
+    ["a\\\r\nb", "ab"],
+  ])
+    assert.equal(uri(input).links[0].to.url, expected)
+  for (const extra of [
+    "/Next<</S/JavaScript>>",
+    "/IsMap true",
+    "/URI(other)",
+    "/Type/Action",
+  ]) {
+    const p = uri("https://example.org", extra)
+    assert.equal(p.links.length, 0)
+    assert.equal(p.unsupported.length, 1)
+  }
+}
+
+// Force memory growth while suspended. Restore the old image by block,
+// treating any new blocks as zero-filled. A saved view is now detached.
+{
+  const j = job(pause + "\n" + page)
+  j.step("explicit")
+  const { m, api } = j
+  const saved = api.save()
+  marks(m).fill(0)
+  const before = m.HEAPU8.slice()
+  const p = m._malloc(before.length)
+  assert.ok(p)
+  assert.ok(m.HEAPU8.length > before.length)
+  const last = p + before.length - 1
+  m.HEAPU8[last] = 123
+  m.markBytes(last, 1)
+  const dirty = marks(m)
+  for (let i = 0; i < dirty.length; i++)
+    if (dirty[i]) {
+      const start = i * 256
+      if (start < before.length)
+        m.HEAPU8.set(before.subarray(start, start + 256), start)
+      else m.HEAPU8.fill(0, start, start + 256)
+    }
+  dirty.fill(0)
+  assert.equal(m.HEAPU8[last], 0)
+  assert.equal(Buffer.compare(before, m.HEAPU8.subarray(0, before.length)), 0)
+  api.restore(saved)
+  j.step("page")
+}
+
+// Even when a consumer throws, no subsequent event may inherit that page.
+{
+  let seen
+  const j = job(
+    page,
+    {},
+    {
+      onPage: (p) => {
+        if (!seen) {
+          seen = p
+          throw Error("consumer")
+        }
+        seen = p
+      },
+    }
+  )
+  j.m.event(1, 0, 0)
+  assert.throws(() => j.m.event(3, 0, 0, 1), /consumer/)
+  assert.equal(seen.missing.length, 1)
+  j.m.event(3, 0, 0, 2)
+  assert.equal(seen.missing.length, 0)
+}
+
 assert.equal(process.exitCode ?? 0, 0)
 assert.throws(
   () =>
