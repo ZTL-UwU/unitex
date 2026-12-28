@@ -141,7 +141,13 @@ export function replay(h, name, samples, limit, check) {
           current.page.bytes,
           "glyphs on " + (pages + 1)
         )
-        for (const key of ["links", "destinations", "missing", "callbacks"])
+        for (const key of [
+          "links",
+          "destinations",
+          "missing",
+          "callbacks",
+          "reads",
+        ])
           if (
             JSON.stringify(current.page[key]) !==
             JSON.stringify(replayed.page[key])
@@ -151,6 +157,10 @@ export function replay(h, name, samples, limit, check) {
           throw Error("record on " + (pages + 1))
         restores++
         if (isParagraph) paragraphs++
+      } else {
+        for (const key of ["tail", "writes", "status"])
+          if (JSON.stringify(current[key]) !== JSON.stringify(replayed[key]))
+            throw Error("closing " + key)
       }
     }
   }

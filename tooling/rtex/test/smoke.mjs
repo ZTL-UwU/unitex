@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { shiftBookmarks, repairList } from "./repairs.mjs"
+import { differences } from "./reuse.mjs"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -239,25 +241,36 @@ for (const code of [
 }
 
 // Hold all non-PDF input state fixed at the comparison point. A still
-// unresolved reference and a changed bookmark must survive another page.
+// unresolved reference and a changed destination must survive another page
+// in boundary; an outline title only changes what the final PDF sees.
 function prefix(title, target, defined) {
   const j = job(tex`\pdfextension outline goto name {${target}} {${title}}
 \shipout\hbox{\pdfextension dest name {${defined}} xyz\vrule width 5pt height 8pt}
 ${page}`)
   j.step("page")
   j.step("page")
-  return j.records[1].boundary
+  return j.records[1]
 }
 const original = prefix("abc", "one", "one")
-assert.notDeepEqual(original, prefix("xyz", "one", "one"), "outline title")
+const retitled = prefix("xyz", "one", "one")
+assert.deepEqual(
+  original.boundary,
+  retitled.boundary,
+  "outline title stays out of page boundary"
+)
 assert.notDeepEqual(
-  original,
-  prefix("abc", "two", "one"),
+  original.pdfFinal,
+  retitled.pdfFinal,
+  "outline title changes final PDF digest"
+)
+assert.notDeepEqual(
+  original.boundary,
+  prefix("abc", "two", "one").boundary,
   "referenced destination"
 )
 assert.notDeepEqual(
-  original,
-  prefix("abc", "one", "two"),
+  original.boundary,
+  prefix("abc", "one", "two").boundary,
   "defined destination"
 )
 
@@ -479,10 +492,6 @@ for (const [a, b] of [
     tex`\catcode35=6 \halign{#\kern91pt\cr \noalign{`,
   ],
   [
-    tex`\setbox1=\hbox{\vrule width 1pt}\saveboxresource1`,
-    tex`\setbox1=\hbox{\vrule width 2pt}\saveboxresource1`,
-  ],
-  [
     tex`\vsize=100pt \maxdepth=1pt \hrule \penalty0 \maxdepth=0pt `,
     tex`\vsize=100pt \maxdepth=2pt \hrule \penalty0 \maxdepth=0pt `,
   ],
@@ -492,10 +501,37 @@ for (const [a, b] of [
     tex`\edef\stack{\pdffeedback colorstackinit page direct {1 g}}`,
     tex`\edef\stack{\pdffeedback colorstackinit page direct {0 g}}`,
   ],
-  [tex`\pdfextension obj {abc}`, tex`\pdfextension obj {xyz}`],
   [tex`\begingroup\aftergroup\a`, tex`\begingroup\aftergroup\b`],
 ]) {
   assert.notDeepEqual(atPage(a).boundary, atPage(b).boundary, a)
+}
+assert.notDeepEqual(
+  slot(
+    atPage(
+      tex`\setbox1=\hbox{\vrule width 1pt}\saveboxresource1\setbox2=\hbox{\useboxresource\lastsavedboxresourceindex}`
+    ),
+    267744
+  ),
+  slot(
+    atPage(
+      tex`\setbox1=\hbox{\vrule width 2pt}\saveboxresource1\setbox2=\hbox{\useboxresource\lastsavedboxresourceindex}`
+    ),
+    267744
+  ),
+  "pending box resource content"
+)
+for (const [a, b] of [
+  [
+    tex`\setbox1=\hbox{\vrule width 1pt}\saveboxresource1`,
+    tex`\setbox1=\hbox{\vrule width 2pt}\saveboxresource1`,
+  ],
+  [tex`\pdfextension obj {abc}`, tex`\pdfextension obj {xyz}`],
+]) {
+  assert.notDeepEqual(
+    slot(atPage(a), 0x80040008),
+    slot(atPage(b), 0x80040008),
+    a
+  )
 }
 for (const code of [tex`\openin1=`, tex`\immediate\openout1=`]) {
   const sample = (path) =>
@@ -681,6 +717,684 @@ assert.throws(() => move(lines("a\nb"), lines("a\nbc"), 2), /buffered/)
   assert.equal(seen.missing.length, 1)
   j.m.event(3, 0, 0, 2)
   assert.equal(seen.missing.length, 0)
+}
+
+// N1b: tracked input line numbers, separate page/file reuse, and split PDF
+// state. Test every new rule in both directions (must block vs must not).
+{
+  const runJob = (body, inputs = {}) => {
+    const j = job(body, inputs)
+    const stacks = []
+    for (;;) {
+      const r = j.api.step(
+        stacks.length === 0 && j.pages.length === 0
+          ? [
+              "--ini",
+              "--interaction=nonstopmode",
+              "--halt-on-error",
+              "main.tex",
+            ]
+          : undefined
+      )
+      assert.ok(!r.status, j.log.join("\n"))
+      if (r.reason === "end") return { ...j, stacks, tail: r }
+      stacks.push(
+        j.api
+          .save()
+          .streams.filter((s) => s?.file)
+          .map((s) => [s.path, s.line, s.file.starts.length - s.line])
+      )
+    }
+  }
+
+  // Encode the small runs in the same representation as the book traces.
+  function trace(run) {
+    const names = new Map(),
+      words = []
+    function intern(key) {
+      if (!names.has(key)) names.set(key, names.size)
+      return names.get(key)
+    }
+    const pages = run.records.map((r, i) => {
+      const { reads, writes, missing, unsupported } = run.pages[i]
+      const start = words.length
+      for (const row of r.rows)
+        words.push(intern(row.key), row.flags, row.lo, row.hi)
+      return {
+        start,
+        end: words.length,
+        missing: missing.map(intern),
+        boundary: [r.boundary.lo, r.boundary.hi, r.streams],
+        inputs: JSON.stringify(run.stacks[i].map(([p, , n]) => [p, n])),
+        // The SyncTeX cases inspect the read guard independently of the
+        // host's blanket refusal to reuse a sidecar.
+        risks: r.risks & ~65536,
+        unsupported: unsupported.length,
+        auxLines: r.auxLines,
+        reads,
+        writes: writes.map((w) => [
+          w.path,
+          w.generation,
+          w.truncate ? null : w.at,
+          w.bytes && Buffer.from(w.bytes).toString("base64"),
+        ]),
+      }
+    })
+    const end = run.tail.tail
+    pages.push({
+      ...end,
+      close: { ...end.close, risks: end.close.risks & ~65536 },
+      missing: end.missing.map(intern),
+    })
+    return { pages, rows: Uint32Array.from(words), names: [...names.keys()] }
+  }
+
+  function checkStop(old, next, stopIndex) {
+    assert.equal(next.pages.length, old.pages.length)
+    const a = trace(old),
+      b = trace(next)
+    const policy = { terminalClose: true }
+    const { blockers, fileInfo } = differences(a, b, policy)
+    const blocker = blockers[stopIndex]
+    // Negative control for every blocking pair. Remove only the observed
+    // guard from the old trace (both absolute and last-number reads for a
+    // PDF counter). The same decision must then allow the bad stop.
+    if (blocker) {
+      if (blocker === "boundary")
+        b.pages[stopIndex].boundary = a.pages[stopIndex].boundary
+      else if (blocker.startsWith("key ")) {
+        const key = Number(blocker.slice(4))
+        for (let i = a.pages[stopIndex].end; i < a.rows.length; i += 4) {
+          const id = a.names[a.rows[i]]
+          if (id === key || (key === 0x80040001 && id === 0x80040008))
+            a.rows[i + 1] &= ~1
+          if (key === 0x80030001) a.rows[i + 1] &= ~(2 << 16)
+        }
+      } else if (
+        blocker.startsWith("readback ") ||
+        blocker.startsWith("auxline-readback ")
+      ) {
+        for (const page of a.pages.slice(stopIndex + 1, -1)) page.reads = []
+      }
+      assert.equal(
+        differences(a, b, policy).blockers[stopIndex],
+        null,
+        "control without " + blocker
+      )
+    }
+    if (!blocker && !fileInfo[stopIndex].filesEqual) {
+      // Remove the file-only guard and require a false claim of equality.
+      // Exercise close dependency propagation separately from page reads.
+      if (fileInfo[stopIndex].closeNeedsRepair)
+        assert.equal(differences(a, b).blockers[stopIndex], "close")
+      for (const page of a.pages.slice(stopIndex + 1)) page.auxLines = []
+      a.pages.at(-1).reads = []
+      a.pages.at(-1).close = { risks: 0, keys: [] }
+      assert.ok(differences(a, b, policy).fileInfo[stopIndex].filesEqual)
+    }
+    return {
+      blocker,
+      pagesEqual: blocker === null,
+      ...fileInfo[stopIndex],
+    }
+  }
+
+  // 1a. Line shift unread (non-blocking) vs direct \inputlineno read (blocking).
+  {
+    const a = runJob(tex`${page}
+${page}`)
+    const b = runJob(tex`% shifted
+${page}
+${page}`)
+    assert.equal(checkStop(a, b, 0).pagesEqual, true, "unread line shift")
+    assert.equal(checkStop(a, b, 0).filesEqual, true, "unread line shift files")
+
+    const c = runJob(tex`${page}
+\count0=\inputlineno ${page}`)
+    const d = runJob(tex`% shifted
+${page}
+\count0=\inputlineno ${page}`)
+    assert.equal(
+      checkStop(c, d, 0).blocker,
+      "key " + 0x80030001,
+      "direct \\inputlineno must block"
+    )
+  }
+
+  // 1b. \inputlineno read through a macro: called (blocks), escaping \edef
+  // (blocks), unused macro / local group / log (must not block).
+  {
+    const a = runJob(tex`\def\useLine{\count0=\inputlineno}
+${page}
+\useLine ${page}`)
+    const b = runJob(tex`% shifted
+\def\useLine{\count0=\inputlineno}
+${page}
+\useLine ${page}`)
+    assert.equal(
+      checkStop(a, b, 0).blocker,
+      "key " + 0x80030001,
+      "\\inputlineno via macro must block"
+    )
+
+    const c = runJob(tex`\def\useLine{\count0=\inputlineno}
+${page}
+${page}`)
+    const d = runJob(tex`% shifted
+\def\useLine{\count0=\inputlineno}
+${page}
+${page}`)
+    assert.equal(
+      checkStop(c, d, 0).pagesEqual,
+      true,
+      "unused macro containing \\inputlineno must not block"
+    )
+
+    // Escaping \edef captures \inputlineno on page 2 and is read on page 3.
+    const e = runJob(tex`${page}
+\edef\captured{\the\inputlineno}
+${page}
+\count0=\captured ${page}`)
+    const f = runJob(tex`% shifted
+${page}
+\edef\captured{\the\inputlineno}
+${page}
+\count0=\captured ${page}`)
+    assert.equal(
+      slot(e.records[1], "captured").flags >>> 16,
+      2,
+      "escaping \\edef emits line-dep bit"
+    )
+    assert.equal(
+      checkStop(e, f, 0).blocker,
+      "key " + 0x80030001,
+      "escaping \\edef read later must block"
+    )
+
+    // Local group \edef + \message must NOT block.
+    const g = runJob(tex`${page}
+\begingroup\edef\currenvline{\the\inputlineno}\message{\currenvline}\endgroup
+${page}`)
+    const h = runJob(tex`% shifted
+${page}
+\begingroup\edef\currenvline{\the\inputlineno}\message{\currenvline}\endgroup
+${page}`)
+    assert.equal(
+      checkStop(g, h, 0).pagesEqual,
+      true,
+      "local group \\edef and \\message must not block"
+    )
+  }
+
+  // 1c. \inputlineno in a deferred \write: aux-only blocks filesEqual (not
+  // pagesEqual), reading the file back on a later page blocks pagesEqual, and
+  // shipping the deferred \write before the stop blocks neither.
+  {
+    const a = runJob(tex`\immediate\openout1=note.aux
+\setbox1=\hbox{\write1{line=\the\inputlineno}}
+${page}
+\shipout\hbox{\box1\vrule width 10pt height 20pt}
+\immediate\closeout1 ${page}`)
+    const b = runJob(tex`% shifted
+\immediate\openout1=note.aux
+\setbox1=\hbox{\write1{line=\the\inputlineno}}
+${page}
+\shipout\hbox{\box1\vrule width 10pt height 20pt}
+\immediate\closeout1 ${page}`)
+    const res = checkStop(a, b, 0)
+    assert.equal(
+      res.pagesEqual,
+      true,
+      "deferred \\write without readback keeps pages"
+    )
+    assert.equal(res.filesEqual, false, "deferred \\write marks files unequal")
+    assert.ok(res.shiftedAuxPaths.has("/doc/note.aux"))
+
+    // Now page 3 reads note.aux back -> must block pagesEqual at page 1!
+    const c = runJob(tex`\immediate\openout1=note.aux
+\setbox1=\hbox{\write1{line=\the\inputlineno}}
+${page}
+\shipout\hbox{\box1\vrule width 10pt height 20pt}
+\immediate\closeout1
+\openin1=note.aux \read1 to\got \closein1 ${page}`)
+    const d = runJob(tex`% shifted
+\immediate\openout1=note.aux
+\setbox1=\hbox{\write1{line=\the\inputlineno}}
+${page}
+\shipout\hbox{\box1\vrule width 10pt height 20pt}
+\immediate\closeout1
+\openin1=note.aux \read1 to\got \closein1 ${page}`)
+    assert.equal(
+      checkStop(c, d, 0).blocker,
+      "auxline-readback /doc/note.aux",
+      "deferred \\write read back later must block pages"
+    )
+
+    // Deferred \write shipped on page 1 (before stop) -> page 1 keeps pages & files.
+    const e = runJob(tex`\immediate\openout1=note.aux
+\shipout\hbox{\write1{line=\the\inputlineno}\vrule width 10pt height 20pt}
+\immediate\closeout1 ${page}`)
+    const f = runJob(tex`% shifted
+\immediate\openout1=note.aux
+\shipout\hbox{\write1{line=\the\inputlineno}\vrule width 10pt height 20pt}
+\immediate\closeout1 ${page}`)
+    const resDone = checkStop(e, f, 0)
+    assert.equal(
+      resDone.pagesEqual,
+      true,
+      "completed deferred \\write keeps pages"
+    )
+    assert.equal(
+      resDone.filesEqual,
+      true,
+      "completed deferred \\write keeps files"
+    )
+  }
+
+  // 1d. \inputlineno in Lua (tex.inputlineno, status.linenumber, modeline)
+  // vs Lua that does not read line numbers.
+  for (const [expr, expectedKey] of [
+    ["local n = tex.inputlineno", 0x80030001],
+    ["local n = status.linenumber", 0x80030001],
+  ]) {
+    const a = runJob(tex`${page}
+\directlua{${expr}} ${page}`)
+    const b = runJob(tex`% shifted
+${page}
+\directlua{${expr}} ${page}`)
+    assert.equal(
+      checkStop(a, b, 0).blocker,
+      "key " + expectedKey,
+      "Lua read " + expr + " must block"
+    )
+  }
+  {
+    // Open nest inside child.tex (whose line shifts, then closes before page 2):
+    // main.tex's line is unchanged, so only 0x8003ffff catches the saved modeline.
+    const a = runJob(
+      tex`\input child.tex
+\directlua{local n = tex.nest[tex.nest.ptr].modeline} ${page}}`,
+      { "child.tex": tex`\setbox0=\vbox{${page}` }
+    )
+    const b = runJob(
+      tex`\input child.tex
+\directlua{local n = tex.nest[tex.nest.ptr].modeline} ${page}}`,
+      {
+        "child.tex": tex`% shifted
+\setbox0=\vbox{${page}`,
+      }
+    )
+    assert.equal(
+      checkStop(a, b, 0).blocker,
+      "key " + 0x8003ffff,
+      "Lua read of open nest modeline must block via saved_line"
+    )
+
+    const c = runJob(tex`${page}
+\hbox{\directlua{local n = tex.nest[tex.nest.ptr].modeline}} ${page}`)
+    const d = runJob(tex`% shifted
+${page}
+\hbox{\directlua{local n = tex.nest[tex.nest.ptr].modeline}} ${page}`)
+    assert.equal(
+      checkStop(c, d, 0).blocker,
+      "key " + 0x80030001,
+      "Lua read of same-page nest modeline must block"
+    )
+  }
+  {
+    const a = runJob(tex`${page}
+\directlua{local x = 1 + 1} ${page}`)
+    const b = runJob(tex`% shifted
+${page}
+\directlua{local x = 1 + 1} ${page}`)
+    assert.equal(
+      checkStop(a, b, 0).pagesEqual,
+      true,
+      "Lua without line read must not block"
+    )
+  }
+
+  // 1e. \inputlineno after a child file closed: shift inside closed child does
+  // not block parent read; shift in suspended parent DOES block after child closes.
+  {
+    const a = runJob(
+      tex`\input child.tex
+\count0=\inputlineno ${page}`,
+      { "child.tex": tex`${page}` }
+    )
+    const b = runJob(
+      tex`\input child.tex
+\count0=\inputlineno ${page}`,
+      {
+        "child.tex": tex`% shifted child
+${page}`,
+      }
+    )
+    assert.equal(
+      checkStop(a, b, 0).pagesEqual,
+      true,
+      "shifted child closed before parent \\inputlineno must not block"
+    )
+
+    const c = runJob(
+      tex`\input child.tex
+\count0=\inputlineno ${page}`,
+      { "child.tex": tex`${page}` }
+    )
+    const d = runJob(
+      tex`% shifted parent
+\input child.tex
+\count0=\inputlineno ${page}`,
+      { "child.tex": tex`${page}` }
+    )
+    assert.equal(
+      checkStop(c, d, 0).blocker,
+      "key " + 0x80030001,
+      "shifted suspended parent read after child closes must block"
+    )
+  }
+
+  // 1f. Saved lines & synctex: \synctex=1 blocks; \synctex=0 with open group does not.
+  {
+    const a = runJob(tex`\synctex=1 ${page}
+${page}`)
+    const b = runJob(tex`% shifted
+\synctex=1 ${page}
+${page}`)
+    assert.ok(a.records[0].risks & 65536)
+    assert.equal(
+      checkStop(a, b, 0).blocker,
+      "key " + 0x80030001,
+      "synctex=1 must block on shifted line"
+    )
+
+    const c = runJob(tex`\begingroup ${page}
+\endgroup ${page}`)
+    const d = runJob(tex`% shifted
+\begingroup ${page}
+\endgroup ${page}`)
+    assert.equal(
+      checkStop(c, d, 0).pagesEqual,
+      true,
+      "open group saved_line without synctex must not block"
+    )
+  }
+
+  // 2. Separate page vs file reuse: changed prefix aux read back on page 2
+  // blocks pages; read only at close marks closeNeedsRepair without blocking pages.
+  {
+    const a =
+      runJob(tex`\immediate\openout1=data.aux \immediate\write1{A}\immediate\closeout1 ${page}
+\openin1=data.aux \read1 to\v \closein1 ${page}`)
+    const b =
+      runJob(tex`\immediate\openout1=data.aux \immediate\write1{B}\immediate\closeout1 ${page}
+\openin1=data.aux \read1 to\v \closein1 ${page}`)
+    assert.equal(
+      checkStop(a, b, 0).blocker,
+      "readback /doc/data.aux",
+      "aux readback on later page must block"
+    )
+
+    const c =
+      runJob(tex`\immediate\openout1=data.aux \immediate\write1{A}\immediate\closeout1 ${page}
+${page}
+\openin1=data.aux \read1 to\v \closein1`)
+    const d =
+      runJob(tex`\immediate\openout1=data.aux \immediate\write1{B}\immediate\closeout1 ${page}
+${page}
+\openin1=data.aux \read1 to\v \closein1`)
+    const res = checkStop(c, d, 0)
+    assert.equal(res.pagesEqual, true, "close-only readback keeps pages")
+    assert.equal(
+      res.closeNeedsRepair,
+      true,
+      "close-only readback marks close repair"
+    )
+    assert.equal(
+      res.filesEqual,
+      false,
+      "close-only readback marks files unequal"
+    )
+  }
+
+  // 3a. Destination that disappears (blocks boundary) vs shifted dest objnum
+  // or different creation order (must not block boundary).
+  {
+    const a = runJob(
+      tex`\shipout\hbox{\pdfextension startlink goto name {vanish}\vrule width 5pt height 5pt\pdfextension endlink\pdfextension dest name {vanish} xyz}
+${page}`
+    )
+    const b = runJob(
+      tex`\shipout\hbox{\pdfextension startlink goto name {vanish}\vrule width 5pt height 5pt\pdfextension endlink}
+${page}`
+    )
+    assert.equal(
+      checkStop(a, b, 0).blocker,
+      "boundary",
+      "disappearing destination must block"
+    )
+
+    const c = runJob(
+      tex`\shipout\hbox{\pdfextension dest name {alpha} xyz\pdfextension dest name {beta} xyz\vrule width 5pt height 5pt}
+${page}`
+    )
+    const d = runJob(
+      tex`\pdfextension obj {extra}
+\shipout\hbox{\pdfextension dest name {beta} xyz\pdfextension dest name {alpha} xyz\vrule width 5pt height 5pt}
+${page}`
+    )
+    assert.equal(
+      checkStop(c, d, 0).pagesEqual,
+      true,
+      "reordered destinations and shifted objnum must not block"
+    )
+  }
+
+  // 3b. Link in pending text (blocks boundary) vs already-shipped link
+  // (must not block boundary).
+  {
+    const a = runJob(
+      tex`\vbox{\hbox{\pdfextension startlink goto name {one}\vrule width 5pt height 5pt\pdfextension endlink}}${page}
+${page}`
+    )
+    const b = runJob(
+      tex`\vbox{\hbox{\pdfextension startlink goto name {two}\vrule width 5pt height 5pt\pdfextension endlink}}${page}
+${page}`
+    )
+    assert.equal(
+      checkStop(a, b, 0).blocker,
+      "boundary",
+      "link in pending vertical list must block"
+    )
+
+    const c = runJob(
+      tex`\shipout\hbox{\pdfextension startlink user {/Subtype/Link/A<</S/URI/URI(https://a.example)>>}\vrule width 5pt height 5pt\pdfextension endlink}
+${page}`
+    )
+    const d = runJob(
+      tex`\shipout\hbox{\pdfextension startlink user {/Subtype/Link/A<</S/URI/URI(https://b.example)>>}\vrule width 5pt height 5pt\pdfextension endlink}
+${page}`
+    )
+    assert.equal(
+      checkStop(c, d, 0).pagesEqual,
+      true,
+      "already-shipped link must not block"
+    )
+  }
+
+  // 3c. \pdflastobj read later (blocks), same-page \pdflastobj after shift
+  // (blocks via 0x80040008), \pdfextension refobj pre-page (blocks), vs
+  // unread shifted objects and fresh opaque resource wrapper (must not block),
+  // vs inspecting opaque resource wrapper with \meaning (blocks).
+  {
+    const a = runJob(tex`\pdfextension obj {x} ${page}
+\count0=\pdffeedback lastobj ${page}`)
+    const b = runJob(tex`\pdfextension obj {x}\pdfextension obj {y} ${page}
+\count0=\pdffeedback lastobj ${page}`)
+    assert.equal(
+      checkStop(a, b, 0).blocker,
+      "key " + 0x80040001,
+      "incoming \\pdflastobj read must block"
+    )
+
+    const c = runJob(tex`\pdfextension obj {x} ${page}
+\pdfextension obj {z}\count0=\pdffeedback lastobj ${page}`)
+    const d = runJob(tex`\pdfextension obj {x}\pdfextension obj {y} ${page}
+\pdfextension obj {z}\count0=\pdffeedback lastobj ${page}`)
+    assert.equal(
+      checkStop(c, d, 0).blocker,
+      "key " + 0x80040008,
+      "absolute objnum read after shift must block"
+    )
+
+    const e = runJob(tex`\pdfextension obj {alpha} ${page}
+\shipout\hbox{\pdfextension refobj 1\vrule width 5pt height 5pt}`)
+    const f = runJob(tex`\pdfextension obj {beta} ${page}
+\shipout\hbox{\pdfextension refobj 1\vrule width 5pt height 5pt}`)
+    assert.equal(
+      checkStop(e, f, 0).blocker,
+      "key " + 0x80040008,
+      "refobj of pre-page object must block"
+    )
+
+    const g = runJob(tex`\pdfextension obj {x} ${page}
+${page}`)
+    const h = runJob(tex`\pdfextension obj {x}\pdfextension obj {y} ${page}
+${page}`)
+    assert.equal(
+      checkStop(g, h, 0).pagesEqual,
+      true,
+      "unread shifted pdf objects must not block"
+    )
+
+    const i = runJob(tex`\pdfextension obj {x} ${page}
+\setbox0=\hbox{\vrule width 5pt}\saveboxresource 0 \xdef\res{\useboxresource\the\lastsavedboxresourceindex}\shipout\hbox{\res}`)
+    const k = runJob(tex`\pdfextension obj {x}\pdfextension obj {y} ${page}
+\setbox0=\hbox{\vrule width 5pt}\saveboxresource 0 \xdef\res{\useboxresource\the\lastsavedboxresourceindex}\shipout\hbox{\res}`)
+    assert.equal(
+      checkStop(i, k, 0).pagesEqual,
+      true,
+      "fresh opaque resource wrapper must not block"
+    )
+
+    const p = runJob(tex`\pdfextension obj {x} ${page}
+\setbox0=\hbox{\vrule width 5pt}\saveboxresource 0 \xdef\res{\useboxresource\the\lastsavedboxresourceindex}\edef\peek{\meaning\res}\shipout\hbox{\res}`)
+    const q = runJob(tex`\pdfextension obj {x}\pdfextension obj {y} ${page}
+\setbox0=\hbox{\vrule width 5pt}\saveboxresource 0 \xdef\res{\useboxresource\the\lastsavedboxresourceindex}\edef\peek{\meaning\res}\shipout\hbox{\res}`)
+    assert.equal(
+      checkStop(p, q, 0).blocker,
+      "key " + 0x80040008,
+      "inspecting opaque resource wrapper via \\meaning must block"
+    )
+
+    // Neither a name lookup nor a comparison against a primitive
+    // inspects the digits. Comparing two macro bodies does.
+    const probe = (extra, test) =>
+      runJob(tex`\pdfextension obj {x}${extra} ${page}
+\setbox0=\hbox{\vrule width 5pt}\saveboxresource 0
+\xdef\res{\useboxresource\the\lastsavedboxresourceindex}
+${test}\shipout\hbox{\res}`)
+    for (const [test, expected] of [
+      [tex`\ifcsname res\endcsname\fi\ifx\res\relax\fi`, null],
+      [tex`\def\other{\useboxresource4}\ifx\res\other\fi`, "key " + 0x80040008],
+    ])
+      assert.equal(
+        checkStop(probe("", test), probe(tex`\pdfextension obj {y}`, test), 0)
+          .blocker,
+        expected
+      )
+
+    // Using \pdffeedback lastobj inside width of \useboxresource must still block.
+    const r = runJob(tex`\pdfextension obj {x} ${page}
+\setbox0=\hbox{\vrule width 5pt}\saveboxresource 0 \shipout\hbox{\useboxresource width \pdffeedback lastobj pt \lastsavedboxresourceindex}`)
+    const s = runJob(tex`\pdfextension obj {x}\pdfextension obj {y} ${page}
+\setbox0=\hbox{\vrule width 5pt}\saveboxresource 0 \shipout\hbox{\useboxresource width \pdffeedback lastobj pt \lastsavedboxresourceindex}`)
+    assert.equal(
+      checkStop(r, s, 0).blocker,
+      "key " + 0x80040001,
+      "\\pdflastobj inside \\useboxresource width must block"
+    )
+  }
+
+  // A saved local definition can cross a page boundary, then be
+  // restored and read, or discarded without ever being inspected.
+  for (const use of ["", tex`\count0=\outerline`]) {
+    const body = tex`${page}
+\begingroup\edef\outerline{\the\inputlineno}
+\begingroup\def\outerline{0}${page}
+\endgroup ${use} \endgroup ${page}`
+    const a = runJob(body),
+      b = runJob("% shift\n" + body)
+    assert.equal(checkStop(a, b, 0).pagesEqual, !use, "saved definition " + use)
+  }
+  for (const [begin, show, end] of [
+    [tex`\begingroup`, tex`\showgroups`, tex`\endgroup`],
+    [tex`\iftrue`, tex`\showifs`, tex`\fi`],
+  ]) {
+    const parent = tex`\immediate\openout1=note.aux \showstream=1 \input child.tex
+${show} ${end} ${page}`
+    const pair = (shift) =>
+      runJob(parent, { "child.tex": shift + begin + " " + page })
+    const a = pair(""),
+      b = pair("% shift\n")
+    assert.equal(checkStop(a, b, 0).blocker, "key " + 0x8003ffff, show)
+    assert.notDeepEqual(a.FS.readFile("note.aux"), b.FS.readFile("note.aux"))
+  }
+  {
+    // An immediate write can close the descriptor and reuse it before
+    // shipout. The path must still be the first file's.
+    const body = tex`${page}
+\immediate\openout1=first.aux \immediate\write1{\the\inputlineno}
+\immediate\closeout1 \immediate\openout1=second.aux ${page}`
+    const a = runJob(body),
+      b = runJob("% shift\n" + body)
+    assert.deepEqual(
+      a.records[1].auxLines.map((x) => x.path),
+      ["/doc/first.aux"]
+    )
+    assert.equal(checkStop(a, b, 0).filesEqual, false)
+    const tail = tex`\immediate\openout1=end.aux ${page}
+${page}
+\immediate\write1{\the\inputlineno}`
+    const x = runJob(tail),
+      y = runJob("% shift\n" + tail)
+    assert.equal(checkStop(x, y, 0).filesEqual, false)
+    assert.equal(checkStop(x, y, 0).pagesEqual, true)
+  }
+  {
+    const old = Buffer.from(
+      tex`\BKM@entry{id=1,dest={AB},srcline={10},srcfile={2E2F612E746578}}{FE}` +
+        "\n"
+    )
+    const shifted = shiftBookmarks(old, "a.tex", 3)
+    assert.equal(shifted.toString(), old.toString().replace("{10}", "{13}"))
+    assert.deepEqual(shiftBookmarks(old, "b.tex", 3), old)
+    assert.notEqual(
+      shifted.toString(),
+      old.toString().replace("{10}", "{13}").replace("{FE}", "{AB}")
+    )
+    const aux = (n, title) =>
+      new Map([
+        [
+          "/doc/a.aux",
+          Buffer.from(
+            tex`\@writefile{toc}{\contentsline {chapter}{${title}}{${n}}{c.1}\protected@file@percent }` +
+              "\n"
+          ),
+        ],
+        [
+          "/doc/a.toc",
+          Buffer.from(tex`\contentsline {chapter}{Intro}{9}{c.1}%` + "\n"),
+        ],
+      ])
+    assert.equal(
+      repairList(aux(9, "Intro"), aux(10, "Intro"), "/doc/a.toc").toString(),
+      tex`\contentsline {chapter}{Intro}{10}{c.1}%` + "\n"
+    )
+    assert.throws(() =>
+      repairList(aux(9, "Intro"), aux(10, "Changed"), "/doc/a.toc")
+    )
+  }
 }
 
 assert.equal(process.exitCode ?? 0, 0)

@@ -1,5 +1,9 @@
 // Offline oracle only. The stop decision sees the old suffix and new
 // prefix. The complete new run is used afterwards to score that decision.
+// Separate decisions for page reuse ("all later pages stay the same") and
+// auxiliary-file reuse ("all spliced auxiliary bytes stay the same").
+import { checkFiles } from "./repairs.mjs"
+import { differences } from "./reuse.mjs"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { zstdDecompressSync } from "node:zlib"
@@ -11,6 +15,7 @@ const plan = JSON.parse(readFileSync(join(dir, "plan.json"))).slice(
   0,
   +limit || Infinity
 )
+
 function read(id) {
   const load = (ext) => zstdDecompressSync(readFileSync(join(dir, id + ext)))
   const { pages, names, fingerprints } = JSON.parse(load(".json"))
@@ -25,90 +30,14 @@ function read(id) {
     page.start = offset
     offset += 4 * page.rows
     page.end = offset
-    // Relative positions alone let HoTT edit 106 reuse stale bookmark
-    // source lines in the auxiliary file. TeX can observe absolute lines.
-    page.inputs = JSON.stringify(page.stack)
+    // Compare open sources by canonical path and remaining lines. Absolute
+    // line numbers are tracked separately through 0x80030000 + level rows.
+    page.inputs = JSON.stringify(page.stack.map(([p, , rem]) => [p, rem]))
   }
   assert.equal(offset, rows.length)
   return { pages, names, rows, fingerprints }
 }
 
-function differences(old, next) {
-  const names = new Map(),
-    changed = new Set()
-  function index(t, side) {
-    const keys = t.names.map((key) => {
-      if (!names.has(key))
-        names.set(key, { key, live: false, values: [0n, 0n] })
-      return names.get(key)
-    })
-    const words = t.rows
-    const before = new BigUint64Array(words.length / 4)
-    for (let i = 0; i < words.length; i += 4) {
-      const r = keys[words[i]],
-        f = words[i + 1]
-      if (f & 8) r.always = true
-      if (f & 4) {
-        before[i / 4] = r.values[side]
-        r.values[side] = (BigInt(words[i + 3]) << 32n) | BigInt(words[i + 2])
-      }
-    }
-    return function rewind(p) {
-      for (let i = p.start; i < p.end; i += 4) {
-        const r = keys[words[i]],
-          f = words[i + 1]
-        if (!side) r.live = !!(f & 1) || (!(f & 2) && r.live)
-        if (f & 4) {
-          r.values[side] = before[i / 4]
-          if (r.values[0] !== r.values[1]) changed.add(r)
-          else changed.delete(r)
-        }
-      }
-      if (!side) for (const id of p.missing) keys[id].live = true
-    }
-  }
-  const left = index(old, 0),
-    right = index(next, 1)
-  for (const r of names.values())
-    if (r.values[0] !== r.values[1]) changed.add(r)
-  const blockers = []
-  for (let i = old.fingerprints.length - 1; i >= 0; i--) {
-    const a = old.pages[i],
-      b = next.pages[i]
-    const first = [...changed].find((r) => r.always || r.live)
-    blockers[i] =
-      (a.risks | b.risks) & ~3 || a.unsupported || b.unsupported
-        ? "risk"
-        : a.inputs !== b.inputs
-          ? "input"
-          : JSON.stringify(a.boundary) !== JSON.stringify(b.boundary)
-            ? "boundary"
-            : first
-              ? "key " + first.key
-              : null
-    left(a)
-    right(b)
-  }
-  return blockers
-}
-
-// Apply the old suffix to the new prefix. Appends move with their file,
-// including writes during close. Fail if a non-append write occurs.
-function auxiliary(pages) {
-  const files = new Map()
-  for (const page of pages)
-    for (const [path, generation, at, base64] of page.writes) {
-      if (at === null) files.set(path, { generation, parts: [] })
-      else {
-        const file = files.get(path)
-        assert.equal(file.generation, generation, path)
-        file.parts.push(Buffer.from(base64, "base64"))
-      }
-    }
-  return new Map(
-    [...files].map(([path, file]) => [path, Buffer.concat(file.parts)])
-  )
-}
 function checkOffsets(pages) {
   const sizes = new Map()
   for (const p of pages)
@@ -120,6 +49,7 @@ function checkOffsets(pages) {
       }
     }
 }
+
 function compare(e) {
   const old = read(e.from),
     next = read(e.to)
@@ -135,7 +65,9 @@ function compare(e) {
     )
   )
   if (start < 0) return { cause: "input" }
-  const blocked = differences(old, next)
+  const { blockers: blocked, fileInfo } = differences(old, next, {
+    terminalClose: true,
+  })
   const stop = blocked.findIndex((why, i) => !why && i >= start && i < n - 1)
   let last = start
   for (let i = 0; i < n; i++) {
@@ -148,28 +80,22 @@ function compare(e) {
     )
       last = i
   }
+  let repair = null
   if (stop >= 0) {
     assert.ok(stop >= last, "wrong page after " + (stop + 1) + " for " + e.i)
-    const replayed = auxiliary([
-      ...next.pages.slice(0, stop + 1),
-      ...old.pages.slice(stop + 1),
-    ])
-    const expected = auxiliary(next.pages)
-    assert.deepEqual([...replayed.keys()].sort(), [...expected.keys()].sort())
-    for (const [path, bytes] of expected)
-      assert.ok(
-        replayed.get(path).equals(bytes),
-        "wrong " + path + " for " + e.i
-      )
+    repair = checkFiles(old.pages, next.pages, stop, fileInfo[stop], e)
   }
   return {
     start: start + 1,
     last: last + 1,
     stop: stop + 1,
     fast: stop >= 0 && stop - last <= 3,
+    repair,
     cause: blocked.slice(last, last + 4),
+    atLimit: last + 3 < n - 1 ? blocked[last + 3] : "end",
   }
 }
+
 let fast = 0,
   stops = 0
 for (const e of plan) {
