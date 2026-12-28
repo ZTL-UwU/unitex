@@ -41,7 +41,7 @@ node "$T/restore.mjs" "$OUT" "$FIXTURES" "$BOOK" 334
 for engine in chromium firefox webkit; do
   node "$T/browser.mjs" "$OUT" "$FIXTURES" "$engine" "$BOOK" restore 16 48
 done
-node "$T/browser.mjs" "$OUT" "$FIXTURES" chromium "$BOOK" speed 4
+node "$T/browser.mjs" "$OUT" "$FIXTURES" chromium "$BOOK" speed 2
 node "$T/node.mjs" "$OUT" "$FIXTURES" "$BOOK" live 0 draft
 node "$T/compare.mjs" "$OUT" "$BOOK" --draft
 ```
@@ -78,7 +78,7 @@ Comparing open inputs only by path and number of lines remaining failed a real n
 | Thesis | 24/24 | 24/24 | 2/12 | 50/60 (83.3%) | 54/60 | 0 |
 | HoTT | 24/24 | 24/24 | 0/12 | 48/60 (80.0%) | 52/60 | 0 |
 
-All 144 typing and deletion edits qualified within three pages. Of 36 paragraph edits, two qualified that quickly, eight later and 26 never qualified. The first failed comparison on the last changed page for the 34 slow or refused cases was the input position in 24, the boundary in eight and a changed page count in two. The absolute line comparison let HoTT edit 106 stop at page 69, when the shifted input closed. It preserved the changed auxiliary prefix. In all four HoTT stops with a different auxiliary prefix the spliced final bytes matched. A general host must track files that can be read back later, including at close. The experiment checks the resulting bytes on these fixtures and does not establish when a changed prefix can be ignored in other projects.
+Replaying the same 123 distinct revisions after the second review reproduced the complete per-edit decisions from `f6c60d8`, including all stop ordinals and reasons for refusal. All 144 typing and deletion edits qualified within three pages. Of 36 paragraph edits, two qualified that quickly, eight later and 26 never qualified. The first failed comparison on the last changed page for the 34 slow or refused cases was the input position in 24, the boundary in eight and a changed page count in two. The absolute line comparison let HoTT edit 106 stop at page 69, when the shifted input closed. It preserved the changed auxiliary prefix. In all four HoTT stops with a different auxiliary prefix the spliced final bytes matched. A general host must track files that can be read back later, including at close. The experiment checks the resulting bytes on these fixtures and does not establish when a changed prefix can be ignored in other projects.
 
 The earlier trial scored 87%, 84% and 81% across its whole workload, which also included maths errors and page breaks. On these exact edits it scored 60, 58 and 54 out of 60. Applying those earlier stop ordinals to the new output streams gave wrong auxiliary bytes for ten of the 17 paragraph additions with a proposed stop. Four FPGA and two thesis additions produced stale `main.toc` data. Four HoTT additions produced stale `hott-flat.aux` data. Comparing page contents alone missed these effects.
 
@@ -104,6 +104,12 @@ For negative controls I ran copies of the smoke checks with one change at a time
 
 I ran the new comparison and adapter assertions against `bd00719` with the old glue and continued after each failure. This exposed 110 failed assertions, including several assertions per defect. The old build equated pending writes, open and close operations, adjustments, penalties, directions, rules, local paragraphs, glyph data, math, margin kerns, unset nodes, annotations, link state and object references. It also missed the sparse and font rows, open stream bindings, random seed, saved form, colour stack, alignment preamble and page depth differences. The controls detected missing assignments on box changes, lost wait causes, URI parsing errors and a stale page after a throwing consumer. The new smoke suite also tests reused descriptors, pseudo-inputs, recursive input, repeated lines, growth during suspension and zero-length and end-of-memory bulk writes. Those stress checks do not each reproduce a failure on the earlier engine.
 
+### Deterministic controls and the second review
+
+The comparison tests now fix `Date.now` before creating each instance and issue `\setrandomseed 12345` in the common TeX prologue. Two independent runs of the same input must agree on all rows and the boundary. With that control, the original `\maxdepth` pair failed to distinguish the two inputs. A rule alone had not run the page builder. Setting `\vsize` and adding `\penalty0` before resetting the depth made the saved depth observable. All other existing inequality tests still passed with the fixed seed.
+
+I used `f6c60d8` as a negative control. An image rule with index 100,000,000 trapped in the recorder. The five language settings gave identical boundaries despite writing different bytes on the following page. Replacing a previously recorded font with `font.setfont` emitted no new font row in any of the six cases. The revised engine sets risk 16384 on missing image dictionaries, compares the five values for every allocated language and emits changed glyph metrics, kern pairs and ligature programs. The tests also cover `font.addcharacters` and restoring a language setting to its prior value. Pattern and exception mutations still set risk 512.
+
 ## What a host may reuse
 
 The direct Lua and callback flags were both set on page 1 of all three books, including package and host code. The recorder cannot infer whether a callback is safe. Treat these as reasons to finish the run unless the session has an independently reviewed policy. Pending nodes and the PDF prefix are comparison inputs. They do not certify that the unobserved parts of LuaTeX are equal. Use a clean export to finalize bookmarks. N2 must budget the heap, immutable inputs, JS state, file snapshots and history within the whole-browser 2 GB ceiling. These engine-only tests have no retained history and establish no memory bound for that session.
@@ -112,9 +118,9 @@ The glue audit follows the pinned [Emscripten filesystem](https://emscripten.org
 
 ## Build and verification
 
-The recipe builds the application host before applying the live changes. Its SHA-256 is still `a2021d29df5560f7c21e26ba0517e2d0bb346f801bb782c896b0f7815d88b04c`. No change to a package pin, bundle or app is required. The new engine digest is `9dd271c3fb4a4c42df4346dd87661408a0fe0c7d04aa552a467b353dd8edf365`. The format generator pins both the clock and Node timezone. A test with `TZ=Asia/Tokyo` reproduced the UTC format digest `2e3cfdc7e040aa1c80b57dcf5545c870a60a90b8e7dde094aa432193428fe201`. Before pinning the timezone, TeX serialized a different day in the standalone dump.
+The recipe builds the application host before applying the live changes. Its SHA-256 is still `a2021d29df5560f7c21e26ba0517e2d0bb346f801bb782c896b0f7815d88b04c`. No change to a package pin, bundle or app is required. The new engine digest is `e6780ba179bde994bc58a780716a119d3eb97d64e5c078d5fd6796f983471ffd`. The format generator pins both the clock and Node timezone. A test with `TZ=Asia/Tokyo` reproduced the UTC format digest `2e3cfdc7e040aa1c80b57dcf5545c870a60a90b8e7dde094aa432193428fe201`. Before pinning the timezone, TeX serialized a different day in the standalone dump.
 
-The two final builds used separate empty directories. The second used the first build's extracted source archive, with the bundle supplied separately. Both passed all pinned checksums. A byte comparison of every output also matched, including the source tarball (SHA-256 `9ef6f6fffdfeb1a1b36d456337e5adb0fb21840c80ee97872612f39898bb6f12`). The toolchain images, Rust standard library and pinned crates are still external build prerequisites.
+The two final builds used separate empty directories. The second used the first build's extracted source archive, with the bundle supplied separately. Both passed all pinned checksums. A byte comparison of every output also matched, including the source tarball (SHA-256 `78311d167ae0f0f7bb0a6d835de22bc30ca22b4de428a13060b3b452d9b3e436`). The toolchain images, Rust standard library and pinned crates are still external build prerequisites.
 
 Every project list file also matched after reconstruction from the ordered shipout and closing write events, independent of the comparison against the control. Local `bun run verify:changed` selected the full suite. Formatting, lint, types, 192 test files (3,606 passed, 14 skipped), builds, both licence checks and all 251 end-to-end tests passed. Engine CI is separate. Both smoke tests are part of the local engine build.
 
@@ -123,6 +129,29 @@ Every project list file also matched after reconstruction from the ordered shipo
 Linux on a Ryzen 9 8945HS, 16 logical processors, 30 GiB RAM. Node 26.15.1, Playwright 1.66.1, headless Chromium 161.0.8219.4. The benchmark runs each variant in a fresh browser and dedicated worker on loopback. It starts at the first call to TeX and stops at exit, including format loading, list traversal, output and PDF finish. It excludes network, compiling the Wasm module, mounting the files, checkpointing and the viewer. No snapshots during timing.
 
 The control runs the existing host with the same RTDL walk, returning the binary list through a MEMFS file at an explicit wait. The marked engine also includes the live reader, native links and destinations, write events and checks for enabled recording. The recorded engine enables C tracking and decodes its rows into JS objects. The list timer brackets the Lua page traversal and the host copy. The readout timer covers the synchronous JS record callback and decoding. It excludes C work gathering and digesting values. Both are included in total time. Lua 5.3 retains its default GC pause and step multiplier of 200 and 200. The page hook does not force collection or set the more aggressive 110 and 1,000 used for earlier captures.
+
+### Paired check after the image, language and font fixes
+
+Run each book once in each order with the same browser, inputs and clock. CPU usage before starting the three pairs was 1.0%, 0.8% and 0.7%. The last two columns give milliseconds per page with recording enabled.
+
+| Book | Plain (s) | Marks (s) | Increase | Marks and record (s) | Increase | List (ms) | Readout (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| FPGA | 11.518 | 13.002 | 12.9% | 13.503 | 17.2% | 2.35 | 1.15 |
+| Thesis | 21.780 | 24.222 | 11.2% | 25.501 | 17.1% | 2.25 | 1.31 |
+| HoTT | 14.934 | 16.248 | 8.8% | 17.196 | 15.1% | 3.30 | 1.00 |
+
+| Raw ms | Plain | Marks | Record | Record | Marks | Plain |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| FPGA | 11578 | 13183 | 13579 | 13427 | 12820 | 11457 |
+| Thesis | 21947 | 24514 | 25687 | 25314 | 23929 | 21613 |
+| HoTT | 15301 | 16325 | 17154 | 17238 | 16171 | 14567 |
+
+The combined means remain under the 20% target. Compared with the earlier four runs per variant below, the recorded means rose by 1.3%, 0.3% and 1.1%. The cost of enabling recording on the marked engine moved from 554 to 502 ms, 994 to 1,279 ms and 962 to 948 ms per book. One pair cannot resolve a change of this size or attribute it to a specific fix. Peak browser samples were 858,979, 878,240 and 782,811 KiB.
+
+
+I also isolated the first font record with a synthetic Lua font in Node. Page one warmed the recorder. Before page two I defined 65,535 characters, each with a width, height, depth, italic correction, kern and ligature. Page three left the font unchanged. Across six runs per build in alternating order, the median interval from the end of the page callback to entry into the record callback on page two rose from 0.679 to 2.324 ms. Page three had no font row and took 0.004 ms on the new build. This measures a deliberately large table and excludes font construction. The small one-time cost justifies retaining the detailed comparison.
+
+### Four runs per variant before the second review (`f6c60d8`)
 
 The paired runs used the pinned format on a quiet machine, excluding other builds and tests. CPU use sampled over three seconds before each book was 1.3%, 2.2% and 1.5% respectively. Run plain, marked and recorded, then reverse that order. Repeat once, for four complete runs per variant and 36 browser launches overall. The table uses arithmetic means and deltas against the plain mean. The last two columns are means per page with recording enabled.
 
@@ -147,7 +176,7 @@ Every 500 ms an external sampler summed PSS plus SwapPss from Linux `smaps_rollu
 
 ## Marking choices
 
-The linker reserves a flag area below the static data. An inlined scalar mark usually writes two adjacent flag bytes, accounting for both an unknown low address byte and the store's immediate offset. It writes four when the access can span a third block. The pass removes a following mark only for two adjacent statements with the same unmodified base local and provable coverage for every possible low byte. This leaves 110,380 scalar marks. Bulk operations mark their actual range. The pinned JS glue needs a separate pass for syscalls, string conversion, mapped copies and reads into the heap.
+The linker reserves a flag area below the static data. An inlined scalar mark usually writes two adjacent flag bytes, accounting for both an unknown low address byte and the store's immediate offset. It writes four when the access can span a third block. The pass removes a following mark only for two adjacent statements with the same unmodified base local and provable coverage for every possible low byte. This leaves 110,404 scalar marks. Bulk operations mark their actual range. The pinned JS glue needs a separate pass for syscalls, string conversion, mapped copies and reads into the heap.
 
 The following figures are from the earlier implementation at `bd00719`. The experimental build options have since been removed. The plain control here is the live link before Wasm instrumentation, with JS marks and the same memory reservation. The stack experiment omits direct stores through a proven immutable frame local. It would also require saving the full 8 MiB stack. The other experiment writes flags into a separate memory.
 
