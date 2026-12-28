@@ -93,7 +93,6 @@ link() {
     -sEXPORTED_FUNCTIONS=_main,_host_go_on,_host_sync_files,_host_waits,_sbrk$exports \
     -sEXPORTED_RUNTIME_METHODS=FS,callMain,HEAPU8,ENV,stackSave,stackRestore,wasmMemory
   node /recipe/start-again.mjs /work/out/$name.mjs
-
 }
 link host ""
 
@@ -107,6 +106,7 @@ make -j"$jobs" $own > /work/live.log 2>&1 || { tail -60 /work/live.log; exit 1; 
 emcc -O3 -fwasm-exceptions -c /recipe/bridge.c -o bridge.o
 # Leave 16 MiB + padding below the data segment, one flag per 256 bytes.
 link live ",_host_move,_host_insert,_host_arm,_malloc,_free" bridge.o -sGLOBAL_BASE=16781312
+python3 /recipe/test/marks.py
 sh /recipe/marks.sh
 
 # A hash of the engine's memory, which it must not change.
