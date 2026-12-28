@@ -46,7 +46,7 @@ node "$T/node.mjs" "$OUT" "$FIXTURES" fpga live 0 draft
 node "$T/compare.mjs" "$OUT" fpga --draft
 ```
 
-The measured fixtures were already collected. To identify them, the digests of their concatenated input bytes are below. Directory listings, environment and byte ranges are in each companion JSON file.
+The measured fixtures were already collected. Enumeration order can change the file offsets. When regenerating, compare each path and byte range independently. Recollecting HoTT this way matched all 458 inputs despite a different order. To identify them, the digests of their concatenated input bytes are below. Directory listings, environment and byte ranges are in each companion JSON file.
 
 | Fixture | Input .bin SHA-256 |
 | --- | --- |
@@ -81,12 +81,50 @@ The glue audit follows the pinned [Emscripten filesystem](https://emscripten.org
 
 The recipe builds the application host before applying the live changes. Its SHA-256 is still `a2021d29df5560f7c21e26ba0517e2d0bb346f801bb782c896b0f7815d88b04c`. No change to a package pin, bundle or app is required. The new engine digest is `147df3aebcfcd2499fce8583ecaa6de14e91c8ec98dbed841c5539420ee8c9d1`. The format generator pins both the clock and Node timezone. A test with `TZ=Asia/Tokyo` reproduced the UTC format digest `b5a3a0f155a2a196fecc23335676336da9b8788806ba3f0a0b029c3793019787`. Before pinning the timezone, TeX serialized a different day in the standalone dump.
 
+The two final builds used separate empty directories. The second used the first build's extracted source archive, with the bundle supplied separately. Both passed all pinned checksums. A byte comparison of every output also matched, including the source tarball (SHA-256 `b0d70cb72ff0d26fc4e454cc8b3411b05048da900bf4ba737d1c8445e8128e28`). The toolchain images, Rust standard library and pinned crates are still external build prerequisites.
+
 Every project list file also matched after reconstruction from the ordered shipout and closing write events, independent of the comparison against the control. Local `bun run verify:changed` selected the full suite. Formatting, lint, types, 192 test files (3,606 passed, 14 skipped), builds, both licence checks and all 251 end-to-end tests passed. Engine CI is separate. Both smoke tests are part of the local engine build.
 
-## Speed method
+## Timing the whole run
 
 Linux on a Ryzen 9 8945HS, 16 logical processors, 30 GiB RAM. Node 26.15.1, Playwright 1.66.1, headless Chromium 161.0.8219.4. The benchmark runs each variant in a fresh browser and dedicated worker on loopback. It starts at the first call to TeX and stops at exit, including format loading, list traversal, output and PDF finish. It excludes network, compiling the Wasm module, mounting the files, checkpointing and the viewer. No snapshots during timing.
 
 The control runs the existing host with the same RTDL walk, returning the binary list through a MEMFS file at an explicit wait. The marked engine also includes the live reader, native links and destinations, write events and checks for enabled recording. The recorded engine enables C tracking and decodes its rows into JS objects. The list timer brackets the Lua page traversal and the host copy. The readout timer covers the synchronous JS record callback and decoding. It excludes C work gathering and digesting values. Both are included in total time. Lua 5.3 retains its default GC pause and step multiplier of 200 and 200. The page hook does not force collection or set the more aggressive 110 and 1,000 used for earlier captures.
 
-A preliminary alternating pair before the format timezone fix measured 7.2%, 7.8% and 21.3% overhead for marking and recording respectively across the three books. A background indexer was active for part of that run. On HoTT the 3.41 s increase comprised 1.27 s for the marked engine and 2.14 s for enabling recording. About 0.49 s was JS readout. The rest includes native recording and runtime variability.
+A preliminary alternating pair before the format timezone fix measured 7.2% overhead on FPGA, 7.8% on the thesis and 21.3% on HoTT for marking and recording combined. A background indexer was active for part of that run. On HoTT the 3.41 s increase comprised 1.27 s for the marked engine and 2.14 s for enabling recording. About 0.49 s was JS readout. The rest includes native recording and runtime variability.
+
+The final runs used the pinned format on a quiet machine, excluding other builds and tests. CPU use sampled over three seconds before each book was 1.4%, 0.9% and 0.8% respectively. For each book, run the plain host, then the marked engine, then enable recording. Repeat in reverse order. The table uses the mean of the two complete runs, with deltas against the plain mean. The final two columns are means per page with recording enabled.
+
+| Book | Plain (s) | Marks (s) | Increase | Marks and record (s) | Increase | List (ms) | Readout (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| FPGA | 11.634 | 12.807 | 10.1% | 13.215 | 13.6% | 2.32 | 1.05 |
+| Thesis | 21.453 | 25.165 | 17.3% | 25.210 | 17.5% | 2.10 | 1.11 |
+| HoTT | 14.886 | 15.908 | 6.9% | 16.572 | 11.3% | 3.35 | 0.85 |
+
+| Raw ms | Plain | Marks | Record | Record | Marks | Plain |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| FPGA | 11757 | 12951 | 13168 | 13261 | 12663 | 11510 |
+| Thesis | 21985 | 25822 | 25211 | 25208 | 24507 | 20920 |
+| HoTT | 14717 | 16082 | 16620 | 16524 | 15734 | 15054 |
+
+The three means meet the 20% target. Two samples do not establish a tight upper bound, particularly for the cost of recording alone. The thesis difference between enabled and disabled is smaller than the spread between its two marked runs. Measuring key-to-page latency requires a session.
+
+Every 500 ms an external sampler summed PSS plus SwapPss from Linux `smaps_rollup` across each Chromium process tree. Highest samples across the six runs per book were 876,695, 877,143 and 782,222 KiB respectively. The largest is about 898 MB. Sampling can miss short peaks. This includes the browser running the test page, worker, mounted fixture and engine, without the app or a history store.
+
+## Marking choices
+
+The linker reserves a flag area below the static data. An inlined scalar mark usually writes two adjacent flag bytes, accounting for both an unknown low address byte and the store's immediate offset. It writes four when the access can span a third block. The pass removes a following mark only for two adjacent statements with the same unmodified base local and provable coverage for every possible low byte. This leaves 110,210 scalar marks. Bulk operations mark their actual range. The pinned JS glue needs a separate pass for syscalls, string conversion, mapped copies and reads into the heap.
+
+To rebuild the optional controls, run `sh /recipe/marks.sh all multi stack` inside the same SDK with the same mounts and PATH as the engine build, after the ordinary link. Then run `node tooling/rtex/test/browser.mjs "$OUT" "$FIXTURES" chromium fpga variants 2 70`. The plain control here is the live link before Wasm instrumentation, with JS marks and the same memory reservation. The stack experiment omits direct stores through a proven immutable frame local. It would also require saving the full 8 MiB stack. The other experiment writes flags into a separate memory.
+
+[Web Platform DX](https://web-platform-dx.github.io/web-features-explorer/features/wasm-multi-memory/) lists multi-memory from Chrome 120, Firefox 125 and Safari 27.3, including iOS 27.3. The experimental module shipped the first FPGA page in Playwright Firefox and WebKit as well as Chromium. A WebKit test build is distinct from a shipping Safari release.
+
+| First 70 FPGA pages in Chromium | Forward (ms) | Reverse (ms) | Mean (ms) |
+| --- | ---: | ---: | ---: |
+| Before Wasm marks | 3707 | 3712 | 3709.5 |
+| All scalar marks | 4223 | 3974 | 4098.5 |
+| Omit covered marks | 4019 | 4139 | 4079.0 |
+| Separate memory, omit covered marks | 4289 | 4328 | 4308.5 |
+| Omit covered and direct frame marks | 4079 | 3983 | 4031.0 |
+
+Keep the one-memory version with covered marks removed. It added 10.0% over the unmarked live link here. The second memory added 16.1%. Leaving out direct frame marks saved only 48 ms over 70 pages, within the run-to-run variation, before charging for copying the stack at every page and paragraph. The one-memory version keeps the checkpoint operation uniform and requires no per-checkpoint full stack copy. The gain from covered marks alone is likewise small and uncertain. An earlier pair even reversed the order (3,960 ms for all marks and 4,126.5 ms with covered marks removed).
