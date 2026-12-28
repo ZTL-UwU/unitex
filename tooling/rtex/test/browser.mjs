@@ -30,12 +30,8 @@ allow(
   "live.mjs",
   "host.mjs",
   "host.wasm",
-  "live.wasm",
-  "all.wasm",
-  "multi.wasm",
-  "stack.wasm"
+  "live.wasm"
 )
-allow(join(out, ".."), "plain.wasm")
 allow(fixtures, name + ".bin", name + ".json")
 const server = createServer((req, res) => {
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
@@ -53,12 +49,7 @@ const server = createServer((req, res) => {
   createReadStream(path).pipe(res)
 })
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
-const variants =
-  mode === "speed"
-    ? ["host", "live", "record"]
-    : mode === "variants"
-      ? ["plain", "all", "live", "multi", "stack"]
-      : ["record"]
+const variants = mode === "speed" ? ["host", "live", "record"] : ["record"]
 try {
   for (let i = 0; i < (mode === "restore" ? 1 : +count); i++) {
     for (const v of i % 2 ? variants.toReversed() : variants) {
