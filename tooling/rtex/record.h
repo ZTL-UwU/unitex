@@ -1,9 +1,39 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Included once from equivalents.c. Changed by unitex on 2026-12-28.
-// Flags: 1 needs the incoming value, 2 assigned, 4 changed digest.
+// Flags: 1 needs the incoming value, 2 assigned, 4 changed digest,
+// 8 always compare, bits 16..31 incoming input-line levels depended on.
 unsigned char *record_flags;
 static int *ids, used;
 static uint64_t *previous;
+static uint16_t *line_taint;
+static uint8_t *obj_taint;
+static uint16_t *save_line_taint;
+static uint8_t *save_obj_taint;
+static int *taint_ids, taint_used;
+static unsigned char *line_flags, *line_seen;
+static uint64_t *prev_line_digest;
+static int prev_in_open = -1, max_line_touched = -1;
+static int saved_line_read, saved_line_seen;
+static uint64_t prev_saved_line_digest;
+static unsigned char pdf_counter_flags[7], pdf_counter_seen[7];
+static uint64_t prev_pdf_counter[7];
+static int pdf_obj_layout_read, pdf_layout_seen;
+static uint64_t prev_pdf_layout;
+static int page_start_obj_ptr;
+static unsigned char *image_reads;
+static int image_cap;
+static uint64_t *obj_content;
+static int obj_content_cap;
+static uint64_t annot_layout_digest;
+static uint64_t pdf_final_history = 1469598103934665603ULL;
+int record_test_depth, record_log_depth, record_aux_depth, record_aux_fd;
+int record_csname_depth, record_lhs_depth;
+int record_in_resource_scan, record_resource_index;
+static int record_edef_depth;
+static uint16_t edef_line_stack[64];
+static uint8_t edef_obj_stack[64];
+int pending_obj_macro;
+halfword in_obj_macro_token_list;
 /* Entries point into the TeX string pool only until host_event returns. */
 typedef struct {
   unsigned slot, flags;
@@ -40,12 +70,351 @@ static int record_active;
 void record_touch(int p, int f) {
   if (!record_active)
     return;
-  if (!record_flags[p])
+  if (!(record_flags[p] & 3))
     ids[used++] = p;
   else
     f &= 2;
   record_flags[p] |= f;
 }
+
+static void add_aux_line_read(int level, int fd) {
+  /* The descriptor may close or be reused before the next shipout. */
+  host_event(11, NULL, 0, level, fd, 0, 0);
+}
+
+static void record_line_mask_page(uint16_t mask) {
+  for (int k = 0; mask && k <= max_in_open; ++k, mask >>= 1) {
+    if (mask & 1) {
+      line_flags[k] |= 1;
+      if (k > max_line_touched)
+        max_line_touched = k;
+    }
+  }
+}
+
+static void record_line_mask_aux(uint16_t mask, int fd) {
+  /* A restored macro need not refer to a still-open input. */
+  if (mask & 1) {
+    record_line_mask_page(mask);
+    return;
+  }
+  for (int k = 0; mask && k <= max_in_open; ++k, mask >>= 1) {
+    if (mask & 1)
+      add_aux_line_read(k, fd);
+  }
+}
+
+static void set_slot_taint(int p, uint16_t lmask, uint8_t omask) {
+  if (!record_flags || p <= 0 || p > eqtb_top)
+    return;
+  if (lmask && !(record_flags[p] & 16)) {
+    record_flags[p] |= 16;
+    taint_ids[taint_used++] = p;
+  }
+  line_taint[p] = lmask;
+  obj_taint[p] = omask;
+  if (lmask || omask)
+    record_flags[p] |= 8;
+  else
+    record_flags[p] &= ~8;
+}
+
+void record_clear_taint(int p) {
+  if (!record_flags || p <= 0 || p > eqtb_top)
+    return;
+  line_taint[p] = 0;
+  obj_taint[p] = 0;
+  record_flags[p] &= ~8;
+}
+
+void record_save_taint(int sp, int p) {
+  if (!record_flags || sp < 0 || sp >= save_size)
+    return;
+  if (p > 0 && p <= eqtb_top) {
+    save_line_taint[sp] = line_taint[p];
+    save_obj_taint[sp] = obj_taint[p];
+  } else {
+    save_line_taint[sp] = 0;
+    save_obj_taint[sp] = 0;
+  }
+}
+
+void record_clear_save_taint(int sp) {
+  if (!record_flags || sp < 0 || sp >= save_size)
+    return;
+  save_line_taint[sp] = 0;
+  save_obj_taint[sp] = 0;
+}
+
+void record_restore_taint(int sp, int p) {
+  if (!record_flags || sp < 0 || sp >= save_size)
+    return;
+  uint16_t lm = save_line_taint[sp];
+  uint8_t om = save_obj_taint[sp];
+  save_line_taint[sp] = 0;
+  save_obj_taint[sp] = 0;
+  set_slot_taint(p, lm, om);
+}
+
+void record_line_read(int direct_only) {
+  if (!record_active)
+    return;
+  int k = in_open;
+  if (k < 0 || k > max_in_open || (line_flags[k] & 2))
+    return;
+  if (direct_only || record_csname_depth || (record_test_depth && !record_aux_depth) || k >= 16 ||
+      k == 0 || record_edef_depth > 64) {
+    line_flags[k] |= 1;
+    if (k > max_line_touched)
+      max_line_touched = k;
+  } else if (record_log_depth) {
+    return;
+  } else if (record_edef_depth > 0) {
+    edef_line_stack[record_edef_depth - 1] |= (uint16_t)(1u << k);
+  } else if (record_aux_depth > 0) {
+    add_aux_line_read(k, record_aux_fd);
+  } else {
+    line_flags[k] |= 1;
+    if (k > max_line_touched)
+      max_line_touched = k;
+  }
+}
+
+void record_line_reset(int k) {
+  if (!record_active || k < 0 || k > max_in_open)
+    return;
+  line_flags[k] |= 2;
+  if (k > max_line_touched)
+    max_line_touched = k;
+}
+
+void record_saved_line_read(void) {
+  if (!record_active)
+    return;
+  saved_line_read = 1;
+  record_line_read(1);
+}
+
+void record_pdf_obj_layout_read(void) {
+  if (!record_active)
+    return;
+  pdf_obj_layout_read = 1;
+}
+
+// The image dictionary index is stable when unrelated objects move.
+// Compare an old numeric handle only with its own binding.
+void record_image_use(int k) {
+  if (!record_active || k <= 0 || k > page_start_obj_ptr)
+    return;
+  if (k >= image_cap) {
+    int cap = 2 * (k + 1);
+    image_reads = xrealloc(image_reads, cap);
+    memset(image_reads + image_cap, 0, cap - image_cap);
+    image_cap = cap;
+  }
+  image_reads[k] = 1;
+}
+
+void record_pdf_obj_use(int k) {
+  if (!record_active)
+    return;
+  if (k <= page_start_obj_ptr)
+    pdf_obj_layout_read = 1;
+}
+
+void record_pdf_counter_write(int c) {
+  if (!record_active || c < 0 || c >= 7)
+    return;
+  pdf_counter_flags[c] |= 2;
+}
+
+void record_pdf_counter_read(int c) {
+  if (!record_active || c < 0 || c >= 7)
+    return;
+  if (!(pdf_counter_flags[c] & 2))
+    pdf_counter_flags[c] |= 1;
+  if (c <= 4) {
+    if (record_log_depth && !record_test_depth && !record_csname_depth)
+      return;
+    if (record_resource_index == c + 1 && !record_test_depth &&
+        !record_csname_depth && !record_edef_depth)
+      return;
+    if (c >= 3 && record_edef_depth > 0 && record_edef_depth <= 64 &&
+        !record_test_depth && !record_csname_depth && (pdf_counter_flags[c] & 2)) {
+      edef_obj_stack[record_edef_depth - 1] |= 1u << c;
+      return;
+    }
+    pdf_obj_layout_read = 1;
+  }
+}
+
+void record_edef_begin(void) {
+  if (!record_active)
+    return;
+  if (record_edef_depth < 64) {
+    edef_line_stack[record_edef_depth] = 0;
+    edef_obj_stack[record_edef_depth] = 0;
+  }
+  record_edef_depth++;
+}
+
+static long long parse_resource_wrapper_val(halfword ref_count) {
+  if (!ref_count)
+    return -1;
+  halfword r = token_link(ref_count);
+  if (!r || token_info(r) != end_match_token)
+    return -1;
+  r = token_link(r);
+  if (!r)
+    return -1;
+  int t = token_info(r);
+  if (t < cs_token_flag)
+    return -1;
+  int cs = t - cs_token_flag;
+  if (cs <= 0 || cs > eqtb_top)
+    return -1;
+  if (eq_type_field(eqtb[cs]) != extension_cmd)
+    return -1;
+  int sub = equiv_field(eqtb[cs]);
+  if (sub != use_image_resource_code && sub != use_box_resource_code)
+    return -1;
+  r = token_link(r);
+  if (!r)
+    return -1;
+  long long val = 0;
+  while (r) {
+    int d = token_info(r);
+    if (d < other_token + '0' || d > other_token + '9')
+      return -1;
+    val = val * 10 + (d - (other_token + '0'));
+    if (val > 2000000000LL)
+      return -1;
+    r = token_link(r);
+  }
+  return val;
+}
+
+static int is_fresh_resource_wrapper(halfword ref_count, unsigned mask) {
+  long long val = parse_resource_wrapper_val(ref_count);
+  if (val <= page_start_obj_ptr)
+    return 0;
+  int cs = token_info(token_link(token_link(ref_count))) - cs_token_flag;
+  if (equiv_field(eqtb[cs]) == use_image_resource_code)
+    return mask == (1u << 4) && val == last_saved_image_index;
+  return mask == (1u << 3) && val == last_saved_box_index;
+}
+
+void record_edef_end(int p, int ref_count) {
+  if (!record_active || record_edef_depth <= 0)
+    return;
+  record_edef_depth--;
+  if (record_edef_depth >= 64) {
+    pdf_obj_layout_read = 1;
+    return;
+  }
+  uint16_t lmask = edef_line_stack[record_edef_depth];
+  uint8_t omask = edef_obj_stack[record_edef_depth];
+  if (omask) {
+    if (!is_fresh_resource_wrapper(ref_count, omask)) {
+      pdf_obj_layout_read = 1;
+      omask = 0;
+    }
+  }
+  if (lmask || omask)
+    set_slot_taint(p, lmask, omask);
+}
+
+void record_let_done(int dst, int src) {
+  if (!record_active)
+    return;
+  if (pending_obj_macro == src)
+    pending_obj_macro = 0;
+  if (src > 0 && src <= eqtb_top && (line_taint[src] || obj_taint[src]))
+    set_slot_taint(dst, line_taint[src], obj_taint[src]);
+}
+
+void record_get_next_done(int cs) {
+  if (!record_active)
+    return;
+  if (pending_obj_macro) {
+    pdf_obj_layout_read = 1;
+    pending_obj_macro = 0;
+  }
+  if (in_obj_macro_token_list && istate == token_list &&
+      istart == in_obj_macro_token_list) {
+    int is_prim = (cur_cmd == extension_cmd &&
+                   (cur_chr == use_image_resource_code ||
+                    cur_chr == use_box_resource_code));
+    if (!is_prim && record_in_resource_scan <= 0) {
+      pdf_obj_layout_read = 1;
+      in_obj_macro_token_list = 0;
+    }
+  }
+  if (cs > 0 && cs <= eqtb_top && obj_taint[cs] && record_lhs_depth <= 0)
+    pending_obj_macro = cs;
+}
+
+void record_macro_call(int cs, int ref_count) {
+  if (!record_active)
+    return;
+  if (pending_obj_macro && pending_obj_macro == cs) {
+    pending_obj_macro = 0;
+    if (record_edef_depth == 0 && record_aux_depth == 0 &&
+        record_csname_depth == 0 && record_log_depth == 0) {
+      long long v = parse_resource_wrapper_val(ref_count);
+      if (v > 0) {
+        in_obj_macro_token_list = ref_count;
+      } else {
+        pdf_obj_layout_read = 1;
+      }
+    } else {
+      pdf_obj_layout_read = 1;
+    }
+  }
+}
+
+void record_tokenlist_end(int start) {
+  if (in_obj_macro_token_list && start == in_obj_macro_token_list) {
+    in_obj_macro_token_list = 0;
+  }
+}
+
+void record_ifx_done(int cs1, int cs2, int both_macros) {
+  if (!record_active)
+    return;
+  if (pending_obj_macro &&
+      (pending_obj_macro == cs1 || pending_obj_macro == cs2))
+    pending_obj_macro = 0;
+  if (both_macros &&
+      ((cs1 > 0 && cs1 <= eqtb_top && obj_taint[cs1]) ||
+       (cs2 > 0 && cs2 <= eqtb_top && obj_taint[cs2])))
+    pdf_obj_layout_read = 1;
+}
+
+void record_read_hit(int p, int fetch) {
+  if (!record_active)
+    return;
+  if (!(record_flags[p] & 3))
+    record_touch(p, 1);
+  if (record_lhs_depth > 0)
+    return;
+  if (line_taint[p]) {
+    if (record_csname_depth || (record_test_depth && !record_aux_depth) || record_edef_depth > 64) {
+      record_line_mask_page(line_taint[p]);
+    } else if (record_log_depth) {
+      /* log/terminal only */
+    } else if (record_edef_depth > 0 && record_edef_depth <= 64) {
+      edef_line_stack[record_edef_depth - 1] |= line_taint[p];
+    } else if (record_aux_depth > 0) {
+      record_line_mask_aux(line_taint[p], record_aux_fd);
+    } else {
+      record_line_mask_page(line_taint[p]);
+    }
+  }
+  if (obj_taint[p] && !fetch)
+    pdf_obj_layout_read = 1;
+}
+
 static uint64_t digest;
 static void mix64(uint64_t v) {
   digest = (digest ^ v) * 1099511628211ULL;
@@ -104,7 +473,26 @@ static void glue_value(int p) {
   mix64(stretch_order(p));
   mix64(shrink_order(p));
 }
-static uint64_t prefix, links;
+static uint64_t links;
+
+static void store_obj_content(int k, uint64_t d) {
+  if (k <= 0)
+    return;
+  if (k >= obj_content_cap) {
+    int next = obj_content_cap ? obj_content_cap * 2 : 256;
+    while (next <= k)
+      next *= 2;
+    obj_content = xrealloc(obj_content, next * sizeof(uint64_t));
+    memset(obj_content + obj_content_cap, 0,
+           (next - obj_content_cap) * sizeof(uint64_t));
+    obj_content_cap = next;
+  }
+  obj_content[k] = d;
+}
+
+static uint64_t get_obj_content(int k) {
+  return (k > 0 && k < obj_content_cap) ? obj_content[k] : 0;
+}
 
 static void action_value(int a) {
   mix64(!!a);
@@ -129,20 +517,26 @@ void record_action(int a) {
   digest = links;
   action_value(a);
   links = digest;
-  digest = prefix;
-  mix64(links);
-  prefix = digest;
 }
 
-void record_outline(int title, int target, int children, int attr) {
-  digest = prefix;
+void record_outline(int title, int target, int children, int attr, int action) {
+  digest = pdf_final_history;
+  mix64(1);
   toks_value(title);
   mix64(target);
+  action_value(action);
   mix64(children);
   toks_value(attr);
-  prefix = digest;
+  pdf_final_history = digest;
   if (target)
     host_risks |= 8; /* useobjnum can point at arbitrary PDF */
+}
+
+void record_openaction(int a) {
+  digest = pdf_final_history;
+  mix64(2);
+  action_value(a);
+  pdf_final_history = digest;
 }
 
 static void send_tokens(int kind, int p, int x, int y, int w, int h) {
@@ -263,10 +657,22 @@ static void nodes(int p) {
       mix64(rule_dir(p));
       mix64(rule_left(p));
       mix64(rule_right(p));
-      mix64(rule_index(p));
       mix64(rule_transform(p));
-      if (subtype(p) == image_rule)
+      if (subtype(p) == image_rule) {
+        mix64(rule_index(p));
         image_value(rule_index(p));
+      } else if (subtype(p) == box_rule) {
+        int k = rule_index(p);
+        if (static_pdf && k > 0 && k <= static_pdf->obj_ptr &&
+            obj_type(static_pdf, k) == obj_type_xform) {
+          mix64(obj_info(static_pdf, k));
+          mix64(get_obj_content(k));
+        } else {
+          mix64(k);
+        }
+      } else {
+        mix64(rule_index(p));
+      }
       mix64(width(p));
       mix64(height(p));
       mix64(depth(p));
@@ -361,7 +767,9 @@ static void nodes(int p) {
         mix64(height(p));
         mix64(depth(p));
         mix64(pdf_ann_margin(p));
-        mix64(pdf_annot_objnum(p));
+        mix64(static_pdf && pdf_annot_objnum(p) > 0 &&
+              pdf_annot_objnum(p) <= static_pdf->obj_ptr &&
+              is_obj_scheduled(static_pdf, pdf_annot_objnum(p)));
         toks_value(pdf_annot_data(p));
         break;
       case pdf_setmatrix_node:
@@ -370,9 +778,13 @@ static void nodes(int p) {
       case pdf_link_state_node:
         mix64(pdf_link_state(p));
         break;
-      case pdf_refobj_node:
-        mix64(pdf_obj_objnum(p));
+      case pdf_refobj_node: {
+        int k = pdf_obj_objnum(p);
+        mix64(get_obj_content(k));
+        mix64(static_pdf && k > 0 && k <= static_pdf->obj_ptr &&
+              is_obj_scheduled(static_pdf, k));
         break;
+      }
       case pdf_end_link_node:
       case save_pos_node:
       case pdf_save_node:
@@ -460,7 +872,7 @@ static void logical(int p, memory_word w, int level) {
   }
 }
 // PDF objects created by TeX store their bytes in the Lua registry until
-// shipout. Compare them before the backend releases those references.
+// shipout. Digest their content by value before the backend releases them.
 static void object_bytes(int ref) {
   if (ref == LUA_NOREF) {
     mix64(-1);
@@ -483,9 +895,8 @@ void record_object(int k) {
   if (!record_flags)
     return;
   PDF pdf = static_pdf;
-  digest = prefix;
+  digest = 1469598103934665603ULL;
   mix64(obj_type_obj);
-  mix64(k);
   mix64(!!obj_data_ptr(pdf, k));
   if (obj_data_ptr(pdf, k)) {
     if (obj_obj_is_file(pdf, k))
@@ -496,31 +907,30 @@ void record_object(int k) {
     object_bytes(obj_obj_stream_attr(pdf, k));
     object_bytes(obj_obj_data(pdf, k));
   }
-  prefix = digest;
+  store_obj_content(k, digest);
 }
 
 void record_annotation(int p) {
   if (!record_flags)
     return;
-  digest = prefix;
-  mix64(obj_type_annot);
+  digest = annot_layout_digest;
   mix64(pdf_annot_objnum(p));
   toks_value(pdf_annot_data(p));
-  prefix = digest;
+  annot_layout_digest = digest;
 }
 
 void record_form(int k, int p) {
   if (!record_flags)
     return;
   PDF pdf = static_pdf;
-  digest = prefix;
-  mix64(k);
+  digest = 1469598103934665603ULL;
+  mix64(obj_type_xform);
   mix64(obj_xform_type(pdf, k));
   mix64(obj_xform_margin(pdf, k));
   toks_value(obj_xform_attr(pdf, k));
   toks_value(obj_xform_resources(pdf, k));
   nodes(p);
-  prefix = digest;
+  store_obj_content(k, digest);
 }
 
 // An alignment preamble interleaves tab skips and column templates. The
@@ -605,6 +1015,24 @@ static void page_builder(void) {
         host_event(10, NULL, 0, k, fileno(read_file[k]), ftell(read_file[k]),
                    1);
     }
+  mix64(-1);
+}
+
+static void dest_tree(PDF pdf, int t) {
+  struct avl_table *tree = pdf->obj_tree[t];
+  mix64(t);
+  if (!tree)
+    return;
+  struct avl_traverser tr;
+  for (oentry *oe = (oentry *)avl_t_first(&tr, tree); oe;
+       oe = (oentry *)avl_t_next(&tr)) {
+    mix64(oe->u_type);
+    if (oe->u_type == union_type_int)
+      mix64(oe->u.int0);
+    else
+      record_string(oe->u.str0);
+    mix64(!!obj_dest_ptr(pdf, oe->objptr));
+  }
   mix64(-1);
 }
 
@@ -702,36 +1130,74 @@ static void boundary(void) {
       mix64(-3);
     }
   }
-  mix64(prefix);
-  /* Check definitions as well as references, before PDF close repairs
-     unresolved destinations by pointing them at the last page. */
+  /* Live PDF state that can affect later pages or the last page on PDF close,
+     without raw object numbers or past shipped actions/outlines. */
   PDF pdf = static_pdf;
-  mix64(pdf_last_obj);
-  mix64(pdf_last_annot);
-  mix64(pdf_last_link);
-  mix64(last_saved_box_index);
-  mix64(last_saved_image_index);
-  mix64(last_saved_image_pages);
+  mix64(pdf->link_state);
+  mix64(pdf->link_stack_ptr);
+  for (int i = 1; i <= pdf->link_stack_ptr; i++) {
+    mix64(pdf->link_stack[i].nesting_level);
+    mix64(pdf->link_stack[i].direction);
+    mix64(pdf->link_stack[i].count);
+    nodes(pdf->link_stack[i].link_node);
+  }
   mix64(pdf->xform_count);
   mix64(pdf->ximage_count);
   if (pdf->last_thread)
     host_risks |= risk_thread;
+  for (int k = pdf->head_tab[obj_type_ximage]; k; k = obj_link(pdf, k)) {
+    int idx = obj_data_ptr(pdf, k);
+    mix64(idx);
+    image_value(idx);
+  }
+  mix64(-4);
+  dest_tree(pdf, obj_type_dest);
+  dest_tree(pdf, obj_type_struct_dest);
+}
+
+static uint64_t pdf_final_digest(void) {
+  digest = pdf_final_history;
+  toks_value(pdf_info_toks);
+  toks_value(pdf_catalog_toks);
+  toks_value(pdf_names_toks);
+  toks_value(pdf_trailer_toks);
+  mix64(!!pdf_catalog_openaction);
+  return digest;
+}
+
+static uint64_t pdf_obj_layout_digest(void) {
+  PDF pdf = static_pdf;
+  digest = 1469598103934665603ULL;
+  mix64(pdf->obj_ptr);
+  mix64(annot_layout_digest);
   for (int k = 1; k <= pdf->obj_ptr; k++) {
     int t = obj_type(pdf, k);
-    if (t == obj_type_ximage) {
-      mix64(k);
-      image_value(obj_data_ptr(pdf, k));
-    }
-    if (t == obj_type_dest || t == obj_type_struct_dest) {
-      mix64(t);
-      int id = obj_info(pdf, k);
-      if (id < 0)
-        string_value(-id);
-      else
-        mix64(id);
-      mix64(!!obj_dest_ptr(pdf, k));
-    }
+    mix64(t);
+    if (t == obj_type_page)
+      mix64(obj_info(pdf, k));
+    if (t == obj_type_obj || t == obj_type_xform || t == obj_type_ximage)
+      mix64(is_obj_scheduled(pdf, k));
   }
+  for (int k = pdf->head_tab[obj_type_obj]; k; k = obj_link(pdf, k)) {
+    mix64(k);
+    mix64(get_obj_content(k));
+  }
+  mix64(-1);
+  for (int k = pdf->head_tab[obj_type_xform]; k; k = obj_link(pdf, k)) {
+    mix64(k);
+    mix64(get_obj_content(k));
+  }
+  mix64(-2);
+  for (int k = pdf->head_tab[obj_type_ximage]; k; k = obj_link(pdf, k)) {
+    mix64(k);
+    mix64(obj_data_ptr(pdf, k));
+  }
+  mix64(-3);
+  for (int k = pdf->head_tab[obj_type_font]; k; k = obj_link(pdf, k)) {
+    mix64(k);
+    mix64(obj_info(pdf, k));
+  }
+  return digest;
 }
 
 static void emit(unsigned p, int f, uint64_t v) {
@@ -866,12 +1332,129 @@ static void record_fonts(void) {
   seen = last;
 }
 
+static void emit_line_rows(void) {
+  /* Bit zero carries provenance through a saved definition, including
+     nested groups spanning several shipouts. The boundary compares the
+     saved values themselves. Only propagate this page's dependencies if
+     the old suffix actually uses a restored value. */
+  unsigned saved = 0;
+  for (int i = 0; i < save_ptr; ++i) {
+    if (save_line_taint[i]) {
+      saved |= save_line_taint[i];
+      save_line_taint[i] = 1;
+    }
+  }
+  int limit = in_open;
+  if (prev_in_open > limit)
+    limit = prev_in_open;
+  if (max_line_touched > limit)
+    limit = max_line_touched;
+  if (limit > max_in_open)
+    limit = max_in_open;
+  for (int k = 0; k <= limit; ++k) {
+    digest = 1469598103934665603ULL;
+    if (k <= in_open) {
+      mix64(1);
+      mix64(k == in_open ? line : line_stack[k + 1]);
+    } else {
+      mix64(0);
+    }
+    unsigned f = line_flags[k];
+    if (k == 0)
+      f |= 2u | (saved << 16);
+    line_flags[k] = 0;
+    if (!line_seen[k] || prev_line_digest[k] != digest) {
+      prev_line_digest[k] = digest;
+      line_seen[k] = 1;
+      f |= 4;
+    }
+    if (f)
+      emit(0x80030000u + (unsigned)k, f, digest);
+  }
+  prev_in_open = in_open;
+  max_line_touched = -1;
+
+  digest = 1469598103934665603ULL;
+  for (int i = 0; i <= nest_ptr; ++i)
+    mix64(nest[i].ml_field);
+  mix64(-1);
+  for (int i = 0; i < save_ptr; ++i)
+    if (save_type(i) == saved_line)
+      mix64(save_value(i));
+  mix64(-2);
+  mix64(if_line);
+  for (int p = cond_ptr; p; p = vlink(p))
+    mix64(if_line_field(p));
+  mix64(-3);
+  mix64(synctex_get_mode());
+  mix64(synctex_get_tag());
+  mix64(synctex_get_line());
+  int sf = saved_line_read ? 1 : 0;
+  saved_line_read = 0;
+  if (!saved_line_seen || prev_saved_line_digest != digest) {
+    prev_saved_line_digest = digest;
+    saved_line_seen = 1;
+    sf |= 4;
+  }
+  if (sf)
+    emit(0x8003ffffu, sf, digest);
+}
+
+static void emit_pdf_counter_rows(void) {
+  int vals[7] = {
+      pdf_last_obj,           pdf_last_annot,         pdf_last_link,
+      last_saved_box_index,   last_saved_image_index, last_saved_image_pages,
+      pdf_retval,
+  };
+  for (int c = 0; c < 7; ++c) {
+    digest = 1469598103934665603ULL;
+    mix64(vals[c]);
+    int f = pdf_counter_flags[c];
+    pdf_counter_flags[c] = 0;
+    if (!pdf_counter_seen[c] || prev_pdf_counter[c] != digest) {
+      prev_pdf_counter[c] = digest;
+      pdf_counter_seen[c] = 1;
+      f |= 4;
+    }
+    if (f)
+      emit(0x80040001u + (unsigned)c, f, digest);
+  }
+  PDF pdf = static_pdf;
+  for (int k = pdf->head_tab[obj_type_ximage]; k; k = obj_link(pdf, k)) {
+    if (k > page_start_obj_ptr)
+      emit(0x90000000u + k, 6, obj_data_ptr(pdf, k));
+    else if (k < image_cap && image_reads[k]) {
+      emit(0x90000000u + k, 1, obj_data_ptr(pdf, k));
+      image_reads[k] = 0;
+    }
+  }
+  uint64_t layout = pdf_obj_layout_digest();
+  int lf = pdf_obj_layout_read ? 1 : 0;
+  pdf_obj_layout_read = 0;
+  if (!pdf_layout_seen || prev_pdf_layout != layout) {
+    prev_pdf_layout = layout;
+    pdf_layout_seen = 1;
+    lf |= 4;
+  }
+  if (lf)
+    emit(0x80040008u, lf, layout);
+  page_start_obj_ptr = static_pdf ? static_pdf->obj_ptr : 0;
+}
+
 void record_start(void) {
   if (!host_recording())
     return;
   ids = xmalloc((eqtb_top + 1) * sizeof(int));
   previous = xcalloc(eqtb_top + 1, sizeof(uint64_t));
   record_flags = xcalloc(eqtb_top + 1, 1);
+  line_taint = xcalloc(eqtb_top + 1, sizeof(uint16_t));
+  obj_taint = xcalloc(eqtb_top + 1, sizeof(uint8_t));
+  taint_ids = xmalloc((eqtb_top + 1) * sizeof(int));
+  save_line_taint = xcalloc(save_size, sizeof(uint16_t));
+  save_obj_taint = xcalloc(save_size, sizeof(uint8_t));
+  line_flags = xcalloc(max_in_open + 1, 1);
+  line_seen = xcalloc(max_in_open + 1, 1);
+  prev_line_digest = xcalloc(max_in_open + 1, sizeof(uint64_t));
   record_active = 1;
 }
 
@@ -886,12 +1469,19 @@ void record_page(void) {
   record_active = 0;
   unsigned char *flags = record_flags;
   record_flags = NULL;
+  if (pending_obj_macro) {
+    pdf_obj_layout_read = 1;
+    pending_obj_macro = 0;
+  }
   count = 0;
   for (int i = 0; i < used; i++) {
-    int p = ids[i], f = flags[p];
-    flags[p] = 0;
+    int p = ids[i], f = flags[p] & 3;
+    uint16_t lt = line_taint[p];
+    line_taint[p] = 0;
+    flags[p] = obj_taint[p] ? 8 : 0;
+    unsigned dep = ((unsigned)lt) << 16;
     if (previous[p] && !(f & 2) && is_name(p)) {
-      emit(p, f, previous[p]);
+      emit(p, f | dep, previous[p]);
       continue;
     }
     digest = 1469598103934665603ULL;
@@ -900,21 +1490,62 @@ void record_page(void) {
       previous[p] = digest;
       f |= 4;
     }
-    emit(p, f, digest);
+    emit(p, f | dep, digest);
   }
   used = 0;
+  for (int i = 0; i < taint_used; ++i) {
+    int p = taint_ids[i];
+    if (line_taint[p]) {
+      record_line_mask_page(line_taint[p]);
+      line_taint[p] = 0;
+      flags[p] = obj_taint[p] ? 8 : 0;
+    } else {
+      flags[p] &= ~16;
+    }
+  }
+  taint_used = 0;
   extern void record_text_tables(void), record_math_codes(void),
       record_math_tables(void);
   record_text_tables();
   record_math_codes();
   record_math_tables();
   record_fonts();
+  emit_line_rows();
+  emit_pdf_counter_rows();
   digest = 1469598103934665603ULL;
   boundary();
   emit(0, 0, digest);
   emit(0, 1, links);
+  emit(0, 2, pdf_final_digest());
   links = 0;
   record_flags = flags;
   record_active = 1;
   host_event(7, entries, count, host_risks, 0, 0, 0);
+}
+
+// Reads between the last shipout and TeX's final cleanup are dependencies
+// of closing writes. No checkpoint, page or resumable boundary is produced.
+void record_finish(void) {
+  if (!record_active)
+    return;
+  record_active = 0;
+  count = 0;
+  for (int i = 0; i < used; i++)
+    if (record_flags[ids[i]] & 1)
+      emit(ids[i], 1, 0);
+  for (int k = 0; k <= max_line_touched; k++)
+    if (line_flags[k] & 1)
+      emit(0x80030000u + k, 1, 0);
+  if (saved_line_read)
+    emit(0x8003ffffu, 1, 0);
+  for (int k = 0; k < 7; k++)
+    if (pdf_counter_flags[k] & 1)
+      emit(0x80040001u + k, 1, 0);
+  if (pdf_obj_layout_read)
+    emit(0x80040008u, 1, 0);
+  for (int k = 1; k < image_cap; k++)
+    if (image_reads[k])
+      emit(0x90000000u + k, 1, 0);
+  host_event(12, entries, count, host_risks, 0, 0, 0);
+  record_flags = NULL;
 }

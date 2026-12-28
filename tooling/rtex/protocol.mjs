@@ -25,12 +25,13 @@ export function insert(m, line) {
   }
 }
 
-// Retain the bytes when they are written. A file can be truncated twice
-// during one command, so a diff at the next pause would lose a generation.
+// Retain the bytes when they are written, and record auxiliary paths opened
+// for reading so a host can prove no later page reads back changed bytes.
 function outputs(FS, include) {
-  const { open, write, doTruncate } = FS
+  const { open, read, stat, write, doTruncate } = FS
   let generation = new Map(),
-    writes = []
+    writes = [],
+    reads = new Set()
   function reset(path) {
     const id = (generation.get(path) ?? 0) + 1
     generation.set(path, id)
@@ -45,15 +46,44 @@ function outputs(FS, include) {
     }
     return result
   }
+  function probe(path) {
+    if (typeof path !== "string") return
+    const absolute = path.startsWith("/") ? path : FS.cwd() + "/" + path
+    if (!include(absolute) && !absolute.includes("/../")) return
+    const info = FS.analyzePath(path)
+    const resolved =
+      info.path ?? (info.parentPath && info.parentPath + "/" + info.name)
+    if (resolved && include(resolved)) reads.add(resolved)
+  }
+  FS.stat = function (path, ...rest) {
+    probe(path)
+    return stat.call(this, path, ...rest)
+  }
+  FS.read = function (stream, ...rest) {
+    if (include(stream.path)) reads.add(stream.path)
+    return read.call(this, stream, ...rest)
+  }
   FS.open = function (path, flags, ...rest) {
     const before = writes.length
-    const stream = open.call(this, path, flags, ...rest)
-    if (
-      writes.length === before &&
-      include(stream.path) &&
-      (typeof flags === "string" ? flags.startsWith("w") : flags & 512)
-    )
-      reset(stream.path)
+    const readable =
+      typeof flags === "string"
+        ? flags.startsWith("r") || flags.includes("+")
+        : (flags & 3) !== 1
+    let stream
+    try {
+      stream = open.call(this, path, flags, ...rest)
+    } catch (e) {
+      if (readable) probe(path)
+      throw e
+    }
+    if (include(stream.path)) {
+      if (
+        writes.length === before &&
+        (typeof flags === "string" ? flags.startsWith("w") : flags & 512)
+      )
+        reset(stream.path)
+      if (readable) reads.add(stream.path)
+    }
     return stream
   }
   FS.write = function (stream, b, p, n, pos, ...rest) {
@@ -72,14 +102,20 @@ function outputs(FS, include) {
   }
   return {
     take() {
-      const result = writes
+      const result = { writes, reads: [...reads] }
       writes = []
+      reads = new Set()
       return result
     },
-    save: () => ({ generation: new Map(generation), writes: writes.slice() }),
+    save: () => ({
+      generation: new Map(generation),
+      writes: writes.slice(),
+      reads: [...reads],
+    }),
     restore(saved) {
       generation = new Map(saved.generation)
       writes = saved.writes.slice()
+      reads = new Set(saved.reads)
     },
   }
 }
@@ -165,7 +201,7 @@ function target(bytes) {
   if (uri && at === bytes.length) return url
 }
 
-function decode(heap, p, n) {
+function decodeRows(heap, p, n) {
   const words = new Uint32Array(heap.buffer, p, n * 6)
   const rows = []
   for (let i = 0; i < words.length; i += 6) {
@@ -176,9 +212,15 @@ function decode(heap, p, n) {
       : words[i]
     rows.push({ key, flags: words[i + 1], lo: words[i + 2], hi: words[i + 3] })
   }
-  const links = rows.pop(),
+  return rows
+}
+
+function decode(heap, p, n) {
+  const rows = decodeRows(heap, p, n)
+  const pdfFinal = rows.pop(),
+    links = rows.pop(),
     boundary = rows.pop()
-  return { rows, links, boundary }
+  return { rows, links, boundary, pdfFinal }
 }
 
 export function attach(
@@ -197,7 +239,8 @@ export function attach(
   const streams = reader(m, sources, onLine)
   const files = outputs(m.FS, auxiliary)
   let page = empty(),
-    bindings = []
+    bindings = [],
+    auxLines = []
   m.recording = recording
   m.event = (kind, p, n, a, b, c, d) => {
     const heap = m.HEAPU8
@@ -210,10 +253,10 @@ export function attach(
         page.callbacks.push({ name: string(), type: a })
         break
       case 3: {
-        const writes = files.take()
+        const { writes, reads } = files.take()
         const sent = page
         page = empty()
-        onPage?.({ ...sent, number: a, writes })
+        onPage?.({ ...sent, number: a, writes, reads })
         break
       }
       case 4:
@@ -234,8 +277,15 @@ export function attach(
         break
       case 7: {
         const streams = bindings
+        const lineWrites = auxLines
         bindings = []
-        onRecord?.({ risks: a, streams, ...(n ? decode(heap, p, n) : {}) })
+        auxLines = []
+        onRecord?.({
+          risks: a,
+          streams,
+          auxLines: lineWrites,
+          ...(n ? decode(heap, p, n) : {}),
+        })
         break
       }
       case 10:
@@ -244,6 +294,18 @@ export function attach(
           path: m.FS.streams[b].path,
           ...(d ? { readAt: c } : {}),
         })
+        break
+      case 11: {
+        const path = m.FS.streams[b].path
+        if (!auxLines.some((x) => x.level === a && x.path === path))
+          auxLines.push({ level: a, key: 0x80030000 + a, path })
+        break
+      }
+      case 12:
+        page.close = {
+          risks: a,
+          keys: decodeRows(heap, p, n).map((r) => r.key),
+        }
         break
       case 8:
         onParagraph?.({ tag: a, bytes: heap.slice(p, p + n) })
@@ -270,12 +332,13 @@ export function attach(
         if (e.name !== "ExitStatus") throw e
         status = e.status
       }
+      const { writes, reads } = files.take()
       return {
         reason: "end",
         reasons: ["end"],
         status,
-        writes: files.take(),
-        tail: page,
+        writes,
+        tail: { ...page, reads, auxLines },
       }
     },
     save() {
@@ -283,11 +346,13 @@ export function attach(
         streams: streams.save(),
         files: files.save(),
         page: structuredClone(page),
+        auxLines: structuredClone(auxLines),
         stack: m.stackSave(),
       }
     },
     restore(state) {
       bindings = []
+      auxLines = structuredClone(state.auxLines)
       m.stackRestore(state.stack)
       streams.restore(state.streams)
       files.restore(state.files)
