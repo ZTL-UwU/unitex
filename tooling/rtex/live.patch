@@ -1,0 +1,482 @@
+--- a/texk/web2c/luatexdir/lua/lcallbacklib.c
++++ b/texk/web2c/luatexdir/lua/lcallbacklib.c
+@@ -540,6 +540,7 @@
+         lua_pushstring(L, "No such callback exists.");
+         return 2;
+     }
++    record_callback(s, t2);
+     if (t2 == LUA_TFUNCTION) {
+         callback_set[cb] = cb;
+     } else if (t2 == LUA_TBOOLEAN) {
+--- a/texk/web2c/luatexdir/lua/ltexlib.c
++++ b/texk/web2c/luatexdir/lua/ltexlib.c
+@@ -3200,10 +3200,53 @@
+ 
+ extern int host_wait;
+ 
++/* Push one host-supplied line on the ordinary tex.sprint input stack.
++   Run only while the outer main loop is suspended. */
++int host_insert(const char *s, int n)
++{
++    extern int host_can_insert(void);
++    if (!host_can_insert() || !Luas || n <= 0 || n >= buf_size - first)
++        return 0;
++    lua_pushlstring(Luas, s, n);
++    luac_store(Luas, -1, PARTIAL_LINE, DEFAULT_CAT_TABLE);
++    lua_pop(Luas, 1);
++    lua_string_start();
++    return 1;
++}
++
++static int capture_tag;
++void host_arm(int tag)
++{
++    capture_tag = tag;
++}
++
++static int tex_host_tag(lua_State * L)
++{
++    lua_pushinteger(L, capture_tag);
++    return 1;
++}
++
++static int tex_host_list(lua_State * L)
++{
++    extern void host_event(int, const void *, int, int, int, int, int);
++    size_t length;
++    const char *bytes = luaL_checklstring(L, 1, &length);
++    int tag = luaL_checkinteger(L, 2);
++    int paragraph = lua_toboolean(L, 3);
++    host_event(paragraph ? 8 : 9, bytes, length, tag, 0, 0, 0);
++    if (paragraph) {
++        capture_tag = 0;
++        if (host_wait < 4)
++            host_wait = 4;
++    }
++    return 0;
++}
++
+ static int tex_host_wait(lua_State * L)
+ {
+     (void) L;
+-    host_wait = 1;
++    if (!host_wait || host_wait == 2)
++        host_wait = 1;
+     return 0;
+ }
+ 
+@@ -3710,6 +3753,8 @@
+     { "runtoks", runtoks },
+     { "quittoks", quittoks },
+     { "host_wait", tex_host_wait },
++    { "host_tag", tex_host_tag },
++    { "host_list", tex_host_list },
+     { "forcehmode", forcehmode },
+     { "getmodevalues", tex_getmodevalues },
+     /* private */
+--- a/texk/web2c/luatexdir/lua/luastuff.c
++++ b/texk/web2c/luatexdir/lua/luastuff.c
+@@ -128,6 +128,7 @@
+ 
+ void luafunctioncall(int slot)
+ {
++    host_risks |= 1;
+     int i ;
+     int stacktop = lua_gettop(Luas);
+     lua_active++;
+@@ -560,6 +561,7 @@
+ 
+ void luacall_vf(int p, int f, int c)
+ {
++    host_risks |= 1;
+     int i;
+     int stacktop = lua_gettop(Luas);
+     if (Luas == NULL) {
+@@ -622,6 +624,7 @@
+ 
+ void late_lua(PDF pdf, halfword p)
+ {
++    host_risks |= 1;
+     halfword t;
+     (void) pdf;
+     t = late_lua_type(p);
+@@ -641,6 +644,7 @@
+ 
+ void luatokencall(int p, int nameptr)
+ {
++    host_risks |= 1;
+     LoadS ls;
+     int i;
+     int l = 0;
+--- a/texk/web2c/luatexdir/pdf/pdfaction.c
++++ b/texk/web2c/luatexdir/pdf/pdfaction.c
+@@ -119,6 +119,7 @@
+ 
+ void write_action(PDF pdf, halfword p)
+ {
++    record_action(p);
+     char *s;
+     int d = 0;
+     if (pdf_action_type(p) == pdf_action_user) {
+--- a/texk/web2c/luatexdir/pdf/pdfdest.c
++++ b/texk/web2c/luatexdir/pdf/pdfdest.c
+@@ -136,6 +136,7 @@
+         set_rect_dimens(pdf, p, parent_box, cur, alt_rule);
+         break;
+     }
++    record_destination(p);
+ }
+ 
+ void write_out_pdf_mark_destinations(PDF pdf)
+--- a/texk/web2c/luatexdir/pdf/pdfgen.c
++++ b/texk/web2c/luatexdir/pdf/pdfgen.c
+@@ -1934,6 +1934,7 @@
+                 pdf_rectangle(pdf, j);
+                 if (pdf_action_type(pdf_link_action(j)) != pdf_action_user)
+                     pdf_puts(pdf, "/A ");
++                record_link(j);
+                 write_action(pdf, pdf_link_action(j));
+                 pdf_end_dict(pdf);
+                 pdf_end_obj(pdf);
+--- a/texk/web2c/luatexdir/pdf/pdfoutline.c
++++ b/texk/web2c/luatexdir/pdf/pdfoutline.c
+@@ -125,6 +125,7 @@
+     }
+     scan_toks(false, true);
+     q = def_ref;
++    record_outline(q, j, i, r);
+     if (j == 0) {
+         j = pdf_create_obj(pdf, obj_type_others, 0);
+         pdf_begin_obj(pdf, j, OBJSTM_ALWAYS);
+--- a/texk/web2c/luatexdir/pdf/pdfshipout.c
++++ b/texk/web2c/luatexdir/pdf/pdfshipout.c
+@@ -287,4 +287,6 @@
+     if (synctex_par)
+         synctexteehs();
+     global_shipping_mode = NOT_SHIPPING;
++    if (shipping_mode == SHIPPING_PAGE)
++        host_shipout();
+ }
+--- a/texk/web2c/luatexdir/tex/directions.c
++++ b/texk/web2c/luatexdir/tex/directions.c
+@@ -29,7 +29,7 @@
+     int save_cur_chr = cur_chr;
+     get_x_token();
+     if (cur_cmd == assign_dir_cmd) {
+-        cur_val = eqtb[cur_chr].cint;
++        cur_val = eqtb[record_read(cur_chr)].cint;
+         goto EXIT;
+     } else {
+         back_input();
+--- a/texk/web2c/luatexdir/tex/dumpdata.c
++++ b/texk/web2c/luatexdir/tex/dumpdata.c
+@@ -32,7 +32,7 @@
+ 
+ */
+ 
+-#define FORMAT_ID (907+60)
++#define FORMAT_ID 0x55580101 /* unitex, checkpoint engine format 1 */
+ #if ((FORMAT_ID>=0) && (FORMAT_ID<=256))
+ #error Wrong value for FORMAT_ID.
+ #endif
+--- a/texk/web2c/luatexdir/tex/equivalents.c
++++ b/texk/web2c/luatexdir/tex/equivalents.c
+@@ -642,6 +642,7 @@
+ 
+ void eq_define(halfword p, quarterword t, halfword e)
+ {
++    record_touch(p, cur_level == level_one ? 2 : 3);
+     boolean trace = tracing_assigns_par > 0;
+     if ((eq_type(p) == t) && (equiv(p) == e)) {
+         if (trace)
+@@ -672,6 +673,7 @@
+ 
+ void eq_word_define(halfword p, int w)
+ {
++    record_touch(p, cur_level == level_one ? 2 : 3);
+     boolean trace = tracing_assigns_par > 0;
+     if (eqtb[p].cint == w) {
+         if (trace)
+@@ -700,6 +702,7 @@
+ 
+ void geq_define(halfword p, quarterword t, halfword e)
+ {
++    record_touch(p, 2);
+     boolean trace = tracing_assigns_par > 0;
+     if (trace)
+         diagnostic_trace(p, "globally changing");
+@@ -713,6 +716,7 @@
+ 
+ void geq_word_define(halfword p, int w)
+ {
++    record_touch(p, 2);
+     boolean trace = tracing_assigns_par > 0;
+     if (trace)
+         diagnostic_trace(p, "globally changing");
+@@ -795,11 +799,13 @@
+                         /*tex Destroy the current value: */
+                         eq_destroy(eqtb[p]);
+                         /*tex Restore the saved value: */
++                        record_touch(p, 3);
+                         eqtb[p] = save_word(save_ptr);
+                         if (trace)
+                             diagnostic_trace(p, "restoring");
+                     }
+                 } else if (xeq_level[p] != level_one) {
++                    record_touch(p, 3);
+                     eqtb[p] = save_word(save_ptr);
+                     xeq_level[p] = l;
+                     if (trace)
+@@ -1218,3 +1224,5 @@
+         print_char('?');
+     }
+ }
++
++#include "record.inc"
+--- a/texk/web2c/luatexdir/tex/equivalents.h
++++ b/texk/web2c/luatexdir/tex/equivalents.h
+@@ -379,6 +379,24 @@
+ #  define eqtb_size (scaled_base+biggest_reg)                           /* largest subscript of |eqtb| */
+ 
+ extern memory_word *eqtb;
++extern unsigned char *record_flags;
++extern void record_touch(int, int);
++extern void record_cat(int, int, int);
++extern void record_start(void);
++extern void record_page(void);
++extern void record_missing(const unsigned char *, int);
++extern void record_action(int);
++extern void record_outline(int, int, int, int);
++extern void record_link(int);
++extern void record_destination(int);
++extern void record_callback(const char *, int);
++extern int host_wait, host_pages;
++extern unsigned host_risks;
++extern void host_shipout(void);
++static inline int record_read(int p) {
++    if (record_flags && !record_flags[p]) record_touch(p, 1);
++    return p;
++}
+ 
+ extern halfword eqtb_top;                                               /* maximum of the |eqtb| */
+ 
+@@ -389,9 +407,9 @@
+ #  define eq_type_field(A) (A).hh.b0
+ #  define equiv_field(A) (A).hh.rh
+ 
+-#  define eq_level(A) eq_level_field(eqtb[(A)])                         /* level of definition */
+-#  define eq_type(A) eq_type_field(eqtb[(A)])                           /* command code for equivalent */
+-#  define equiv(A) equiv_field(eqtb[(A)])                               /* equivalent value */
++#  define eq_level(A) eq_level_field(eqtb[record_read(A)])                         /* level of definition */
++#  define eq_type(A) eq_type_field(eqtb[record_read(A)])                           /* command code for equivalent */
++#  define equiv(A) equiv_field(eqtb[record_read(A)])                               /* equivalent value */
+ 
+ #  define set_eq_level(A,B) eq_level((A)) = (B)
+ #  define set_eq_type(A,B) eq_type((A)) = (B)
+@@ -455,8 +473,8 @@
+ 
+ extern void print_save_stack(void);
+ 
+-#  define int_par(A)   eqtb[int_base+(A)].cint
+-#  define dimen_par(A) eqtb[dimen_base+(A)].cint
++#  define int_par(A)   eqtb[record_read(int_base+(A))].cint
++#  define dimen_par(A) eqtb[record_read(dimen_base+(A))].cint
+ #  define loc_par(A)   equiv(local_base+(A))
+ #  define glue_par(A)  equiv(glue_base+(A))
+ 
+--- a/texk/web2c/luatexdir/tex/expand.c
++++ b/texk/web2c/luatexdir/tex/expand.c
+@@ -337,6 +337,7 @@
+                     str_number u = save_cur_string();
+                     luacstrings = 0;
+                     lua_rawgeti(Luas, LUA_REGISTRYINDEX, cur_chr);
++                    host_risks |= 1;
+                     lua_call(Luas,0,0);
+                     restore_cur_string(u);
+                     if (luacstrings > 0)
+--- a/texk/web2c/luatexdir/tex/mainbody.c
++++ b/texk/web2c/luatexdir/tex/mainbody.c
+@@ -634,6 +634,7 @@
+     /*tex Initialize synctex primitive */
+     synctexinitcommand();
+     /*tex Come to life. */
++    record_start();
+     main_control();
+     if (host_wait)
+         return;
+--- a/texk/web2c/luatexdir/tex/maincontrol.c
++++ b/texk/web2c/luatexdir/tex/maincontrol.c
+@@ -101,6 +101,11 @@
+ #define goto_return 2
+ 
+ static int main_control_state;
++
++int host_can_insert(void)
++{
++    return host_wait && main_control_state == goto_next;
++}
+ static int local_level = 0;
+ 
+ /*tex
+@@ -1059,6 +1064,10 @@
+         (jump_table[(abs(mode) + cur_cmd)])();
+         if (--host_budget < 0)
+             host_check();
++        /* Only here has the command released the box and finished mutating
++           the input stack. A command can have shipped more than one page. */
++        if (host_pages)
++            record_page();
+         if (main_control_state == goto_return)
+             host_wait = 0;
+         if (main_control_state == goto_return || host_wait) {
+@@ -3770,7 +3779,7 @@
+             else
+                 scan_normal_dimen();
+             if (q == advance_cmd)
+-                cur_val = cur_val + eqtb[l].cint;
++                cur_val = cur_val + eqtb[record_read(l)].cint;
+         } else {
+             scan_glue(p);
+             if (q == advance_cmd) {
+@@ -3806,12 +3815,12 @@
+         if (p < glue_val_level) {
+             if (q == multiply_cmd) {
+                 if ((p == int_val_level) || (p == attr_val_level)) {
+-                    cur_val = mult_integers(eqtb[l].cint, cur_val);
++                    cur_val = mult_integers(eqtb[record_read(l)].cint, cur_val);
+                 } else {
+-                    cur_val = nx_plus_y(eqtb[l].cint, cur_val, 0);
++                    cur_val = nx_plus_y(eqtb[record_read(l)].cint, cur_val, 0);
+                 }
+             } else {
+-                cur_val = x_over_n(eqtb[l].cint, cur_val);
++                cur_val = x_over_n(eqtb[record_read(l)].cint, cur_val);
+             }
+         } else {
+             halfword s = equiv(l);
+--- a/texk/web2c/luatexdir/tex/primitive.c
++++ b/texk/web2c/luatexdir/tex/primitive.c
+@@ -525,6 +525,7 @@
+                     goto FOUND;
+         if (cs_next(p) == 0) {
+             if (no_new_control_sequence) {
++                record_missing(buffer + j, l);
+                 p = undefined_control_sequence;
+             } else {
+                 p = insert_id(p, (buffer + j), (unsigned) l);
+@@ -559,6 +560,7 @@
+                 goto FOUND;
+         if (cs_next(p) == 0) {
+             if (no_new_control_sequence) {
++                record_missing((const unsigned char *) s, l);
+                 p = undefined_control_sequence;
+             } else {
+                 p = insert_id(p, (const unsigned char *) s, (unsigned) l);
+--- a/texk/web2c/luatexdir/tex/scanning.c
++++ b/texk/web2c/luatexdir/tex/scanning.c
+@@ -214,13 +214,13 @@
+             scanned_result(equiv(m), tok_val_level);
+             break;
+         case assign_int_cmd:
+-            scanned_result(eqtb[m].cint, int_val_level);
++            scanned_result(eqtb[record_read(m)].cint, int_val_level);
+             break;
+         case assign_attr_cmd:
+-            scanned_result(eqtb[m].cint, int_val_level);
++            scanned_result(eqtb[record_read(m)].cint, int_val_level);
+             break;
+         case assign_dimen_cmd:
+-            scanned_result(eqtb[m].cint, dimen_val_level);
++            scanned_result(eqtb[record_read(m)].cint, dimen_val_level);
+             break;
+         case assign_glue_cmd:
+             scanned_result(equiv(m), glue_val_level);
+@@ -232,13 +232,13 @@
+             if (m == (int_base + line_direction_code)) {
+                 m = int_base + text_direction_code;
+             }
+-            scanned_result(eqtb[m].cint, int_val_level);
++            scanned_result(eqtb[record_read(m)].cint, int_val_level);
+             break;
+         case assign_dir_cmd:
+             if (m == (int_base + line_direction_code)) {
+                 m = int_base + text_direction_code;
+             }
+-            scanned_result(eqtb[m].cint, dir_val_level);
++            scanned_result(eqtb[record_read(m)].cint, dir_val_level);
+             break;
+         case math_style_cmd:
+             scanned_result(m, int_val_level);
+--- a/texk/web2c/luatexdir/tex/texfileio.c
++++ b/texk/web2c/luatexdir/tex/texfileio.c
+@@ -478,6 +478,21 @@
+ 
+ */
+ 
++/* Line numbers for suspended parents live in the child's stack entry. */
++int host_move(int fd, int delta)
++{
++    for (int k = 1; k <= in_open; k++) {
++        if (input_file[k] && fileno(input_file[k]) == fd) {
++            if (k == in_open)
++                line += delta;
++            else
++                line_stack[k + 1] += delta;
++            return 1;
++        }
++    }
++    return 0;
++}
++
+ boolean lua_input_ln(alpha_file f, int n, boolean bypass_eoln)
+ {
+     boolean lua_result;
+@@ -502,7 +517,29 @@
+             lua_result = false;
+         }
+     } else {
+-        lua_result = input_ln(f, bypass_eoln);
++        /* Registered source streams never go through stdio. The host
++           advances by exactly one physical line and supplies no terminator. */
++        extern int host_line(int, unsigned char *, int, int);
++        int length = host_line(fileno(f), buffer + first, buf_size - first, n);
++        if (length >= 0 && (length & 0x40000000)) {
++            length &= 0x3fffffff;
++            if (host_wait < 3)
++                host_wait = 3;
++        }
++        if (length == -2) {
++            lua_result = input_ln(f, bypass_eoln);
++        } else {
++            last = first;
++            lua_result = length >= 0;
++            if (lua_result) {
++                last += length;
++                buffer[last] = ' ';
++                if (last > max_buf_stack)
++                    max_buf_stack = last;
++                while (last > first && buffer[last - 1] == ' ')
++                    --last;
++            }
++        }
+     }
+     if (lua_result == true) {
+         /*tex Fix up the input buffer using callbacks */
+--- a/texk/web2c/luatexdir/tex/textcodes.c
++++ b/texk/web2c/luatexdir/tex/textcodes.c
+@@ -41,6 +41,7 @@
+ 
+ void set_cat_code(int h, int n, halfword v, quarterword gl)
+ {
++    record_cat(h, n, 3);
+     sa_tree_item sa_value = { 0 };
+     sa_tree s = catcode_heads[h];
+     if (h > catcode_max)
+@@ -56,6 +57,7 @@
+ 
+ halfword get_cat_code(int h, int n)
+ {
++    record_cat(h, n, 1);
+     sa_tree_item sa_value = { 0 };
+     sa_tree s = catcode_heads[h];
+     if (h > catcode_max)
