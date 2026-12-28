@@ -5,6 +5,8 @@ import { pathToFileURL } from "node:url"
 import { attach, insert, marks } from "../protocol.mjs"
 import { move, source } from "../sources.mjs"
 
+// Seed before comparing state from independently initialized modules.
+Date.now = () => 1772323200000
 const out = process.argv[2]
 const read = (name) => readFileSync(join(out, name))
 const { default: create } = await import(pathToFileURL(join(out, "live.mjs")))
@@ -13,7 +15,7 @@ const encode = (s) => new TextEncoder().encode(s)
 const tex = String.raw
 const init = tex`\catcode"7B=1 \catcode"7D=2
 \directlua{tex.enableprimitives("", tex.extraprimitives())}
-\outputmode=1
+\outputmode=1 \setrandomseed 12345
 `
 const page = tex`\shipout\hbox{\vrule width 10pt height 20pt}`
 const pause = tex`\directlua{tex.host_wait()}\relax`
@@ -270,7 +272,99 @@ function atPage(body, inputs) {
   return rec
 }
 
+{
+  const input = tex`\setbox1=\hbox{\write1{before}} \lccode65=97 `
+  const first = atPage(input)
+  const second = atPage(input)
+  assert.deepEqual(first.rows, second.rows)
+  assert.deepEqual(first.boundary, second.boundary)
+}
+
 const slot = (r, id) => r.rows.find((row) => row.key === id)
+
+// Changing a language parameter must affect the boundary even if its
+// first observable use is in an immediate write on a later page.
+for (const parameter of [
+  tex`\prehyphenchar`,
+  tex`\posthyphenchar`,
+  tex`\preexhyphenchar`,
+  tex`\postexhyphenchar`,
+  tex`\hyphenationmin`,
+]) {
+  function observe(value) {
+    const j = job(tex`\immediate\openout1=lang.aux
+\language=2 ${parameter}=${value} \language=0
+${page}
+\language=2 \immediate\write1{\the${parameter}}
+\immediate\closeout1
+${page}`)
+    j.step("page")
+    j.step("page")
+    assert.equal(j.FS.readFile("lang.aux", { encoding: "utf8" }), value + "\n")
+    assert.equal(j.records[0].risks & ~3, 0)
+    return j.records[0].boundary
+  }
+  assert.notDeepEqual(observe(45), observe(46), parameter)
+}
+
+{
+  const initial = tex`\language=2 \prehyphenchar=45 `
+  const reset = tex`\language=2 \prehyphenchar=46 \prehyphenchar=45 `
+  assert.deepEqual(atPage(initial).boundary, atPage(reset).boundary)
+}
+
+{
+  const j =
+    job(tex`\directlua{f=font.define({name="test",characters={[65]={width=5}}})}
+${page}
+\directlua{font.addcharacters(f,{characters={[66]={width=7}}})}
+${page}`)
+  j.step("page")
+  j.step("page")
+  const [before, after] = j.records.map((r) => slot(r, 0xc0000001))
+  assert.equal(after?.flags, 15)
+  assert.notDeepEqual(before, after)
+}
+
+// The font has already been emitted on page one. Changing it through
+// Lua must emit a fresh row even if the font ID and name are unchanged.
+for (const field of [
+  "width",
+  "height",
+  "depth",
+  "italic",
+  "kerns",
+  "ligatures",
+]) {
+  function replace(value) {
+    const data =
+      field === "kerns"
+        ? `{[66]=${value}}`
+        : field === "ligatures"
+          ? `{[66]={char=${value}}}`
+          : value
+    const j =
+      job(tex`\directlua{f=font.define({name="test",characters={[65]={width=5}}})}
+${page}
+\directlua{font.setfont(f,{name="test",characters={[65]={${field}=${data}}}})}
+${page}`)
+    j.step("page")
+    j.step("page")
+    const rows = j.records.map((r) => slot(r, 0xc0000001))
+    for (const row of rows) assert.equal(row?.flags, 15, field)
+    return rows[1]
+  }
+  assert.notDeepEqual(replace(67), replace(68), field)
+}
+
+for (const index of [0, 1, 100000000]) {
+  const j =
+    job(tex`\setbox1=\hbox{}\directlua{local r=node.new("rule","image") r.index=${index} tex.box[1].list=r}
+${page}`)
+  j.step("page")
+  assert.ok(j.records[0].risks & 16384, "missing image " + index)
+}
+
 const boxOne = (code) => slot(atPage(code), 267743)
 for (const [left, right] of [
   [tex`\pdfextension linkstate 0`, tex`\pdfextension linkstate 1`],
@@ -389,8 +483,8 @@ for (const [a, b] of [
     tex`\setbox1=\hbox{\vrule width 2pt}\saveboxresource1`,
   ],
   [
-    tex`\maxdepth=1pt \hrule \maxdepth=0pt `,
-    tex`\maxdepth=2pt \hrule \maxdepth=0pt `,
+    tex`\vsize=100pt \maxdepth=1pt \hrule \penalty0 \maxdepth=0pt `,
+    tex`\vsize=100pt \maxdepth=2pt \hrule \penalty0 \maxdepth=0pt `,
   ],
   [tex`\setrandomseed 1`, tex`\setrandomseed 2`],
   [tex`\immediate\openout1=test.aux `, tex`\immediate\openout2=test.aux `],

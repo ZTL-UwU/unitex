@@ -1,3 +1,30 @@
+--- a/texk/web2c/luatexdir/font/luafont.c
++++ b/texk/web2c/luatexdir/font/luafont.c
+@@ -2,7 +2,7 @@
+
+ Copyright 2006-2011 Taco Hoekwater <taco@luatex.org>
+
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -1663,6 +1663,7 @@
+     int *l_fonts = NULL;
+     int save_ref ;
+     boolean no_math = false;
++    font_tables[f]->_record_dirty = 1;
+     /*tex Will we save a cache of the \LUA\ table? */
+     save_ref = 1;
+     ss = NULL;
+@@ -1945,6 +1946,7 @@
+     int s_top;
+     const char *ss;
+     boolean no_math = false;
++    font_tables[f]->_record_dirty = 1;
+     /*tex Speedup: */
+     no_math = n_boolean_field(L, lua_key_index(nomath), 0);
+     /*tex Type: */
 --- a/texk/web2c/luatexdir/font/texfont.c
 +++ b/texk/web2c/luatexdir/font/texfont.c
 @@ -2,7 +2,7 @@
@@ -67,7 +94,33 @@
 
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
-@@ -162,6 +162,7 @@
+@@ -35,6 +35,25 @@
+
+ static int next_lang_id = 0;
+
++/* Patterns and exceptions are fixed by the format. Mutations set
++   risk_patterns. The other parameters can change and change back. */
++void record_languages(void)
++{
++    record_word(next_lang_id);
++    for (int i = 0; i < next_lang_id && i < MAX_TEX_LANGUAGES; ++i) {
++        const struct tex_language *lang = tex_languages[i];
++        if (!lang)
++            continue;
++        record_word(lang->id);
++        record_word(lang->pre_hyphen_char);
++        record_word(lang->post_hyphen_char);
++        record_word(lang->pre_exhyphen_char);
++        record_word(lang->post_exhyphen_char);
++        record_word(lang->hyphenation_min);
++    }
++    record_word(-1);
++}
++
+ struct tex_language *new_language(int n)
+ {
+     struct tex_language *lang;
+@@ -162,6 +181,7 @@
 
  void load_patterns(struct tex_language *lang, const unsigned char *buff)
  {
@@ -75,7 +128,7 @@
      if (lang == NULL || buff == NULL || strlen((const char *) buff) == 0)
          return;
      if (lang->patterns == NULL) {
-@@ -172,6 +173,7 @@
+@@ -172,6 +192,7 @@
 
  void clear_patterns(struct tex_language *lang)
  {
@@ -83,7 +136,7 @@
      if (lang == NULL)
          return;
      if (lang->patterns != NULL) {
-@@ -280,6 +282,7 @@
+@@ -280,6 +301,7 @@
 
  void load_hyphenation(struct tex_language *lang, const unsigned char *buff)
  {
@@ -91,7 +144,7 @@
      const char *s;
      const char *value;
      char *cleaned;
-@@ -319,6 +322,7 @@
+@@ -319,6 +341,7 @@
 
  void clear_hyphenation(struct tex_language *lang)
  {

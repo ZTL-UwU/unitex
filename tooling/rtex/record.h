@@ -200,6 +200,25 @@ void record_destination(int p) {
   }
 }
 
+// The index can come from a document-created rule. Validate it before
+// touching the image dictionary, even when the box has never shipped.
+static void image_value(int index) {
+  image_dict *im = NULL;
+  if (idict_array && index > 0 && index <= static_pdf->ximage_count)
+    im = idict_array[index];
+  if (!im || (!img_filename(im) && !img_filepath(im))) {
+    host_risks |= risk_image;
+    return;
+  }
+  // File content equality is a host dependency, including linked PDFs.
+  record_string(img_filename(im));
+  record_string(img_filepath(im));
+  record_string(img_attr(im));
+  mix64(img_pagenum(im));
+  mix64(img_pagebox(im));
+  mix64(img_colorspace(im));
+}
+
 static void nodes(int p) {
   for (; p; p = vlink(p)) {
     mix64(type(p));
@@ -246,17 +265,8 @@ static void nodes(int p) {
       mix64(rule_right(p));
       mix64(rule_index(p));
       mix64(rule_transform(p));
-      if (subtype(p) == image_rule) {
-        image_dict *im = idict_array[rule_index(p)];
-        const char *s = img_filepath(im);
-        if (!s)
-          s = img_filename(im);
-        if (s)
-          while (*s)
-            mix64(*s++);
-        mix64(img_pagenum(im));
-        mix64(rule_transform(p));
-      }
+      if (subtype(p) == image_rule)
+        image_value(rule_index(p));
       mix64(width(p));
       mix64(height(p));
       mix64(depth(p));
@@ -545,7 +555,7 @@ static void alignment(int first_col, int current, int span, int loop,
 static void page_builder(void) {
   extern pointer align_ptr, cur_align, cur_span, cur_loop, cur_head,
       cur_pre_head;
-  extern void record_colors(void), record_randoms(void);
+  extern void record_colors(void), record_randoms(void), record_languages(void);
   mix64(align_state);
   if (align_ptr) {
     alignment(vlink(align_head), cur_align, cur_span, cur_loop, cur_head,
@@ -574,6 +584,7 @@ static void page_builder(void) {
   mix64(last_node_type);
   if (last_glue != max_halfword)
     glue_value(last_glue);
+  record_languages();
   record_randoms();
   record_colors();
   // Keep the logical TeX stream number. Descriptor numbers alone can be
@@ -708,21 +719,8 @@ static void boundary(void) {
   for (int k = 1; k <= pdf->obj_ptr; k++) {
     int t = obj_type(pdf, k);
     if (t == obj_type_ximage) {
-      // File content equality is a host dependency, including linked PDFs.
-      int index = obj_data_ptr(pdf, k);
-      image_dict *im =
-          index > 0 && index <= pdf->ximage_count ? idict_array[index] : NULL;
-      if (!im || (!img_filename(im) && !img_filepath(im))) {
-        host_risks |= risk_image;
-        continue;
-      }
       mix64(k);
-      record_string(img_filename(im));
-      record_string(img_filepath(im));
-      record_string(img_attr(im));
-      mix64(img_pagenum(im));
-      mix64(img_pagebox(im));
-      mix64(img_colorspace(im));
+      image_value(obj_data_ptr(pdf, k));
     }
     if (t == obj_type_dest || t == obj_type_struct_dest) {
       mix64(t);
@@ -768,12 +766,7 @@ static void table_item(unsigned id, int code, sa_tree_item value) {
     mix64(value.dump_uint.value_2);
 }
 
-void record_table(unsigned id, sa_tree t, int valid) {
-  if (!t || !t->record_dirty)
-    return;
-  t->record_dirty = 0;
-  digest = 1469598103934665603ULL;
-  mix64(valid);
+static void sparse_values(unsigned id, sa_tree t) {
   mix64(t->dflt.uint_value);
   if (t->tree) {
     for (int h = 0; h < HIGHPART; ++h) {
@@ -798,7 +791,43 @@ void record_table(unsigned id, sa_tree t, int valid) {
       table_item(id, item.code, item.value);
     }
   }
+}
+
+void record_table(unsigned id, sa_tree t, int valid) {
+  if (!t || !t->record_dirty)
+    return;
+  t->record_dirty = 0;
+  digest = 1469598103934665603ULL;
+  mix64(valid);
+  sparse_values(id, t);
   emit(0x80000000u | id, 15, digest);
+}
+
+static void glyph_value(charinfo *ci) {
+  mix64(!!ci);
+  if (!ci)
+    return;
+  mix64(get_charinfo_index(ci));
+  mix64(get_charinfo_width(ci));
+  mix64(get_charinfo_height(ci));
+  mix64(get_charinfo_depth(ci));
+  mix64(get_charinfo_italic(ci));
+  mix64(get_charinfo_lp(ci));
+  mix64(get_charinfo_rp(ci));
+  mix64(get_charinfo_ef(ci));
+  mix64(get_charinfo_tag(ci));
+  mix64(ci->remainder);
+  for (const liginfo *l = get_charinfo_ligatures(ci); l && !lig_end(*l); ++l) {
+    mix64(l->adj);
+    mix64(l->lig);
+    mix64(l->type);
+  }
+  mix64(end_ligature);
+  for (const kerninfo *k = get_charinfo_kerns(ci); k && !kern_end(*k); ++k) {
+    mix64(k->adj);
+    mix64(k->sc);
+  }
+  mix64(end_kern);
 }
 
 static void record_fonts(void) {
@@ -825,16 +854,13 @@ static void record_fonts(void) {
     mix64(font_params(f));
     for (int j = 1; j <= font_params(f); ++j)
       mix64(font_param(f, j));
-    for (int j = 1; j <= t->_charinfo_count; ++j) {
-      charinfo *ci = &t->_charinfo[j];
-      mix64(get_charinfo_index(ci));
-      mix64(get_charinfo_lp(ci));
-      mix64(get_charinfo_rp(ci));
-      mix64(get_charinfo_ef(ci));
-      mix64(get_charinfo_tag(ci));
-      mix64(!!get_charinfo_ligatures(ci));
-      mix64(!!get_charinfo_kerns(ci));
-    }
+    // The sparse map binds character codes to entries in the dense array.
+    sparse_values(0, t->_characters);
+    glyph_value(t->_left_boundary);
+    glyph_value(t->_right_boundary);
+    mix64(t->_charinfo_count);
+    for (int j = 1; j <= t->_charinfo_count; ++j)
+      glyph_value(&t->_charinfo[j]);
     emit(0xc0000000u | f, 15, digest);
   }
   seen = last;
