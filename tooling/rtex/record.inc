@@ -1,4 +1,5 @@
-// GPL-2.0-or-later. Included once from equivalents.c.
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Included once from equivalents.c. Changed by unitex on 2026-12-28.
 // Flags: 1 needs the incoming value, 2 assigned, 4 changed digest.
 unsigned char *record_flags;
 static int *ids, used;

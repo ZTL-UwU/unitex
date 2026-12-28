@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: GPL-2.0-or-later
 -- Install once at begindocument/end. The traversal and binary layout come
 -- unchanged from the pinned engine package. A tag belongs to real lines,
 -- not to the first page shipped after a paragraph is broken.
