@@ -114,9 +114,9 @@ static void set_slot_taint(int p, uint16_t lmask, uint8_t omask) {
   line_taint[p] = lmask;
   obj_taint[p] = omask;
   if (lmask || omask)
-    record_flags[p] |= 8;
+    record_flags[p] |= 128;
   else
-    record_flags[p] &= ~8;
+    record_flags[p] &= ~128;
 }
 
 void record_clear_taint(int p) {
@@ -124,7 +124,7 @@ void record_clear_taint(int p) {
     return;
   line_taint[p] = 0;
   obj_taint[p] = 0;
-  record_flags[p] &= ~8;
+  record_flags[p] &= ~128;
 }
 
 void record_save_taint(int sp, int p) {
@@ -162,8 +162,9 @@ void record_line_read(int direct_only) {
   int k = in_open;
   if (k < 0 || k > max_in_open || (line_flags[k] & 2))
     return;
-  if (direct_only || record_csname_depth || (record_test_depth && !record_aux_depth) || k >= 16 ||
-      k == 0 || record_edef_depth > 64) {
+  if (direct_only || record_csname_depth ||
+      (record_test_depth && !record_aux_depth) || k >= 16 || k == 0 ||
+      record_edef_depth > 64) {
     line_flags[k] |= 1;
     if (k > max_line_touched)
       max_line_touched = k;
@@ -240,7 +241,8 @@ void record_pdf_counter_read(int c) {
         !record_csname_depth && !record_edef_depth)
       return;
     if (c >= 3 && record_edef_depth > 0 && record_edef_depth <= 64 &&
-        !record_test_depth && !record_csname_depth && (pdf_counter_flags[c] & 2)) {
+        !record_test_depth && !record_csname_depth &&
+        (pdf_counter_flags[c] & 2)) {
       edef_obj_stack[record_edef_depth - 1] |= 1u << c;
       return;
     }
@@ -336,22 +338,28 @@ void record_let_done(int dst, int src) {
 void record_get_next_done(int cs) {
   if (!record_active)
     return;
-  if (pending_obj_macro) {
+  /* A negative slot was fetched during this get_next. A positive slot
+     survived another token without a recognized use. */
+  if (pending_obj_macro > 0) {
     pdf_obj_layout_read = 1;
     pending_obj_macro = 0;
+  } else if (pending_obj_macro < 0) {
+    pending_obj_macro = -pending_obj_macro;
+    if (pending_obj_macro != cs) {
+      pdf_obj_layout_read = 1;
+      pending_obj_macro = 0;
+    }
   }
   if (in_obj_macro_token_list && istate == token_list &&
       istart == in_obj_macro_token_list) {
-    int is_prim = (cur_cmd == extension_cmd &&
-                   (cur_chr == use_image_resource_code ||
-                    cur_chr == use_box_resource_code));
+    int is_prim =
+        (cur_cmd == extension_cmd && (cur_chr == use_image_resource_code ||
+                                      cur_chr == use_box_resource_code));
     if (!is_prim && record_in_resource_scan <= 0) {
       pdf_obj_layout_read = 1;
       in_obj_macro_token_list = 0;
     }
   }
-  if (cs > 0 && cs <= eqtb_top && obj_taint[cs] && record_lhs_depth <= 0)
-    pending_obj_macro = cs;
 }
 
 void record_macro_call(int cs, int ref_count) {
@@ -385,9 +393,8 @@ void record_ifx_done(int cs1, int cs2, int both_macros) {
   if (pending_obj_macro &&
       (pending_obj_macro == cs1 || pending_obj_macro == cs2))
     pending_obj_macro = 0;
-  if (both_macros &&
-      ((cs1 > 0 && cs1 <= eqtb_top && obj_taint[cs1]) ||
-       (cs2 > 0 && cs2 <= eqtb_top && obj_taint[cs2])))
+  if (both_macros && ((cs1 > 0 && cs1 <= eqtb_top && obj_taint[cs1]) ||
+                      (cs2 > 0 && cs2 <= eqtb_top && obj_taint[cs2])))
     pdf_obj_layout_read = 1;
 }
 
@@ -396,10 +403,12 @@ void record_read_hit(int p, int fetch) {
     return;
   if (!(record_flags[p] & 3))
     record_touch(p, 1);
-  if (record_lhs_depth > 0)
+  /* During macro argument matching, TeX copies unexpanded tokens. */
+  if (record_lhs_depth > 0 || (fetch && scanner_status == matching))
     return;
   if (line_taint[p]) {
-    if (record_csname_depth || (record_test_depth && !record_aux_depth) || record_edef_depth > 64) {
+    if (record_csname_depth || (record_test_depth && !record_aux_depth) ||
+        record_edef_depth > 64) {
       record_line_mask_page(line_taint[p]);
     } else if (record_log_depth) {
       /* log/terminal only */
@@ -411,8 +420,12 @@ void record_read_hit(int p, int fetch) {
       record_line_mask_page(line_taint[p]);
     }
   }
-  if (obj_taint[p] && !fetch)
-    pdf_obj_layout_read = 1;
+  if (obj_taint[p]) {
+    if (!fetch || pending_obj_macro)
+      pdf_obj_layout_read = 1;
+    if (fetch)
+      pending_obj_macro = -p;
+  }
 }
 
 static uint64_t digest;
@@ -1402,8 +1415,8 @@ static void emit_line_rows(void) {
 
 static void emit_pdf_counter_rows(void) {
   int vals[7] = {
-      pdf_last_obj,           pdf_last_annot,         pdf_last_link,
-      last_saved_box_index,   last_saved_image_index, last_saved_image_pages,
+      pdf_last_obj,         pdf_last_annot,         pdf_last_link,
+      last_saved_box_index, last_saved_image_index, last_saved_image_pages,
       pdf_retval,
   };
   for (int c = 0; c < 7; ++c) {
@@ -1478,7 +1491,7 @@ void record_page(void) {
     int p = ids[i], f = flags[p] & 3;
     uint16_t lt = line_taint[p];
     line_taint[p] = 0;
-    flags[p] = obj_taint[p] ? 8 : 0;
+    flags[p] = obj_taint[p] ? 128 : 0;
     unsigned dep = ((unsigned)lt) << 16;
     if (previous[p] && !(f & 2) && is_name(p)) {
       emit(p, f | dep, previous[p]);
@@ -1498,7 +1511,7 @@ void record_page(void) {
     if (line_taint[p]) {
       record_line_mask_page(line_taint[p]);
       line_taint[p] = 0;
-      flags[p] = obj_taint[p] ? 8 : 0;
+      flags[p] = obj_taint[p] ? 128 : 0;
     } else {
       flags[p] &= ~16;
     }

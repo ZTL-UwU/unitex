@@ -991,9 +991,23 @@
          if (cur_cmd == fi_or_else_cmd) {
              if (l == 0)
                  break;
-@@ -404,6 +406,7 @@
+@@ -225,7 +227,7 @@
+         /*tex the list is empty */
+         cur_cs = null_cs;
+     }
+-    b = (eq_type(cur_cs) != undefined_cs_cmd);
++    b = (eq_type_field(eqtb[record_defined(cur_cs)]) != undefined_cs_cmd);
+     flush_list(n);
+     last_cs_name = cur_cs;
+     is_in_csname -= 1;
+@@ -403,7 +405,12 @@
+             n = cur_cs;
              p = cur_cmd;
              q = cur_chr;
++            /* The second operand determines whether this comparison
++               inspects the first macro's body. */
++            if (pending_obj_macro == n)
++                pending_obj_macro = 0;
              get_next();
 +            record_ifx_done(n, cur_cs, cur_cmd == p && cur_cmd >= call_cmd);
              if (cur_cmd != p) {
@@ -1188,7 +1202,7 @@
 
     LuaTeX is free software; you can redistribute it and/or modify it under
     the terms of the GNU General Public License as published by the Free
-@@ -379,6 +379,74 @@
+@@ -379,6 +379,83 @@
  #  define eqtb_size (scaled_base+biggest_reg)                           /* largest subscript of |eqtb| */
 
  extern memory_word *eqtb;
@@ -1248,22 +1262,31 @@
 +    record_touch(box_base + n, 3);
 +    return n;
 +}
++/* A positive byte is an ordinary slot already touched this page.
++   Zero is untouched. The high bit requests tracking of each use. */
 +static inline int record_read(int p) {
-+    if (record_flags && (!(record_flags[p] & 3) || (record_flags[p] & 8)))
++    if (record_flags && (signed char) record_flags[p] <= 0)
 +        record_read_hit(p, 0);
 +    return p;
 +}
 +/* Fetching a control sequence can forward a resource to its consumer.
 +   Reading its definition through another API observes the number. */
 +static inline int record_fetch(int p) {
-+    if (record_flags && (!(record_flags[p] & 3) || (record_flags[p] & 8)))
++    if (record_flags && (signed char) record_flags[p] <= 0)
 +        record_read_hit(p, 1);
++    return p;
++}
++
++/* Existence tests do not expand the definition or inspect its body. */
++static inline int record_defined(int p) {
++    if (record_flags && !(record_flags[p] & 3))
++        record_touch(p, 1);
 +    return p;
 +}
 
  extern halfword eqtb_top;                                               /* maximum of the |eqtb| */
 
-@@ -389,9 +457,9 @@
+@@ -389,9 +466,9 @@
  #  define eq_type_field(A) (A).hh.b0
  #  define equiv_field(A) (A).hh.rh
 
@@ -1276,7 +1299,7 @@
 
  #  define set_eq_level(A,B) eq_level((A)) = (B)
  #  define set_eq_type(A,B) eq_type((A)) = (B)
-@@ -455,8 +523,8 @@
+@@ -455,8 +532,8 @@
 
  extern void print_save_stack(void);
 
@@ -1335,7 +1358,7 @@
          if (cur_cs == null_cs) {
              /*tex skip */
 -        } else if (eq_type(cur_cs) == undefined_cs_cmd) {
-+        } else if (eq_type_field(eqtb[record_fetch(cur_cs)]) == undefined_cs_cmd) {
++        } else if (eq_type_field(eqtb[record_defined(cur_cs)]) == undefined_cs_cmd) {
              /*tex skip */
          } else {
              cur_tok = cur_cs + cs_token_flag;
@@ -1344,7 +1367,7 @@
          free_lstring(ss);
          flush_list(r);
 -        if (eq_type(cur_cs) == undefined_cs_cmd) {
-+        int is_undef = (eq_type_field(eqtb[record_fetch(cur_cs)]) == undefined_cs_cmd);
++        int is_undef = (eq_type_field(eqtb[record_defined(cur_cs)]) == undefined_cs_cmd);
 +        if (is_undef) {
              /*tex The |save_stack| might change! */
              eq_define(cur_cs, relax_cmd, too_big_char);
@@ -1358,26 +1381,6 @@
      r = token_link(ref_count);
      if (tracing_macros_par > 0) {
          /*tex Show the text of the macro being expanded. */
-@@ -719,7 +727,9 @@
-             */
-           CONTINUE:
-             /*tex Set |cur_tok| to the next token of input: */
-+            record_lhs_depth++;
-             get_token();
-+            record_lhs_depth--;
-             if (cur_tok == token_info(r)) {
-                 /*tex
-
-@@ -822,7 +832,9 @@
-                     unbalance = 1;
-                     while (1) {
-                         fast_store_new_token(cur_tok);
-+                        record_lhs_depth++;
-                         get_token();
-+                        record_lhs_depth--;
-                         if (cur_tok == par_token) {
-                             if (long_state != long_call_cmd) {
-                                 if (!suppress_long_error_par) {
 --- a/texk/web2c/luatexdir/tex/extensions.c
 +++ b/texk/web2c/luatexdir/tex/extensions.c
 @@ -2,7 +2,7 @@
@@ -2241,17 +2244,16 @@
      } else {
          cur_cmd = token_cmd(t);
          cur_chr = token_chr(t);
-@@ -2061,6 +2061,9 @@
+@@ -2061,6 +2061,8 @@
          insert_vj_template();
          goto RESTART;
      }
-+    if (pending_obj_macro || in_obj_macro_token_list ||
-+        (cur_cs && record_flags && (record_flags[cur_cs] & 8)))
++    if (pending_obj_macro || in_obj_macro_token_list)
 +        record_get_next_done(cur_cs);
  }
 
  /*tex
-@@ -2677,22 +2680,27 @@
+@@ -2677,22 +2679,27 @@
      /*tex color stack init str */
      char *str;
      if (scan_keyword("lastlink")) {
@@ -2279,7 +2281,7 @@
          scan_int();
          check_obj_type(static_pdf, obj_type_xform, cur_val);
          push_selector;
-@@ -2703,6 +2711,7 @@
+@@ -2703,6 +2710,7 @@
          /*tex No further action. */
          return 2;
      } else if (scan_keyword("fontname")) {
@@ -2287,7 +2289,7 @@
          scan_font_ident();
          if (cur_val == null_font)
              normal_error("pdf backend", "invalid font identifier when asking 'fontname'");
-@@ -2714,6 +2723,7 @@
+@@ -2714,6 +2722,7 @@
          print_int(obj_info(static_pdf, pdf_font_num(ff)));
          pop_selector;
      } else if (scan_keyword("fontobjnum")) {
@@ -2295,7 +2297,7 @@
          scan_font_ident();
          if (cur_val == null_font)
              normal_error("pdf backend", "invalid font identifier when asking 'objnum'");
-@@ -2733,6 +2743,7 @@
+@@ -2733,6 +2742,7 @@
          tprint("pt");
          pop_selector;
      } else if (scan_keyword("pageref")) {
@@ -2303,7 +2305,7 @@
          scan_int();
          if (cur_val <= 0)
              normal_error("pdf backend", "invalid page number when asking 'pageref'");
-@@ -3280,27 +3291,35 @@
+@@ -3280,27 +3290,35 @@
      if (get_o_mode() != OMODE_PDF) {
          return 0;
      } else if (scan_keyword("lastlink")) {
