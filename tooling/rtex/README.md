@@ -86,46 +86,46 @@ Pass `recording:false` to disable the equivalent-table recorder before startup. 
 
 `onRecord({risks,rows,boundary,links,streams})` owns its decoded data. With recording off, expect only `risks` and an empty `streams`. Each row has a spelling or numeric slot as `key` and two unsigned words `lo,hi` of the logical value digest. Interpret `flags` as a mask.
 
-| Flag | Meaning |
-| ---: | --- |
-| 1 | Value read before assignment. Local saves and restores conservatively read the incoming value. |
-| 2 | Assigned, including in-place changes to box registers. |
-| 4 | Install this digest in the host's map. Carry it forward until replaced. |
-| 8 | Always compare the current value, including across pages where this key has no row. |
+| Flag | Meaning                                                                                        |
+| ---: | ---------------------------------------------------------------------------------------------- |
+|    1 | Value read before assignment. Local saves and restores conservatively read the incoming value. |
+|    2 | Assigned, including in-place changes to box registers.                                         |
+|    4 | Install this digest in the host's map. Carry it forward until replaced.                        |
+|    8 | Always compare the current value, including across pages where this key has no row.            |
 
 Failed lookups in `page.missing` are additional incoming reads by spelling, including failures of `\ifcsname`. Never compare control sequence slot numbers across branches. For equivalent-table rows, compare differences that the old suffix can read before overwriting them. Include effects at close. Without a complete set of future reads, keep possible dependencies live.
 
 The following unsigned numeric keys emit flags 15 for a touched table or font, including group restorations. Compare the full value even if no later read was recorded. The table digest includes non-default entries, validity and pending restorations. The comparison ignores allocation layout. An assignment followed by restoration to the original value can converge again.
 
-| Base plus index | State |
-| --- | --- |
-| `0x80000000` + 1 through 7 | Lowercase, uppercase, space factor, math codes, delimiter codes, math family fonts, math parameters, in order |
-| `0x80010000` + table | Catcodes, including copies and initialization |
-| `0x80020000` + language | Hyphenation character codes |
-| `0xc0000000` + font | Font identity, dimensions, expansion, hyphen and skew characters, protrusion, expansion factors and character tags |
+| Base plus index            | State                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `0x80000000` + 1 through 7 | Lowercase, uppercase, space factor, math codes, delimiter codes, math family fonts, math parameters, in order      |
+| `0x80010000` + table       | Catcodes, including copies and initialization                                                                      |
+| `0x80020000` + language    | Hyphenation character codes                                                                                        |
+| `0xc0000000` + font        | Font identity, dimensions, expansion, hyphen and skew characters, protrusion, expansion factors and character tags |
 
 Compare `boundary` and `streams` together. The digest covers pending lists (including deferred writes and PDF actions), attributes, boxes, inserts, marks, saved values, nesting, conditionals, alignments, page builder, random state, input tails, parameters, colour stacks, PDF resources, outlines and destination definitions and references. `links` summarizes the current page's destination and action tokens. Each open TeX stream has `{stream,path}` for output or `{stream,path,readAt}` for input, using a logical stream number and a byte position. Match file contents, versions, generations, positions and source suffixes separately. Permit an output offset to move only for a verified append-only suffix.
 
 `risks` is cumulative. Refuse reuse on unknown bits, errors, unsupported page events or untracked effects. Document and package Lua, including the host hook, can both trigger the first two bits. The recorder neither infers trust nor compares the Lua heap. Require an independently audited policy for those bits or run to the end.
 
-| Bit | Reason |
-| ---: | --- |
-| 1 | TeX entered Lua, including direct, deferred and function calls |
-| 2 | Callback registration, replacement or removal. `page.callbacks` gives names and Lua type codes |
-| 4 | Reserved, formerly incomplete catcode tracking |
-| 8 | Unsupported PDF action or outline reference |
-| 16 | Multiple shipouts in one command |
-| 32 | Pending Lua, Lua-backed literal or opaque input stream |
-| 64 | User-defined whatsit |
-| 128 | PDF article thread |
-| 256 | Unfinished math list or saved math state |
-| 512 | New hyphenation patterns or exceptions |
-| 1024 | Opaque PDF object, including external data or Lua objects |
-| 2048 | Unhandled node |
-| 4096 | Unhandled whatsit |
-| 8192 | Unexpected alignment structure |
-| 16384 | Unidentified image resource |
-| 32768 | Unrecognized save entry |
+|   Bit | Reason                                                                                         |
+| ----: | ---------------------------------------------------------------------------------------------- |
+|     1 | TeX entered Lua, including direct, deferred and function calls                                 |
+|     2 | Callback registration, replacement or removal. `page.callbacks` gives names and Lua type codes |
+|     4 | Reserved, formerly incomplete catcode tracking                                                 |
+|     8 | Unsupported PDF action or outline reference                                                    |
+|    16 | Multiple shipouts in one command                                                               |
+|    32 | Pending Lua, Lua-backed literal or opaque input stream                                         |
+|    64 | User-defined whatsit                                                                           |
+|   128 | PDF article thread                                                                             |
+|   256 | Unfinished math list or saved math state                                                       |
+|   512 | New hyphenation patterns or exceptions                                                         |
+|  1024 | Opaque PDF object, including external data or Lua objects                                      |
+|  2048 | Unhandled node                                                                                 |
+|  4096 | Unhandled whatsit                                                                              |
+|  8192 | Unexpected alignment structure                                                                 |
+| 16384 | Unidentified image resource                                                                    |
+| 32768 | Unrecognized save entry                                                                        |
 
 These 64-bit digests can collide. The comparison assumes stable fonts and external resources, fixed clocks, immutable unedited inputs and a reviewed set of primitives and callbacks. It does not account for arbitrary Lua or PDF semantics, external side effects, changes to files read later, or future observations of relocated source lines such as `\inputlineno`. Establish those conditions in the host. Preserve diagnostics separately. A match is a candidate for preview reuse, never a substitute for finishing a PDF export.
 
