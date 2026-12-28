@@ -14,6 +14,7 @@ export async function book(
     draft = false,
     onParagraph,
     paragraphs = false,
+    edits = [],
   },
   read,
   create
@@ -29,6 +30,14 @@ export async function book(
     assets.set(p, data.subarray(at, at + n))
     at += n
   }
+  for (const { path, start, end, insert } of edits) {
+    const key = "/doc/" + path
+    const previous = decoder.decode(assets.get(key))
+    assets.set(
+      key,
+      encode(previous.slice(0, start) + insert + previous.slice(end))
+    )
+  }
   const original = variant === "host"
   const tree = new Map(sizes)
   if (!original) {
@@ -38,8 +47,7 @@ export async function book(
     tree.set(format, bytes.length)
   }
   const module = await WebAssembly.compile(await read(variant + ".wasm"))
-  let log = "",
-    instance
+  let log = ""
   const print = (line) => {
     log = (log + "\n" + line).slice(-2500)
   }
@@ -49,13 +57,10 @@ export async function book(
     print,
     printErr: print,
     instantiateWasm(imports, done) {
-      instance = new WebAssembly.Instance(module, imports)
-      return done(instance, module)
+      return done(new WebAssembly.Instance(module, imports), module)
     },
     preRun: [(m) => Object.assign(m.ENV, env)],
   })
-  if (instance.exports.dirty)
-    m.dirty = new Uint8Array(instance.exports.dirty.buffer)
   const { FS } = m
   for (const dir of ["/usr/bin", "/doc", "/home/user", "/var/lib/texmf"])
     FS.mkdirTree(dir)

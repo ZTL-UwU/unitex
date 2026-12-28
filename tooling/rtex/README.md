@@ -71,10 +71,12 @@ Create the synchronous module from `live.mjs` with an `instantiateWasm` callback
 
 ### Running and output
 
-Call `api.step(argv)` once, then `api.step()` at each wait. The raw exports are `callMain`, `_host_go_on()`, `_host_waits()` and the original `_host_sync_files()`. Never sync the registered sources. Wait queries have no side effects. Codes are 0 for end (including a caught Emscripten exit), 1 for explicit `tex.host_wait()`, 2 for a tick, 3 for line, 4 for paragraph and 5 for page. Requests coalesce at the outer command boundary. Page takes priority over paragraph, then line. Never infer the number of physical pages from a wait. On end check `status` and consume `writes` and `tail`. Discard errored runs, including their events.
+Call `api.step(argv)` once, then `api.step()` at each wait. The raw exports are `callMain`, `_host_go_on()`, `_host_waits()` and the original `_host_sync_files()`. Never sync the registered sources. Wait queries have no side effects. `_host_waits()` returns a bit mask. Bits 1, 2, 4, 8 and 16 mean explicit `tex.host_wait()`, tick, line, paragraph and page. Zero means no pending wait. Requests coalesce at the outer command boundary. `step().reasons` lists all matched names in that order, and `reason` is the last of them. At exit (including a caught Emscripten exit) the result has `reasons: ["end"]`. Check `status` and consume `writes` and `tail`. Count physical pages via `onPage`.
+
+The adapter detaches completed event data before invoking a consumer. Callbacks are synchronous. Do not reenter the engine. An exception can leave the interpreter midway through a command. Discard events since the last checkpoint and restore it completely before resuming, or discard the instance.
 
 - `m._host_arm(tag)` selects the next broken paragraph. Use a fresh positive attribute value below 2²⁷, or zero to disarm. `onParagraph({bytes,tag})` receives the binary paragraph list. The Lua callback tags the actual lines and searches nested boxes at shipout. One selection can be active. A paragraph can span pages or produce no visible lines. For an edit, arm only after reaching its input.
-- `onPage` runs synchronously after each physical shipout and stdio flush. `number` starts at one. `bytes` is the RTDL page list, `tag` the selected paragraph or zero. These two fields require the Lua hook. `links` and `destinations` have the driver's PageLinks shape in big points from the top left. LuaTeX supplies unrounded rectangle edges with margins and named destinations before PDF close. Include all destinations, even those referenced only later. The adapter handles named internal actions and simple literal URI actions. Unsupported raw actions are in `unsupported`. Refuse reuse for these, numeric or remote actions, raw PDF objects, unreviewed annotations and page transformations. Validate URLs in the consumer. A complete export needs a clean run through PDF close. The `-draftmode` switch retains the backend traversal without producing a usable PDF.
+- `onPage` runs synchronously after each physical shipout and stdio flush. `number` starts at one. `bytes` is the RTDL page list, `tag` the selected paragraph or zero. These two fields require the Lua hook. `links` and `destinations` have the driver's PageLinks shape in big points from the top left. LuaTeX supplies unrounded rectangle edges with margins and named destinations before PDF close. Include all destinations, even those referenced only later. The adapter handles named internal actions and literal URI actions. The latter accept a single `/A` dictionary with `/S/URI`, one balanced literal `/URI` string, optional `/Type/Action` and optional preceding `/Subtype/Link`. Decode PDF escapes, octal bytes and line continuations before strict UTF-8. Duplicate keys, other actions, extra keys such as `/Next` and unsupported encodings go to `unsupported`. Refuse reuse for these, numeric or remote actions, raw PDF objects, unreviewed annotations and page transformations. Validate URLs in the consumer. A complete export needs a clean run through PDF close. The `-draftmode` switch retains the backend traversal without producing a usable PDF.
 - `writes` is an ordered list for paths accepted by `auxiliary(path)`, by default under `/doc/` except PDF and log. Each event carries path and generation. Start from the input bytes at generation zero, clear on `truncate:true`, then apply `bytes` at byte offset `at`. A second truncation starts another generation, even within a page. The closing phase matters for list files materialized from the auxiliary file. The adapter supports regular MEMFS files. Arbitrary renames, unlinks, partial truncations, duplicated descriptors, pipes and custom devices need a different file adapter.
 - `insert(m, line)` uses `_malloc`, `_host_insert` and `_free` to queue a single trusted TeX line in the restored interpreter. TeX performs the assignments with the current catcodes, grouping and ownership rules. For example, queue global definitions using `\expandafter\gdef\csname ...\endcsname`. The call rejects pending redispatch, newlines and oversized input. Use a pause before any expansion that needs the new value. The host cannot replace tokens already expanded into a box.
 
@@ -82,11 +84,50 @@ Call `api.step(argv)` once, then `api.step()` at each wait. The raw exports are 
 
 Pass `recording:false` to disable the equivalent-table recorder before startup. Keep callback and page events separate. The host receives zero or more page events followed by one `onRecord` at the end of the shipping command. A command shipping multiple pages has one combined record and sets risk 16. No intermediate page is resumable. The same applies to Lua callbacks inside that command.
 
-`onRecord({risks,rows,boundary,links})` owns its decoded data. With recording off only the risk bits are present. Each row carries a spelling or numeric slot as `key`, `flags`, and two unsigned words `lo,hi` of the logical value digest. Flags 1, 2 and 4 mean incoming read, assignment and new or changed digest. Local saves and restores conservatively read the incoming value. Catcodes use bit 31 plus table shifted by 21 and character, and always send the value. Failed lookups in `page.missing` are additional incoming reads by spelling, including failures of `\ifcsname`. Never compare control sequence slot numbers across branches.
+`onRecord({risks,rows,boundary,links,streams})` owns its decoded data. With recording off, expect only `risks` and an empty `streams`. Each row has a spelling or numeric slot as `key` and two unsigned words `lo,hi` of the logical value digest. Interpret `flags` as a mask.
 
-`boundary` covers pending lists, attributes, boxes, inserts, marks, saved values, groups, conditionals, input tails, parameters and the prefix of PDF actions, outline and destination definitions and references. `links` summarizes the current page's destination and action tokens. Compare open file names, positions and versions separately. The 64-bit digests can collide. The comparison omits parts of the save stack, sparse math and text tables, uncommon node subtypes, font and PDF resources and Lua heap contents. It is a candidate check for reviewed inputs. It cannot certify arbitrary documents.
+| Flag | Meaning |
+| ---: | --- |
+| 1 | Value read before assignment. Local saves and restores conservatively read the incoming value. |
+| 2 | Assigned, including in-place changes to box registers. |
+| 4 | Install this digest in the host's map. Carry it forward until replaced. |
+| 8 | Always compare the current value, including across pages where this key has no row. |
 
-`risks` is cumulative. Bit 1 covers TeX-entered Lua, including direct, deferred and function calls. Bit 2 covers callback registration, replacement or removal. The page's `callbacks` gives names and Lua type codes. Package and host Lua also trigger these bits, so ordinary LaTeX runs can have both bits set. There is no trust inference or Lua global comparison. Require a separate audited policy or continue to the end. Bit 4 indicates incomplete catcode tracking (16,384 pairs per interval, tables 0–1023), bit 8 an unsupported PDF target, and bit 16 coalesced pages. Always refuse early reuse on those bits, errors, unknown state or external effects.
+Failed lookups in `page.missing` are additional incoming reads by spelling, including failures of `\ifcsname`. Never compare control sequence slot numbers across branches. For equivalent-table rows, compare differences that the old suffix can read before overwriting them. Include effects at close. Without a complete set of future reads, keep possible dependencies live.
+
+The following unsigned numeric keys emit flags 15 for a touched table or font, including group restorations. Compare the full value even if no later read was recorded. The table digest includes non-default entries, validity and pending restorations. The comparison ignores allocation layout. An assignment followed by restoration to the original value can converge again.
+
+| Base plus index | State |
+| --- | --- |
+| `0x80000000` + 1 through 7 | Lowercase, uppercase, space factor, math codes, delimiter codes, math family fonts, math parameters, in order |
+| `0x80010000` + table | Catcodes, including copies and initialization |
+| `0x80020000` + language | Hyphenation character codes |
+| `0xc0000000` + font | Font identity, dimensions, expansion, hyphen and skew characters, protrusion, expansion factors and character tags |
+
+Compare `boundary` and `streams` together. The digest covers pending lists (including deferred writes and PDF actions), attributes, boxes, inserts, marks, saved values, nesting, conditionals, alignments, page builder, random state, input tails, parameters, colour stacks, PDF resources, outlines and destination definitions and references. `links` summarizes the current page's destination and action tokens. Each open TeX stream has `{stream,path}` for output or `{stream,path,readAt}` for input, using a logical stream number and a byte position. Match file contents, versions, generations, positions and source suffixes separately. Permit an output offset to move only for a verified append-only suffix.
+
+`risks` is cumulative. Refuse reuse on unknown bits, errors, unsupported page events or untracked effects. Document and package Lua, including the host hook, can both trigger the first two bits. The recorder neither infers trust nor compares the Lua heap. Require an independently audited policy for those bits or run to the end.
+
+| Bit | Reason |
+| ---: | --- |
+| 1 | TeX entered Lua, including direct, deferred and function calls |
+| 2 | Callback registration, replacement or removal. `page.callbacks` gives names and Lua type codes |
+| 4 | Reserved, formerly incomplete catcode tracking |
+| 8 | Unsupported PDF action or outline reference |
+| 16 | Multiple shipouts in one command |
+| 32 | Pending Lua, Lua-backed literal or opaque input stream |
+| 64 | User-defined whatsit |
+| 128 | PDF article thread |
+| 256 | Unfinished math list or saved math state |
+| 512 | New hyphenation patterns or exceptions |
+| 1024 | Opaque PDF object, including external data or Lua objects |
+| 2048 | Unhandled node |
+| 4096 | Unhandled whatsit |
+| 8192 | Unexpected alignment structure |
+| 16384 | Unidentified image resource |
+| 32768 | Unrecognized save entry |
+
+These 64-bit digests can collide. The comparison assumes stable fonts and external resources, fixed clocks, immutable unedited inputs and a reviewed set of primitives and callbacks. It does not account for arbitrary Lua or PDF semantics, external side effects, changes to files read later, or future observations of relocated source lines such as `\inputlineno`. Establish those conditions in the host. Preserve diagnostics separately. A match is a candidate for preview reuse, never a substitute for finishing a PDF export.
 
 ### Checkpoints and raw ABI
 
@@ -94,4 +135,4 @@ Keep the same instance. Save the complete linear memory initially, including the
 
 Save `api.save()` alongside memory and a separate snapshot of mutable file contents and directory state. This metadata holds the Wasm stack pointer, live stream identities, descriptor numbers, flags, ordinary byte offsets or source versions and lines, output generations, and unfinished events. Restore memory and files first, replace source versions, then call `api.restore(saved)`. Restore the original MEMFS nodes. A close clears the descriptor on the retained stream object. The adapter reinstates it. Failed rebases invalidate the attempt. The helper provides neither persistent serialization nor a checkpoint store. Resets, errors and new instances require a fresh base.
 
-The only mutable Wasm global is the stack pointer, accessible with `stackSave` and `stackRestore`. [marks.py](marks.py) rejects unhandled writes and mutable segments. [mark-glue.mjs](mark-glue.mjs) pins the pre-instrumentation script and covers typed stores, UTF-8, FS reads and mapped copies. Audit aliases before changing that pin. [bridge.c](bridge.c) calls `sourceLine(fd,p,capacity,reading)` (length, bit 30 for pause, −1 EOF, −2 fall back), and `event(kind,p,n,a,b,c,d)`. Pointers expire on return. Kinds 1–9 are missing spelling, callback, shipout, named link, raw action, destination, record, paragraph and page list. Strings and lists use byte lengths. Geometry uses signed scaled points. The record uses a row count and 24-byte little-endian rows of slot, flags, low, high, spelling pointer and length (six 32-bit fields). The last two rows hold the boundary and page link digests. The adapter copies all borrowed data before returning.
+The only mutable Wasm global is the stack pointer, accessible with `stackSave` and `stackRestore`. [marks.py](marks.py) rejects unhandled writes and mutable segments. [mark-glue.mjs](mark-glue.mjs) pins the pre-instrumentation script and covers typed stores, UTF-8, FS reads and mapped copies. Audit aliases before changing that pin. [bridge.c](bridge.c) calls `sourceLine(fd,p,capacity,reading)` (length, bit 30 for pause, −1 EOF, −2 fall back), and `event(kind,p,n,a,b,c,d)`. Pointers expire on return. Kinds 1–9 are missing spelling, callback, shipout, named link, raw action, destination, record, paragraph and page list. Kind 10 precedes the record for each open TeX stream, with `a,b,c,d` giving the stream number, descriptor, read position (−1 for output) and input flag. Strings and lists use byte lengths. Geometry uses signed scaled points. The record uses a row count and 24-byte little-endian rows of slot, flags, low, high, spelling pointer and length (six 32-bit fields). The last two rows hold the boundary and page link digests. The adapter copies all borrowed data before returning.
