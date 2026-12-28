@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds host.wasm and host.mjs: LuaHBTeX with luatex.patch, for a worker or Node.
+# Builds the original browser host and the checkpoint engine from LuaHBTeX.
 # Runs in the container with Emscripten, without network. See build.sh.
 set -eu
 export LC_ALL=C TZ=UTC EM_CACHE=/work/emscripten-cache
@@ -99,7 +99,7 @@ link host ""
 # Dependency tracking is off. Recompile all LuaTeX users of equivalents.h,
 # including generated sources, with the same configuration and libraries.
 patch -s -d /work/texlive -p1 </recipe/live.patch
-cp /recipe/record.inc /work/texlive/texk/web2c/luatexdir/tex/
+cp /recipe/record.h /work/texlive/texk/web2c/luatexdir/tex/
 find luatexdir -name '*.o' -delete
 # shellcheck disable=SC2086
 make -j"$jobs" $own > /work/live.log 2>&1 || { tail -60 /work/live.log; exit 1; }

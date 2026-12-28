@@ -331,7 +331,7 @@
      }
  }
 +
-+#include "record.inc"
++#include "record.h"
 --- a/texk/web2c/luatexdir/tex/equivalents.h
 +++ b/texk/web2c/luatexdir/tex/equivalents.h
 @@ -2,7 +2,7 @@

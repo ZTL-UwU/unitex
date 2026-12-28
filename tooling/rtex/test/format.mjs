@@ -12,6 +12,8 @@ import { gunzipSync } from "node:zlib"
 import { engine, epoch, sha } from "../../texlive/engine.mjs"
 import { bundle } from "../../texlive/lookup.mjs"
 const [out, folder] = process.argv.slice(2)
+// Emscripten also asks the Node runtime for local time during the dump.
+process.env.TZ = "UTC"
 Date.now = () => epoch * 1000
 const read = (name) => readFileSync(join(folder, name))
 const tl = bundle(

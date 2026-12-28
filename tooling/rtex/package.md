@@ -1,12 +1,12 @@
 # The LaTeX engine of unitex for browsers, VERSION
 
-| File                                           | Is                                                                                | Licence        |
-| ---------------------------------------------- | --------------------------------------------------------------------------------- | -------------- |
-| `host.wasm`, `host.mjs`                        | LuaHBTeX from TeX Live 2026, changed by `luatex.patch`                            | GPL 3 or later |
-| `live.wasm`, `live.mjs`                        | LuaHBTeX with the additional changes in `live.patch`, `bridge.c` and `record.inc` | GPL 3 or later |
-| `protocol.mjs`, `sources.mjs`, `tex/pages.lua` | Host and page adapters for the checkpoint engine                                  | GPL 2 or later |
-| `core.wasm`, `tex/`                            | The core of realtime-tex, from the fork of unitex                                 | MIT, BSD       |
-| `hash.wasm`                                    | A checksum of the engine's memory                                                 | MIT            |
+| File                                           | Is                                                                              | Licence        |
+| ---------------------------------------------- | ------------------------------------------------------------------------------- | -------------- |
+| `host.wasm`, `host.mjs`                        | LuaHBTeX from TeX Live 2026, changed by `luatex.patch`                          | GPL 3 or later |
+| `live.wasm`, `live.mjs`                        | LuaHBTeX with the additional changes in `live.patch`, `bridge.c` and `record.h` | GPL 3 or later |
+| `protocol.mjs`, `sources.mjs`, `tex/pages.lua` | Host and page adapters for the checkpoint engine                                | GPL 2 or later |
+| `core.wasm`, `tex/`                            | The core of realtime-tex, from the fork of unitex                               | MIT, BSD       |
+| `hash.wasm`                                    | A checksum of the engine's memory                                               | MIT            |
 
 LuaTeX itself is under the GPL 2 or later, but the library of MetaPost in it needs
 version 3. unitex made its changes on 2026-12-25, 2026-12-26 and 2026-12-28.

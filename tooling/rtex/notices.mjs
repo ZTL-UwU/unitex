@@ -162,7 +162,7 @@ ${read(`${texlive}/texk/dvipng/dvipng-src/COPYING.LESSER`)}`,
   ],
   [
     "unitex changes to LuaHBTeX on 2026-12-28",
-    "live.patch, record.inc, bridge.c and the live engine adapter are under the GPL 2 or later, like LuaTeX. See the licence above.",
+    "live.patch, record.h, bridge.c and the live engine adapter are under the GPL 2 or later, like LuaTeX. See the licence above.",
     "",
   ],
   [
