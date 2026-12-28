@@ -25,9 +25,9 @@ function read(id) {
     page.start = offset
     offset += 4 * page.rows
     page.end = offset
-    page.inputs = JSON.stringify(
-      page.stack.map(([path, , left]) => [path, left])
-    )
+    // Relative positions alone let HoTT edit 106 reuse stale bookmark
+    // source lines in the auxiliary file. TeX can observe absolute lines.
+    page.inputs = JSON.stringify(page.stack)
   }
   assert.equal(offset, rows.length)
   return { pages, names, rows, fingerprints }
@@ -150,14 +150,17 @@ function compare(e) {
   }
   if (stop >= 0) {
     assert.ok(stop >= last, "wrong page after " + (stop + 1) + " for " + e.i)
-    assert.deepEqual(
-      auxiliary([
-        ...next.pages.slice(0, stop + 1),
-        ...old.pages.slice(stop + 1),
-      ]),
-      auxiliary(next.pages),
-      "wrong auxiliary bytes for " + e.i
-    )
+    const replayed = auxiliary([
+      ...next.pages.slice(0, stop + 1),
+      ...old.pages.slice(stop + 1),
+    ])
+    const expected = auxiliary(next.pages)
+    assert.deepEqual([...replayed.keys()].sort(), [...expected.keys()].sort())
+    for (const [path, bytes] of expected)
+      assert.ok(
+        replayed.get(path).equals(bytes),
+        "wrong " + path + " for " + e.i
+      )
   }
   return {
     start: start + 1,
