@@ -218,6 +218,112 @@ test("the driver for LuaLaTeX may depend on its engine", () => {
   )
   packages(root).check()
 })
+test("compiler-tex may depend on @unitex/tex-engine and is kept out of startup, server, and desktop builds", () => {
+  const engine = "@unitex/tex-engine"
+  put(
+    `packages/compiler-tex/node_modules/${engine}/package.json`,
+    JSON.stringify({ name: engine, version: "1", license: "GPL-3.0-or-later" })
+  )
+  put(
+    "packages/compiler-tex/package.json",
+    JSON.stringify({
+      name: "@unitex/compiler-tex",
+      version: "1",
+      license: "MIT",
+      dependencies: { [engine]: "1" },
+    })
+  )
+  packages(root).check()
+
+  // Neither compiler-rtex nor another package may depend on @unitex/tex-engine.
+  put(
+    "node_modules/@unitex/tex-engine/package.json",
+    JSON.stringify({ name: engine, version: "1", license: "GPL-3.0-or-later" })
+  )
+  put(
+    "packages/compiler-rtex/package.json",
+    JSON.stringify({
+      name: "@unitex/compiler-rtex",
+      version: "1",
+      license: "MIT",
+      dependencies: { [engine]: "1" },
+    })
+  )
+  expect(() => packages(root).check()).toThrow(/only its driver/)
+
+  // Conversely, compiler-tex may not depend on @unitex/rtex-engine.
+  put(
+    "packages/compiler-rtex/package.json",
+    JSON.stringify({
+      name: "@unitex/compiler-rtex",
+      version: "1",
+      license: "MIT",
+      dependencies: { "@unitex/rtex-engine": "1" },
+    })
+  )
+  put(
+    "node_modules/@unitex/rtex-engine/package.json",
+    JSON.stringify({
+      name: "@unitex/rtex-engine",
+      version: "1",
+      license: "GPL-3.0-or-later",
+    })
+  )
+  put(
+    "packages/compiler-tex/package.json",
+    JSON.stringify({
+      name: "@unitex/compiler-tex",
+      version: "1",
+      license: "MIT",
+      dependencies: { "@unitex/rtex-engine": "1" },
+    })
+  )
+  expect(() => packages(root).check()).toThrow(/only its driver/)
+
+  // Keep compiler-tex out of startup code (not tied to UNITEX_RTEX).
+  put("packages/compiler-tex/src/runner.ts", "// GPL-3.0")
+  put("packages/compiler-tex/src/storage.ts", "")
+  put("apps/web/main.ts", "")
+  put("apps/web/dist/app.js", "")
+  put("apps/web/dist/lazy.js", "// GPL-3.0")
+  const files = {
+    "app.js": {
+      ...main,
+      sources: ["main.ts", "../../packages/compiler-tex/src/storage.ts"],
+      imports: [] as string[],
+    },
+    "lazy.js": {
+      sources: ["../../packages/compiler-tex/src/runner.ts"],
+      entry: false,
+      imports: [],
+    },
+  }
+  // Allowed lazily in web even when rtex/texyon are off (has its own switch later).
+  output(files, true)
+  // Refused in static startup imports, with a non-rtex message.
+  files["app.js"].imports.push("lazy.js")
+  expect(() => output(files, true)).toThrow(/tex engine in static imports/)
+  expect(() => output(files, true)).not.toThrow(/realtime-tex/)
+
+  // Refused in server and desktop builds even lazily.
+  for (const app of ["server", "desktop"]) {
+    const shell = join(root, "apps", app)
+    put(`apps/${app}/dist/lazy.js`, "")
+    put(
+      `apps/${app}/dist.licences.json`,
+      JSON.stringify({
+        "lazy.js": {
+          entry: false,
+          imports: [],
+          sources: ["../../packages/compiler-tex/src/runner.ts"],
+        },
+      })
+    )
+    expect(() => checkOutput(root, shell, join(shell, "dist"), true)).toThrow(
+      /tex engine not allowed/
+    )
+  }
+})
 test("identifies the renamed TeX fixture and GPL Liberation fonts by content", () => {
   for (const path of [
     "compiler-texyon/test/packages.ttb",
@@ -516,7 +622,7 @@ test.each(["server", "desktop"])(
   }
 )
 
-test.each(["@unitex/rtex-engine", "@texyon/wasm"])(
+test.each(["@unitex/rtex-engine", "@unitex/tex-engine", "@texyon/wasm"])(
   "rejects another dependency on a hoisted %s",
   (name) => {
     dependency("MIT", name)

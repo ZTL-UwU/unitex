@@ -185,6 +185,10 @@
         "zod": "catalog:",
       },
     },
+    "packages/compiler-tex": {
+      "name": "@unitex/compiler-tex",
+      "version": "0.0.0",
+    },
     "packages/compiler-texyon": {
       "name": "@unitex/compiler-texyon",
       "version": "0.0.0",
@@ -894,6 +898,8 @@
     "@unitex/compiler-node": ["@unitex/compiler-node@workspace:packages/compiler-node"],
 
     "@unitex/compiler-rtex": ["@unitex/compiler-rtex@workspace:packages/compiler-rtex"],
+
+    "@unitex/compiler-tex": ["@unitex/compiler-tex@workspace:packages/compiler-tex"],
 
     "@unitex/compiler-texyon": ["@unitex/compiler-texyon@workspace:packages/compiler-texyon"],
 

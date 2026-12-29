@@ -54,6 +54,7 @@ packages/
   compiler-typst     typst.ts driver
   bibtex             BibTeX as WebAssembly for both browser drivers
   compiler-rtex      driver for realtime-tex and LuaTeX (see Licensing)
+  compiler-tex       checkpoint store and runner for the realtime LuaTeX engine (see Licensing)
   compiler-texyon    Texyon driver (see Licensing)
   compiler-node      runs command-line compilers and language servers; used by desktop and compile-worker
   language-typst     completes and explains Typst, with Tinymist
@@ -882,7 +883,9 @@ Rules for Texyon:
 4. The desktop build never contains it. `UNITEX_TEXYON=off bun run --filter @unitex/web build` leaves it out. The default is `on`. Other values fail.
 5. CI runs `bun run licences` after the build. Then `bun run licences:off` builds just the web app with both engines switched off under `node_modules/.cache/without-latex` and checks it. Browser tests use the first build.
 
-The same rules hold for `@unitex/rtex-engine`, which only `compiler-rtex` refers to and only `apps/web/src/load-rtex.ts` loads. Two parts of that package are ours and free of the engine, so others may import them: `policy`, and `storage`, which clears up when the app starts. The notices link to the source of the version in use. The desktop app does not have it, and `UNITEX_RTEX=off` leaves it out of the web app. The switches are independent. Both default to `on`.
+The same rules hold for `@unitex/rtex-engine`, which only `compiler-rtex` refers to and only `apps/web/src/load-rtex.ts` loads. Two parts of that package are ours and free of the engine, so others (except `compiler-tex`) may import them: `policy`, and `storage`, which clears up when the app starts. The notices link to the source of the version in use. The desktop app does not have it, and `UNITEX_RTEX=off` leaves it out of the web app. The switches are independent. Both default to `on`.
+
+The same isolation holds for the separate `@unitex/tex-engine` package (GPL), which only `compiler-tex` may refer to and only `apps/web/src/load-tex.ts` may load dynamically. `compiler-tex` and `compiler-rtex` may not import each other or refer to each other's engine. `compiler-tex` is kept out of startup, server, and desktop builds, and will get its own build switch once the web app loads it.
 
 The service worker caches both engines on use and skips them at installation. The check follows static imports, HTML links and the service worker’s initial list. It requires the dynamic import of the LuaLaTeX driver, its worker and the three matching WebAssembly binaries. It compares the shipped notices to the installed texts and checks the release URL and source archive name against the installed version. See [the hosting guide](SELF_HOSTING.md#licences-and-source-downloads) for the operator’s part.
 

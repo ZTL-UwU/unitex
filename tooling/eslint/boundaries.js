@@ -13,13 +13,17 @@ const appNames = ["web", "desktop", "server", "compile-worker"]
 const texyonLoader = "apps/web/src/load-texyon.ts"
 /** The same for the driver of realtime-tex and LuaTeX. */
 const rtexLoader = "apps/web/src/load-rtex.ts"
+/** The same for the checkpoint LuaTeX engine. */
+const texLoader = "apps/web/src/load-tex.ts"
 
 /** Matches a package by bare name, subpath, CDN address or node_modules path. */
 const refersTo = (name) => new RegExp(`(^|/)${name}(?=[@/?#]|$)`)
 const monacoEditor = refersTo("monaco-editor(-core)?")
 const texyonEngine = /@texyon\/wasm/
 const rtexDriver = refersTo("@unitex/compiler-rtex")
+const texDriver = refersTo("@unitex/compiler-tex")
 const rtexEngine = /@unitex\/rtex-engine/
+const texEngine = /@unitex\/tex-engine/
 
 /** "packages/editor/src/a.ts" -> "packages/editor" */
 function ownerOf(file) {
@@ -29,6 +33,7 @@ function ownerOf(file) {
 /** The workspace package a specifier points at, such as "packages/editor". */
 function workspaceTarget(file, specifier) {
   if (rtexDriver.test(specifier)) return "packages/compiler-rtex"
+  if (texDriver.test(specifier)) return "packages/compiler-tex"
   if (specifier.startsWith(scope)) {
     const name = specifier.slice(scope.length).split("/")[0]
     return `${appNames.includes(name) ? "apps" : "packages"}/${name}`
@@ -54,9 +59,17 @@ function checkImport(file, specifier, isDynamic) {
   }
 
   // Not in this repository, but in a release of its own.
-  if (rtexEngine.test(specifier)) return
+  if (rtexEngine.test(specifier) || texEngine.test(specifier)) return
   const target = workspaceTarget(file, specifier)
   if (!target || target === owner) return
+
+  if (
+    (owner === "packages/compiler-tex" &&
+      target === "packages/compiler-rtex") ||
+    (owner === "packages/compiler-rtex" && target === "packages/compiler-tex")
+  ) {
+    return `${owner} may not import ${target}.`
+  }
 
   if (specifier.startsWith(".")) {
     return `Import ${target} by its package name, not by a relative path.`
@@ -89,6 +102,15 @@ function checkImport(file, specifier, isDynamic) {
     !(file === rtexLoader && isDynamic && specifier === "@unitex/compiler-rtex")
   ) {
     return `Only ${rtexLoader} may load compiler-rtex, with a dynamic import().`
+  }
+  if (
+    target === "packages/compiler-tex" &&
+    // Our own code without the engine.
+    specifier !== "@unitex/compiler-tex/policy" &&
+    specifier !== "@unitex/compiler-tex/storage" &&
+    !(file === texLoader && isDynamic && specifier === "@unitex/compiler-tex")
+  ) {
+    return `Only ${texLoader} may load compiler-tex, with a dynamic import().`
   }
 }
 
@@ -140,6 +162,16 @@ const boundaries = {
         ownerOf(file) !== "packages/compiler-rtex"
       ) {
         report(node, "Only packages/compiler-rtex may refer to its engine.")
+      }
+      if (
+        typeof text === "string" &&
+        texEngine.test(text) &&
+        ownerOf(file) !== "packages/compiler-tex"
+      ) {
+        report(
+          node,
+          "Only packages/compiler-tex may refer to @unitex/tex-engine."
+        )
       }
     }
 

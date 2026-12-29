@@ -15,6 +15,7 @@ COPY packages/bibtex/package.json ./packages/bibtex/
 COPY packages/compiler-api/package.json ./packages/compiler-api/
 COPY packages/compiler-node/package.json ./packages/compiler-node/
 COPY packages/compiler-rtex/package.json ./packages/compiler-rtex/
+COPY packages/compiler-tex/package.json ./packages/compiler-tex/
 COPY packages/compiler-texyon/package.json ./packages/compiler-texyon/
 COPY packages/compiler-typst/package.json ./packages/compiler-typst/
 COPY packages/editor/package.json ./packages/editor/

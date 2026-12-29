@@ -55,6 +55,7 @@ packages/project-model    project format, file tree, storage interface
 packages/compiler-api     interfaces, engine selection, scheduling
 packages/compiler-typst   typst.ts driver
 packages/compiler-rtex    driver for realtime-tex, which runs LuaLaTeX
+packages/compiler-tex     checkpoint store and runner for the realtime LuaTeX engine
 packages/compiler-texyon  Texyon driver
 packages/compiler-node    runs command-line compilers and language servers
 packages/language-typst   completes and explains Typst, with Tinymist
@@ -87,7 +88,8 @@ tooling/tex-engine        builds our own TeX engine, needs nothing of tooling/rt
 - Only `packages/editor` imports `monaco-editor`. Tests in `packages/monaco-yjs` may too; its runtime code may not, not even types.
 - Only `packages/compiler-texyon` refers to `@texyon/wasm`, because its engine is AGPL.
 - Only `apps/web/src/load-texyon.ts` loads `@unitex/compiler-texyon`, with a dynamic `import()`. Everything else uses the types in `@unitex/compiler-api`. Whoever serves its scripts may import `@unitex/compiler-texyon/policy`.
-- The same for `@unitex/rtex-engine`, which is GPL: only `packages/compiler-rtex` refers to it, and only `apps/web/src/load-rtex.ts` loads that package. Its `/policy` and `/storage` are free of the engine, and anyone may import them.
+- The same for `@unitex/rtex-engine`, which is GPL: only `packages/compiler-rtex` refers to it, and only `apps/web/src/load-rtex.ts` loads that package. Its `/policy` and `/storage` are free of the engine, and anyone may import them except `packages/compiler-tex`.
+- The same for `@unitex/tex-engine`, which is GPL: only `packages/compiler-tex` refers to it, and only `apps/web/src/load-tex.ts` loads that package, with a dynamic `import()`. Its `/policy` and `/storage` are free of the engine, and anyone may import them except `packages/compiler-rtex`. `packages/compiler-tex` and `packages/compiler-rtex` may not import each other or refer to each other's engine.
 - Only apps import `packages/workspace`. `packages/app-ui` gets plain values and callbacks, and does no storing, fetching or compiling.
 - `packages/ui` imports no other workspace package and does no fetching, storage or worker setup.
 - Apps don't import each other. What the web and desktop apps need of the server is in `packages/server-api`.
