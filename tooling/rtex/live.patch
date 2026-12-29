@@ -1370,7 +1370,7 @@
 +extern void record_ifx_begin(void);
 +extern void record_ifx_done(int, int, int);
 +extern void record_line_literal(void);
-+extern int record_the_direct;
++extern int record_confined_scan, record_confined_fetch, record_the_direct;
 +extern void record_line_read(int);
 +extern void record_line_reset(int);
 +extern void record_saved_line_read(void);
@@ -1617,14 +1617,22 @@
          set_pdf_font_attr(i, tokens_to_string(def_ref));
          if (str_length(pdf_font_attr(i)) == 0) {
              /*tex From |tokens_to_string|. */
-@@ -610,9 +611,20 @@
+@@ -580,6 +581,7 @@
+     */
+     cur_cs = write_loc;
+     /*tex Expand macros, etc. */
++    record_confined_scan = 1;
+     q = scan_toks(false, true);
+     get_token();
+     if (cur_tok != end_write_token) {
+@@ -610,10 +612,21 @@
      lstring *s = NULL;
      int callback_id;
      int lua_retval;
 -    expand_macros_in_tokenlist(write_tokens(p));
 -    old_setting = selector;
      j = write_stream(p);
-+    if (file_can_be_written(j)) {
+     if (file_can_be_written(j)) {
 +        int prev_fd = record_aux_fd;
 +        record_aux_fd = fileno(write_file[j]);
 +        record_aux_depth++;
@@ -1637,9 +1645,10 @@
 +        record_log_depth--;
 +    }
 +    old_setting = selector;
-     if (file_can_be_written(j)) {
++    if (file_can_be_written(j)) {
          selector = j;
      } else if ((j == term_only) && (selector == term_and_log)) {
+         /*tex write to the terminal if file isn't open */
 --- a/texk/web2c/luatexdir/tex/inputstack.c
 +++ b/texk/web2c/luatexdir/tex/inputstack.c
 @@ -4,7 +4,7 @@
@@ -1857,17 +1866,18 @@
  }
 
  void new_interaction(void)
-@@ -4034,7 +4054,9 @@
+@@ -4034,7 +4054,10 @@
      int c;           /* identifies \.{\\message} and \.{\\errmessage} */
      str_number s;    /* the message */
      c = cur_chr;
 +    record_log_depth++;
++    record_confined_scan = 1;
      (void) scan_toks(false, true);
 +    record_log_depth--;
      old_setting = selector;
      selector = new_string;
      token_show(def_ref);
-@@ -4158,8 +4180,10 @@
+@@ -4158,8 +4181,10 @@
      int n;      /* level of \.{\\if...\\fi} nesting */
      switch (cur_chr) {
      case show_lists:
@@ -1879,7 +1889,7 @@
          begin_diagnostic();
          show_activities();
          break;
-@@ -4194,14 +4218,18 @@
+@@ -4194,14 +4219,18 @@
          break;
          /*tex Cases for |show_whatever| */
      case show_groups:
@@ -1900,7 +1910,7 @@
          begin_diagnostic();
          tprint_nl("");
          print_ln();
-@@ -4364,7 +4392,7 @@
+@@ -4364,7 +4393,7 @@
              eqtb[k] = eqtb[par_shape_loc];
          for (k = output_routine_loc; k <= toks_base + biggest_reg; k++)
              eqtb[k] = eqtb[undefined_control_sequence];
@@ -2196,7 +2206,17 @@
          if (cur_tok < right_brace_limit) {
              if (cur_cmd < right_brace_cmd) {
                  incr(unbalance);
-@@ -2083,7 +2117,9 @@
+@@ -2068,6 +2102,9 @@
+     halfword unbalance;
+     /*tex possible `\.{\#\{}' token */
+     halfword hash_brace;
++    /* The caller stores the result without scanning it again. */
++    int confined = record_confined_scan;
++    record_confined_scan = 0;
+     if (macro_def)
+         scanner_status = defining;
+     else
+@@ -2083,7 +2120,9 @@
          /*tex Scan and build the parameter part of the macro definition. */
          while (1) {
              /*tex Set |cur_cmd|, |cur_chr|, |cur_tok|: */
@@ -2206,7 +2226,7 @@
              if (cur_tok < right_brace_limit)
                  break;
              if (cur_cmd == mac_param_cmd) {
-@@ -2096,7 +2132,9 @@
+@@ -2096,7 +2135,9 @@
 
                  */
                  s = match_token + cur_chr;
@@ -2216,16 +2236,25 @@
               /* if (cur_cmd == left_brace_cmd) { */
                  if (cur_tok < left_brace_limit) {
                      hash_brace = cur_tok;
-@@ -2167,6 +2205,8 @@
+@@ -2155,7 +2196,9 @@
+
+             */
+             while (1) {
++                record_confined_fetch = confined;
+                 get_next();
++                record_confined_fetch = 0;
+                 if (cur_cmd >= call_cmd) {
+                     if (token_info(token_link(cur_chr)) == protected_token) {
+                         cur_cmd = relax_cmd;
+@@ -2167,6 +2210,7 @@
                  if (cur_cmd != the_cmd) {
                      expand();
                  } else {
-+                    /* These tokens join the definition without rescanning. */
-+                    record_the_direct = macro_def;
++                    record_the_direct = confined;
                      q = the_toks();
                      if (token_link(temp_token_head) != null) {
                          set_token_link(p, token_link(temp_token_head));
-@@ -2176,7 +2216,9 @@
+@@ -2176,7 +2220,9 @@
              }
              x_token();
          } else {
@@ -2235,7 +2264,7 @@
          }
          if (cur_tok < right_brace_limit) {
              if (cur_cmd < right_brace_cmd) {
-@@ -2192,8 +2234,11 @@
+@@ -2192,8 +2238,11 @@
                  s = cur_tok;
                  if (xpand)
                      get_x_token();

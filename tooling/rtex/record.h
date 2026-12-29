@@ -40,7 +40,8 @@ static uint8_t edef_obj_stack[64];
 static int edef_line_literal;
 static int ifx_scanning, ifx_line_reads;
 static uint16_t ifx_lines;
-int record_the_direct;
+int record_confined_scan, record_confined_fetch, record_the_direct;
+static int line_literal_read;
 int pending_obj_macro;
 halfword in_obj_macro_token_list;
 /* Entries point into the TeX string pool only until host_event returns. */
@@ -167,13 +168,21 @@ void record_restore_taint(int sp, int p) {
   set_slot_taint(p, lm, om);
 }
 
+/* A number read while expanding a write, a message or an \edef stays
+   confined to its text only if the digits go straight into it. That needs
+   the outermost scan itself to fetch \the\inputlineno, or a macro of
+   plain characters. Anywhere else, such as after \expandafter or in
+   \expanded, a macro or a test can take the digits and choose what to
+   run. The old run cannot show the effects of a branch it skipped. */
 void record_line_read(int direct_only) {
+  int literal = line_literal_read;
+  line_literal_read = 0;
   if (!record_active)
     return;
   int k = in_open;
   if (k < 0 || k > max_in_open || (line_flags[k] & 2))
     return;
-  if (direct_only || record_effect_depth || record_csname_depth ||
+  if (direct_only || !literal || record_effect_depth || record_csname_depth ||
       record_test_depth || k >= 15 || k == 0 || record_edef_depth > 64) {
     line_flags[k] |= 1;
     if (k > max_line_touched)
@@ -262,6 +271,7 @@ void record_pdf_counter_read(int c) {
 }
 
 void record_edef_begin(void) {
+  record_confined_scan = 1;
   if (!record_active)
     return;
   if (record_edef_depth < 64) {
@@ -278,6 +288,7 @@ void record_edef_begin(void) {
    that an \expandafter produced. If nothing before them in this body
    depended on a line, the body is nonempty for every line number. */
 void record_line_literal(void) {
+  line_literal_read = 1;
   if (record_active && record_edef_depth == 1 && !record_effect_depth &&
       !edef_line_stack[0])
     edef_line_literal = 1;
@@ -466,6 +477,21 @@ void record_ifx_done(int cs1, int cs2, int both_macros) {
     pdf_obj_layout_read = 1;
 }
 
+static int is_plain_macro(int p) {
+  if (eq_type_field(eqtb[p]) < call_cmd)
+    return 0;
+  halfword r = token_link(equiv_field(eqtb[p]));
+  if (!r || token_info(r) != end_match_token)
+    return 0;
+  while ((r = token_link(r))) {
+    int cmd = token_cmd(token_info(r));
+    if (token_info(r) >= cs_token_flag ||
+        (cmd != spacer_cmd && cmd != letter_cmd && cmd != other_char_cmd))
+      return 0;
+  }
+  return 1;
+}
+
 void record_read_hit(int p, int fetch) {
   if (!record_active)
     return;
@@ -478,7 +504,8 @@ void record_read_hit(int p, int fetch) {
     if (ifx_scanning && fetch) {
       ifx_line_reads++;
       ifx_lines |= line_taint[p];
-    } else if (record_effect_depth || record_csname_depth || record_test_depth ||
+    } else if (!fetch || !record_confined_fetch || !is_plain_macro(p) ||
+               record_effect_depth || record_csname_depth || record_test_depth ||
         record_edef_depth > 64) {
       record_line_mask_page(line_taint[p]);
     } else if (record_log_depth) {

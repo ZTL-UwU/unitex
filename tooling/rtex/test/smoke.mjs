@@ -1610,6 +1610,83 @@ ${page}`
     }
   }
 
+  // A line number stays confined to the text of a write, a message or an
+  // \edef only while nothing else can take its digits. \check runs Lua on
+  // odd lines, so one of the two runs skips it without a trace.
+  {
+    const lua = tex`\directlua{tex.count[0]=12}`
+    const line = tex`\edef\loc{\the\inputlineno}`
+    const write = (text) => tex`\immediate\write1{${text}}`
+    const message = (text) => tex`\message{${text}}`
+    const edef = (text) => tex`\edef\unused{${text}}`
+    const branches = [
+      ["", tex`\expandafter\ifodd\the\inputlineno\space ${lua}\fi`],
+      [line, tex`\expandafter\ifodd\loc\space ${lua}\fi`],
+      ["", tex`\expandafter\check\the\inputlineno.`],
+      ["", tex`\expandafter\expandafter\expandafter\check\the\inputlineno.`],
+      [line, tex`\expandafter\check\loc.`],
+      [tex`\edef\loc{\noexpand\check\the\inputlineno.}`, tex`\loc`],
+      ["", tex`\expanded{\noexpand\check\the\inputlineno.}`],
+      [line, tex`\expanded{\noexpand\check\loc.}`],
+      ["", tex`\expandafter\check\number\inputlineno.`],
+      [
+        "",
+        tex`\expandafter\check\number\expandafter\cut\romannumeral\inputlineno.`,
+      ],
+      [line, tex`\expandafter\check\detokenize\expandafter{\loc}.`],
+      [line, tex`\expandafter\check\unexpanded\expandafter{\loc}.`],
+      [line, tex`\csname x\expandafter\check\loc.\endcsname`],
+      [line, tex`\check\loc.`],
+      [line, tex`\pass{\loc}`],
+      [line, tex`\if\number\loc\space\else${lua}\fi`],
+    ]
+    const observed = []
+    for (const sink of [write, message, edef]) {
+      for (const [define, text] of branches)
+        observed.push([define, sink(text), "key"])
+      // Safe, but not told apart from the ones above.
+      for (const text of [
+        tex`\number\inputlineno`,
+        tex`\romannumeral\inputlineno`,
+        tex`\expanded{\the\inputlineno}`,
+        tex`\detokenize\expandafter{\loc}`,
+        tex`\unexpanded\expandafter{\loc}`,
+      ])
+        observed.push([line, sink(text), "key"])
+      for (const [define, text] of [
+        ["", tex`\the\inputlineno`],
+        ["", tex`\online`],
+        [line, tex`\loc`],
+        [line, tex`\copy{\loc}`],
+        [line, tex`\csname loc\endcsname`],
+        [tex`\edef\loc{\online}`, tex`\loc`],
+        [line, tex`\ifx\loc\empty\else,srcline={\csname loc\endcsname}\fi`],
+      ])
+        observed.push([define, sink(text), sink === write ? "file" : null])
+      // Neither reads the number, nor does copying the name.
+      for (const text of [
+        tex`\detokenize{\the\inputlineno}`,
+        tex`\unexpanded{\the\inputlineno}`,
+        tex`\unexpanded{\loc}`,
+      ])
+        observed.push([line, sink(text), null])
+    }
+    for (const [define, body, expected] of observed) {
+      const text = tex`\catcode35=6 \immediate\openout1=note.aux ${page}
+\def\empty{}\def\space{ }\def\online{ on input line \the\inputlineno}
+\def\check#1.{\ifodd#1 ${lua}\fi}\def\pass#1{\expandafter\check#1.}\def\copy#1{#1}
+\def\cut#1{\ifx#1x1\else2\fi}
+${define}${body}
+${page}`
+      const name = define + " " + body
+      const a = runJob(text)
+      const result = checkStop(a, runJob("% shift\n" + text), 0)
+      const key = expected === "key" ? "key " + 0x80030001 : null
+      assert.equal(result.blocker, key, name)
+      if (!key) assert.equal(result.filesEqual, expected !== "file", name)
+    }
+  }
+
   // A saved local definition can cross a page boundary, then be
   // restored and read, or discarded without ever being inspected.
   for (const use of ["", tex`\count0=\outerline`]) {
