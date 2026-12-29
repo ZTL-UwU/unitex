@@ -125,7 +125,7 @@ describe("a bundle of TeX Live", () => {
       vi.unstubAllGlobals()
     }
     expect(asked[0]).toBe("/files/abc")
-    expect(asked[1]).toMatch(/^\/files\/abc\?again=\d+$/)
+    expect(asked[1]).toMatch(/^\/files\/abc\?again=[\d.]+$/)
     expect(load).toHaveBeenCalledWith("/files/abc", { cache: "reload" })
   })
 
