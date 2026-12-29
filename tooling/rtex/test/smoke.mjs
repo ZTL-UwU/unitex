@@ -1452,6 +1452,23 @@ ${later} ${page}`)
       expectGuard(use, r.blocker, observed ? "key " + 0x80040008 : null)
     }
 
+    const count = (extra, read) =>
+      runJob(tex`\pdfextension obj {x}${extra}${page}
+${read}
+\shipout\hbox{\vrule width \count0 pt}`)
+    for (const read of [
+      "",
+      tex`\directlua{local w,d=pdf.getnofobjects() tex.count[0]=w+d}`,
+    ]) {
+      const a = count("", read),
+        b = count(tex`\pdfextension obj {y}`, read)
+      expectGuard(
+        "written and dropped objects",
+        checkStop(a, b, 0).blocker,
+        read ? "key " + 0x80040008 : null
+      )
+    }
+
     // These expansions mutate TeX state even when their text goes only
     // to the terminal or to an auxiliary file that nobody reads.
     for (const [sink, body, expected] of [
@@ -1474,6 +1491,11 @@ ${later} ${page}`)
       [
         "Lua in deferred write",
         tex`\immediate\openout1=note.aux \shipout\hbox{\write1{\directlua{tex.count[0]=\the\inputlineno}}}`,
+        1,
+      ],
+      [
+        "line decides whether Lua runs",
+        tex`\immediate\openout1=note.aux \shipout\hbox{\write1{\ifodd\inputlineno \directlua{tex.count[0]=12}\fi}}`,
         1,
       ],
       [

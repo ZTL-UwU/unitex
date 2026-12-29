@@ -485,6 +485,14 @@
          pdf_mark_char(f,c);
      }
      return 0;
+@@ -1298,6 +1321,7 @@
+
+ static int getpdfnofobjects(lua_State * L)
+ {
++    record_pdf_obj_layout_read();
+     int k;
+     int written = 0;
+     int dropped = 0;
 --- a/texk/web2c/luatexdir/lua/lstatslib.c
 +++ b/texk/web2c/luatexdir/lua/lstatslib.c
 @@ -2,7 +2,7 @@

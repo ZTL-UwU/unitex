@@ -165,8 +165,7 @@ void record_line_read(int direct_only) {
   if (k < 0 || k > max_in_open || (line_flags[k] & 2))
     return;
   if (direct_only || record_effect_depth || record_csname_depth ||
-      (record_test_depth && !record_aux_depth) || k >= 16 || k == 0 ||
-      record_edef_depth > 64) {
+      record_test_depth || k >= 16 || k == 0 || record_edef_depth > 64) {
     line_flags[k] |= 1;
     if (k > max_line_touched)
       max_line_touched = k;
@@ -421,8 +420,8 @@ void record_read_hit(int p, int fetch) {
   if (record_lhs_depth > 0 || (fetch && scanner_status == matching))
     return;
   if (line_taint[p]) {
-    if (record_effect_depth || record_csname_depth ||
-        (record_test_depth && !record_aux_depth) || record_edef_depth > 64) {
+    if (record_effect_depth || record_csname_depth || record_test_depth ||
+        record_edef_depth > 64) {
       record_line_mask_page(line_taint[p]);
     } else if (record_log_depth) {
       /* log/terminal only */
@@ -1322,7 +1321,8 @@ static uint64_t pdf_obj_layout_digest(void) {
   mix64(annot_layout_digest);
   for (int k = 1; k <= pdf->obj_ptr; k++) {
     int t = obj_type(pdf, k);
-    mix64(t);
+    /* pdf.getnofobjects() distinguishes written and dropped objects. */
+    mix64(((uint64_t)t << 1) | is_obj_written(pdf, k));
     if (t == obj_type_page)
       mix64(obj_info(pdf, k));
     if (t == obj_type_obj || t == obj_type_xform || t == obj_type_ximage)
