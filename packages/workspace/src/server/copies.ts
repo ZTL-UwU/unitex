@@ -134,7 +134,10 @@ export function openCopies(
     await infos.delete(id)
     await projects.delete(id)
     await documents.delete(id)
-    await deleteUnusedFiles(storage, Date.now(), files).catch(console.warn)
+    await deleteUnusedFiles(storage, {
+      deleted: files,
+      hasHistory: false,
+    }).catch(console.warn)
     if (!isBack) onRemoved?.(id)
     listChanged()
   }

@@ -1,6 +1,9 @@
 import {
   contentHashSchema,
+  decodeParts,
+  namedVersionSchema,
   projectRecordSchema,
+  TooManyVersionsError,
   type Bytes,
   type ProjectId,
   type ProjectStorage,
@@ -35,6 +38,7 @@ export function desktopStorage(bridge: {
     if ("error" in reply) {
       if (reply.error === "full")
         throw new DOMException("full", "QuotaExceededError")
+      if (reply.error === "too-many-versions") throw new TooManyVersionsError()
       throw storageError(reply.error)
     }
     return reply.value
@@ -57,8 +61,8 @@ export function desktopStorage(bridge: {
   async function receive(value: Value) {
     if (!value || typeof value !== "object" || !("data" in value))
       throw new Error("Missing storage data")
-    const { data, cursor } = value
-    if (data instanceof Uint8Array) return { bytes: data, cursor }
+    const { data } = value
+    if (data instanceof Uint8Array) return { ...value, bytes: data }
     const bytes = new Uint8Array(data.size)
     for (let offset = 0; offset < data.size; offset += chunkSize) {
       const part = await ask({ op: "download", token: data.token, offset })
@@ -72,7 +76,7 @@ export function desktopStorage(bridge: {
         throw new Error("Incomplete storage data")
       bytes.set(part.data, offset)
     }
-    return { bytes, cursor }
+    return { ...value, bytes }
   }
 
   /** Hands everything over before it waits, because the page may be closing. */
@@ -134,18 +138,36 @@ export function desktopStorage(bridge: {
       append,
       load: (project) =>
         run(async () => {
-          const { bytes, cursor } = await receive(
-            await ask({ op: "load", project })
-          )
-          return { cursor, updates: unpack(bytes) }
+          const value = await receive(await ask({ op: "load", project }))
+          if (!("cursor" in value)) throw new Error("Missing storage data")
+          return { cursor: value.cursor, updates: unpack(value.bytes) }
         }),
-      compact: async (project, cursor, bytes) =>
+      compact: async (project, cursor, bytes, keep) =>
         void (await write(bytes, (data) => ({
           op: "compact",
           project,
           cursor,
           data,
+          keep,
         }))),
+      loadHistory: (project, after = 0) =>
+        run(async () => {
+          const value = await receive(
+            await ask({ op: "history", project, after })
+          )
+          if (!("versions" in value)) throw new Error("Missing storage data")
+          const { bytes, versions, completeSince } = value
+          return { parts: decodeParts(bytes), versions, completeSince }
+        }),
+      // These do not wait for their turn either.
+      nameVersion: async (project, { id: version, name, seq }) =>
+        namedVersionSchema.parse(
+          await ask({ op: "nameVersion", project, version, name, seq })
+        ),
+      renameVersion: async (project, version, name) =>
+        void (await ask({ op: "renameVersion", project, version, name })),
+      deleteVersion: async (project, version) =>
+        void (await ask({ op: "deleteVersion", project, version })),
       delete: (project) => change({ op: "deleteDocument", project }),
     },
     blobs: {

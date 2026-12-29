@@ -234,7 +234,7 @@ export const englishOfComputer = {
   // Uploading a project
   uploadTitle: (name: string) => `Upload ${name}?`,
   uploadDetail:
-    "The server gets a copy of the project as it is now, without what was deleted from it. Whoever runs the server can read it. The project on this computer stays, and the two do not follow each other.",
+    "The server gets a copy of the project as it is now, without what was deleted from it. Whoever runs the server can read it. The project on this computer stays, and the two do not follow each other. Its history stays on this computer too, and a new one starts on the server.",
   server: "Server",
   upload: "Upload",
 

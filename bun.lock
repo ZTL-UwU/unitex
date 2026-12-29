@@ -67,6 +67,7 @@
         "electron": "catalog:",
         "electron-builder": "catalog:",
         "tailwindcss": "catalog:",
+        "yjs": "catalog:",
       },
     },
     "apps/server": {

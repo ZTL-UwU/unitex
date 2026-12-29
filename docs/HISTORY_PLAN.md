@@ -56,14 +56,24 @@ append(project, update): Promise<void>
 compact(project, cursor, state, keep: "history" | "nothing"): Promise<void>
 
 /** Includes the updates that are not compacted yet. */
-loadHistory(project, after?: number): Promise<StoredHistory> // { parts, versions }
+loadHistory(project, after?: number): Promise<StoredHistory> // { parts, versions, completeSince }
 /** Names a moment, the present one if `seq` is null. The answer has the real one. */
 nameVersion(project, { id, name, seq }): Promise<NamedVersion>
 renameVersion(project, id, name): Promise<void>
 deleteVersion(project, id): Promise<void>
 ```
 
-The merged state is stored apart from the updates that came after it, as on the server, so that it never gets into the history as if someone had written it. Only a project from before the history takes it as its first part.
+The merged state is stored apart from the updates that came after it, as on the server, so that it never gets into the history as if someone had written it. Only a project from before the history takes it as its first part. `"nothing"` also deletes a history until then, because later parts could not be shown without it. `completeSince` is the moment from which on nothing is missing: the end of that first part, or of what was folded.
+
+Measured on this computer's storage with a text of 100 KB. Five hours of typing without a break, stored 50,000 times, make a history of 1.05 MB in 32 parts. The updates had 1.45 MB. SQLite was on an SSD. The browser's database was in memory, so a disk adds to its times.
+
+| | SQLite | IndexedDB in Chromium |
+|---|---|---|
+| Storing an edit, median | 1.3 ms | 0.1 ms |
+| Compacting 200 updates | 4.5 ms | 13 ms, and 9.5 ms without history |
+| Compacting 2,000 updates | 51 ms | 133 ms |
+
+Folding 16 MB in 390 parts took 2 seconds in the browser, and never kept the page busy for more than 25 ms at once.
 
 ### Routes
 

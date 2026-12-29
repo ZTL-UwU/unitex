@@ -6,10 +6,12 @@ import {
   bytesSchema,
   contentHashSchema,
   fileChangeSchema,
+  namedVersionSchema,
   projectIdSchema,
   projectPathSchema,
   projectRecordSchema,
   snapshotFileSchema,
+  versionIdSchema,
 } from "@unitex/project-model"
 import { z } from "zod"
 
@@ -30,6 +32,8 @@ const project = projectIdSchema
 const anyProject = projectKeySchema
 const hash = contentHashSchema
 const cursor = z.int().nonnegative()
+const version = versionIdSchema
+const versionName = namedVersionSchema.shape.name
 const token = z.uuid()
 const data = z.union([
   chunk,
@@ -46,7 +50,28 @@ const storageInput = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("deleteProject"), project }),
   z.strictObject({ op: z.literal("append"), project, data }),
   z.strictObject({ op: z.literal("load"), project }),
-  z.strictObject({ op: z.literal("compact"), project, cursor, data }),
+  z.strictObject({
+    op: z.literal("compact"),
+    project,
+    cursor,
+    data,
+    keep: z.enum(["history", "nothing"]),
+  }),
+  z.strictObject({ op: z.literal("history"), project, after: cursor }),
+  z.strictObject({
+    op: z.literal("nameVersion"),
+    project,
+    version,
+    name: versionName,
+    seq: cursor.nullable(),
+  }),
+  z.strictObject({
+    op: z.literal("renameVersion"),
+    project,
+    version,
+    name: versionName,
+  }),
+  z.strictObject({ op: z.literal("deleteVersion"), project, version }),
   z.strictObject({ op: z.literal("deleteDocument"), project }),
   z.strictObject({ op: z.literal("putBlob"), data }),
   z.strictObject({ op: z.literal("blob"), hash }),
@@ -65,6 +90,13 @@ export const storageValue = z.union([
   projectRecordSchema,
   z.array(projectRecordSchema),
   z.array(blobInfo),
+  namedVersionSchema,
+  // `data` is from `encodeParts`.
+  z.object({
+    data,
+    versions: z.array(namedVersionSchema),
+    completeSince: cursor,
+  }),
   z.object({ data, cursor }),
 ])
 export const storageError = z.enum([
@@ -73,6 +105,7 @@ export const storageError = z.enum([
   "full",
   "failed",
   "limit",
+  "too-many-versions",
 ])
 const storageOutput = z.union([
   z.object({ error: storageError }),
