@@ -1133,7 +1133,12 @@
      flush_list(n);
      last_cs_name = cur_cs;
      is_in_csname -= 1;
-@@ -403,7 +405,12 @@
+@@ -399,11 +401,17 @@
+              */
+             save_scanner_status = scanner_status;
+             scanner_status = normal;
++            record_ifx_begin();
+             get_next();
              n = cur_cs;
              p = cur_cmd;
              q = cur_chr;
@@ -1146,6 +1151,15 @@
              if (cur_cmd != p) {
                  b = false;
              } else if (cur_cmd < call_cmd) {
+@@ -422,7 +430,7 @@
+                 */
+                 p = token_link(cur_chr);
+                 /*tex Omit reference counts. */
+-                q = token_link(equiv(n));
++                q = token_link(equiv_field(eqtb[n]));
+                 if (p == q) {
+                     b = true;
+                 } else {
 --- a/texk/web2c/luatexdir/tex/directions.c
 +++ b/texk/web2c/luatexdir/tex/directions.c
 @@ -4,7 +4,7 @@
@@ -1335,7 +1349,7 @@
 
     LuaTeX is free software; you can redistribute it and/or modify it under
     the terms of the GNU General Public License as published by the Free
-@@ -379,6 +379,89 @@
+@@ -379,6 +379,92 @@
  #  define eqtb_size (scaled_base+biggest_reg)                           /* largest subscript of |eqtb| */
 
  extern memory_word *eqtb;
@@ -1353,7 +1367,10 @@
 +extern void record_macro_call(int, int);
 +extern void record_image_use(int);
 +extern void record_tokenlist_end(int);
++extern void record_ifx_begin(void);
 +extern void record_ifx_done(int, int, int);
++extern void record_line_literal(void);
++extern int record_the_direct;
 +extern void record_line_read(int);
 +extern void record_line_reset(int);
 +extern void record_saved_line_read(void);
@@ -1425,7 +1442,7 @@
 
  extern halfword eqtb_top;                                               /* maximum of the |eqtb| */
 
-@@ -389,9 +472,9 @@
+@@ -389,9 +475,9 @@
  #  define eq_type_field(A) (A).hh.b0
  #  define equiv_field(A) (A).hh.rh
 
@@ -1438,7 +1455,7 @@
 
  #  define set_eq_level(A,B) eq_level((A)) = (B)
  #  define set_eq_type(A,B) eq_type((A)) = (B)
-@@ -455,8 +538,8 @@
+@@ -455,8 +541,8 @@
 
  extern void print_save_stack(void);
 
@@ -2143,7 +2160,25 @@
  /*tex
 
      The following code is executed when |scan_something_internal| was called
-@@ -1827,6 +1854,7 @@
+@@ -1665,6 +1692,8 @@
+     int c;
+     str_number s;
+     halfword retval;
++    int direct = record_the_direct;
++    record_the_direct = 0;
+     /*tex Handle \.{\\unexpanded} or \.{\\detokenize} and |return|. */
+     if (odd(cur_chr)) {
+         c = cur_chr;
+@@ -1686,6 +1715,8 @@
+         }
+     }
+     get_x_token();
++    if (direct && cur_cmd == last_item_cmd && cur_chr == input_line_no_code)
++        record_line_literal();
+     scan_something_internal(tok_val_level, false);
+     if (cur_val_level >= ident_val_level) {
+         /*tex Copy the token list */
+@@ -1827,6 +1858,7 @@
      scan_optional_equals();
      scan_normal_dimen();
      set_font_param(f, n, cur_val);
@@ -2151,7 +2186,7 @@
  }
 
  void get_font_dimen(void)
-@@ -1981,7 +2009,9 @@
+@@ -1981,7 +2013,9 @@
      scan_left_brace();
      unbalance = 1;
      while (1) {
@@ -2161,7 +2196,7 @@
          if (cur_tok < right_brace_limit) {
              if (cur_cmd < right_brace_cmd) {
                  incr(unbalance);
-@@ -2083,7 +2113,9 @@
+@@ -2083,7 +2117,9 @@
          /*tex Scan and build the parameter part of the macro definition. */
          while (1) {
              /*tex Set |cur_cmd|, |cur_chr|, |cur_tok|: */
@@ -2171,7 +2206,7 @@
              if (cur_tok < right_brace_limit)
                  break;
              if (cur_cmd == mac_param_cmd) {
-@@ -2096,7 +2128,9 @@
+@@ -2096,7 +2132,9 @@
 
                  */
                  s = match_token + cur_chr;
@@ -2181,7 +2216,16 @@
               /* if (cur_cmd == left_brace_cmd) { */
                  if (cur_tok < left_brace_limit) {
                      hash_brace = cur_tok;
-@@ -2176,7 +2210,9 @@
+@@ -2167,6 +2205,8 @@
+                 if (cur_cmd != the_cmd) {
+                     expand();
+                 } else {
++                    /* These tokens join the definition without rescanning. */
++                    record_the_direct = macro_def;
+                     q = the_toks();
+                     if (token_link(temp_token_head) != null) {
+                         set_token_link(p, token_link(temp_token_head));
+@@ -2176,7 +2216,9 @@
              }
              x_token();
          } else {
@@ -2191,7 +2235,7 @@
          }
          if (cur_tok < right_brace_limit) {
              if (cur_cmd < right_brace_cmd) {
-@@ -2192,8 +2228,11 @@
+@@ -2192,8 +2234,11 @@
                  s = cur_tok;
                  if (xpand)
                      get_x_token();

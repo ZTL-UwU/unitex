@@ -5,6 +5,9 @@
 unsigned char *record_flags;
 static int *ids, used;
 static uint64_t *previous;
+/* Bit zero comes from an earlier page, bits 1 to 14 from input levels. Bit
+   15 marks a macro defined with a literal \the\inputlineno in its body. */
+#define LINE_LITERAL 0x8000u
 static uint16_t *line_taint;
 static uint8_t *obj_taint;
 static uint16_t *save_line_taint;
@@ -34,6 +37,10 @@ static int pdf_final_read;
 static int record_edef_depth;
 static uint16_t edef_line_stack[64];
 static uint8_t edef_obj_stack[64];
+static int edef_line_literal;
+static int ifx_scanning, ifx_line_reads;
+static uint16_t ifx_lines;
+int record_the_direct;
 int pending_obj_macro;
 halfword in_obj_macro_token_list;
 /* Entries point into the TeX string pool only until host_event returns. */
@@ -85,6 +92,7 @@ static void add_aux_line_read(int level, int fd) {
 }
 
 static void record_line_mask_page(uint16_t mask) {
+  mask &= ~LINE_LITERAL;
   for (int k = 0; mask && k <= max_in_open; ++k, mask >>= 1) {
     if (mask & 1) {
       line_flags[k] |= 1;
@@ -95,6 +103,7 @@ static void record_line_mask_page(uint16_t mask) {
 }
 
 static void record_line_mask_aux(uint16_t mask, int fd) {
+  mask &= ~LINE_LITERAL;
   /* A restored macro need not refer to a still-open input. */
   if (mask & 1) {
     record_line_mask_page(mask);
@@ -165,7 +174,7 @@ void record_line_read(int direct_only) {
   if (k < 0 || k > max_in_open || (line_flags[k] & 2))
     return;
   if (direct_only || record_effect_depth || record_csname_depth ||
-      record_test_depth || k >= 16 || k == 0 || record_edef_depth > 64) {
+      record_test_depth || k >= 15 || k == 0 || record_edef_depth > 64) {
     line_flags[k] |= 1;
     if (k > max_line_touched)
       max_line_touched = k;
@@ -259,7 +268,19 @@ void record_edef_begin(void) {
     edef_line_stack[record_edef_depth] = 0;
     edef_obj_stack[record_edef_depth] = 0;
   }
+  if (!record_edef_depth)
+    edef_line_literal = 0;
   record_edef_depth++;
+}
+
+/* An \edef copies the digits of a direct \the\inputlineno into its body
+   without scanning them again. No macro can take them away, unlike digits
+   that an \expandafter produced. If nothing before them in this body
+   depended on a line, the body is nonempty for every line number. */
+void record_line_literal(void) {
+  if (record_active && record_edef_depth == 1 && !record_effect_depth &&
+      !edef_line_stack[0])
+    edef_line_literal = 1;
 }
 
 static long long parse_resource_wrapper_val(halfword ref_count) {
@@ -324,6 +345,8 @@ void record_edef_end(int p, int ref_count) {
       omask = 0;
     }
   }
+  if (lmask && !record_edef_depth && edef_line_literal)
+    lmask |= LINE_LITERAL;
   if (lmask || omask)
     set_slot_taint(p, lmask, omask);
 }
@@ -400,9 +423,41 @@ void record_tokenlist_end(int start) {
   }
 }
 
+static int has_line_literal(int cs) {
+  return cs > 0 && cs <= eqtb_top && (line_taint[cs] & LINE_LITERAL);
+}
+
+static int is_empty_macro(int cs) {
+  if (cs <= 0 || cs > eqtb_top || line_taint[cs])
+    return 0;
+  halfword body = token_link(equiv_field(eqtb[cs]));
+  return body && token_info(body) == end_match_token && !token_link(body);
+}
+
+/* Hold back the line reads of both operands until both are known. */
+void record_ifx_begin(void) {
+  if (!record_active)
+    return;
+  /* A callback in get_next can start another comparison. */
+  if (ifx_scanning)
+    record_line_mask_page(ifx_lines);
+  ifx_scanning = 1;
+  ifx_line_reads = 0;
+  ifx_lines = 0;
+}
+
 void record_ifx_done(int cs1, int cs2, int both_macros) {
   if (!record_active)
     return;
+  /* A body holding a literal line number never equals an empty one, so the
+     result does not depend on the line. Every other comparison does. */
+  if (!(both_macros && ifx_line_reads == 1 &&
+        ((has_line_literal(cs1) && is_empty_macro(cs2)) ||
+         (has_line_literal(cs2) && is_empty_macro(cs1)))))
+    record_line_mask_page(ifx_lines);
+  ifx_scanning = 0;
+  ifx_line_reads = 0;
+  ifx_lines = 0;
   if (pending_obj_macro &&
       (pending_obj_macro == cs1 || pending_obj_macro == cs2))
     pending_obj_macro = 0;
@@ -420,13 +475,16 @@ void record_read_hit(int p, int fetch) {
   if (record_lhs_depth > 0 || (fetch && scanner_status == matching))
     return;
   if (line_taint[p]) {
-    if (record_effect_depth || record_csname_depth || record_test_depth ||
+    if (ifx_scanning && fetch) {
+      ifx_line_reads++;
+      ifx_lines |= line_taint[p];
+    } else if (record_effect_depth || record_csname_depth || record_test_depth ||
         record_edef_depth > 64) {
       record_line_mask_page(line_taint[p]);
     } else if (record_log_depth) {
       /* log/terminal only */
     } else if (record_edef_depth > 0 && record_edef_depth <= 64) {
-      edef_line_stack[record_edef_depth - 1] |= line_taint[p];
+      edef_line_stack[record_edef_depth - 1] |= line_taint[p] & ~LINE_LITERAL;
     } else if (record_aux_depth > 0) {
       record_line_mask_aux(line_taint[p], record_aux_fd);
     } else {
@@ -1491,7 +1549,7 @@ static void emit_line_rows(void) {
   unsigned saved = 0;
   for (int i = 0; i < save_ptr; ++i) {
     if (save_line_taint[i]) {
-      saved |= save_line_taint[i];
+      saved |= save_line_taint[i] & ~LINE_LITERAL;
       save_line_taint[i] = 1;
     }
   }
@@ -1630,7 +1688,7 @@ void record_page(void) {
     uint16_t lt = line_taint[p];
     line_taint[p] = 0;
     flags[p] = obj_taint[p] ? 128 : 0;
-    unsigned dep = ((unsigned)lt) << 16;
+    unsigned dep = (lt & ~LINE_LITERAL) << 16;
     if (previous[p] && !(f & 2) && is_name(p)) {
       emit(p, f | dep, previous[p]);
       continue;

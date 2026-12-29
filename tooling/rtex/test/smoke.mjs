@@ -1520,6 +1520,96 @@ ${page}`
     }
   }
 
+  // `bookmark` writes a source line only if its macro is not empty. A body
+  // with a literal line number never is, so that test reads no line. Digits
+  // that a macro could take away again, and every other test, still do.
+  {
+    const lua = tex`\directlua{tex.count[0]=12}`
+    const line = tex`\edef\loc{\the\inputlineno}`
+    const key = "key " + 0x80030001
+    const other = tex`\edef\other{\the\inputlineno}`
+    const both = tex`\ifx\loc\other ${lua}\fi`
+    for (const [define, body, blocker, written] of [
+      [line, tex`\ifx\loc\empty\else srcline=\loc\fi`, null, true],
+      [line, tex`\ifx\empty\loc\else srcline=\loc\fi`, null, true],
+      [line, tex`\ifx\loc\empty ${lua}\else x\fi`, null, false],
+      [
+        line,
+        tex`\expandafter\ifx\csname loc\endcsname\empty\else\loc\fi`,
+        null,
+        true,
+      ],
+      [
+        tex`\edef\loc{ on line \the\inputlineno}`,
+        tex`\ifx\loc\empty ${lua}\fi`,
+        null,
+        false,
+      ],
+      [
+        tex`${line}\begingroup\def\loc{}\endgroup`,
+        tex`\ifx\loc\empty ${lua}\fi`,
+        null,
+        false,
+      ],
+      // Another operand, or another test.
+      [tex`${line}\def\other{12}`, both, key],
+      [tex`${line}${other}`, both, key],
+      [tex`${line}\let\other\relax`, both, key],
+      [line, tex`\if1\loc ${lua}\fi`, key],
+      [line, tex`\ifnum\loc=12 ${lua}\fi`, key],
+      [line, tex`\ifodd\inputlineno ${lua}\fi`, key],
+      // The other operand is empty for some lines only.
+      [tex`${line}\edef\other{\expandafter\gobble\loc}`, both, key],
+      // The body can be empty for some lines.
+      ...[
+        tex`\ifodd\inputlineno a\fi`,
+        tex`\ifodd\inputlineno \the\inputlineno\fi`,
+        tex`\expandafter\gobble\the\inputlineno`,
+        tex`\expandafter\gobble\expanded{\the\inputlineno}`,
+        tex`\expandafter\until\the\inputlineno\end\the\inputlineno\end`,
+        tex`\the\toks\inputlineno`,
+        tex`\the\expandafter\pick\the\inputlineno`,
+        tex`\ifcase\inputlineno\else\fi`,
+      ].map((text) => [
+        tex`\edef\loc{${text}}`,
+        tex`\ifx\loc\empty ${lua}\fi`,
+        key,
+      ]),
+      ...[
+        tex`\xdef\loc{\first}`,
+        tex`\xdef\loc{\expandafter\gobble\first}`,
+        tex`\edef\loc{\expandafter\cut\meaning\first}`,
+        tex`\edef\loc{\expandafter\gobble\detokenize\expandafter{\first}}`,
+        tex`\directlua{token.set_macro("loc",string.sub(token.get_macro("first"),2))}`,
+      ].map((define) => [
+        tex`\edef\first{\the\inputlineno}${define}`,
+        tex`\ifx\loc\empty ${lua}\fi`,
+        key,
+      ]),
+      [
+        tex`\directlua{token.set_macro("loc",string.rep("a",math.fmod(tex.inputlineno,2)))}`,
+        tex`\ifx\loc\empty ${lua}\fi`,
+        key,
+      ],
+    ]) {
+      const text = tex`\catcode35=6 \immediate\openout1=note.aux ${page}
+\def\empty{}\def\gobble#1{}\def\until#1\end{}\def\cut#1->#2{}\def\pick#1{\toks#1}
+${define}\immediate\write1{${body}}
+${page}`
+      const name = define + " " + body
+      const a = runJob(text),
+        result = checkStop(a, runJob("% shift\n" + text), 0)
+      assert.equal(result.blocker, blocker, name)
+      if (blocker) continue
+      assert.deepEqual(
+        a.records[1].auxLines.map((x) => x.path),
+        written ? ["/doc/note.aux"] : [],
+        name
+      )
+      assert.equal(result.filesEqual, !written, name)
+    }
+  }
+
   // A saved local definition can cross a page boundary, then be
   // restored and read, or discarded without ever being inspected.
   for (const use of ["", tex`\count0=\outerline`]) {
