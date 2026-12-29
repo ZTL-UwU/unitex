@@ -449,3 +449,5 @@ Left for later, because it changes the engine or its script:
 
 - Nothing of ours needs `_host_sync_files`, which rereads open files from the file system. `startAgain` and `beforeStart` run the engine twice in one instance, which only [run.mjs](../../tooling/tex-engine/test/run.mjs) uses.
 - LuaTeX itself gives Lua the word `data` instead of the text of a PDF literal that TeX made, because of a repeated condition in `lnodelib.c`. The viewer ignores the text of literals so far. Drawing them needs a fix there.
+
+`bun run verify:changed` selected the full suite and passed: formatting, lint, types, 193 unit test files (3,608 passed, 14 skipped), all builds, both licence checks and all 251 end-to-end tests. The workflow itself has not run yet, because the branch is not pushed.
