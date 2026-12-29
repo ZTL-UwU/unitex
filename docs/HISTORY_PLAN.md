@@ -1,0 +1,112 @@
+# Project history
+
+Written 29 December 2026. The design was chosen from three proposals and tried as a prototype. This is how it gets built.
+
+People can see what changed in a project between any two moments, by whom and when, in the source and on the pages. They can put back single passages, files or the whole project, and find text that was deleted. Nobody has to save anything for that. They can give a moment a name.
+
+## What it looks like
+
+The history has a window of its own in place of the editor, opened from a notice in the top bar ("Ana changed this since Sunday"), from File > Project history, or with Ctrl+Shift+H.
+
+- **On the left** the list of times: Since your last visit, Deleted text, Named versions, and the sittings by day for two weeks and by month before that. A sitting is named after the section where most of it happened. A search finds deleted and added text and times. Filters are a person, a file and a day.
+- **One bar** says from when to when, has the files with changes, steps through the changes, and switches between Source, Both and Pages.
+- **The source** is one scroll through all changed files, in the order in which the document includes them. Removed text stands inside the later text. Unchanged lines are folded. The text is read-only, and each file can be opened in the editor.
+- **The pages** are those of the later moment, or of the earlier one with Before, with marks on the lines that changed. They scroll together with the source.
+- **Each change** has Put back, Take out, Use the old wording, Move back, Use the old name or Use the old picture, and the history of its passage. This always changes today's text, and nothing else in it.
+- **Restore project** lists what happens to each file, lets people leave files out, and warns if a file would then be missing. It keeps the present state as the version "Before restoring", and it can be undone.
+
+| | Owner, editor | Commenter, viewer |
+|---|---|---|
+| Times and authors | All | None |
+| Deleted text, search, filters | Yes | No |
+| Named versions | See, add, rename, delete | See their names and dates |
+| Compare | Any two moments | Named versions and now, without who and when |
+| Put back, restore | Yes | No |
+
+The server enforces this. It does not send what someone may not see.
+
+## What is kept
+
+A Yjs document drops deleted text, and merging its updates drops who wrote them. The live document stays like that, because it keeps projects small and quick to open. The history is a second record beside it.
+
+- **Every update** is stored with its number, time and author. When the updates of a document are merged, they move into the history in the same transaction, instead of being deleted.
+- **Nothing gets into the merged state alone.** Merging on the server can include edits that are not stored yet. They have to be stored in the same transaction, or a crash would leave them out of the history, and all later edits that build on them could not be shown.
+- **A part** is what one author did within ten minutes, as one Yjs update. It says by itself who inserted and deleted what. The parts of all authors in the same ten minutes form a window. A moment is the number of the last update before it, and only the ends of windows can be shown. See `packages/project-model/src/history.ts`.
+- **A named version** is a name for a moment. Windows end there, so it stays exact.
+- **Limits:** 32 MiB for each project and 200 named versions. Beyond that, the oldest half is folded: text that was there at a named version stays, and what came and went in between is dropped, as are authors and times. The list then says since when it is complete.
+- **Projects from before** start with one part that holds their present text, without an author.
+- **Binary files** stay as long as the history mentions them.
+
+The author comes from the connection that sent an edit, or from the request that gave a new project its content, and the time is when the server got it. Edits made offline count from when they arrive.
+
+**Computed in the client.** The app loads the parts when someone opens the history, applies them to a document that forgets nothing, and works out everything else there: sittings, comparisons, deleted passages, search and restoring. The server only stores, checks permissions and folds. For commenters and viewers it folds at each named version and at the present moment, and sets all times to 0. So the parts hold no more than those versions, except the lengths of text and the IDs of files that came and went.
+
+**Restoring is an ordinary edit.** Text that was put back is new to Yjs, so comparisons look at the text too: something removed and inserted again in the same place counts as unchanged.
+
+**On this computer** the same record is kept in IndexedDB and SQLite, without authors. Uploading a project to a server starts a new history there, and the upload dialog says so. Offline copies of server projects record nothing. Their history needs a connection.
+
+## Interfaces
+
+### Storage (`DocumentStore`)
+
+```ts
+/** Also notes the time, for the history. */
+append(project, update): Promise<void>
+/** With `keep`, the removed updates become part of the history. */
+compact(project, cursor, state, keep: "history" | "nothing"): Promise<void>
+
+/** Includes the updates that are not compacted yet. */
+loadHistory(project, after?: number): Promise<StoredHistory> // { parts, versions }
+/** Names a moment, the present one if `seq` is null. The answer has the real one. */
+nameVersion(project, { id, name, seq }): Promise<NamedVersion>
+renameVersion(project, id, name): Promise<void>
+deleteVersion(project, id): Promise<void>
+```
+
+The merged state is stored apart from the updates that came after it, as on the server, so that it never gets into the history as if someone had written it. Only a project from before the history takes it as its first part.
+
+### Routes
+
+| Route | Who | Answer |
+|---|---|---|
+| `GET /projects/:project/history` | `read` | `{ latest, versions, people: { id, name }[], lastVisit: { seq, at } or null, changedBy }` |
+| `GET /projects/:project/history/parts/:after` | `read` | `encodeParts` of what came after this number. 0 for all. |
+| `PUT /projects/:project/versions/:version` | `edit` | `NamedVersion`, from `{ name, seq }` |
+| `PATCH /projects/:project/versions/:version` | `edit` | |
+| `DELETE /projects/:project/versions/:version` | `edit` | |
+
+- **After a number:** updates that are not merged yet are gathered from there on. If a merged window contains the number, the whole window comes, and replaces what the client had for it.
+- `people` has everyone who wrote in the project or named a version, also those who have left it. It is empty for commenters and viewers, as is `changedBy`, and their versions have no `createdBy`. Their `lastVisit` is null. They always get all parts, whatever `:after` says.
+- `changedBy` lists who else changed the project since the last visit. It is enough for the notice, so the app doesn't load the history for it.
+- **Last visit:** a visit ends when the last connection of an account to the project closes. One that begins within 30 minutes continues the visit before.
+- Naming a moment inside a merged window names the end of that window.
+
+### Logic (`@unitex/history`)
+
+`ProjectHistory` in `packages/history/src/types.ts`. Screens get its plain values, and callbacks for everything that changes something.
+
+## Tasks
+
+Each is one pull request by Opus at medium effort. Neon reviews. The approved prototype is the reference for looks, texts and behaviour. [DESIGN.md](DESIGN.md) wins where they differ.
+
+| Task | Packages | After |
+|---|---|---|
+| H0. Remove the old saved versions | all | |
+| H1. Server: record, routes, visits, folding | `server`, `server-api` | H0 |
+| H2. This computer: the same in memory, IndexedDB and SQLite | `project-model`, `workspace` storage, `desktop` | H0 |
+| H3. Logic: comparisons, sittings, search, reverting | `history` | |
+| H4. Screens with sample data | `app-ui`, `ui`, highlighting in `editor` | |
+| H5. All of it in the apps, with the source only | `workspace`, `web`, `desktop`, `e2e` | H1 to H4 |
+| H6. Pages: old builds, marks, scrolling together | `preview`, `workspace`, `app-ui` | H5 |
+
+**H1 is done when** tests on PGlite and Postgres show: authors and times survive merging and a restart; a crash between merging and storing loses no edit from the history; two people who type at once keep their own text; a project from before opens and has its first part; a history over the limit is folded and all named versions still have their exact text; a viewer's parts contain no text that no named version had, and no account IDs; an old picture outlives the clean-up.
+
+**H2 is done when** the shared storage contract covers all of it for each adapter, databases of the last version open with their projects, and a crash loses neither edits nor history.
+
+**H3 is done when** random edits by several authors, including moved, deleted, returned and renamed files, give the right text for every window; comparing, reverting everything and comparing again finds nothing; and a book-sized project with a year of history opens within two seconds and compares within 200 ms, measured and written down here.
+
+**H4 is done when** the states of the prototype can be shown from sample data in both themes and at phone width, everything works with the keyboard, and the accessibility checks pass.
+
+**H5 is done when** end-to-end tests with two people cover: the notice, comparing, putting a passage back, undoing it, restoring while the other one writes, naming a version, a viewer, and a project on this computer.
+
+**H6 is done when** both states of the sample paper show their pages with marks in the browser and with a compiler of the computer, a time that does not build says so and shows the nearest one that does, and only one older state is built at a time.

@@ -18,6 +18,6 @@ export const projectIdSchema = uuid.transform((id) => id as ProjectId)
 export type FileId = Brand<string, "FileId">
 export const fileIdSchema = uuid.transform((id) => id as FileId)
 
-/** A saved version in a project's history. */
+/** A moment in a project's history that has a name. */
 export type VersionId = Brand<string, "VersionId">
 export const versionIdSchema = uuid.transform((id) => id as VersionId)
