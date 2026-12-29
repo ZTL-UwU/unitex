@@ -278,6 +278,7 @@ I checked the pinned LuaTeX manual against the dispatchers in `tex/textoken.c`, 
 | Lua `pdf` | `setfontattributes` | Dirty font row including the PDF attribute string |
 | Lua `pdf` | `setcatalog setinfo setnames settrailer settrailerid setforcefile` | `pdfFinal`. Reading document strings back in Lua also makes key `0x80040009` live |
 | Lua `pdf` | `setcompresslevel setobjcompresslevel setrecompress setsuppressoptionalinfo setomitinfo setptexprefix` | `pdfFinal` and ordinary register dependencies on reads |
+| Lua `pdf` | `includeimage includefont` | Not recorded. A host must run to the end if any Lua code can call them |
 
 Lua map, colour stack and character inclusion calls share the corresponding state above. Reading the object type, maximum number or written and dropped counts and reserving a number require the layout. The layout includes written status for each object. Lua object construction and annotation registration raise a risk. Other Lua effects, including handles stored in Lua tables and arbitrary callbacks, require the host's separate policy. None of these digests certifies an exported PDF.
 
@@ -287,7 +288,23 @@ The [smoke suite](../../tooling/rtex/test/smoke.mjs) runs the same comparison on
 
 The pairs cover raw and macro-expanded `\inputlineno`, escaping and restored definitions, log-only reads, a deferred write, readback, descriptor reuse, parent and child files, Lua input and saved nest lines, SyncTeX, a disappearing destination, a pending versus shipped link, object references and last-object reads. A changed outline title affects the final digest alone. Existence tests and comparison with a primitive leave a fresh resource wrapper opaque. Comparing two macro bodies or expanding `\meaning` exposes its digits. A changed title in a list entry and a changed bookmark payload are separate negative checks.
 
-I ran the added guards against the earlier `9f0b148b` engine from `afebf3e`, logging mismatches in place of stopping at the first assertion. It missed 19 checks. The first eight were inherited rotation, five Lua page and form settings, the final metadata digest and a subsequent Lua metadata read. Three more exposed a resource number through width scanning, digit expansion after a sign and a macro testing expanded digits with `\ifodd`. The earlier engine also missed `pdf.getnofobjects()`. The other seven were Lua inside a message, log or deferred write, a saved macro expanded for Lua, a line deciding whether a write runs Lua, and both immediate assignment primitives. The simple direct `\ifodd` test was already guarded. Direct resource consumption, identical attributes, unobserved metadata and a plain diagnostic remain eligible. A synthetic row checks both directions of the missing-key comparison, including after rewinding over a later assignment of a nonzero value.
+For the last review I ran the added guards against the earlier `9f0b148b` engine from `afebf3e`, logging mismatches in place of stopping at the first assertion. It missed 19 checks. The first eight were inherited rotation, five Lua page and form settings, the final metadata digest and a subsequent Lua metadata read. Three more exposed a resource number through width scanning, digit expansion after a sign and a macro testing expanded digits with `\ifodd`. The earlier engine also missed `pdf.getnofobjects()`. The other seven were Lua inside a message, log or deferred write, a saved macro expanded for Lua, a line deciding whether a write runs Lua, and both immediate assignment primitives. The simple direct `\ifodd` test was already guarded. Direct resource consumption, identical attributes, unobserved metadata and a plain diagnostic remain eligible. A synthetic row checks both directions of the missing-key comparison, including after rewinding over a later assignment of a nonzero value.
+
+### Line numbers inside expansion
+
+Two changes followed the last review. The first undoes a cost, the second closes a hole.
+
+The review had asked for a page read whenever a conditional tests a line number inside a write, because the old run cannot show the effects of a branch it skipped. `bookmark` makes such a test for every entry: `\expandafter\ifx\csname BKM@srcline\endcsname\@empty`. With that rule, HoTT stopped later on 8 original and 28 held-out edits, and the original sample fell from 28 to 24 fast paragraph edits. The test cannot depend on the line, because `\BKM@srcline` always holds digits. The engine now recognizes this case where the macro is defined. TeX appends the result of a direct `\the` in an `\edef` body without scanning it again, so nothing can remove those digits. Knowing only that the macro depends on a line is not enough. An engine built with that shorter rule passed over nine cases of the smoke suite, such as `\edef\x{\expandafter\gobble\the\inputlineno}`, which is empty on line 5 and `2` on line 12.
+
+The hole was older. The recorder followed a line number only up to the moment when its digits became ordinary tokens. This job let the checker keep a page that depends on whether the line number is odd:
+
+```tex
+\def\check#1.{\ifodd#1 \directlua{tex.count[0]=12}\fi}
+\immediate\write1{\expandafter\check\the\inputlineno.}
+\shipout\hbox{\vrule width 1pt height \count0 pt}
+```
+
+The same worked with `\expandafter\ifodd`, through a macro, in `\expanded`, with an `\edef` macro that contains `\check`, in `\message`, and in an `\edef` that is never used. A read now stays confined only if its digits go straight into the text, as [the contract](../../tooling/rtex/README.md#recording) says. The smoke suite has 21 such patterns in each of a write, a message and an `\edef`. The engine before this change passed over 18 of them in each place. Thirteen of those let a macro or test take the digits. The other five are harmless reads that the rule doesn't tell apart, such as `\number\inputlineno`. Direct reads, `\on@line` and the test of `bookmark` stay confined. Neither book sample lost a stop to this change.
 
 ### Original sample
 
@@ -348,15 +365,56 @@ Each row below includes both directions. The reason is the observed blocker at t
 
 ### Build, output and restores
 
-Two empty build directories with the pinned source archives and the bundle above produced identical `out/` trees, checked by recursive byte comparison. Both builds passed both smoke suites, format and package checksums, and the store instrumentation tests (110,647 scalar marks). The [recipe pins](../../tooling/rtex/checksums.txt) cover the package and modules. The [format pin](../../tooling/rtex/format-checksum.txt) covers the standalone dump.
+Two empty build directories with the pinned source archives and the bundle above produced identical `out/` trees, checked by recursive byte comparison. Both builds passed both smoke suites, format and package checksums, and the store instrumentation tests (110,733 scalar marks). The [recipe pins](../../tooling/rtex/checksums.txt) cover the package and modules. The [format pin](../../tooling/rtex/format-checksum.txt) covers the standalone dump.
 
 | Artifact | SHA-256 |
 | --- | --- |
 | Unchanged host.wasm | `a2021d29df5560f7c21e26ba0517e2d0bb346f801bb782c896b0f7815d88b04c` |
-| live.wasm | `9f0b148b99a52194010085d158530edcab598a69f90f90879ca0d0274d28daea` |
+| live.wasm | `b464069ead7e27e25bf002b66daa1a3d1dbf87f7aa52a283b30feaef48136f59` |
 | live.mjs | `a5dc0ece5b08333407a0caec185f92000b00f61a03e2c8eab9e06baa20a0a8f4` |
-| live-lualatex.fmt | `9c5725c01d44f347589fe2c5da0109f79a2ee55dfd9f6fe5f7fcc2cb7907b61a` |
-| 0.0.11-unitex.6 package | `a8a18f9a9d078e8bcba5aa65f42939502a11ca01cf246ee65a078fb23296bbb0` |
-| Source archive | `2227de58ad5b845c8fbfa180f36ee44c8d8c228071e74df81df242d35b6f8c6a` |
+| live-lualatex.fmt | `27c5797655fe4e08ab73aad1f8c8f2b1b799d98a3b7ecc9e87a0a93be5005a8a` |
+| 0.0.11-unitex.6 package | `ccf8b9a46a5d93a4dcaa6bafc96271619f5b056d2419cf4e8d0ff9af6a0cab8d` |
+| Source archive | `a8fbdcd7a70f99008466dde4f142b1f468ae9128d96c88af30e9e52b07b3a24c` |
 
-All 263 FPGA, 177 thesis and 462 HoTT lists matched the plain build. The final PDF hashes agree with the opening table and all compared auxiliary files matched. Draft mode matched the live lists, links, destinations and non-PDF outputs. Paragraph tags arrived on pages 2, 2 and 3 respectively. Each book passed 334 whole-heap Node restores, including 120, 197 and 173 paragraph waits. Replay also compares auxiliary reads and closing writes, status and tail events.
+All 263 FPGA, 177 thesis and 462 HoTT lists matched the plain build. The final PDF hashes agree with the opening table and all compared auxiliary files matched. Draft mode matched the live lists, links, destinations and non-PDF outputs. Paragraph tags arrived on pages 2, 2 and 3 respectively. Each book passed 334 whole-heap Node restores, including 120, 197 and 173 paragraph waits. Every number in this section, both samples and the timing below come from this engine. Replay also compares auxiliary reads and closing writes, status and tail events. Chromium 161.0.8219.4, Firefox 162.0.1 and Playwright WebKit 27.2 each passed 16 restores in the first 48 pages of each book, 144 in total, six of them inside a paragraph per run.
+
+### Paired Chromium measurements
+
+I used the same fixed inputs, fresh browsers, dedicated workers and timing interval as N1. Each book ran in both orders twice with both machine locks held, for four runs per variant. CPU is the three-second sample before the block. Increases compare arithmetic means with the plain mean. I repeated the complete block once for each book over 20% and kept both sets of observations.
+
+| Book | CPU | Plain (s) | Marks (s) | Increase | Marks and record (s) | Increase | List (ms/page) | Readout (ms/page) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| FPGA | 4.4% | 11.774 | 13.129 | 11.5% | 14.171 | 20.4% | 2.43 | 1.19 |
+| FPGA repeat | 2.5% | 11.962 | 13.487 | 12.7% | 14.421 | 20.6% | 2.46 | 1.19 |
+| FPGA combined | — | 11.868 | 13.308 | 12.1% | 14.296 | 20.5% | 2.45 | 1.19 |
+| Thesis | 3.1% | 22.412 | 26.345 | 17.5% | 27.413 | 22.3% | 2.34 | 1.37 |
+| Thesis repeat | 4.2% | 22.552 | 26.303 | 16.6% | 27.720 | 22.9% | 2.36 | 1.38 |
+| Thesis combined | — | 22.482 | 26.324 | 17.1% | 27.567 | 22.6% | 2.35 | 1.38 |
+| HoTT | 2.8% | 15.876 | 17.105 | 7.7% | 18.386 | 15.8% | 3.66 | 1.03 |
+
+| Raw ms | Plain | Marks | Record | Record | Marks | Plain |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| FPGA | 11833 | 13034 | 14011 | 14305 | 13169 | 11792 |
+| FPGA | 11708 | 13163 | 13981 | 14386 | 13148 | 11762 |
+| FPGA repeat | 11978 | 13497 | 14288 | 14372 | 13449 | 11971 |
+| FPGA repeat | 11973 | 13542 | 14643 | 14380 | 13459 | 11926 |
+| Thesis | 22169 | 26258 | 27400 | 27013 | 25715 | 22213 |
+| Thesis | 22294 | 26725 | 27244 | 27995 | 26680 | 22971 |
+| Thesis repeat | 22788 | 26704 | 27755 | 27822 | 26446 | 22548 |
+| Thesis repeat | 22822 | 26367 | 27739 | 27565 | 25695 | 22050 |
+| HoTT | 15901 | 17051 | 18326 | 18679 | 17341 | 15842 |
+| HoTT | 15823 | 16822 | 18253 | 18285 | 17205 | 15937 |
+
+HoTT is within the aim of 20%. FPGA with 20.5% and the thesis with 22.6% are not, and both of their blocks are above it. The two changes to line numbers are not the reason: the thesis also measured 22.3% on the engine before them (`3930aa46`), in one pair per variant right after the runs above. N1's 17% came from an engine that recorded no line reads, page settings or live PDF state.
+
+On `3930aa46` I also split the cost of FPGA in Node, with three runs per variant. The plain engine took 11.7 s. The changed sources without marks or recording added 0.3 s, the marks on every write 1.05 s, and recording 0.9 s. A profile with function names shows recording spread over many functions. The largest are the digests of sparse tables (0.16 s), token lists (0.08 s) and destination trees (0.06 s), and decoding the rows and their names in JavaScript (about 0.15 s).
+
+What could help, in this order:
+
+1. Keep a page's rows as raw words, and decode them and their names only when a comparison needs them. This needs no engine change. The readout takes 1.0 to 1.4 ms per page.
+2. Update the digests of the destination trees and sparse tables when they change, instead of walking them on every page.
+3. Leave out more marks. N1 found little to gain from stack frames, so this needs a different idea.
+
+### Verification
+
+`bun run verify:changed` selected the full suite and passed: formatting, lint, types, 192 unit test files (3,606 passed, 14 skipped), all builds, both licence checks and all 251 end-to-end tests. The engine's own smoke tests are part of the two clean builds.
