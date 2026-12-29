@@ -70,7 +70,7 @@ function startup(files: Record<string, Output>, dir: string) {
 // Check copied files too, even if someone renames them or puts them in public/.
 function copies(
   root: string,
-  { engine, wasm, rtexEngine }: ReturnType<typeof packages>
+  { engine, wasm, rtexEngine, texEngine }: ReturnType<typeof packages>
 ) {
   const bySize = new Map<number, string[]>()
   for (const [cwd, names] of [
@@ -85,6 +85,7 @@ function copies(
     ],
     [wasm, ["dist/*", "src/**/*"]],
     [rtexEngine, ["**/*"]],
+    [texEngine, ["**/*"]],
   ] as const) {
     if (!cwd || !existsSync(cwd)) continue
     for (const name of globSync(names, { cwd })) {
@@ -164,6 +165,10 @@ export function checkOutput(
       from &&
       graph.rtexEngine &&
       resolve(root, from).startsWith(graph.rtexEngine + sep)
+    const texCopy =
+      from &&
+      graph.texEngine &&
+      resolve(root, from).startsWith(graph.texEngine + sep)
     const atStartup = initial.has(name)
     const fail = (what: string): never => {
       throw new Error(
@@ -190,7 +195,7 @@ export function checkOutput(
       fail("GPL PDF.js Liberation font")
     if (
       off &&
-      ((from && !rtexCopy) ||
+      ((from && !rtexCopy && !texCopy) ||
         /texyon/i.test(name) ||
         /texyon_wasm|texyon-pack|@texyon\/wasm|createTexyonDriver/i.test(text))
     )
@@ -214,6 +219,7 @@ export function checkOutput(
     }
     let texyon = false
     let rtex = false
+    let tex = false
     let attributed = false
     for (const source of sources) {
       const absolute = resolve(shell, source)
@@ -240,12 +246,27 @@ export function checkOutput(
           !["storage.ts", "policy.ts"].some(
             (file) => real === join(graph.rtex, "src", file)
           ))
-      const isEngine = isTexyon || isRtex
+      const isTex =
+        (!!owner && owner === graph.texEngine) ||
+        (real.startsWith(graph.tex + sep) &&
+          !["storage.ts", "policy.ts"].some(
+            (file) => real === join(graph.tex, "src", file)
+          ))
+      const isEngine = isTexyon || isRtex || isTex
       if (isRtex) {
         if (atStartup) fail("realtime-tex in static imports -> " + source)
         if (!rtexEnabled) fail("realtime-tex disabled -> " + source)
         rtex = true
         rtexOutputs.add(name)
+      }
+      if (isTex) {
+        if (atStartup) fail("tex engine in static imports -> " + source)
+        if (
+          shell === join(root, "apps/server") ||
+          shell === join(root, "apps/desktop")
+        )
+          fail("tex engine not allowed in this build -> " + source)
+        tex = true
       }
       if (isTexyon) {
         if (off || atStartup)
@@ -286,8 +307,9 @@ export function checkOutput(
     }
     if (rtex && files[name]?.sha256 && files[name].sha256 !== digest)
       fail("changed engine script")
-    if (rtex && texyon) fail("mixed LaTeX engines")
-    const approved = rtex || texyon
+    if ((rtex && texyon) || (tex && texyon) || (tex && rtex))
+      fail("mixed LaTeX engines")
+    const approved = rtex || texyon || tex
     if (!approved && inlineWasm.test(text)) fail("inline WebAssembly")
     if (from && (!approved || !attributed)) fail("unattributed copy " + from)
     const hit = text.match(marker)

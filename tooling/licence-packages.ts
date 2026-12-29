@@ -88,6 +88,8 @@ export function packages(root: string) {
   const wasm = dependency(engine, "@texyon/wasm")
   const rtex = join(root, "packages/compiler-rtex")
   const rtexEngine = dependency(rtex, "@unitex/rtex-engine")
+  const tex = join(root, "packages/compiler-tex")
+  const texEngine = dependency(tex, "@unitex/tex-engine")
   function visit(dir: string, parent = ""): string {
     const seen = checked.get(dir)
     if (seen) return seen
@@ -100,7 +102,7 @@ export function packages(root: string) {
     const external = relative(root, dir).split(sep).includes("node_modules")
     const reason = refused.get(id)
     if (reason) throw new Error(`${chain}: ${reason}.`)
-    const isEngine = dir === wasm || dir === rtexEngine
+    const isEngine = dir === wasm || dir === rtexEngine || dir === texEngine
     if (
       !isEngine &&
       !permitted(pkg.license ?? "") &&
@@ -127,7 +129,8 @@ export function packages(root: string) {
         const local = relative(dir, path).split(sep).join("/")
         if (
           reviewed.has(id + "/" + local) ||
-          ([engine, rtex].includes(dir) && local === "THIRD_PARTY_NOTICES.txt")
+          ([engine, rtex, tex].includes(dir) &&
+            local === "THIRD_PARTY_NOTICES.txt")
         )
           continue
         const text = readFileSync(path, "utf8")
@@ -172,8 +175,11 @@ export function packages(root: string) {
       // when we already visited the engine through its approved driver.
       if (
         child &&
-        ((child === rtexEngine && dir !== rtex) ||
-          (child === wasm && dir !== engine))
+        (((child === rtexEngine || name === "@unitex/rtex-engine") &&
+          dir !== rtex) ||
+          ((child === texEngine || name === "@unitex/tex-engine") &&
+            dir !== tex) ||
+          ((child === wasm || name === "@texyon/wasm") && dir !== engine))
       )
         throw new Error(
           `${chain} -> ${name}: only its driver may depend on this engine.`
@@ -192,5 +198,5 @@ export function packages(root: string) {
     }))
       visit(dirname(join(root, file)))
   }
-  return { check, visit, engine, wasm, rtex, rtexEngine }
+  return { check, visit, engine, wasm, rtex, rtexEngine, tex, texEngine }
 }

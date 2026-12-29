@@ -154,14 +154,17 @@ test("only the approved packages depend on Monaco and the LaTeX engines", () => 
     []
   )
   expect(without("@unitex/rtex-engine", "packages/compiler-rtex")).toEqual([])
+  expect(without("@unitex/tex-engine", "packages/compiler-tex")).toEqual([])
   expect(without("@unitex/compiler-rtex", "apps/web", "apps/server")).toEqual(
     []
   )
+  expect(without("@unitex/compiler-tex", "apps/web", "apps/server")).toEqual([])
   // For the policy of their scripts, which is ours. The build contains that, so
   // installing the server does not bring the engines along.
   const server = runtime(load("apps/server/package.json"))
   expect(server).not.toHaveProperty("@unitex/compiler-texyon")
   expect(server).not.toHaveProperty("@unitex/compiler-rtex")
+  expect(server).not.toHaveProperty("@unitex/compiler-tex")
 
   const binding = runtime(load("packages/monaco-yjs/package.json"))
   expect(binding).not.toHaveProperty("monaco-editor")

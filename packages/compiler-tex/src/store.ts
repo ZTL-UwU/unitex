@@ -1,0 +1,614 @@
+import { FsTracker, type FsSnapshot } from "./fs-tracker.ts"
+import { StaleNameTracker, type JoinRecord } from "./stale.ts"
+import type {
+  CheckpointId,
+  CheckpointInfo,
+  CheckpointKind,
+  EngineBindings,
+  HostSavedState,
+  JoinInput,
+  LiveEngineApi,
+  LiveModule,
+  RestoreOptions,
+  SaveOptions,
+  SaveResult,
+  SourceLocation,
+  SourceVersion,
+  StaleCheckResult,
+  StaleEntry,
+  StaleReadInput,
+  StateKey,
+  StoreOptions,
+  StoreStats,
+} from "./types.ts"
+import { Images, type Image } from "./images.ts"
+
+interface Snapshot {
+  readonly id: number
+  parentId: number | null
+  readonly kind: CheckpointKind
+  readonly pageNumber: number
+  readonly sourcePos?: SourceLocation
+  costMs: number
+  pinned: number
+  readonly image: Image
+  readonly host: HostSavedState
+  readonly files: FsSnapshot
+  readonly sources: ReadonlyMap<string, SourceVersion>
+  readonly consumed: Map<string, number>
+  readonly staleOutputs: Set<string>
+  aligned?: ReadonlyMap<string, SourceVersion>
+  invalid?: boolean
+  hostBytes: number
+  readonly payloadBytes: number
+}
+
+function estimateHostStateBytes(state: HostSavedState): number {
+  let bytes = 128 + state.streams.length * 64 + state.files.generation.size * 48
+  for (const w of state.files.writes) {
+    bytes += 48 + (w.bytes?.byteLength ?? 0)
+  }
+  if (state.page.bytes) bytes += state.page.bytes.byteLength
+  bytes +=
+    state.page.missing.length * 32 +
+    state.page.callbacks.length * 48 +
+    state.page.links.length * 96 +
+    state.page.destinations.length * 64 +
+    state.page.unsupported.length * 64
+  return (
+    bytes +
+    (state.files.reads?.length ?? 0) * 64 +
+    (state.auxLines?.length ?? 0) * 96
+  )
+}
+
+function cloneHostState(state: HostSavedState): HostSavedState {
+  return {
+    stack: state.stack,
+    auxLines: state.auxLines?.map((line) => ({ ...line })),
+    streams: state.streams.map((s) => (s ? { ...s } : null)),
+    files: {
+      reads: state.files.reads?.slice(),
+      generation: new Map(state.files.generation),
+      writes: state.files.writes.map((w) =>
+        w.bytes ? { ...w, bytes: w.bytes.slice() } : { ...w }
+      ),
+    },
+    page: {
+      missing: state.page.missing.slice(),
+      callbacks: state.page.callbacks.map((c) => ({ ...c })),
+      links: state.page.links.map((l) => ({
+        box: { ...l.box },
+        to: { ...l.to },
+      })),
+      destinations: state.page.destinations.map((d) => ({ ...d })),
+      unsupported: state.page.unsupported.slice(),
+      bytes: state.page.bytes ? state.page.bytes.slice() : undefined,
+      tag: state.page.tag,
+    },
+  }
+}
+
+/** Each checkpoint owns a complete map, so removal never rewrites a child image. */
+export class CheckpointStore {
+  private readonly m: LiveModule
+  private readonly api: LiveEngineApi
+  private readonly bindings: EngineBindings
+  private readonly sources: Map<string, SourceVersion>
+  private readonly fs: FsTracker
+  private readonly stale = new StaleNameTracker()
+  private readonly images: Images
+  private readonly budget: number
+  private readonly nodes = new Map<number, Snapshot>()
+  private readonly versions = new Map<SourceVersion, number>()
+  private nextId = 1
+  private rootId: number | null = null
+  private currentId: number | null = null
+  private focus: number | null = null
+  private failed = false
+  private hostBytes = 0
+  private reclaimed = 0
+  private thinned = 0
+  private evicted = 0
+
+  constructor(
+    m: LiveModule,
+    api: LiveEngineApi,
+    bindings: EngineBindings,
+    sources: Map<string, SourceVersion>,
+    options: StoreOptions = {}
+  ) {
+    this.m = m
+    this.api = api
+    this.bindings = bindings
+    this.sources = sources
+    this.budget = options.budgetBytes ?? 144 * 1024 * 1024
+    this.images = new Images(options)
+    this.fs = new FsTracker(m.FS, {
+      isSource: (path) =>
+        this.sources.has(path) && !this.sources.get(path)?.byteInput,
+    })
+  }
+
+  get root() {
+    return this.rootId
+  }
+  get current() {
+    return this.currentId
+  }
+  get isCorrupted() {
+    return this.failed
+  }
+  has(id: number) {
+    return this.nodes.has(id)
+  }
+  hostStateOf(id: number) {
+    return this.nodes.get(id)?.host
+  }
+  setFocus(id: number | null) {
+    this.focus = id
+  }
+  nearFocus(page: number) {
+    const focus = this.nodes.get(this.focus ?? -1)
+    return !!focus && Math.abs(page - focus.pageNumber) <= 2
+  }
+  discardTemporary(id: number) {
+    const n = this.nodes.get(id)
+    if (
+      n &&
+      n.kind === "cursor" &&
+      !n.pinned &&
+      id !== this.currentId &&
+      id !== this.rootId
+    )
+      this.remove(n)
+  }
+  pin(id: number) {
+    const n = this.nodes.get(id)
+    if (n) n.pinned++
+  }
+  unpin(id: number) {
+    const n = this.nodes.get(id)
+    if (n?.pinned) n.pinned--
+  }
+  list() {
+    return Array.from(this.nodes.keys(), (id) => this.info(id)!)
+  }
+  info(id: number): CheckpointInfo | undefined {
+    const n = this.nodes.get(id)
+    if (!n) return
+    let depth = 0
+    for (let p = n.parentId; p !== null; p = this.nodes.get(p)!.parentId)
+      depth++
+    return {
+      id,
+      parentId: n.parentId,
+      depth,
+      kind: n.kind,
+      pageNumber: n.pageNumber,
+      costMs: n.costMs,
+      sourcePos: n.sourcePos,
+      payloadBytes: n.payloadBytes,
+      pinned: n.pinned,
+    }
+  }
+
+  get totalBytes() {
+    return (
+      this.images.dataBytes +
+      this.images.indexBytes +
+      this.images.scratchBytes +
+      this.fs.retainedBytes +
+      this.hostBytes +
+      this.stale.totalBytes
+    )
+  }
+
+  stats(): StoreStats {
+    return {
+      totalBytes: this.totalBytes,
+      budgetBytes: this.budget,
+      diskBytes: this.images.diskBytes,
+      liveDiskBytes: this.images.liveDiskBytes,
+      imageBytes: this.images.dataBytes,
+      indexBytes: this.images.indexBytes,
+      fileSnapshotBytes: this.fs.retainedBytes,
+      hostStateBytes: this.hostBytes,
+      staleMetadataBytes: this.stale.totalBytes,
+      scratchBytes: this.images.scratchBytes,
+      checkpointCount: this.nodes.size,
+      compressedPackets: this.images.compressedCount,
+      rawPackets: this.images.rawCount,
+      deadReclaimedBytes: this.reclaimed,
+      thinnedCount: this.thinned,
+      evictedCount: this.evicted,
+      currentId: this.currentId,
+      rootId: this.rootId,
+      corrupted: this.failed,
+    }
+  }
+
+  private track(sources: ReadonlyMap<string, SourceVersion>, change: 1 | -1) {
+    for (const file of sources.values()) {
+      const count = (this.versions.get(file) ?? 0) + change
+      if (count === 0 || (count === 1 && change === 1)) {
+        this.hostBytes +=
+          change * (file.bytes.buffer.byteLength + file.starts.length * 8 + 192)
+      }
+      if (count === 0) this.versions.delete(file)
+      else this.versions.set(file, count)
+    }
+  }
+
+  private remove(n: Snapshot, thin = false) {
+    for (const child of this.nodes.values()) {
+      if (child.parentId !== n.id) continue
+      child.parentId = n.parentId
+      child.costMs += n.costMs
+    }
+    this.nodes.delete(n.id)
+    this.images.release(n.image)
+    this.fs.release(n.files)
+    this.track(n.sources, -1)
+    if (n.aligned) this.track(n.aligned, -1)
+    this.hostBytes -= n.hostBytes
+    this.stale.deleteCheckpoint(n.id)
+    if (thin) this.thinned++
+    else this.evicted++
+  }
+
+  private trim() {
+    if (this.totalBytes <= this.budget) return true
+    const focus = this.nodes.get(this.focus ?? this.currentId ?? -1)
+    while (this.totalBytes > this.budget) {
+      let victim: Snapshot | undefined
+      let best = 0
+      // Long commands can yield hundreds of waits on a single page.
+      // Spread the retained waits before sacrificing an entire page.
+      const density = new Map<number, number>()
+      for (const n of this.nodes.values())
+        if (n.kind === "tick")
+          density.set(n.pageNumber, (density.get(n.pageNumber) ?? 0) + 1)
+      for (const n of this.nodes.values()) {
+        if (
+          n.id === this.rootId ||
+          n.id === this.currentId ||
+          n.pinned ||
+          n.id === this.focus
+        )
+          continue
+        const distance = Math.abs(n.pageNumber - (focus?.pageNumber ?? 0))
+        const crowd = n.kind === "tick" ? density.get(n.pageNumber)! : 1
+        const score = ((distance + 1) * crowd ** 2) / Math.max(1, n.costMs) ** 2
+        if (score > best) {
+          best = score
+          victim = n
+        }
+      }
+      if (!victim) return false
+      this.remove(victim, true)
+    }
+    return true
+  }
+
+  save(options: SaveOptions): SaveResult {
+    if (this.failed) return { saved: false, reason: "corrupted" }
+    const parent = this.nodes.get(this.currentId ?? -1)
+    const flags = this.bindings.marks(this.m)
+    const host = this.api.save()
+    const sources = new Map(this.sources)
+    const files = this.fs.save()
+    const consumed = new Map(options.consumed)
+    for (const path of host.files.reads ?? [])
+      if (!consumed.has(path)) consumed.set(path, Infinity)
+    // Only a suspended line stream has an unread tail. Once closed, even
+    // an input stopped by endinput depends on the whole logical version.
+    const open = new Set(
+      host.streams.filter((s) => s?.file).map((s) => s!.path)
+    )
+    for (const path of consumed.keys())
+      if (!open.has(path)) consumed.set(path, Infinity)
+    const staleOutputs = new Set(parent?.staleOutputs)
+    const hostBytes =
+      64 +
+      staleOutputs.size * 96 +
+      estimateHostStateBytes(host) +
+      512 +
+      sources.size * 144 +
+      (options.metadataBytes ?? 0) +
+      files.dirs.size * 128 +
+      files.removed.size * 64 +
+      Array.from(files.files.values()).reduce(
+        (sum, f) => sum + 192 + 8 * f.chunks.length,
+        0
+      )
+    this.track(sources, 1)
+    this.hostBytes += hostBytes
+    const before = this.images.dataBytes
+    let image: Image | undefined
+    try {
+      image = this.images.capture(this.m.HEAPU8, flags, parent?.image, () =>
+        this.trim()
+      )
+      if (!this.trim()) throw new RangeError("Checkpoint budget")
+    } catch (error) {
+      if (image) this.images.release(image)
+      this.hostBytes -= hostBytes
+      this.track(sources, -1)
+      this.fs.release(files)
+      if (
+        error instanceof RangeError ||
+        (error instanceof Error && error.name === "QuotaExceededError")
+      )
+        return { saved: false, reason: "budget" }
+      throw error
+    }
+    const id = this.nextId++
+    const payloadBytes = Math.max(0, this.images.dataBytes - before)
+    this.nodes.set(id, {
+      id,
+      parentId: this.currentId,
+      kind: parent ? options.kind : "base",
+      costMs: options.costMs ?? 0,
+      pageNumber: options.pageNumber,
+      pinned: options.pin ? 1 : 0,
+      sourcePos: options.sourcePos,
+      image,
+      host,
+      files,
+      sources,
+      consumed,
+      staleOutputs,
+      hostBytes,
+      payloadBytes,
+    })
+    this.stale.inherit(id, this.currentId, options.assigned)
+    this.rootId ??= id
+    this.currentId = id
+    flags.fill(0)
+    return { saved: true, id, bytes: payloadBytes }
+  }
+
+  // A kept image still contains the original input stack. The accepted
+  // join supplies its logical prefix, including changed line coordinates.
+  consumedAt(id: number, logical = true) {
+    const n = this.nodes.get(id)!
+    const result = new Map(n.consumed)
+    if (logical && n.aligned)
+      for (const [path, next] of n.aligned) {
+        const line = result.get(path)
+        if (line !== undefined && Number.isFinite(line))
+          result.set(
+            path,
+            line + next.starts.length - n.sources.get(path)!.starts.length
+          )
+      }
+    return result
+  }
+
+  canMoveSources(
+    id: number,
+    sources: ReadonlyMap<string, SourceVersion>,
+    path?: string,
+    line = Infinity
+  ): boolean {
+    const n = this.nodes.get(id)
+    if (!n || n.invalid) return false
+    for (const [name, count] of n.consumed) {
+      const original = n.sources.get(name)
+      const baseline = (n.aligned ?? n.sources).get(name)
+      const delivered =
+        count +
+        (baseline && original
+          ? baseline.starts.length - original.starts.length
+          : 0)
+      if (name === path && delivered >= line) return false
+      const next = sources.get(name)
+      if (next === baseline) continue
+      if (!baseline || !next || baseline.byteInput !== next.byteInput)
+        return false
+      const end = Number.isFinite(delivered)
+        ? baseline.starts[delivered]
+        : baseline.bytes.length
+      if (
+        end === undefined ||
+        end !==
+          (Number.isFinite(delivered)
+            ? next.starts[delivered]
+            : next.bytes.length)
+      )
+        return false
+      for (let i = 0; i < end; i++)
+        if (baseline.bytes[i] !== next.bytes[i]) return false
+    }
+    try {
+      this.validateSources(n, sources, true)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  private validateSources(
+    n: Snapshot,
+    sources: ReadonlyMap<string, SourceVersion>,
+    logical: boolean
+  ) {
+    return n.host.streams.map((stream) => {
+      if (!stream?.file) return stream
+      const next = sources.get(stream.path)
+      if (!next || next.byteInput)
+        throw new Error("Missing registered source " + stream.path)
+      const file = logical
+        ? (n.aligned?.get(stream.path) ?? stream.file)
+        : stream.file
+      const line = stream.line! + file.starts.length - stream.file.starts.length
+      this.bindings.move(file, next, line)
+      return file === stream.file ? stream : { ...stream, file, line }
+    })
+  }
+
+  private align(n: Snapshot, sources: ReadonlyMap<string, SourceVersion>) {
+    n.invalid = true
+    // The buffered line cannot be replaced, even at a certified join.
+    for (const stream of n.host.streams) {
+      if (!stream?.file) continue
+      const previous = n.aligned?.get(stream.path) ?? stream.file
+      const next = sources.get(stream.path)
+      if (!next) return
+      const line =
+        stream.line! + previous.starts.length - stream.file.starts.length
+      try {
+        if (
+          this.bindings.move(previous, next, line) !==
+          line + next.starts.length - previous.starts.length
+        )
+          return
+      } catch {
+        return
+      }
+    }
+    if (n.aligned) this.track(n.aligned, -1)
+    n.invalid = false
+    n.aligned = sources
+    if (n.aligned) this.track(n.aligned, 1)
+  }
+
+  restore(id: number, options: RestoreOptions = {}, refresh?: () => void) {
+    const n = this.nodes.get(id)
+    if (!n) throw new Error("Unknown checkpoint " + id)
+    const sources = options.sources ?? n.sources
+    const streams = this.validateSources(n, sources, !!options.sources)
+    // Only a complete restore can recover a partially applied image.
+    const old =
+      this.failed || options.full
+        ? undefined
+        : this.nodes.get(this.currentId ?? -1)
+    const recover = this.failed
+    this.failed = true
+    this.currentId = null
+    this.images.restore(
+      this.m.HEAPU8,
+      this.bindings.marks(this.m),
+      n.image,
+      old?.image
+    )
+    this.fs.restore(n.files)
+    this.fs.syncSources(this.sources, sources, recover)
+    refresh?.()
+    const positions = new Map<string, number>()
+    for (const [index, stream] of streams.entries()) {
+      if (!stream?.file) continue
+      const delta = stream.line! - n.host.streams[index]!.line!
+      if (delta && !this.m._host_move(stream.fd, delta))
+        throw new Error("Cannot shift suspended input")
+      const line = this.bindings.move(
+        stream.file,
+        sources.get(stream.path)!,
+        stream.line!
+      )
+      positions.set(
+        stream.path,
+        Math.max(line, positions.get(stream.path) ?? 0)
+      )
+    }
+    this.api.restore(cloneHostState({ ...n.host, streams }))
+    this.currentId = id
+    this.failed = false
+    return positions
+  }
+
+  recordJoin(input: JoinInput): JoinRecord {
+    if (!this.has(input.fromId)) throw new Error("Unknown join source")
+    const kept = new Set<number>()
+    if (input.keptIds) {
+      for (const id of input.keptIds) if (this.has(id)) kept.add(id)
+    } else {
+      for (const n of this.nodes.values()) {
+        if (n.id === input.ontoId || kept.has(n.parentId ?? -1)) kept.add(n.id)
+      }
+    }
+    const prefix = this.nodes.get(input.fromId)!
+    for (const id of kept) {
+      const n = this.nodes.get(id)!
+      this.align(n, prefix.sources)
+      // A new prefix may have read a file the physical branch never saw.
+      // Keep those dependencies, including failed probes, across later joins.
+      const before = n.consumed.size + n.staleOutputs.size
+      for (const [path, line] of prefix.consumed)
+        if (!n.consumed.has(path) || !Number.isFinite(line))
+          n.consumed.set(path, Infinity)
+      for (const path of input.changedOutputs ?? []) n.staleOutputs.add(path)
+      for (const path of prefix.staleOutputs) n.staleOutputs.add(path)
+      const extra = 96 * (n.consumed.size + n.staleOutputs.size - before)
+      n.hostBytes += extra
+      this.hostBytes += extra
+    }
+    const record = this.stale.recordJoin(
+      input,
+      kept,
+      (id) => this.nodes.get(id)!.pageNumber
+    )
+    this.trim()
+    return record
+  }
+  staleNamesAt(id: CheckpointId): ReadonlyMap<StateKey, StaleEntry> {
+    return this.stale.staleAt(id)
+  }
+  hasStaleOutputs(id: CheckpointId) {
+    return !!this.nodes.get(id)?.staleOutputs.size
+  }
+  checkStaleReads(id: CheckpointId, input: StaleReadInput): StaleCheckResult {
+    // A later edit can introduce an input of an output file that no
+    // original page read. Rebuild its contents from the initial prefix.
+    const outputs = this.nodes.get(id)?.staleOutputs
+    for (const file of input.reads ?? [])
+      if (outputs?.has(file))
+        return { ok: false, file, hits: [], safeRestartId: this.rootId! }
+    return this.stale.checkReads(id, input, (restart) =>
+      this.has(restart) ? restart : this.rootId!
+    )
+  }
+  pruneDead(ids: Iterable<number>) {
+    const keep = new Set(ids)
+    const before = this.totalBytes
+    for (const n of this.nodes.values()) {
+      if (
+        n.id !== this.rootId &&
+        n.id !== this.currentId &&
+        n.id !== this.focus &&
+        !n.pinned &&
+        !keep.has(n.id)
+      )
+        this.remove(n)
+    }
+    this.images.trimFile()
+    const freed = before - this.totalBytes
+    this.reclaimed += freed
+    return freed
+  }
+  deleteLeaf(id: number) {
+    const n = this.nodes.get(id)
+    if (
+      !n ||
+      n.pinned ||
+      id === this.rootId ||
+      id === this.currentId ||
+      id === this.focus
+    )
+      return false
+    for (const child of this.nodes.values())
+      if (child.parentId === id) return false
+    const before = this.totalBytes
+    this.remove(n)
+    this.reclaimed += before - this.totalBytes
+    return true
+  }
+  dispose() {
+    for (const n of this.nodes.values()) this.remove(n)
+    this.images.clearFile()
+    this.fs.dispose()
+    this.currentId = null
+    this.rootId = null
+  }
+}
