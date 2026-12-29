@@ -168,6 +168,24 @@ test("opens a database from before the history", async () => {
   expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(2)
 })
 
+test("opens an old database whose records lack a time", async () => {
+  const file = fresh()
+  const id = crypto.randomUUID() as ProjectId
+  createVersion1(file, id)
+  {
+    using db = new DatabaseSync(file)
+    const put = db.prepare("INSERT OR REPLACE INTO projects VALUES(?,?)")
+    put.run(id, JSON.stringify({ id, name: "paper" }))
+    put.run("null", "null")
+    put.run("text", JSON.stringify({ updatedAt: "today" }))
+    put.run("broken", "{")
+  }
+  const { documents } = desktopStorage(bridge(file))
+  const { parts } = await documents.loadHistory(id)
+  expect(parts).toMatchObject([{ start: 0, end: 0 }])
+  expect(textsOf(parts)).toEqual({ 3: "Hello world!" })
+})
+
 test("leaves an old database as it was if the upgrade fails", async () => {
   const file = fresh()
   const id = crypto.randomUUID() as ProjectId
@@ -277,6 +295,32 @@ test("keeps large transfers apart", async () => {
   expect(project).toEqual(record)
   expect(document.updates).toEqual([large(42)])
   expect(await storage.blobs.get(hash)).toEqual(large(43))
+})
+
+test("answers several windows with large histories at once", async () => {
+  const { storage } = bridge(fresh())
+  const windows = Array.from({ length: 3 }, () => desktopStorage({ storage }))
+  const ids = windows.map(() => crypto.randomUUID() as ProjectId)
+  const text = (i: number) => String(i).repeat(chunkSize + 50_000)
+  for (const [i, { documents }] of windows.entries()) {
+    const doc = new Y.Doc()
+    doc.getText().insert(0, text(i))
+    await documents.append(ids[i]!, Y.encodeStateAsUpdate(doc))
+  }
+  // These ended in the middle, and do not take the place of the others.
+  const left = []
+  for (let i = 0; i < 20; i++)
+    left.push(await storage({ op: "history", project: ids[0], after: 0 }))
+  const histories = await Promise.all(
+    windows.map(({ documents }, i) => documents.loadHistory(ids[i]!))
+  )
+  for (const [i, { parts }] of histories.entries())
+    expect(Object.values(textsOf(parts))[0] === text(i)).toBe(true)
+  const [oldest] = left as { value: { data: { token: string } } }[]
+  const { token } = oldest!.value.data
+  expect(await storage({ op: "download", token, offset: 0 })).toEqual({
+    error: "failed",
+  })
 })
 
 test("maps a full disk to the workspace's existing quota failure", async () => {

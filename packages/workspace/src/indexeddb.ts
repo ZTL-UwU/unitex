@@ -172,7 +172,8 @@ function upgrade(
   const projects = request.transaction!.objectStore("projects").getAll()
   projects.onsuccess = () => {
     for (const { id, updatedAt } of projects.result as ProjectRecord[]) {
-      documents.put({ ...emptyHead(id), changedAt: updatedAt })
+      const changedAt = Number.isInteger(updatedAt) ? updatedAt : 0
+      documents.put({ ...emptyHead(id), changedAt })
     }
   }
 }

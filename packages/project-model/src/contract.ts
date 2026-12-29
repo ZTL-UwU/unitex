@@ -555,6 +555,53 @@ export function documentStoreContract(
       await check(last, "one two")
     },
 
+    "does not go on with content from before the history": (store) =>
+      atTimes(async (setTime) => {
+        setTime(noon)
+        const ana = writer(store)
+        const write = () => ana.write((text) => text.insert(0, "x"))
+        const cursor = await write()
+        await ana.compact("nothing")
+        for (const i of [1, 2]) {
+          setTime(noon + i * minute)
+          const seq = await write()
+          await ana.compact()
+          const { parts, completeSince } = await store.loadHistory(projectA)
+          expect(completeSince).toBe(cursor)
+          expect(parts.map(({ first, seq }) => [first, seq])).toEqual([
+            [cursor, cursor],
+            [cursor + 1, seq],
+          ])
+        }
+      }),
+
+    "does not go on with a part that was folded": (store) =>
+      atTimes(async (setTime) => {
+        setTime(noon)
+        const ana = writer(store)
+        const write = () => ana.write((text) => text.insert(0, "x"))
+        // All of it in one window, which is folded up to its end.
+        const cursor = await ana.write((text) =>
+          text.insert(0, "word ".repeat(TEST_HISTORY_BYTES / 4))
+        )
+        await ana.compact()
+        await vi.waitFor(async () =>
+          expect((await store.loadHistory(projectA)).completeSince).toBe(cursor)
+        )
+        for (const i of [1, 2]) {
+          setTime(noon + i * minute)
+          const seq = await write()
+          await ana.compact()
+          const { parts, completeSince } = await store.loadHistory(projectA)
+          expect(completeSince).toBe(cursor)
+          expect(parts.map(({ first, seq }) => [first, seq])).toEqual([
+            [cursor, cursor],
+            [cursor + 1, seq],
+          ])
+          expect(textsOf(parts)[seq]).toBe(ana.text())
+        }
+      }),
+
     "keeps what a compaction cannot read": async (store) => {
       await store.append(projectA, bytes(9, 9))
       await store.append(projectA, bytes(8, 8))

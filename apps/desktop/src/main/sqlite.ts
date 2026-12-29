@@ -78,7 +78,7 @@ const addHistory = `
   CREATE TABLE documents(project TEXT PRIMARY KEY, cursor INTEGER NOT NULL, state BLOB, changedAt INTEGER NOT NULL, completeSince INTEGER NOT NULL) STRICT;
   CREATE TABLE parts(project TEXT NOT NULL, seq INTEGER NOT NULL, first INTEGER NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(project,seq)) STRICT;
   CREATE TABLE versions(project TEXT NOT NULL, id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(project,id)) STRICT;
-  INSERT INTO documents SELECT id,0,NULL,CASE WHEN json_valid(record) THEN CAST(json_extract(record,'$.updatedAt') AS INTEGER) ELSE 0 END,0 FROM projects;
+  INSERT INTO documents SELECT id,0,NULL,COALESCE(CASE WHEN json_valid(record) THEN CAST(json_extract(record,'$.updatedAt') AS INTEGER) END,0),0 FROM projects;
   PRAGMA user_version=${VERSION};
 `
 
@@ -172,7 +172,8 @@ export function sqlite(
   }
   const sql = db.createTagStore()
   const uploads = new Map<string, { parts: Bytes[]; size: number }>()
-  let download: { token: string; bytes: Bytes } | undefined
+  /** The one that was read last comes last. */
+  const downloads = new Map<string, Bytes>()
   function input(data: Bytes | { token: string; size: number }) {
     if (data instanceof Uint8Array) return data
     const current = uploads.get(data.token)
@@ -184,7 +185,10 @@ export function sqlite(
     if (bytes.length > transferLimit) throw new StorageFailure("limit")
     if (bytes.length <= chunkSize) return { data: bytes, cursor }
     const token = randomUUID()
-    download = { token, bytes }
+    // Each window has one under way. The oldest is what a window left behind
+    // that ended in the middle.
+    if (downloads.size >= 8) downloads.delete(downloads.keys().next().value!)
+    downloads.set(token, bytes)
     return { data: { token, size: bytes.length }, cursor }
   }
   function append(project: ProjectId, data: Bytes) {
@@ -370,15 +374,12 @@ export function sqlite(
         return null
       }
       case "download": {
-        if (
-          !download ||
-          download.token !== r.token ||
-          r.offset >= download.bytes.length
-        )
+        const bytes = downloads.get(r.token)
+        if (!bytes || r.offset >= bytes.length)
           throw new StorageFailure("failed")
-        const data = download.bytes.slice(r.offset, r.offset + chunkSize)
-        if (r.offset + data.length === download.bytes.length)
-          download = undefined
+        const data = bytes.slice(r.offset, r.offset + chunkSize)
+        downloads.delete(r.token)
+        if (r.offset + data.length < bytes.length) downloads.set(r.token, bytes)
         return { data, cursor: 0 }
       }
       case "projects":

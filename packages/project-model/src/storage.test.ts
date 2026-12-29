@@ -141,6 +141,8 @@ describe("broken adapters fail", () => {
       "gives only what came after a moment",
       "keeps named moments exact",
       "names the end of a merged window",
+      "does not go on with content from before the history",
+      "does not go on with a part that was folded",
       "keeps what a compaction cannot read",
       "folds the oldest half of a large history",
     ])

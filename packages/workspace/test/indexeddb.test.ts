@@ -92,7 +92,12 @@ test("refuses to write once the database was deleted", async () => {
 })
 
 /** A database as version 1 of the app made it, with one project. */
-async function createVersion1(name: string, id: ProjectId, hasCopies = false) {
+async function createVersion1(
+  name: string,
+  id: ProjectId,
+  hasCopies = false,
+  updatedAt = 2000
+) {
   const database = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(name, 1)
     request.onupgradeneeded = () => {
@@ -111,7 +116,7 @@ async function createVersion1(name: string, id: ProjectId, hasCopies = false) {
     request.onerror = () => reject(request.error!)
     request.onsuccess = () => resolve(request.result)
   })
-  const record = { id, name: "paper", createdAt: 1, updatedAt: 2000 }
+  const record = { id, name: "paper", createdAt: 1, updatedAt }
   const doc = new Y.Doc()
   const updates: Uint8Array[] = []
   doc.on("update", (update: Uint8Array) => updates.push(update))
@@ -165,6 +170,16 @@ test.for([false, true])(
     }
   }
 )
+
+test("opens an old database whose records lack a time", async () => {
+  const name = `old-${crypto.randomUUID()}`
+  const id = crypto.randomUUID() as ProjectId
+  await createVersion1(name, id, false, NaN)
+  const { documents } = openIndexedDbStorage(name)
+  const { parts } = await documents.loadHistory(id)
+  expect(parts).toMatchObject([{ start: 0, end: 0 }])
+  expect(textsOf(parts)).toEqual({ 3: "Hello world!" })
+})
 
 test("says that a newer version of the app made the database", async () => {
   const name = `newer-${crypto.randomUUID()}`
