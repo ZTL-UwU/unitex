@@ -51,7 +51,7 @@ function job(body, inputs = {}, options = {}) {
   FS.mkdir("/doc")
   FS.chdir("/doc")
   function set(name, s) {
-    const bytes = encode(s)
+    const bytes = typeof s === "string" ? encode(s) : s
     FS.writeFile(name, bytes)
     if (name.endsWith(".tex")) sources.set("/doc/" + name, source(bytes))
   }
@@ -1314,6 +1314,44 @@ ${test}\shipout\hbox{\res}`)
       "key " + 0x80040001,
       "\\pdflastobj inside \\useboxresource width must block"
     )
+  }
+
+  // A shifted allocation changes the image behind handle 2. The live
+  // dictionary order and both files are identical across the two runs.
+  {
+    const pixel = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGOoBgAAfQB8EB20bAAAAABJRU5ErkJggg==",
+      "base64"
+    )
+    const cached = (extra, use) =>
+      runJob(
+        tex`${extra}\saveimageresource{a.png}\saveimageresource{b.png}${page}
+\shipout\hbox{${use}\vrule width 1pt}`,
+        { "a.png": pixel, "b.png": pixel }
+      )
+    for (const [use, expected] of [
+      ["", null],
+      [tex`\useimageresource 2 `, "key " + 0x90000002],
+    ])
+      assert.equal(
+        checkStop(cached("", use), cached(tex`\pdfextension obj {x}`, use), 0)
+          .blocker,
+        expected
+      )
+  }
+  {
+    const last = (extra, lua) =>
+      runJob(tex`\pdfextension obj {x}${extra}${page}
+\directlua{local n = ${lua}} ${page}`)
+    for (const [expr, expected] of [
+      ["0", null],
+      ["pdf.getlastobj()", "key " + 0x80040001],
+    ])
+      assert.equal(
+        checkStop(last("", expr), last(tex`\pdfextension obj {y}`, expr), 0)
+          .blocker,
+        expected
+      )
   }
 
   // A saved local definition can cross a page boundary, then be
