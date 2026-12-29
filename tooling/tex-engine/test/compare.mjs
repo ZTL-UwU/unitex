@@ -12,11 +12,9 @@ const lines = (folder, file) =>
 const expected = lines(other, name)
 
 function check(actual, expected, what) {
-  const i = actual.findIndex((line, i) => line !== expected[i])
-  assert.ok(
-    i < 0 && actual.length === expected.length,
-    `${what}: expected ${expected[i]}, got ${actual[i]}`
-  )
+  const longer = actual.length < expected.length ? expected : actual
+  const i = longer.findIndex((_, i) => actual[i] !== expected[i])
+  assert.ok(i < 0, `${what}: expected ${expected[i]}, got ${actual[i]}`)
 }
 check(lines(out, name), expected, name)
 if (existsSync(join(out, name + "-draft.txt"))) {

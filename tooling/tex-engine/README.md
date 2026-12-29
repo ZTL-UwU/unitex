@@ -94,7 +94,7 @@ What a host has to know to run the engine, keep checkpoints and reuse old pages.
 The LaTeX format belongs to the engine that made it, so this engine needs its own. [format.mjs](format.mjs) dumps it from a folder with our TeX Live files, which holds `version` and the objects that it names. It reads only the files of TeX there, not the format of another engine. Set `TEXLIVE_BUNDLE` to that folder when running `build.sh` to make `out/lualatex.fmt` and compare it with `format-checksum.txt`. To repeat just that step, from the repository root, with absolute paths:
 
     node tooling/tex-engine/format.mjs "$OUT" "$TEXLIVE_BUNDLE"
-    (cd "$OUT" && sha256sum -c "$RECIPE/format-checksum.txt")
+    (cd "$OUT" && sha256sum -c "$OLDPWD/tooling/tex-engine/format-checksum.txt")
 
 The engine runs `lualatex.ini` under the job name `lualatex`, with a fixed clock, and writes format ID `0x55580101`. Mount the new bytes **and size** at `/texmf-dist/web2c/lualatex.fmt`. Leave the shared TeX Live files alone. Key caches by both Wasm and format digests. The format is not in the package.
 
