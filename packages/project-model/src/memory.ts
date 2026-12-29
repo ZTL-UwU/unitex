@@ -1,6 +1,7 @@
 import { hashContent, type Bytes, type ContentHash } from "./bytes.ts"
 import {
   foldParts,
+  isFoldingWorth,
   MAX_HISTORY_BYTES,
   MAX_NAMED_VERSIONS,
   type HistoryPart,
@@ -10,6 +11,7 @@ import type { ProjectId, VersionId } from "./ids.ts"
 import {
   momentAt,
   recordParts,
+  sizeOfParts,
   whereToFold,
   type UnrecordedContent,
 } from "./local-history.ts"
@@ -66,6 +68,8 @@ interface MemoryDocument {
   parts: HistoryPart[]
   versions: Map<VersionId, NamedVersion>
   completeSince: number
+  /** The size of the history when folding it was not worth it. */
+  triedAt: number
 }
 
 export class MemoryDocumentStore implements DocumentStore {
@@ -87,6 +91,7 @@ export class MemoryDocumentStore implements DocumentStore {
         parts: [],
         versions: new Map(),
         completeSince: 0,
+        triedAt: 0,
       }
       this.documents.set(project, document)
     }
@@ -149,14 +154,18 @@ export class MemoryDocumentStore implements DocumentStore {
     const cut = whereToFold(
       document.parts.map(({ seq, update }) => ({ seq, size: update.length })),
       document.completeSince,
-      this.maxHistoryBytes
+      this.maxHistoryBytes,
+      document.triedAt
     )
     if (cut === null) return
+    const old = document.parts.filter(({ seq }) => seq <= cut)
+    const folded = foldParts(old, [...moments, cut])
+    if (!isFoldingWorth(sizeOfParts(old), sizeOfParts(folded))) {
+      document.triedAt = sizeOfParts(document.parts)
+      return
+    }
     document.parts = [
-      ...foldParts(
-        document.parts.filter(({ seq }) => seq <= cut),
-        [...moments, cut]
-      ),
+      ...folded,
       ...document.parts.filter(({ seq }) => seq > cut),
     ]
     document.completeSince = cut

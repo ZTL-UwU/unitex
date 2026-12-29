@@ -26,7 +26,7 @@ type Confirmation = { i: number } & (
   | { op: "file"; hash: ContentHash }
 )
 /** So small that it is folded all the time. */
-const TINY = 150
+const TINY = 400
 
 const textIn = (updates: readonly Uint8Array[]) => {
   const doc = new Y.Doc()

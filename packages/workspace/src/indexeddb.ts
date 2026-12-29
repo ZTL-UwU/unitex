@@ -1,10 +1,13 @@
 import {
   foldPartsInTurns,
   hashContent,
+  isFoldingWorth,
+  isTooLarge,
   MAX_HISTORY_BYTES,
   MAX_NAMED_VERSIONS,
   momentAt,
   recordParts,
+  sizeOfParts,
   takingTurns,
   TooManyVersionsError,
   whereToFold,
@@ -380,6 +383,8 @@ class IndexedDbDocuments implements DocumentStore {
   readonly #database: Database
   readonly #maxHistoryBytes: number
   readonly #folding = new Set<ProjectId>()
+  /** How large a history was when folding it was not worth it. */
+  readonly #triedAt = new Map<ProjectId, number>()
   constructor(database: Database, maxHistoryBytes: number) {
     this.#database = database
     this.#maxHistoryBytes = maxHistoryBytes
@@ -417,14 +422,14 @@ class IndexedDbDocuments implements DocumentStore {
     state: Uint8Array,
     keep: "history" | "nothing"
   ): Promise<void> {
-    const isTooLarge = await this.#database.run(
+    const size = await this.#database.run(
       HISTORY_STORES,
       "readwrite",
       async (transaction) => {
         const { updates: all, ...head } = await read(transaction, project)
         const updates = all.filter(({ seq }) => seq <= cursor)
         const last = updates.at(-1)?.seq ?? (head.state ? head.cursor : null)
-        if (last !== cursor) return false
+        if (last !== cursor) return 0
         if (keep === "nothing") {
           transaction.objectStore("parts").delete(ofProject(project))
           transaction.objectStore("versions").delete(ofProject(project))
@@ -439,11 +444,11 @@ class IndexedDbDocuments implements DocumentStore {
         transaction
           .objectStore("documents")
           .put({ ...head, state: new Uint8Array(state), cursor })
-        return head.historyBytes > this.#maxHistoryBytes
+        return head.historyBytes
       }
     )
     // Nobody waits for it. If the page ends before, the next one does it.
-    if (isTooLarge) {
+    if (isTooLarge(size, this.#triedAt.get(project), this.#maxHistoryBytes)) {
       this.#fold(project).catch((error: unknown) => {
         if (!this.#database.isLost) console.warn("Not folded:", error)
       })
@@ -473,7 +478,8 @@ class IndexedDbDocuments implements DocumentStore {
       const cut = whereToFold(
         before.parts.map(({ seq, update }) => ({ seq, size: update.length })),
         before.completeSince,
-        this.#maxHistoryBytes
+        this.#maxHistoryBytes,
+        this.#triedAt.get(project)
       )
       if (cut === null) return
       const old = before.parts.filter(({ seq }) => seq <= cut)
@@ -483,6 +489,10 @@ class IndexedDbDocuments implements DocumentStore {
         stops,
         takingTurns(() => new Promise((resolve) => setTimeout(resolve)))
       )
+      if (!isFoldingWorth(sizeOfParts(old), sizeOfParts(folded))) {
+        this.#triedAt.set(project, sizeOfParts(before.parts))
+        return
+      }
       await this.#database.run(
         HISTORY_STORES,
         "readwrite",
@@ -505,7 +515,8 @@ class IndexedDbDocuments implements DocumentStore {
           transaction.objectStore("documents").put({
             ...head,
             completeSince: cut,
-            historyBytes: head.historyBytes - sizeOf(old) + sizeOf(folded),
+            historyBytes:
+              head.historyBytes - sizeOfParts(old) + sizeOfParts(folded),
           } satisfies StoredHead)
         }
       )
@@ -618,9 +629,6 @@ class IndexedDbDocuments implements DocumentStore {
   }
 }
 
-const sizeOf = (parts: readonly HistoryPart[]) =>
-  parts.reduce((sum, { update }) => sum + update.length, 0)
-
 async function readHead(
   transaction: IDBTransaction,
   project: ProjectId
@@ -704,7 +712,7 @@ async function record(
   }
   // With `last`, the first part is a copy of it that has its project, too.
   for (const part of parts) store.put({ ...part, project })
-  head.historyBytes += sizeOf(parts)
+  head.historyBytes += sizeOfParts(parts)
   head.completeSince = recordedSince ?? head.completeSince
 }
 

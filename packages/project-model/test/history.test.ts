@@ -8,6 +8,9 @@ import {
   foldParts,
   foldPartsInTurns,
   gatherParts,
+  isFoldingWorth,
+  isTooLarge,
+  MAX_HISTORY_BYTES,
   WINDOW_MS,
   type HistoryPart,
   type TimedUpdate,
@@ -177,6 +180,15 @@ test("folding keeps what waits for a later part", () => {
   const doc = new Y.Doc()
   for (const { update } of all) Y.applyUpdate(doc, update)
   expect(doc.getText().toString()).toBe("one o ")
+})
+
+test("folds only what gets a quarter smaller, and tries that seldom", () => {
+  expect(isFoldingWorth(100, 75)).toBe(true)
+  expect(isFoldingWorth(100, 76)).toBe(false)
+  expect(isTooLarge(MAX_HISTORY_BYTES)).toBe(false)
+  expect(isTooLarge(MAX_HISTORY_BYTES + 1)).toBe(true)
+  expect(isTooLarge(124, 100, 50)).toBe(false)
+  expect(isTooLarge(125, 100, 50)).toBe(true)
 })
 
 test("a folded history goes on with ordinary parts", () => {

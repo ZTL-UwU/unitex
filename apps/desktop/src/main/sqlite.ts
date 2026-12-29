@@ -5,12 +5,14 @@ import {
   contentHashSchema,
   encodeParts,
   foldPartsInTurns,
+  isFoldingWorth,
   MAX_HISTORY_BYTES,
   MAX_NAMED_VERSIONS,
   momentAt,
   namedVersionSchema,
   projectRecordSchema,
   recordParts,
+  sizeOfParts,
   takingTurns,
   whereToFold,
   type Bytes,
@@ -279,6 +281,8 @@ export function sqlite(
 
   let isClosed = false
   const folding = new Set<ProjectId>()
+  /** How large a history was when folding it was not worth it. */
+  const triedAt = new Map<ProjectId, number>()
   const completeSinceOf = (project: ProjectId) =>
     Number(
       sql.get`SELECT completeSince FROM documents WHERE project=${project}`
@@ -292,7 +296,12 @@ export function sqlite(
   async function fold(project: ProjectId) {
     const completeSince = completeSinceOf(project)
     const sizes = sizesOf(project)
-    const cut = whereToFold(sizes, completeSince, maxHistoryBytes)
+    const cut = whereToFold(
+      sizes,
+      completeSince,
+      maxHistoryBytes,
+      triedAt.get(project)
+    )
     if (cut === null || folding.has(project)) return
     folding.add(project)
     try {
@@ -303,6 +312,13 @@ export function sqlite(
         if (isClosed) throw new Error("Closed")
       }
       const folded = await foldPartsInTurns(old, stops, takingTurns(pause))
+      if (!isFoldingWorth(sizeOfParts(old), sizeOfParts(folded))) {
+        triedAt.set(
+          project,
+          sizes.reduce((sum, { size }) => sum + size, 0)
+        )
+        return
+      }
       // Its last step can end after a pause without one more.
       await pause()
       transaction(db, () => {

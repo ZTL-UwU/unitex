@@ -103,7 +103,7 @@ export interface DocumentStore {
    *
    * With `"history"`, the replaced updates become part of the history. If that
    * is larger than `MAX_HISTORY_BYTES` then, its oldest half is folded some time
-   * later, while others go on. With `"nothing"` they are gone, and so is a
+   * later, while others go on, if that makes it much smaller. With `"nothing"` they are gone, and so is a
    * history until then, which could not go on without them.
    */
   compact(

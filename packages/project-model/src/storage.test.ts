@@ -144,6 +144,7 @@ describe("broken adapters fail", () => {
       "does not go on with content from before the history",
       "does not go on with a part that was folded",
       "keeps what a compaction cannot read",
+      "does not fold what would hardly get smaller",
       "folds the oldest half of a large history",
     ])
   })

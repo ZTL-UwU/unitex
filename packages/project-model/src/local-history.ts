@@ -1,6 +1,7 @@
 import {
   foldParts,
   gatherParts,
+  isTooLarge,
   type HistoryPart,
   type TimedUpdate,
 } from "./history.ts"
@@ -98,13 +99,15 @@ export function whereToFold(
   /** All of them. They can lack their content. */
   parts: readonly { seq: number; size: number }[],
   completeSince: number,
-  limit: number
+  limit: number,
+  /** As in `isTooLarge`. */
+  triedAt?: number
 ): number | null {
   const loose = parts.filter(({ seq }) => seq > completeSince)
   const sum = (some: readonly { size: number }[]) =>
     some.reduce((sum, { size }) => sum + size, 0)
   const size = sum(loose)
-  if (sum(parts) <= limit || size < limit / 8) return null
+  if (!isTooLarge(sum(parts), triedAt, limit) || size < limit / 8) return null
   let rest = size
   for (const part of loose) {
     rest -= part.size
@@ -112,6 +115,10 @@ export function whereToFold(
   }
   return null
 }
+
+/** How many bytes the updates of these parts have. */
+export const sizeOfParts = (parts: readonly HistoryPart[]): number =>
+  parts.reduce((sum, { update }) => sum + update.length, 0)
 
 /**
  * For `foldPartsInTurns`: lets others work whenever it took more than a few

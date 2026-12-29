@@ -581,9 +581,10 @@ export function documentStoreContract(
         const ana = writer(store)
         const write = () => ana.write((text) => text.insert(0, "x"))
         // All of it in one window, which is folded up to its end.
-        const cursor = await ana.write((text) =>
+        const first = await ana.write((text) =>
           text.insert(0, "word ".repeat(TEST_HISTORY_BYTES / 4))
         )
+        const cursor = await ana.write((text) => text.delete(0, text.length))
         await ana.compact()
         await vi.waitFor(async () =>
           expect((await store.loadHistory(projectA)).completeSince).toBe(cursor)
@@ -595,7 +596,7 @@ export function documentStoreContract(
           const { parts, completeSince } = await store.loadHistory(projectA)
           expect(completeSince).toBe(cursor)
           expect(parts.map(({ first, seq }) => [first, seq])).toEqual([
-            [cursor, cursor],
+            [first, cursor],
             [cursor + 1, seq],
           ])
           expect(textsOf(parts)[seq]).toBe(ana.text())
@@ -615,6 +616,40 @@ export function documentStoreContract(
         [8, 8],
       ])
     },
+
+    "does not fold what would hardly get smaller": (store) =>
+      atTimes(async (setTime) => {
+        const ana = writer(store)
+        const texts: Record<number, string> = {}
+        const steps = 12
+        for (let i = 0; i < steps; i++) {
+          setTime(noon + i * 2 * WINDOW_MS)
+          const word = `${i} `.repeat(TEST_HISTORY_BYTES / 20)
+          texts[await ana.write((text) => text.insert(0, word))] = ana.text()
+          await ana.compact()
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 100))
+        const { parts, completeSince } = await store.loadHistory(projectA)
+        expect(completeSince).toBe(0)
+        expect(textsOf(parts)).toEqual(texts)
+        const size = parts.reduce((sum, { update }) => sum + update.length, 0)
+        expect(size).toBeGreaterThan(1.2 * TEST_HISTORY_BYTES)
+
+        // It tries again once there is something to win.
+        for (let i = 0; i < steps; i++) {
+          setTime(noon + (steps + i) * 2 * WINDOW_MS)
+          const passage = "passage ".repeat(TEST_HISTORY_BYTES / 4)
+          await ana.write((text) => text.insert(0, passage))
+          await ana.write((text) => text.delete(0, passage.length))
+          await ana.compact()
+        }
+        await vi.waitFor(async () => {
+          const { completeSince } = await store.loadHistory(projectA)
+          expect(completeSince).toBeGreaterThan(0)
+        })
+        const after = await store.loadHistory(projectA)
+        expect(Object.values(textsOf(after.parts)).at(-1)).toBe(ana.text())
+      }),
 
     "folds the oldest half of a large history": (store) =>
       atTimes(async (setTime) => {

@@ -232,6 +232,26 @@ function changesOf(
   ]) as Bytes
 }
 
+/**
+ * Whether folded parts are worth the detail that is lost. Only then may they
+ * replace the others. Folding makes ordinary typing larger, because Yjs keeps a
+ * piece for each gap that deleted text leaves. What can grow without end is
+ * long passages that come and go, and of those little remains.
+ */
+export const isFoldingWorth = (before: number, folded: number): boolean =>
+  folded <= (3 / 4) * before
+
+/**
+ * Whether a history is so large that some of it should be folded. After an
+ * attempt that was not worth it, with `triedAt` bytes, it first has to grow by
+ * a quarter. Remembering that in memory is enough.
+ */
+export const isTooLarge = (
+  bytes: number,
+  triedAt = 0,
+  limit = MAX_HISTORY_BYTES
+): boolean => bytes > limit && bytes >= (5 / 4) * triedAt
+
 /** Every binary file that these updates mention, also those replaced since. */
 export function filesInUpdates(
   updates: Iterable<Uint8Array>

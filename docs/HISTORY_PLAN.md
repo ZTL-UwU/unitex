@@ -33,7 +33,7 @@ A Yjs document drops deleted text, and merging its updates drops who wrote them.
 - **Nothing gets into the merged state alone.** Merging on the server can include edits that are not stored yet. They have to be stored in the same transaction, or a crash would leave them out of the history, and all later edits that build on them could not be shown.
 - **A part** is what one author did within ten minutes, as one Yjs update. It says by itself who inserted and deleted what. The parts of all authors in the same ten minutes form a window. A moment is the number of the last update before it, and only the ends of windows can be shown. See `packages/project-model/src/history.ts`.
 - **A named version** is a name for a moment. Windows end there, so it stays exact.
-- **Limits:** 32 MiB for each project and 200 named versions. Beyond that, the oldest half is folded: text that was there at a named version stays, and what came and went in between is dropped, as are authors and times. The list then says since when it is complete.
+- **Limits:** 32 MiB for each project and 200 named versions. Beyond that, the oldest half is folded: text that was there at a named version stays, and what came and went in between is dropped, as are authors and times. The list then says since when it is complete. That happens only if the folded parts have at most three quarters of the size of those they replace. Otherwise the history stays complete, and is tried again once it has grown by a quarter. What grows without end is long passages that come and go, and there folding helps. For ordinary typing it makes about what the live document stores, which has a limit of 20 MiB, so a history of that stays below about 27 MiB. Text that is in one named version and not in the next always stays, so a history with many of those can get larger.
 - **Projects from before** start with one part that holds their present text, without an author.
 - **Binary files** stay as long as the history mentions them.
 
@@ -74,6 +74,17 @@ Measured on this computer's storage with a text of 100 KB. Five hours of typing 
 | Compacting 2,000 updates | 51 ms | 133 ms |
 
 Folding 16 MB in 390 parts took 2 seconds in the browser, and never kept the page busy for more than 25 ms at once. That history was mostly long passages that came and went. Folding ordinary typing makes it larger: those five hours grow from 0.23 to 0.4 MB, because Yjs keeps a piece of its own for each gap that deleted text leaves.
+
+Histories for the limit, simulated without named versions. Someone types 60 characters at a random place and takes back the last ones, again and again. The ratio is the same for documents of 0.5, 1 and 2 MB, so for 20 MiB it is calculated.
+
+| Taken back | History, in sizes of the document | Oldest half, folded |
+|---|---|---|
+| None | 0.84 | 1.17 times as large, stays |
+| 10 of 60 | 0.82 | 1.2 times as large, stays |
+| 30 of 60 | 0.97 | The same, stays |
+| 45 of 60 | 1.20 | 0.85, stays |
+| All 60 | 2.76 | 0.4, is folded |
+| Passages of 3,900 characters, pasted and deleted | 22 | 0.06, is folded |
 
 ### Routes
 
