@@ -1,0 +1,260 @@
+import * as Y from "yjs"
+import { z } from "zod"
+
+import type { Bytes, ContentHash } from "./bytes.ts"
+import { blobReferenceSchema } from "./document.ts"
+import { versionIdSchema } from "./ids.ts"
+import { decodeUtf8Lossy, encodeUtf8 } from "./utf8.ts"
+
+/**
+ * What happened to a project, kept beside its document.
+ *
+ * The document forgets: Yjs drops deleted text, and compaction drops who wrote
+ * what. So storage keeps every update it took as part of a history, with its
+ * number, time and author. A moment in a project is the number of the last
+ * update before it. See docs/HISTORY_PLAN.md.
+ */
+
+/** One stored Yjs update, with what the document itself does not say. */
+export interface TimedUpdate {
+  /** Its number, as in `StoredDocument.cursor`. */
+  seq: number
+  /** When it was stored. For edits made offline that is when they arrived. */
+  at: number
+  /** An account of the server. Null on this computer, or if nobody knows. */
+  user: string | null
+  update: Uint8Array
+}
+
+/**
+ * What one author did in a short time, as one Yjs update. The update says what:
+ * its structs are what they inserted, and its delete set what they deleted.
+ *
+ * Parts of several people can cover the same numbers. Together they are a
+ * window, and it is whole: the project existed as it was before a window and
+ * after it, and in between nobody knows any more. Applying a part may need the
+ * other parts of its window.
+ */
+export interface HistoryPart {
+  /** The first number of its window. */
+  first: number
+  /** The last number of its window, and so the moment after it. */
+  seq: number
+  /** When its author began and stopped. */
+  start: number
+  end: number
+  user: string | null
+  update: Bytes
+}
+
+export const namedVersionSchema = z.object({
+  id: versionIdSchema,
+  /** The moment it names. Always the end of a window. */
+  seq: z.int().min(0),
+  name: z.string().min(1).max(200),
+  /** When it was named. */
+  createdAt: z.int(),
+  /** Null on this computer, and for people who may not know. */
+  createdBy: z.uuid().nullable(),
+})
+/** A moment that someone gave a name. */
+export type NamedVersion = z.infer<typeof namedVersionSchema>
+
+/** How much time one window covers at most, apart from its last update. */
+export const WINDOW_MS = 10 * 60_000
+
+/** When a project's history is larger, its oldest half is folded. */
+export const MAX_HISTORY_BYTES = 32 * 1024 * 1024
+/** How many versions people can name in one project. */
+export const MAX_NAMED_VERSIONS = 200
+
+/**
+ * Puts updates together to parts, in windows of up to `WINDOW_MS`. A window
+ * ends at each moment in `stops`, so that named versions stay exact.
+ * `updates` are in the order of their numbers.
+ */
+export function gatherParts(
+  updates: Iterable<TimedUpdate>,
+  stops: Iterable<number> = []
+): HistoryPart[] {
+  const ends = new Set(stops)
+  const parts: HistoryPart[] = []
+  let window: TimedUpdate[] = []
+  const close = () => {
+    parts.push(...partsOf(window))
+    window = []
+  }
+  for (const update of updates) {
+    // Clocks can also go back.
+    const isLate =
+      window.length > 0 && Math.abs(update.at - window[0]!.at) >= WINDOW_MS
+    if (isLate) close()
+    window.push(update)
+    if (ends.has(update.seq)) close()
+  }
+  close()
+  return parts
+}
+
+function partsOf(window: readonly TimedUpdate[]): HistoryPart[] {
+  const byUser = new Map<string | null, TimedUpdate[]>()
+  for (const update of window) {
+    const own = byUser.get(update.user)
+    if (own) own.push(update)
+    else byUser.set(update.user, [update])
+  }
+  return Array.from(byUser, ([user, own]) => {
+    const times = own.map(({ at }) => at)
+    return {
+      first: window[0]!.seq,
+      seq: window.at(-1)!.seq,
+      start: Math.min(...times),
+      end: Math.max(...times),
+      user,
+      update:
+        own.length === 1
+          ? new Uint8Array(own[0]!.update)
+          : (Y.mergeUpdates(own.map(({ update }) => update)) as Bytes),
+    }
+  })
+}
+
+/**
+ * Makes a history coarser: one part without an author for all that happened
+ * between two `stops`. What came and went in between is gone, but text that was
+ * there at one stop and not at the next one stays. The result ends at the last
+ * stop, and stops that are not the end of a window are left out.
+ *
+ * It is for viewers, who may compare named versions but not see who wrote what
+ * and when, and for histories that grow too large.
+ */
+export function foldParts(
+  parts: readonly HistoryPart[],
+  stops: Iterable<number>
+): HistoryPart[] {
+  const steps = folding(parts, stops)
+  for (;;) {
+    const step = steps.next()
+    if (step.done) return step.value
+  }
+}
+
+/**
+ * Like `foldParts`, but calls `turn` after each part. Folding a large history
+ * can take seconds, and a server has others to serve.
+ */
+export async function foldPartsInTurns(
+  parts: readonly HistoryPart[],
+  stops: Iterable<number>,
+  turn: () => Promise<void> | void
+): Promise<HistoryPart[]> {
+  const steps = folding(parts, stops)
+  for (;;) {
+    const step = steps.next()
+    if (step.done) return step.value
+    await turn()
+  }
+}
+
+function* folding(
+  parts: readonly HistoryPart[],
+  stops: Iterable<number>
+): Generator<void, HistoryPart[]> {
+  const wanted = new Set(stops)
+  const folded: HistoryPart[] = []
+  // It forgets what is deleted after each transaction, and so at each stop.
+  const doc = new Y.Doc()
+  let vector: Uint8Array | undefined
+  let first = parts[0]?.first ?? 0
+  let start = parts[0]?.start ?? 0
+  let end = start
+  for (const [i, part] of parts.entries()) {
+    if (i > 0) yield
+    Y.applyUpdate(doc, part.update)
+    end = Math.max(end, part.end)
+    if (parts[i + 1]?.seq === part.seq || !wanted.has(part.seq)) continue
+    folded.push({
+      first,
+      seq: part.seq,
+      start,
+      end,
+      user: null,
+      update: Y.encodeStateAsUpdate(doc, vector) as Bytes,
+    })
+    vector = Y.encodeStateVector(doc)
+    first = part.seq + 1
+    start = end
+  }
+  doc.destroy()
+  return folded
+}
+
+/** Every binary file that these updates mention, also those replaced since. */
+export function filesInUpdates(
+  updates: Iterable<Uint8Array>
+): Set<ContentHash> {
+  const hashes = new Set<ContentHash>()
+  for (const update of updates) {
+    for (const struct of Y.decodeUpdate(update).structs) {
+      if (!(struct instanceof Y.Item)) continue
+      if (!(struct.content instanceof Y.ContentAny)) continue
+      for (const value of struct.content.arr) {
+        const blob = blobReferenceSchema.safeParse(value)
+        if (blob.success) hashes.add(blob.data.hash)
+      }
+    }
+  }
+  return hashes
+}
+
+const partHeaderSchema = z.tuple([
+  z.int().min(0), // first
+  z.int().min(0), // seq
+  z.number(), // start
+  z.number(), // end
+  z.string().nullable(), // user
+  z.int().min(0), // bytes of the update
+])
+
+/**
+ * Parts as one piece of data: the length of a header in 4 bytes, the header as
+ * JSON, and the updates one after the other.
+ */
+export function encodeParts(parts: readonly HistoryPart[]): Bytes {
+  const header = encodeUtf8(
+    JSON.stringify(
+      parts.map(
+        ({ first, seq, start, end, user, update }) =>
+          [first, seq, start, end, user, update.length] satisfies z.infer<
+            typeof partHeaderSchema
+          >
+      )
+    )
+  )
+  const size = parts.reduce((sum, { update }) => sum + update.length, 0)
+  const bytes = new Uint8Array(4 + header.length + size)
+  new DataView(bytes.buffer).setUint32(0, header.length)
+  bytes.set(header, 4)
+  let at = 4 + header.length
+  for (const { update } of parts) {
+    bytes.set(update, at)
+    at += update.length
+  }
+  return bytes
+}
+
+/** Throws if `bytes` are not from `encodeParts`. */
+export function decodeParts(bytes: Uint8Array): HistoryPart[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let at = 4 + view.getUint32(0)
+  const header = z
+    .array(partHeaderSchema)
+    .parse(JSON.parse(decodeUtf8Lossy(bytes.subarray(4, at))))
+  const parts = header.map(([first, seq, start, end, user, length]) => {
+    const update = new Uint8Array(bytes.subarray(at, at + length))
+    at += length
+    return { first, seq, start, end, user, update }
+  })
+  if (at !== bytes.length) throw new Error("The history is cut off")
+  return parts
+}

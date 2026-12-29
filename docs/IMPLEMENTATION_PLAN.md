@@ -288,7 +288,7 @@ Trials and tasks R1 to R12 have [their own plan](RTEX_MIGRATION.md). R1, R2 and 
 
 ## Later
 
-Comments, version history and two-way folder sync get their own plan after phase 4. C1 already stores snapshots and leaves room for the comments document.
+The project history has [its own plan](HISTORY_PLAN.md). Comments and two-way folder sync get one after phase 4. C1 already stores snapshots and leaves room for the comments document.
 
 ## How the work runs
 

@@ -5,12 +5,14 @@
  * - `take-snapshot.ts`: what compilers get.
  * - `import-export.ts`, `zip.ts`: folders and archives.
  * - `versions.ts`: saved versions.
+ * - `history.ts`: who changed what and when.
  * - `@unitex/project-model/memory`: storage that forgets, for tests.
  * - `@unitex/project-model/contract`: tests that every storage adapter runs.
  */
 export * from "./api-version.ts"
 export * from "./bytes.ts"
 export * from "./document.ts"
+export * from "./history.ts"
 export * from "./ids.ts"
 export {
   exportFiles,
