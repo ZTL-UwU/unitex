@@ -443,7 +443,8 @@ export class TexSession {
     let isDifferent = false
     for (const [path, data] of next) {
       const old = inputs.get(path)
-      const now = old ?? this.#versions.get(path)
+      const own = this.#isOutput(path) ? undefined : this.#versions.get(path)
+      const now = old ?? own
       if (data === null) {
         if (!old) continue
         inputs.delete(path)

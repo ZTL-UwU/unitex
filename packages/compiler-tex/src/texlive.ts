@@ -12,9 +12,8 @@ const maxObject = 32 * 2 ** 20
 /** The largest that we know has 6 MB. */
 const maxUnpacked = 128 * 2 ** 20
 
-/** Unpacked objects to keep, and their size. */
-const keptPacks = 24
-const keptPack = 2 ** 20
+/** Unpacked objects to keep. The one that every document needs has 7 MB. */
+const keptBytes = 24 * 2 ** 20
 
 const hash = z.string().regex(/^[0-9a-f]{64}$/)
 const manifestSchema = z.object({
@@ -148,12 +147,16 @@ export class Texlive {
     const file = this.find(path)
     if (!file || file === "folder") return null
     let data = this.#unpacked.get(file.pack)
-    if (!data) data = this.#object(this.#packs[file.pack]!)
-    this.#unpacked.delete(file.pack)
-    // A large file is alone in its pack, and whoever asks for it keeps it.
-    if (data.length <= keptPack) this.#unpacked.set(file.pack, data)
-    if (this.#unpacked.size > keptPacks) {
-      this.#unpacked.delete(this.#unpacked.keys().next().value!)
+    if (data) this.#unpacked.delete(file.pack)
+    else data = this.#object(this.#packs[file.pack]!)
+    // A file alone in its pack is large, and whoever asks for it keeps it.
+    if (data.length > file.size) this.#unpacked.set(file.pack, data)
+    let kept = 0
+    for (const { length } of this.#unpacked.values()) kept += length
+    for (const [pack, { length }] of this.#unpacked) {
+      if (kept <= keptBytes) break
+      this.#unpacked.delete(pack)
+      kept -= length
     }
     return data.slice(file.offset, file.offset + file.size)
   }
