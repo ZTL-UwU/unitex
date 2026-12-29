@@ -35,6 +35,29 @@ export async function cleanCheckpointFiles() {
   }
 }
 
+/**
+ * Whether the browser seems to keep the file in memory, as Chromium does in
+ * private windows. It says so nowhere, and its quota is the same. But then each
+ * read asks another process, which takes 70 µs instead of 1 or 2. Firefox needs
+ * about 10 everywhere.
+ */
+export function isInMemory(
+  file: Pick<ScratchFile, "read" | "write" | "truncate">,
+  now = () => performance.now()
+): boolean {
+  const byte = new Uint8Array(1)
+  file.write(byte, { at: 0 })
+  let fastest = Infinity
+  // Whatever else the computer does can only make some of them slower.
+  for (let i = 0; i < 5; i++) {
+    const start = now()
+    for (let n = 0; n < 100; n++) file.read(byte, { at: 0 })
+    fastest = Math.min(fastest, now() - start)
+  }
+  file.truncate(0)
+  return fastest > 3
+}
+
 /** Hold the lock from before creation until after removal. If the worker
  * dies, the next sweep can acquire its lock and reclaim the file. */
 export async function withCheckpointFile<T>(

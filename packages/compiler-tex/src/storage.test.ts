@@ -1,5 +1,9 @@
 import { expect, test, vi } from "vitest"
-import { cleanCheckpointFiles, withCheckpointFile } from "./storage.ts"
+import {
+  cleanCheckpointFiles,
+  isInMemory,
+  withCheckpointFile,
+} from "./storage.ts"
 
 test("a second worker collects an abandoned file without deleting a live worker's file", async () => {
   const files = new Set(["unrelated"])
@@ -63,4 +67,21 @@ test("a second worker collects an abandoned file without deleting a live worker'
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+test("tells a file in memory by how long each read takes", () => {
+  const isSlow = (costOf: (count: number) => number) => {
+    let time = 0
+    let count = 0
+    const file = {
+      read: () => ((time += costOf(count++)), 1),
+      write: () => 1,
+      truncate() {},
+    }
+    return isInMemory(file, () => time)
+  }
+  expect(isSlow(() => 0.07)).toBe(true)
+  expect(isSlow(() => 0.01)).toBe(false)
+  // The computer was busy most of the time.
+  expect(isSlow((count) => (count < 400 ? 0.2 : 0.002))).toBe(false)
 })

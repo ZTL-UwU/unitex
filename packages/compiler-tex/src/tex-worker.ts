@@ -10,6 +10,7 @@ import { move, source } from "@unitex/tex-engine/sources.mjs"
 
 import { loadObjects, type LoadRequest } from "./ahead-load.ts"
 import { Heart } from "./heartbeat.ts"
+import { checkpointFileInMemory } from "./limits.ts"
 import type { Calls, CallName, Request, Response, Setup } from "./messages.ts"
 import { formatHash } from "./pinned.ts"
 import { runProgram, started, type Program, type Result } from "./program.ts"
@@ -18,7 +19,7 @@ import { TexSession } from "./session.ts"
 import { sha256 } from "./sha256.ts"
 import startLua from "./start.lua?raw"
 import { isStopped } from "./stop-signal.ts"
-import { withCheckpointFile } from "./storage.ts"
+import { isInMemory, withCheckpointFile } from "./storage.ts"
 import { fetchFrom, Texlive, TexliveError } from "./texlive.ts"
 import * as text from "./text.ts"
 import type { EngineBindings, StoreOptions } from "./types.ts"
@@ -78,14 +79,15 @@ async function openScratch(): Promise<{
   const nothing: StorageEstimate = {}
   const estimate = navigator.storage?.estimate().catch(() => nothing)
   const { quota = 0, usage = 0 } = (await estimate) ?? nothing
-  const file = await new Promise<StoreOptions["file"]>((resolve) => {
+  // The projects keep some space too.
+  const room = Math.max(0, quota - usage) / 2
+  return new Promise((resolve) => {
     void withCheckpointFile((file) => {
-      resolve(file)
+      const most = file && isInMemory(file) ? checkpointFileInMemory : Infinity
+      resolve({ file, room: Math.min(room, most) })
       return new Promise<never>(() => {})
     })
   })
-  // The projects keep some space too.
-  return { file, room: Math.max(0, quota - usage) / 2 }
 }
 
 async function openTexlive({ ahead, texlive }: Setup, heart: Heart) {
