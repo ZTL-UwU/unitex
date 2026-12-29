@@ -860,12 +860,13 @@ Project files come from other people, and TeX is a programming language.
 
 ## Licensing
 
-Our code is MIT. Four components have other terms.
+Our code is MIT. Five components have other terms.
 
 | Component | Licence | Handling |
 |---|---|---|
 | Texyon WASM engine | AGPL 3.0 or later, because it includes MuPDF. The TypeScript in the same npm package is MIT. | Optional engine, downloaded separately |
 | LuaHBTeX and the core of realtime-tex as WebAssembly | GPL 3.0 or later, because of LuaTeX. The core is MIT and BSD. | A package from [a release of ours](../tooling/rtex/README.md), published with its complete source. Loaded when someone turns it on. |
+| Our own TeX engine: LuaHBTeX with checkpoints as WebAssembly | GPL 3.0 or later, because of LuaTeX. The Lua code that lists what a page draws is MIT. | [A recipe](../tooling/tex-engine/README.md) of its own, which needs nothing of realtime-tex. Not released yet, and not in any build. |
 | TexLab | GPL 3.0 | Separate process, downloaded when the person asks for it or already installed. Never in a build. |
 | Tinymist's web build | Apache-2.0, but it contains `typst-ansi-hl` (EUPL-1.2) and `ansi_colours` (LGPL-3.0-or-later) for one command that we never use | We build it without that command and those two. The licence check refuses the released one. |
 
