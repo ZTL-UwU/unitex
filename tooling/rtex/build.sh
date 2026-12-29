@@ -12,7 +12,7 @@ set -eu
 export LC_ALL=C TZ=UTC GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 umask 022
 
-version=0.0.11-unitex.6
+version=0.0.11-unitex.4
 texlive="texlive-20260301-source.tar.xz"
 texlive_url=https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/$texlive
 # From the .sha512 file beside it, whose signature by TeX Live was checked.
@@ -102,23 +102,13 @@ within "$rust" none $id-core sh /recipe/core.sh build >"$work/core.log" 2>&1 &
 core=$!
 within "$emscripten" none $id-engine sh /recipe/engine.sh
 wait $core || { tail -n 60 "$work/core.log"; exit 1; }
-# The optional LuaLaTeX dump uses the same verified bundle reader as the
-# app's format generator. Include both modules for source-archive rebuilds.
-mkdir "$work/texlive-tools"
-cp "$recipe/../texlive/engine.mjs" "$recipe/../texlive/lookup.mjs" "$work/texlive-tools/"
 within "$emscripten" none $id-engine sh /recipe/pack.sh
 within "$emscripten" none $id-engine node /recipe/smoke.mjs /work/out
-
-within "$emscripten" none $id-engine node /recipe/test/smoke.mjs /work/out
-if [ "${TEXLIVE_BUNDLE:-}" ]; then
-  node "$recipe/test/format.mjs" "$work/out" "$TEXLIVE_BUNDLE"
-  (cd "$work/out" && sha256sum --check "$recipe/format-checksum.txt")
-fi
 
 echo "Comparing with tooling/rtex/checksums.txt"
 cd "$work/out"
 sha256sum --check "$recipe/checksums.txt" || {
   echo "This is another engine. Its checksums:" >&2
-  sha256sum host.wasm host.mjs live.wasm live.mjs core.wasm hash.wasm "rtex-engine-$version.tgz"
+  sha256sum host.wasm host.mjs core.wasm hash.wasm "rtex-engine-$version.tgz"
   exit 1
 }

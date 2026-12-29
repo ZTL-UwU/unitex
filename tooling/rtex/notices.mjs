@@ -30,8 +30,8 @@ const parts = [
     read(`${texlive}/texk/web2c/pdftexdir/COPYINGv2`),
   ],
   [
-    "LuaTeX with MetaPost's library, as in host.wasm and live.wasm",
-    "Parts of MetaPost's library are under the LGPL 3 or later, so both engines are under the GPL 3 or later.",
+    "LuaTeX with MetaPost's library, as in host.wasm",
+    "Parts of MetaPost's library are under the LGPL 3 or later, so host.wasm as a whole is under the GPL 3 or later.",
     read(`${texlive}/texk/dvipng/dvipng-src/COPYING`),
   ],
   [
@@ -136,12 +136,12 @@ ${read(`${texlive}/texk/dvipng/dvipng-src/COPYING.LESSER`)}`,
   ["Emscripten", "", read(`${emscripten}/LICENSE`)],
   // The C library, malloc and what the compiler needs, for both engines.
   [
-    "musl, the C library of host.wasm, live.wasm and core.wasm",
+    "musl, the C library of host.wasm and core.wasm",
     "",
     read(`${emscripten}/system/lib/libc/musl/COPYRIGHT`),
   ],
   [
-    "dlmalloc, in host.wasm, live.wasm and core.wasm",
+    "dlmalloc, in host.wasm and core.wasm",
     "",
     "Written by Doug Lea and released to the public domain, as explained at\nhttp://creativecommons.org/publicdomain/zero/1.0/",
   ],
@@ -159,11 +159,6 @@ ${read(`${texlive}/texk/dvipng/dvipng-src/COPYING.LESSER`)}`,
     "realtime-tex",
     "Changed by unitex on 2026-12-25: see https://github.com/ZTL-UwU/realtime-tex.",
     read("/work/rtex/LICENSE"),
-  ],
-  [
-    "unitex changes to LuaHBTeX on 2026-12-28",
-    "live.patch, record.h, bridge.c and the live engine adapter are under the GPL 2 or later, like LuaTeX. See the licence above.",
-    "",
   ],
   [
     "unitex: luatex.patch, tick.c and hash.wasm",
