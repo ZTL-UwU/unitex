@@ -232,19 +232,34 @@ function changesOf(
   ]) as Bytes
 }
 
+/** How many bytes the updates of these parts have. */
+export const sizeOfParts = (parts: readonly HistoryPart[]): number =>
+  parts.reduce((sum, { update }) => sum + update.length, 0)
+
 /**
- * Whether folded parts are worth the detail that is lost. Only then may they
- * replace the others. Folding makes ordinary typing larger, because Yjs keeps a
- * piece for each gap that deleted text leaves. What can grow without end is
- * long passages that come and go, and of those little remains.
+ * Whether folded parts are worth the detail that is lost: they have to save a
+ * quarter of what was not folded yet, which is what came after `completeSince`.
+ * Only then may they replace the others. Folding makes ordinary typing larger,
+ * because Yjs keeps a piece for each gap that deleted text leaves. What can
+ * grow without end is long passages that come and go, and of those little
+ * remains.
  */
-export const isFoldingWorth = (before: number, folded: number): boolean =>
-  folded <= (3 / 4) * before
+export function isFoldingWorth(
+  /** What was folded now, with the beginning that was folded before. */
+  parts: readonly HistoryPart[],
+  folded: readonly HistoryPart[],
+  completeSince: number
+): boolean {
+  const loose = parts.filter(({ seq }) => seq > completeSince)
+  const saved = sizeOfParts(parts) - sizeOfParts(folded)
+  return saved > 0 && saved >= sizeOfParts(loose) / 4
+}
 
 /**
  * Whether a history is so large that some of it should be folded. After an
  * attempt that was not worth it, with `triedAt` bytes, it first has to grow by
- * a quarter. Remembering that in memory is enough.
+ * a quarter. Remembering that in memory is enough. Forget it once the history
+ * is folded, deleted or starts anew.
  */
 export const isTooLarge = (
   bytes: number,

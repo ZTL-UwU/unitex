@@ -183,8 +183,17 @@ test("folding keeps what waits for a later part", () => {
 })
 
 test("folds only what gets a quarter smaller, and tries that seldom", () => {
-  expect(isFoldingWorth(100, 75)).toBe(true)
-  expect(isFoldingWorth(100, 76)).toBe(false)
+  const part = (seq: number, size: number) => ({
+    ...{ first: seq, seq, start: 0, end: 0, user: null },
+    update: new Uint8Array(size),
+  })
+  const parts = [part(1, 60), part(2, 40)]
+  expect(isFoldingWorth(parts, [part(2, 75)], 0)).toBe(true)
+  expect(isFoldingWorth(parts, [part(2, 76)], 0)).toBe(false)
+  // The first was folded before, so only the 40 of the second can be saved.
+  expect(isFoldingWorth(parts, [part(2, 90)], 1)).toBe(true)
+  expect(isFoldingWorth(parts, [part(2, 91)], 1)).toBe(false)
+  expect(isFoldingWorth(parts, parts, 2)).toBe(false)
   expect(isTooLarge(MAX_HISTORY_BYTES)).toBe(false)
   expect(isTooLarge(MAX_HISTORY_BYTES + 1)).toBe(true)
   expect(isTooLarge(124, 100, 50)).toBe(false)

@@ -54,7 +54,8 @@ async function failures(cases: ContractCase[]): Promise<string[]> {
   return failed
 }
 
-describe("broken adapters fail", () => {
+// Many cases wait in vain here.
+describe("broken adapters fail", { timeout: 30_000 }, () => {
   test("a project list that adds instead of replacing", async () => {
     class Broken extends MemoryProjectList {
       private readonly extra: ProjectRecord[] = []
@@ -145,6 +146,7 @@ describe("broken adapters fail", () => {
       "does not go on with a part that was folded",
       "keeps what a compaction cannot read",
       "does not fold what would hardly get smaller",
+      "forgets a vain attempt when the history is folded",
       "folds the oldest half of a large history",
     ])
   })

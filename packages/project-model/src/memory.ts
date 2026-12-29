@@ -4,6 +4,7 @@ import {
   isFoldingWorth,
   MAX_HISTORY_BYTES,
   MAX_NAMED_VERSIONS,
+  sizeOfParts,
   type HistoryPart,
   type NamedVersion,
 } from "./history.ts"
@@ -11,7 +12,6 @@ import type { ProjectId, VersionId } from "./ids.ts"
 import {
   momentAt,
   recordParts,
-  sizeOfParts,
   whereToFold,
   type UnrecordedContent,
 } from "./local-history.ts"
@@ -126,6 +126,7 @@ export class MemoryDocumentStore implements DocumentStore {
       document.parts = []
       document.versions.clear()
       document.completeSince = 0
+      document.triedAt = 0
       document.changedAt = updates.at(-1)?.at ?? document.changedAt
     } else if (updates.length > 0) {
       this.record(document, updates)
@@ -160,7 +161,7 @@ export class MemoryDocumentStore implements DocumentStore {
     if (cut === null) return
     const old = document.parts.filter(({ seq }) => seq <= cut)
     const folded = foldParts(old, [...moments, cut])
-    if (!isFoldingWorth(sizeOfParts(old), sizeOfParts(folded))) {
+    if (!isFoldingWorth(old, folded, document.completeSince)) {
       document.triedAt = sizeOfParts(document.parts)
       return
     }
@@ -169,6 +170,7 @@ export class MemoryDocumentStore implements DocumentStore {
       ...document.parts.filter(({ seq }) => seq > cut),
     ]
     document.completeSince = cut
+    document.triedAt = 0
   }
 
   async loadHistory(project: ProjectId, after = 0): Promise<StoredHistory> {

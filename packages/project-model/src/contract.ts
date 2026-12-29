@@ -213,6 +213,38 @@ async function atTimes(
 const noon = Date.UTC(2026, 0, 2, 12)
 const minute = 60_000
 
+/** Makes a history that is larger than the stores of the tests allow. */
+function largeHistory(store: DocumentStore, setTime: (at: number) => void) {
+  const ana = writer(store)
+  let steps = 0
+  return {
+    /** Starts a new history, with hardly any text. */
+    async startAnew() {
+      await ana.write((text) => text.delete(0, text.length - 1))
+      await ana.compact("nothing")
+    },
+    isFolded: async () => (await store.loadHistory(projectA)).completeSince,
+    /** By so many times the limit. Only passages get smaller by folding. */
+    async grow(
+      what: "typing" | "passages",
+      times: number,
+      windows = Math.ceil(times * 10)
+    ) {
+      const size = (times * TEST_HISTORY_BYTES) / windows
+      for (let i = 0; i < windows; i++) {
+        setTime(noon + steps++ * 2 * WINDOW_MS)
+        await ana.write((text) => text.insert(0, "x".repeat(size)))
+        if (what === "passages") await ana.write((text) => text.delete(0, size))
+        await ana.compact()
+      }
+    },
+  }
+}
+
+/** For what a store does later. */
+const settled = (ms = 100) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms))
+
 export function documentStoreContract(
   harness: StoreHarness<DocumentStore>
 ): ContractCase[] {
@@ -628,7 +660,7 @@ export function documentStoreContract(
           texts[await ana.write((text) => text.insert(0, word))] = ana.text()
           await ana.compact()
         }
-        await new Promise<void>((resolve) => setTimeout(resolve, 100))
+        await settled()
         const { parts, completeSince } = await store.loadHistory(projectA)
         expect(completeSince).toBe(0)
         expect(textsOf(parts)).toEqual(texts)
@@ -650,6 +682,61 @@ export function documentStoreContract(
         const after = await store.loadHistory(projectA)
         expect(Object.values(textsOf(after.parts)).at(-1)).toBe(ana.text())
       }),
+
+    "forgets a vain attempt when the history is folded": (store) =>
+      atTimes(async (setTime) => {
+        const { grow, isFolded } = largeHistory(store, setTime)
+        await grow("typing", 2)
+        await settled()
+        await grow("typing", 0.1)
+        await settled()
+        expect(await isFolded()).toBe(0)
+        for (let i = 0; i < 45 && !(await isFolded()); i++) {
+          await grow("passages", 0.1)
+          await settled(10)
+        }
+        await vi.waitFor(async () =>
+          expect(await isFolded()).toBeGreaterThan(0)
+        )
+        await settled()
+        const first = await isFolded()
+        // Far less than a quarter of all.
+        await grow("passages", 0.6)
+        await vi.waitFor(async () =>
+          expect(await isFolded()).toBeGreaterThan(first)
+        )
+      }),
+
+    ...Object.fromEntries(
+      [
+        ["compacting without a history", "nothing", true],
+        ["a deletion", "delete", true],
+        ["compacting without a history in the middle", "nothing", false],
+        ["a deletion in the middle", "delete", false],
+      ].map(([what, how, waits]) => [
+        `folds again after ${what as string} of an attempt`,
+        (store: DocumentStore) =>
+          atTimes(async (setTime) => {
+            const before = largeHistory(store, setTime)
+            // The first attempt comes with the last window.
+            await before.grow("typing", 0.8)
+            await before.grow("typing", 3, 1)
+            if (waits) await settled()
+            if (how === "delete") await store.delete(projectA)
+            else await before.startAnew()
+            const { cursor } = await store.load(projectA)
+            const { grow, isFolded } =
+              how === "delete" ? largeHistory(store, setTime) : before
+            await grow("passages", 1.7)
+            // One that was in the middle ends here at the latest.
+            await settled()
+            await grow("passages", 0.1)
+            await vi.waitFor(async () =>
+              expect(await isFolded()).toBeGreaterThan(cursor)
+            )
+          }),
+      ])
+    ),
 
     "folds the oldest half of a large history": (store) =>
       atTimes(async (setTime) => {

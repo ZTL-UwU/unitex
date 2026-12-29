@@ -116,10 +116,6 @@ export function whereToFold(
   return null
 }
 
-/** How many bytes the updates of these parts have. */
-export const sizeOfParts = (parts: readonly HistoryPart[]): number =>
-  parts.reduce((sum, { update }) => sum + update.length, 0)
-
 /**
  * For `foldPartsInTurns`: lets others work whenever it took more than a few
  * milliseconds.

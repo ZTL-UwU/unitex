@@ -12,7 +12,6 @@ import {
   namedVersionSchema,
   projectRecordSchema,
   recordParts,
-  sizeOfParts,
   takingTurns,
   whereToFold,
   type Bytes,
@@ -259,6 +258,7 @@ export function sqlite(
       void sql.run`DELETE FROM versions WHERE project=${project}`
       changedAt = updates.at(-1)?.at ?? changedAt
       completeSince = 0
+      triedAt.delete(project)
     } else if (updates.length > 0) {
       const lastSeq = Number(
         sql.get`SELECT max(seq) AS seq FROM parts WHERE project=${project}`!.seq
@@ -312,13 +312,7 @@ export function sqlite(
         if (isClosed) throw new Error("Closed")
       }
       const folded = await foldPartsInTurns(old, stops, takingTurns(pause))
-      if (!isFoldingWorth(sizeOfParts(old), sizeOfParts(folded))) {
-        triedAt.set(
-          project,
-          sizes.reduce((sum, { size }) => sum + size, 0)
-        )
-        return
-      }
+      const isWorth = isFoldingWorth(old, folded, completeSince)
       // Its last step can end after a pause without one more.
       await pause()
       transaction(db, () => {
@@ -328,7 +322,16 @@ export function sqlite(
           now.length === old.length &&
           now.every(({ seq }, i) => seq === old[i]!.seq) &&
           versionsOf(project).every(({ seq }) => seq > cut || stops.has(seq))
+        // Otherwise it is another history now, and this says nothing about it.
         if (!isSame) return
+        if (!isWorth) {
+          triedAt.set(
+            project,
+            sizes.reduce((sum, { size }) => sum + size, 0)
+          )
+          return
+        }
+        triedAt.delete(project)
         void sql.run`DELETE FROM parts WHERE project=${project} AND seq<=${cut}`
         for (const part of folded) putPart(project, part)
         void sql.run`UPDATE documents SET completeSince=${cut} WHERE project=${project}`
@@ -466,6 +469,7 @@ export function sqlite(
           void sql.run`DELETE FROM parts WHERE project=${r.project}`
           void sql.run`DELETE FROM versions WHERE project=${r.project}`
         })
+        triedAt.delete(r.project)
         break
       case "putBlob": {
         const bytes = input(r.data)

@@ -2,7 +2,12 @@ import { expect, test } from "vitest"
 import * as Y from "yjs"
 
 import { gatherParts } from "../src/index.ts"
-import { encodeDeleted, packUpdate } from "../src/pack-update.ts"
+import {
+  encodeDeleted,
+  hasSame,
+  packUpdate,
+  rangesOf,
+} from "../src/pack-update.ts"
 
 function randomFrom(seed: number) {
   return (limit: number) => {
@@ -147,6 +152,53 @@ test("keeps gaps, and what was dropped", () => {
     Y.decodeUpdate(state).structs.some((struct) => struct instanceof Y.GC)
   ).toBe(true)
   expect(contentOf(apply([packUpdate(state)], true))).toEqual(contentOf(doc))
+})
+
+/** One block for each, of client 1, and nothing deleted. */
+function blocks(...texts: [clock: number, text: string][]) {
+  const encoder = new Y.UpdateEncoderV1()
+  encoder.writeLen(texts.length)
+  for (const [clock, text] of texts) {
+    encoder.writeLen(1)
+    encoder.writeClient(1)
+    encoder.writeLen(clock)
+    const content = new Y.ContentString(text)
+    new Y.Item(
+      ...([Y.createID(1, clock), null, null, null, null] as const),
+      ...(["" as never, null, content] as const)
+    ).write(encoder, 0)
+  }
+  encoder.writeLen(0)
+  return encoder.toUint8Array()
+}
+
+test("keeps blocks of one client apart", () => {
+  const apart = blocks([0, "ab"], [5, "fg"])
+  const clocks = (update: Uint8Array) =>
+    Y.decodeUpdate(update).structs.map(({ id, length }) => [id.clock, length])
+  expect(clocks(apart)).toEqual([
+    [0, 2],
+    [5, 2],
+  ])
+  expect(clocks(packUpdate(apart))).toEqual(clocks(apart))
+  // Of these, Yjs reads only the second one.
+  const next = blocks([0, "ab"], [2, "cd"])
+  expect(packUpdate(next)).toBe(next)
+})
+
+test("notices when clocks or deletions are not the same", () => {
+  const update = Y.mergeUpdates(record(3).slice(0, 80))
+  const { structs, ds } = Y.decodeUpdate(update)
+  const ranges = rangesOf(structs)
+  const deleted = encodeDeleted(Y.mergeDeleteSets([ds]))
+  expect(hasSame(packUpdate(update), ranges, deleted)).toBe(true)
+  expect(hasSame(packUpdate(update), ranges.slice(4), deleted)).toBe(false)
+  const moved = ranges.with(1, ranges[1]! + 1)
+  expect(hasSame(update, moved, deleted)).toBe(false)
+  expect(hasSame(update, ranges, encodeDeleted(Y.createDeleteSet()))).toBe(
+    false
+  )
+  expect(hasSame(update.subarray(0, 9), ranges, deleted)).toBe(false)
 })
 
 test("typed text becomes one piece, also when some of it is deleted", () => {

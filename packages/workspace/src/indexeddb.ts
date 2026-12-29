@@ -447,6 +447,7 @@ class IndexedDbDocuments implements DocumentStore {
         return head.historyBytes
       }
     )
+    if (keep === "nothing") this.#triedAt.delete(project)
     // Nobody waits for it. If the page ends before, the next one does it.
     if (isTooLarge(size, this.#triedAt.get(project), this.#maxHistoryBytes)) {
       this.#fold(project).catch((error: unknown) => {
@@ -489,11 +490,8 @@ class IndexedDbDocuments implements DocumentStore {
         stops,
         takingTurns(() => new Promise((resolve) => setTimeout(resolve)))
       )
-      if (!isFoldingWorth(sizeOfParts(old), sizeOfParts(folded))) {
-        this.#triedAt.set(project, sizeOfParts(before.parts))
-        return
-      }
-      await this.#database.run(
+      const isWorth = isFoldingWorth(old, folded, before.completeSince)
+      const isSame = await this.#database.run(
         HISTORY_STORES,
         "readwrite",
         async (transaction) => {
@@ -509,7 +507,7 @@ class IndexedDbDocuments implements DocumentStore {
             keys.length === old.length &&
             keys.every(([, seq], i) => seq === old[i]!.seq) &&
             versions.every(({ seq }) => seq > cut || stops.has(seq))
-          if (!isSame) return
+          if (!isSame || !isWorth) return isSame
           store.delete(range)
           for (const part of folded) store.put({ project, ...part })
           transaction.objectStore("documents").put({
@@ -518,8 +516,13 @@ class IndexedDbDocuments implements DocumentStore {
             historyBytes:
               head.historyBytes - sizeOfParts(old) + sizeOfParts(folded),
           } satisfies StoredHead)
+          return true
         }
       )
+      // Otherwise it is another history now, and this says nothing about it.
+      if (!isSame) return
+      if (isWorth) this.#triedAt.delete(project)
+      else this.#triedAt.set(project, sizeOfParts(before.parts))
     } finally {
       this.#folding.delete(project)
     }
@@ -613,8 +616,8 @@ class IndexedDbDocuments implements DocumentStore {
     })
   }
 
-  delete(project: ProjectId): Promise<void> {
-    return this.#database.run(
+  async delete(project: ProjectId): Promise<void> {
+    await this.#database.run(
       HISTORY_STORES,
       "readwrite",
       async (transaction) => {
@@ -626,6 +629,7 @@ class IndexedDbDocuments implements DocumentStore {
         transaction.objectStore("versions").delete(ofProject(project))
       }
     )
+    this.#triedAt.delete(project)
   }
 }
 
