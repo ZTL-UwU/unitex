@@ -1354,6 +1354,150 @@ ${test}\shipout\hbox{\res}`)
       )
   }
 
+  // A key first installed on either side must survive rewinding a later
+  // installation, even when its digest is zero.
+  {
+    const two = () =>
+      runJob(tex`${page}
+${page}`)
+    const present = two(),
+      absent = two()
+    const key = 0xc000ffff
+    const row = { key, flags: 15, lo: 0, hi: 0 }
+    present.records[0].rows.push(row)
+    for (const run of [present, absent])
+      run.records[1].rows.push({ ...row, lo: 1 })
+    for (const [a, b] of [
+      [present, absent],
+      [absent, present],
+    ]) {
+      assert.deepEqual(differences(trace(a), trace(b)).blockers, [
+        "key " + key,
+        null,
+      ])
+    }
+    absent.records[0].rows.push(row)
+    assert.deepEqual(differences(trace(present), trace(absent)).blockers, [
+      null,
+      null,
+    ])
+  }
+
+  // Page dictionaries live in TeX registers and in a separate Lua table.
+  // A document field matters for a preview only if a consumer reads it.
+  {
+    function expectGuard(name, actual, expected) {
+      assert.equal(actual, expected, name)
+    }
+    for (const setting of [
+      tex`\pdfvariable pagesattr {/Rotate VALUE}`,
+      ...[
+        "pageattributes",
+        "pagesattributes",
+        "pageresources",
+        "xformattributes",
+        "xformresources",
+      ].map((field) => tex`\directlua{pdf.set${field}("/Test VALUE")}`),
+    ]) {
+      const attr = (value) =>
+        runJob(tex`${setting.replace("VALUE", value)} ${page}
+${page}`)
+      const a = attr(0)
+      expectGuard(setting, checkStop(a, attr(90), 0).blocker, "boundary")
+      assert.equal(checkStop(a, attr(0), 0).blocker, null)
+    }
+    const metadata = (title, later) =>
+      runJob(tex`\directlua{pdf.setinfo("/Title (${title})")} ${page}
+${later} ${page}`)
+    const a = metadata("abc", ""),
+      b = metadata("xyz", "")
+    assert.equal(checkStop(a, b, 0).blocker, null)
+    expectGuard(
+      "final PDF metadata",
+      JSON.stringify(a.records[0].pdfFinal) ===
+        JSON.stringify(b.records[0].pdfFinal),
+      false
+    )
+    const inspect = tex`\directlua{tex.count[0]=string.byte(pdf.getinfo(),9)}`
+    expectGuard(
+      "metadata readback",
+      checkStop(metadata("abc", inspect), metadata("xyz", inspect), 0).blocker,
+      "key " + 0x80040009
+    )
+
+    // Only a direct use consumes an opaque index. A macro can steal the
+    // digits during a dimension scan, or expand after a leading sign.
+    const resource = (extra, use) =>
+      runJob(tex`\catcode35=6 \pdfextension obj {x}${extra}${page}
+\setbox0=\hbox{\vrule width 5pt}\saveboxresource 0
+\xdef\res{\useboxresource\the\lastsavedboxresourceindex}
+\def\check#1{\ifodd#1 \else\fi\lastsavedboxresourceindex}
+\def\grab#1#2{#2pt}\def\digits{\the\lastsavedboxresourceindex}
+\shipout\hbox{\useboxresource ${use}}`)
+    for (const [use, observed] of [
+      [tex`width 5pt \lastsavedboxresourceindex`, false],
+      [tex`width \expandafter\grab\res \lastsavedboxresourceindex`, true],
+      [tex`+\digits `, true],
+      [tex`+\expandafter\check\the\lastsavedboxresourceindex`, true],
+      [
+        tex`+\ifodd\lastsavedboxresourceindex\else\fi\lastsavedboxresourceindex`,
+        true,
+      ],
+    ]) {
+      const r = checkStop(
+        resource("", use),
+        resource(tex`\pdfextension obj {y}`, use),
+        0
+      )
+      expectGuard(use, r.blocker, observed ? "key " + 0x80040008 : null)
+    }
+
+    // These expansions mutate TeX state even when their text goes only
+    // to the terminal or to an auxiliary file that nobody reads.
+    for (const [sink, body, expected] of [
+      ["message", tex`\message{\the\inputlineno}`, null],
+      [
+        "Lua in message",
+        tex`\message{\directlua{tex.count[0]=\the\inputlineno}}`,
+        1,
+      ],
+      [
+        "Lua in log",
+        tex`\immediate\write-1{\directlua{tex.count[0]=\the\inputlineno}}`,
+        1,
+      ],
+      [
+        "macro in Lua",
+        tex`\edef\loc{\the\inputlineno}\message{\directlua{tex.count[0]=\loc}}`,
+        1,
+      ],
+      [
+        "Lua in deferred write",
+        tex`\immediate\openout1=note.aux \shipout\hbox{\write1{\directlua{tex.count[0]=\the\inputlineno}}}`,
+        1,
+      ],
+      [
+        "assignment",
+        tex`\message{\immediateassignment\count0=\inputlineno}`,
+        1,
+      ],
+      [
+        "assignments",
+        tex`\message{\immediateassigned{\count0=\inputlineno}}`,
+        1,
+      ],
+    ]) {
+      const text = tex`${page}
+${body}
+${page}`
+      expectGuard(
+        sink,
+        checkStop(runJob(text), runJob("% shift\n" + text), 0).blocker,
+        expected ? "key " + 0x80030001 : null
+      )
+    }
+  }
+
   // A saved local definition can cross a page boundary, then be
   // restored and read, or discarded without ever being inspected.
   for (const use of ["", tex`\count0=\outerline`]) {

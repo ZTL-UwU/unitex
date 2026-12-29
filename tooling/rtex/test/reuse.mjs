@@ -43,17 +43,22 @@ export function differences(old, next, { terminalClose = false } = {}) {
   function index(t, side) {
     const keys = t.names.map((key) => {
       if (!names.has(key))
-        names.set(key, { key, live: false, values: [0n, 0n] })
+        names.set(key, { key, live: false, values: [null, null] })
       return names.get(key)
     })
     const words = t.rows
+    // Absence is distinct from every possible 64-bit digest, including zero.
     const before = new BigUint64Array(words.length / 4)
+    const present = new Uint8Array(before.length)
     for (let i = 0; i < words.length; i += 4) {
       const r = keys[words[i]],
         f = words[i + 1]
       if (f & 8) r.always = true
       if (f & 4) {
-        before[i / 4] = r.values[side]
+        if (r.values[side] !== null) {
+          before[i / 4] = r.values[side]
+          present[i / 4] = 1
+        }
         r.values[side] = (BigInt(words[i + 3]) << 32n) | BigInt(words[i + 2])
       }
     }
@@ -79,7 +84,7 @@ export function differences(old, next, { terminalClose = false } = {}) {
           if (f & 2) r.close = false
         }
         if (f & 4) {
-          r.values[side] = before[i / 4]
+          r.values[side] = present[i / 4] ? before[i / 4] : null
           if (r.values[0] !== r.values[1]) changed.add(r)
           else changed.delete(r)
         }
