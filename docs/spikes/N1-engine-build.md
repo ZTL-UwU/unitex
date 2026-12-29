@@ -191,3 +191,92 @@ The following figures are from the earlier implementation at `bd00719`. The expe
 | Omit covered and direct frame marks | 4079 | 3983 | 4031.0 |
 
 Keep the one-memory version with covered marks removed. It added 10.0% over the unmarked live link here. The second memory added 16.1%. Leaving out direct frame marks saved only 48 ms over 70 pages, within the run-to-run variation, before charging for copying the stack at every page and paragraph. The one-memory version keeps the checkpoint operation uniform and requires no per-checkpoint full stack copy. The gain from covered marks alone is likewise small and uncertain. An earlier pair even reversed the order (3,960 ms for all marks and 4,126.5 ms with covered marks removed).
+
+## N1b. Early stops across inserted and removed lines
+
+This section supersedes the absolute-line rule in [Checking early stops](#checking-early-stops) for the new engine. The [contract](../../tooling/rtex/README.md#deciding-what-to-keep) separates preview pages, auxiliary writes and final PDF state. The application and the plain engine still use their previous releases.
+
+### How the decision was tested
+
+I used the same settled inputs, clock, format recipe and original edits as N1. For each pair, [edit.mjs](../../tooling/rtex/test/edit.mjs) records two complete runs. [reuse.mjs](../../tooling/rtex/test/reuse.mjs) rewinds the old suffix, including dependencies through saved definitions and final reads. It compares the resulting live values with the new prefix. The fixtures have a single contiguous edit per comparison. Past that edit equal remaining line counts in the same open files identify the same physical suffix. A general host also has to establish byte equality.
+
+The earliest qualifying stop must leave at least one page to reuse. [stops.mjs](../../tooling/rtex/test/stops.mjs) then checks all later RTDL, links, destinations and PDF page fingerprints against the uninterrupted new run. It scores a stop within three pages of the last difference as fast, counting from the first eligible boundary when the pages agree throughout. A different page count disqualifies the pair. The complete new suffix supplies the oracle and score. A live host cannot use an oracle to make its decision.
+
+I fixed the second sequence before scoring it. It has five sites in other chapters of each book. Each gets an empty line, a split at a space and a paragraph split, each followed by its inverse. Three sites also get a label, section, footnote, figure and link and their inverses. Run the original commands above for the first sample. For the second, use a fresh results directory and set `EDITS` to an absolute output path outside the fixtures.
+
+The figure and footnote cases can request fonts absent from the original file capture. The FPGA run needed `cmbx9.tfm`. I filled the Computer Modern and AMS font entries already listed by the fixture from the same verified bundle, in scratch copies only. The original directory listing, project files, starting outputs and edits stay unchanged. To reproduce, set `EXTRA` to an empty scratch directory and run this once per book from the repository root.
+
+```sh
+node --input-type=module - "$FIXTURES" "$BOOK" "$TEXLIVE_BUNDLE" "$EXTRA" <<'JS'
+import { readFileSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { gunzipSync } from "node:zlib"
+import { bundle } from "./tooling/texlive/lookup.mjs"
+
+const [fixtures, book, folder, out] = process.argv.slice(2)
+const read = path => readFileSync(folder + "/" + path)
+const sha = data => createHash("sha256").update(data).digest("hex")
+const version = "77fda76f861349c08c08e4b0f3874f6eb277adf9525fe95321f26cd925ba8b2d"
+const tl = bundle(version, JSON.parse(read(version)).engine, read, sha, gunzipSync)
+const base = fixtures + "/" + book
+const meta = JSON.parse(readFileSync(base + ".json"))
+const loaded = new Map(meta.files)
+const parts = [readFileSync(base + ".bin")]
+for (const [path, size] of meta.sizes) {
+  if (loaded.has(path) || !/\/fonts\/(tfm|type1)\/public\/(cm|amsfonts)\//.test(path)) continue
+  const bytes = tl.read(path)
+  if (bytes.length !== size) throw Error(path)
+  parts.push(bytes)
+  meta.files.push([path, size])
+}
+writeFileSync(out + "/" + book + ".json", JSON.stringify(meta), { flag: "wx" })
+writeFileSync(out + "/" + book + ".bin", Buffer.concat(parts), { flag: "wx" })
+JS
+```
+
+```sh
+node "$T/sample2.mjs" "$FIXTURES" "$BOOK" "$EDITS"
+revisions=$(node "$T/edit.mjs" "$OUT" "$EXTRA" "$BOOK" "$RUNS" plan "$EDITS")
+for revision in $revisions; do
+  node "$T/edit.mjs" "$OUT" "$EXTRA" "$BOOK" "$RUNS" "$revision" "$EDITS"
+done
+node "$T/stops.mjs" "$RUNS" "$BOOK"
+```
+
+| Book | Second sequence SHA-256 |
+| --- | --- |
+| FPGA | `ced736a6d0ec0c90aa2199abc1d54a95e8ed6ee5f38d8c97b07dd9984e4303d4` |
+| Howell thesis | `9add82cfaf691c8ccecb701052c2eedcaa90a2f545dcb34a7ff0431aa4aadddb` |
+| HoTT | `205722955867637f2729c7548eab236d35ca02b5ce0aa81c0c53983276a6a7fd` |
+
+### Auxiliary checks and limits
+
+The test permits the fixture Lua and callbacks (risk bits 1 and 2) and reviewed terminal processing. A host without that policy must block. In particular, the absence of an extra shipout in the old run does not prove that code reading a changed file at close cannot ship another page. The comparison defaults to blocking on those dependencies. For these fixtures, the affected closing list writes come from LaTeX replaying chapter records after the last page. The pinned bookmark driver uses the source line for the missing-action diagnostic. Neither policy applies to arbitrary redefinitions. Only an independent finish on the edited input can supply the next pass, bookmarks or exported PDF.
+
+[repairs.mjs](../../tooling/rtex/test/repairs.mjs) checks original offsets, generations, truncations and the bytes of every later page and close. For a changed bookmark record, it requires the edited file's exact hex path and applies the measured line delta to the decimal field only. It independently reconstructs changed list page numbers from ordered `\@input` and `\@writefile` records. It rejects a second difference in the same record and compares the entire reconstructed file set byte for byte. The repair code is a test oracle. The host can discard the provisional writes and finish during idle time.
+
+### Negative controls
+
+The [smoke suite](../../tooling/rtex/test/smoke.mjs) runs the same comparison on small TeX jobs. For each blocked pair it removes the relevant read or dependency mask, removes the later file read, or substitutes the matching boundary digest, then asserts that the otherwise forbidden stop would pass. For a file-only refusal it removes the write and closing dependencies and requires the false equality. These are trace mutations. The destination and pending-link controls remove the whole boundary comparison on jobs differing in the targeted field. They do not rebuild a different C engine per field.
+
+The pairs cover raw and macro-expanded `\inputlineno`, escaping and restored definitions, log-only reads, a deferred write, readback, descriptor reuse, parent and child files, Lua input and saved nest lines, SyncTeX, a disappearing destination, a pending versus shipped link, object references and last-object reads. A changed outline title affects the final digest alone. Existence tests and comparison with a primitive leave a fresh resource wrapper opaque. Comparing two macro bodies or expanding `\meaning` exposes its digits. A changed title in a list entry and a changed bookmark payload are separate negative checks.
+
+### Original sample
+
+| Book | Typed fast | Deleted fast | Paragraphs fast | All fast | Any early stop | Suffix writes reusable |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| FPGA | 24/24 | 24/24 | 12/12 | 60/60 | 60/60 | 48 |
+| Howell thesis | 24/24 | 24/24 | 10/12 | 58/60 | 60/60 | 54 |
+| HoTT | 24/24 | 24/24 | 6/12 | 54/60 | 58/60 | 48 |
+| Total | 72/72 | 72/72 | 28/36 | 172/180 | 178/180 | 150 |
+
+No proposed stop missed a changed page, link or destination, or left an unexplained auxiliary byte. Of the 28 stops that withheld writes, eight FPGA and four thesis edits needed list corrections. Eight HoTT edits needed bookmark source-line corrections. The remaining eight were conservative refusals with matching bytes. HoTT 106 changed through page 42 and stopped at 43. Eleven later pages wrote shifted source lines. FPGA and thesis 106 stopped at 33 and 27 respectively, one page after the last change in each case.
+
+| Book | Edit numbers | Last change | Stop | What prevented an earlier stop |
+| --- | --- | ---: | ---: | --- |
+| Thesis | 127, 128 | 149 | 162 | Boundary, then level 2 line dependency, including a caption line macro |
+| HoTT | 127, 128 | 362 | 379 | Three differing boundaries, then level 2 line dependencies propagated through environment definitions |
+| HoTT | 234, 235 | — | None | Page count changed between 462 and 464 |
+| HoTT | 321, 322 | 224 | 228 | Input position, then incoming `\count364` (slot 333814) differs until page 228 |
+
+The original 2/36 paragraph result included the absolute source positions and PDF history. Saving line dependencies now lets the old suffix determine whether a shifted definition is observable. Preserving exact type tests for resource wrappers also matters. Counting an existence test as reading the wrapped number delayed FPGA 106 until page 162 in a development build.
