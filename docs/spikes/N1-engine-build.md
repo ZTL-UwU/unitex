@@ -1,6 +1,6 @@
 # N1. Building the checkpoint engine
 
-The [engine contract](../../tooling/rtex/README.md#checkpoint-engine-contract) describes the two builds, source positions, dirty memory, waits, output events and recorder limits. The app still uses its previous engine and bundle. No history store or session is in this change.
+The [engine contract](../../tooling/tex-engine/README.md#engine-contract) describes the format, source positions, dirty memory, waits, output events and recorder limits. The app still uses its previous engine and bundle. No history store or session is in this change.
 
 ## Output and restore checks
 
@@ -20,7 +20,7 @@ All 902 binary RTDL glyph lists, the final PDF and the auxiliary files in each p
 | Thesis | `f3886a776c644bd32f3931091e78ba5551804dc49dad78c18172036aa6635e1d` |
 | HoTT | `135f8c69d2e4cee6f635dec30614f4baad638364fcde504ad8321413bae7b7b5` |
 
-[Replay](../../tooling/rtex/test/replay.mjs) draws page intervals with replacement from a fixed seed. Within a selected interval it can advance to a paragraph hook before taking the snapshot. It retains one reference image, runs to the next shipout, undoes only marked memory writes, restores open streams, files and host state and repeats the advance. It compares all opened output bytes, including the partial PDF, log and caches, plus glyphs, links, destinations, lookups, callbacks and recorded values. Node also checks the whole heap against the image after applying marked blocks and independently replays the final close. This exercises rollback in the same instance. Arbitrary jumps among stored checkpoints belong to N2.
+[Replay](../../tooling/tex-engine/test/replay.mjs) draws page intervals with replacement from a fixed seed. Within a selected interval it can advance to a paragraph hook before taking the snapshot. It retains one reference image, runs to the next shipout, undoes only marked memory writes, restores open streams, files and host state and repeats the advance. It compares all opened output bytes, including the partial PDF, log and caches, plus glyphs, links, destinations, lookups, callbacks and recorded values. Node also checks the whole heap against the image after applying marked blocks and independently replays the final close. This exercises rollback in the same instance. Arbitrary jumps among stored checkpoints belong to N2.
 
 Chromium 161.0.8219.4, Firefox 162.0.1 and Playwright WebKit 27.2 each passed 16 restores in the first 48 pages of each book (144 total, six paragraph stops per book and browser). These shorter runs compare outputs without Node's whole-heap oracle. The Linux WebKit run used WPE with a launcher supplying its runtime libraries. Safari itself was not run.
 
@@ -31,10 +31,9 @@ Arming the next paragraph after page 1 yielded RTDL lists of 114, 420 and 592 by
 Use absolute paths. Build with `TEXLIVE_BUNDLE` set and let `OUT` point to the build's `out` directory. `FIXTURES` is an existing directory outside the checkout. The fixture collector takes a trusted local project including its settled auxiliary inputs, with entry point `main.tex` or `hott-flat.tex`. Set `BOOK` to `fpga`, `howell` or `hott`. The books and TeX Live inputs are not redistributed here.
 
 ```sh
-T=tooling/rtex/test
+T=tooling/tex-engine/test
 node "$T/prepare.mjs" "$OUT" "$FIXTURES" "$TEXLIVE_BUNDLE" "$BOOK" "$PROJECT"
-node "$T/node.mjs" "$OUT" "$FIXTURES" "$BOOK" host
-node "$T/node.mjs" "$OUT" "$FIXTURES" "$BOOK" live
+node "$T/node.mjs" "$OUT" "$FIXTURES" "$BOOK"
 node "$T/compare.mjs" "$OUT" "$BOOK"
 node "$T/tag.mjs" "$OUT" "$FIXTURES" "$BOOK"
 node "$T/restore.mjs" "$OUT" "$FIXTURES" "$BOOK" 334
@@ -42,9 +41,11 @@ for engine in chromium firefox webkit; do
   node "$T/browser.mjs" "$OUT" "$FIXTURES" "$engine" "$BOOK" restore 16 48
 done
 node "$T/browser.mjs" "$OUT" "$FIXTURES" chromium "$BOOK" speed 2
-node "$T/node.mjs" "$OUT" "$FIXTURES" "$BOOK" live 0 draft
-node "$T/compare.mjs" "$OUT" "$BOOK" --draft
+node "$T/node.mjs" "$OUT" "$FIXTURES" "$BOOK" draft
+node "$T/compare.mjs" "$OUT" "$BOOK"
 ```
+
+These are the commands since the engine is [separate from rtex](#separate-from-rtex). Before that, `node.mjs` and `browser.mjs` also ran the plain engine. Its digests are now stored with the tests, and its times are only in this report.
 
 The measured fixtures were already collected. Enumeration order can change the file offsets. When regenerating, compare each path and byte range independently. Recollecting HoTT this way matched all 458 inputs despite a different order. To identify them, the digests of their concatenated input bytes are below. Directory listings, environment and byte ranges are in each companion JSON file.
 
@@ -66,9 +67,9 @@ done
 node "$T/stops.mjs" "$RUNS" "$BOOK"
 ```
 
-[The sample](../../tooling/rtex/test/edit.mjs) takes two early, two middle and two late sites in each book (stations 1, 2, 3, 4, 6 and 7). At each site take the last four characters before deletion, the four undoing deletions and the first paragraph addition and removal. Apply the whole sequence up to each selected revision, sharing identical source trees. This gives 41 distinct complete runs per book. The ordinary unedited runs had risk mask 3 on every page (263, 177 and 462 pages respectively). No other risk occurred on any of those pages or in the 123 revision runs, and there were no unsupported page actions. For this experiment only, allow the known host and package Lua and callbacks on these fixed inputs. Without that assumption all candidates would be refused.
+[The sample](../../tooling/tex-engine/test/edit.mjs) takes two early, two middle and two late sites in each book (stations 1, 2, 3, 4, 6 and 7). At each site take the last four characters before deletion, the four undoing deletions and the first paragraph addition and removal. Apply the whole sequence up to each selected revision, sharing identical source trees. This gives 41 distinct complete runs per book. The ordinary unedited runs had risk mask 3 on every page (263, 177 and 462 pages respectively). No other risk occurred on any of those pages or in the 123 revision runs, and there were no unsupported page actions. For this experiment only, allow the known host and package Lua and callbacks on these fixed inputs. Without that assumption all candidates would be refused.
 
-[The checker](../../tooling/rtex/test/stops.mjs) uses the old suffix to compute which names are live, including failed lookups. It always compares sparse tables and fonts and compares the boundary, stream bindings and input positions after the edit. The first qualifying boundary must precede the last page. The reference run supplies the score. Measure from the last changed page, or from the first eligible page when no page changed. Require equal page counts. To check a proposed stop, compare all following RTDL bytes, links and destinations by digest and compare [PDF page fingerprints](../../tooling/rtex/test/pdf-pages.py) including decoded operators, font identities, images and forms. Splice the old suffix of append and truncation events, including closing writes, onto the new prefix and compare every reconstructed file byte with the complete edited run. This is an offline test of reuse decisions. It does not simulate a session, compare all embedded font programs or establish pixel equivalence.
+[The checker](../../tooling/tex-engine/test/stops.mjs) uses the old suffix to compute which names are live, including failed lookups. It always compares sparse tables and fonts and compares the boundary, stream bindings and input positions after the edit. The first qualifying boundary must precede the last page. The reference run supplies the score. Measure from the last changed page, or from the first eligible page when no page changed. Require equal page counts. To check a proposed stop, compare all following RTDL bytes, links and destinations by digest and compare [PDF page fingerprints](../../tooling/tex-engine/test/pdf-pages.py) including decoded operators, font identities, images and forms. Splice the old suffix of append and truncation events, including closing writes, onto the new prefix and compare every reconstructed file byte with the complete edited run. This is an offline test of reuse decisions. It does not simulate a session, compare all embedded font programs or establish pixel equivalence.
 
 Comparing open inputs only by path and number of lines remaining failed a real negative control. In HoTT edit 106 the pages converged but later bookmark writes in `hott-flat.aux` still contained the previous `srcline` values. The inserted paragraph shifted them by three. Require equal absolute lines as well, even where the line reader can safely move a checkpoint to resume execution.
 
@@ -86,7 +87,7 @@ I traced the first paragraph addition in each book with a diagnostic link that s
 
 ## Regression controls
 
-The ordinary engine build runs [opcode checks](../../tooling/rtex/test/marks.py) and [a LuaHBTeX smoke test](../../tooling/rtex/test/smoke.mjs) without a TeX Live installation. CI runs the same build. The smoke test also exercises CRLF, bare CR, an empty nested input, no final newline, a 16,000-byte payload, refusal of overlong lines and registered reads, injected definitions, changed assignments, outline titles, referenced destinations and defined destinations.
+The ordinary engine build runs [opcode checks](../../tooling/tex-engine/test/marks.py) and [a LuaHBTeX smoke test](../../tooling/tex-engine/test/smoke.mjs) without a TeX Live installation. CI runs the same build. The smoke test also exercises CRLF, bare CR, an empty nested input, no final newline, a 16,000-byte payload, refusal of overlong lines and registered reads, injected definitions, changed assignments, outline titles, referenced destinations and defined destinations.
 
 For negative controls I ran copies of the smoke checks with one change at a time. The pending box control used a new C link. The others changed one adapter operation in a scratch copy. Each exited with an assertion failure.
 
@@ -194,13 +195,13 @@ Keep the one-memory version with covered marks removed. It added 10.0% over the 
 
 ## N1b. Early stops across inserted and removed lines
 
-This section supersedes the absolute-line rule in [Checking early stops](#checking-early-stops) for the new engine. The [contract](../../tooling/rtex/README.md#deciding-what-to-keep) separates preview pages, auxiliary writes and final PDF state. The application and the plain engine still use their previous releases.
+This section supersedes the absolute-line rule in [Checking early stops](#checking-early-stops) for the new engine. The [contract](../../tooling/tex-engine/README.md#deciding-what-to-keep) separates preview pages, auxiliary writes and final PDF state. The application and the plain engine still use their previous releases.
 
 ### How the decision was tested
 
-I used the same settled inputs, clock, format recipe and original edits as N1. For each pair, [edit.mjs](../../tooling/rtex/test/edit.mjs) records two complete runs. [reuse.mjs](../../tooling/rtex/test/reuse.mjs) rewinds the old suffix, including dependencies through saved definitions and final reads. It compares the resulting live values with the new prefix. The fixtures have a single contiguous edit per comparison. Past that edit equal remaining line counts in the same open files identify the same physical suffix. A general host also has to establish byte equality.
+I used the same settled inputs, clock, format recipe and original edits as N1. For each pair, [edit.mjs](../../tooling/tex-engine/test/edit.mjs) records two complete runs. [reuse.mjs](../../tooling/tex-engine/test/reuse.mjs) rewinds the old suffix, including dependencies through saved definitions and final reads. It compares the resulting live values with the new prefix. The fixtures have a single contiguous edit per comparison. Past that edit equal remaining line counts in the same open files identify the same physical suffix. A general host also has to establish byte equality.
 
-The earliest qualifying stop must leave at least one page to reuse. [stops.mjs](../../tooling/rtex/test/stops.mjs) then checks all later RTDL, links, destinations and PDF page fingerprints against the uninterrupted new run. It scores a stop within three pages of the last difference as fast, counting from the first eligible boundary when the pages agree throughout. A different page count disqualifies the pair. The complete new suffix supplies the oracle and score. A live host cannot use an oracle to make its decision.
+The earliest qualifying stop must leave at least one page to reuse. [stops.mjs](../../tooling/tex-engine/test/stops.mjs) then checks all later RTDL, links, destinations and PDF page fingerprints against the uninterrupted new run. It scores a stop within three pages of the last difference as fast, counting from the first eligible boundary when the pages agree throughout. A different page count disqualifies the pair. The complete new suffix supplies the oracle and score. A live host cannot use an oracle to make its decision.
 
 I fixed the second sequence before scoring it. It has five sites in other chapters of each book. Each gets an empty line, a split at a space and a paragraph split, each followed by its inverse. Three sites also get a label, section, footnote, figure and link and their inverses. Run the original commands above for the first sample. For the second, use a fresh results directory and set `EDITS` to an absolute output path outside the fixtures.
 
@@ -253,7 +254,7 @@ node "$T/stops.mjs" "$RUNS" "$BOOK"
 
 The test permits the fixture Lua and callbacks (risk bits 1 and 2) and reviewed terminal processing. A host without that policy must block. In particular, the absence of an extra shipout in the old run does not prove that code reading a changed file at close cannot ship another page. The comparison defaults to blocking on those dependencies. For these fixtures, the affected closing list writes come from LaTeX replaying chapter records after the last page. The pinned bookmark driver uses the source line for the missing-action diagnostic. Neither policy applies to arbitrary redefinitions. Only an independent finish on the edited input can supply the next pass, bookmarks or exported PDF.
 
-[repairs.mjs](../../tooling/rtex/test/repairs.mjs) checks original offsets, generations, truncations and the bytes of every later page and close. For a changed bookmark record, it requires the edited file's exact hex path and applies the measured line delta to the decimal field only. It independently reconstructs changed list page numbers from ordered `\@input` and `\@writefile` records. It rejects a second difference in the same record and compares the entire reconstructed file set byte for byte. The repair code is a test oracle. The host can discard the provisional writes and finish during idle time.
+[repairs.mjs](../../tooling/tex-engine/test/repairs.mjs) checks original offsets, generations, truncations and the bytes of every later page and close. For a changed bookmark record, it requires the edited file's exact hex path and applies the measured line delta to the decimal field only. It independently reconstructs changed list page numbers from ordered `\@input` and `\@writefile` records. It rejects a second difference in the same record and compares the entire reconstructed file set byte for byte. The repair code is a test oracle. The host can discard the provisional writes and finish during idle time.
 
 ### PDF state audit
 
@@ -284,7 +285,7 @@ Lua map, colour stack and character inclusion calls share the corresponding stat
 
 ### Negative controls
 
-The [smoke suite](../../tooling/rtex/test/smoke.mjs) runs the same comparison on small TeX jobs. For each blocked pair it removes the relevant read or dependency mask, removes the later file read, or substitutes the matching boundary digest, then asserts that the otherwise forbidden stop would pass. For a file-only refusal it removes the write and closing dependencies and requires the false equality. These are trace mutations. The destination and pending-link controls remove the whole boundary comparison on jobs differing in the targeted field. They do not rebuild a different C engine per field.
+The [smoke suite](../../tooling/tex-engine/test/smoke.mjs) runs the same comparison on small TeX jobs. For each blocked pair it removes the relevant read or dependency mask, removes the later file read, or substitutes the matching boundary digest, then asserts that the otherwise forbidden stop would pass. For a file-only refusal it removes the write and closing dependencies and requires the false equality. These are trace mutations. The destination and pending-link controls remove the whole boundary comparison on jobs differing in the targeted field. They do not rebuild a different C engine per field.
 
 The pairs cover raw and macro-expanded `\inputlineno`, escaping and restored definitions, log-only reads, a deferred write, readback, descriptor reuse, parent and child files, Lua input and saved nest lines, SyncTeX, a disappearing destination, a pending versus shipped link, object references and last-object reads. A changed outline title affects the final digest alone. Existence tests and comparison with a primitive leave a fresh resource wrapper opaque. Comparing two macro bodies or expanding `\meaning` exposes its digits. A changed title in a list entry and a changed bookmark payload are separate negative checks.
 
@@ -304,7 +305,7 @@ The hole was older. The recorder followed a line number only up to the moment wh
 \shipout\hbox{\vrule width 1pt height \count0 pt}
 ```
 
-The same worked with `\expandafter\ifodd`, through a macro, in `\expanded`, with an `\edef` macro that contains `\check`, in `\message`, and in an `\edef` that is never used. A read now stays confined only if its digits go straight into the text, as [the contract](../../tooling/rtex/README.md#recording) says. The smoke suite has 21 such patterns in each of a write, a message and an `\edef`. The engine before this change passed over 18 of them in each place. Thirteen of those let a macro or test take the digits. The other five are harmless reads that the rule doesn't tell apart, such as `\number\inputlineno`. Direct reads, `\on@line` and the test of `bookmark` stay confined. Neither book sample lost a stop to this change.
+The same worked with `\expandafter\ifodd`, through a macro, in `\expanded`, with an `\edef` macro that contains `\check`, in `\message`, and in an `\edef` that is never used. A read now stays confined only if its digits go straight into the text, as [the contract](../../tooling/tex-engine/README.md#recording) says. The smoke suite has 21 such patterns in each of a write, a message and an `\edef`. The engine before this change passed over 18 of them in each place. Thirteen of those let a macro or test take the digits. The other five are harmless reads that the rule doesn't tell apart, such as `\number\inputlineno`. Direct reads, `\on@line` and the test of `bookmark` stay confined. Neither book sample lost a stop to this change.
 
 ### Original sample
 
@@ -365,7 +366,7 @@ Each row below includes both directions. The reason is the observed blocker at t
 
 ### Build, output and restores
 
-Two empty build directories with the pinned source archives and the bundle above produced identical `out/` trees, checked by recursive byte comparison. Both builds passed both smoke suites, format and package checksums, and the store instrumentation tests (110,733 scalar marks). The [recipe pins](../../tooling/rtex/checksums.txt) cover the package and modules. The [format pin](../../tooling/rtex/format-checksum.txt) covers the standalone dump.
+Two empty build directories with the pinned source archives and the bundle above produced identical `out/` trees, checked by recursive byte comparison. Both builds passed both smoke suites, format and package checksums, and the store instrumentation tests (110,733 scalar marks). The [recipe pins](../../tooling/tex-engine/checksums.txt) cover the package and modules. The [format pin](../../tooling/tex-engine/format-checksum.txt) covers the standalone dump.
 
 | Artifact | SHA-256 |
 | --- | --- |
@@ -418,3 +419,33 @@ What could help, in this order:
 ### Verification
 
 `bun run verify:changed` selected the full suite and passed: formatting, lint, types, 192 unit test files (3,606 passed, 14 skipped), all builds, both licence checks and all 251 end-to-end tests. The engine's own smoke tests are part of the two clean builds.
+
+## Separate from rtex
+
+The engine now has a recipe of its own in [tooling/tex-engine](../../tooling/tex-engine/README.md). Building, testing and publishing it needs nothing of realtime-tex, `tooling/rtex`, `@unitex/rtex-engine` or `packages/compiler-rtex`. `tooling/rtex` and its workflow are as before N1. The sections above keep their numbers and the names of files that they were measured with. `live.wasm` is now `luatex.wasm`.
+
+What changed:
+
+- **Recipe.** It downloads TeX Live's source and one container. The two patches are one, against TeX Live, and LuaTeX is built and linked once. There is no fork, no Rust, and no `host.wasm`, `core.wasm` or `hash.wasm`.
+- **Package.** `@unitex/tex-engine` 0.1.0 has its own checksums, notices, source archive and workflow. It is not released, and nothing depends on it.
+- **Page lists.** The three Lua files of realtime-tex are now `page-list.lua`, `page-list-walk.lua` and `page-list-fonts.lua`, with its MIT notice. Math owners, settings from the environment, tags of paragraphs and units, the cache of pictures and lists as Lua tables are gone.
+- **Format.** The dump reads the TeX files of the bundle without the engine that made the bundle's own format.
+- **Tests.** The books are compared with digests in [test/expected](../../tooling/tex-engine/test/expected) instead of `host.wasm`. They come from N1b's engine, its scripts and the original Lua code. [A new test](../../tooling/tex-engine/test/lists.mjs) lists boxes with every kind of node, because the books do not have them all. [Another](../../tooling/tex-engine.test.ts) fails if the folder names rtex again.
+
+| Artifact | SHA-256 | Compared with N1b |
+| --- | --- | --- |
+| luatex.wasm | `b464069ead7e27e25bf002b66daa1a3d1dbf87f7aa52a283b30feaef48136f59` | The same bytes |
+| lualatex.fmt | `27c5797655fe4e08ab73aad1f8c8f2b1b799d98a3b7ecc9e87a0a93be5005a8a` | The same bytes |
+| luatex.mjs | `9f73f569c7a6b3d7e683a358242bf3977f325ed3988b5f4290ed3ffe796133e8` | Differs only in the name `luatex.wasm`, which it has twice |
+| tex-engine-0.1.0.tgz | `edd226cffdd76e54c126d02fe0cadb67684f6302ae62e4f3363f7d3bbd10ca5a` | New |
+
+Two builds in empty folders gave identical `out/` folders, one with a downloaded source and one with a copy. A third, from the unpacked source archive, gave the same again, including the archive itself. With the name in `luatex.mjs` changed back, the script has the checksum of `live.mjs`.
+
+All 902 page lists of the three books, their links, destinations, auxiliary files and PDFs match the digests of N1b, in normal and draft mode. The lists of the 24 boxes in the new test are the same with the original Lua files. Each book passed 334 whole-heap restores in Node, with 120, 197 and 173 paragraph waits as before, and 16 restores in the first 48 pages in Chromium. Paragraph tags have the same pages and sizes. The first edit sample of FPGA gave the same 60 decisions as N1b, line by line. The other two books, the second sample and the timing were not repeated, because the engine's bytes and the lists are equal.
+
+Still shared with the rest of the repository, and not part of rtex: the TeX Live files with [their reader](../../tooling/texlive/lookup.mjs), and the format of page lists in [compiler-api](../../packages/compiler-api/src/display-list/format.ts).
+
+Left for later, because it changes the engine or its script:
+
+- Nothing of ours needs `_host_sync_files`, which rereads open files from the file system. `startAgain` and `beforeStart` run the engine twice in one instance, which only [run.mjs](../../tooling/tex-engine/test/run.mjs) uses.
+- LuaTeX itself gives Lua the word `data` instead of the text of a PDF literal that TeX made, because of a repeated condition in `lnodelib.c`. The viewer ignores the text of literals so far. Drawing them needs a fix there.

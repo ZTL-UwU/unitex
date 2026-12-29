@@ -63,6 +63,7 @@ packages/workspace        connects storage, editor, compilers and preview
 e2e                       Playwright tests
 tooling                   lint rules, licence checks and notices for both apps
 tooling/rtex              builds the engine of compiler-rtex, released as a package
+tooling/tex-engine        builds our own TeX engine, needs nothing of tooling/rtex
 ```
 
 ## Conventions
