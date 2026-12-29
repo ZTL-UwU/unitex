@@ -1,1 +1,1 @@
-9c5725c01d44f347589fe2c5da0109f79a2ee55dfd9f6fe5f7fcc2cb7907b61a  live-lualatex.fmt
+e6cff290c50f3b3d785b373aa9f067b9f5648434b8d252bd9e8258befa701c1f  live-lualatex.fmt
