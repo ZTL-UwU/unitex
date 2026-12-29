@@ -1,8 +1,10 @@
 import {
   contentHashSchema,
   IMPORT_LIMITS,
+  namedVersionSchema,
   projectIdSchema,
   projectRecordSchema,
+  versionIdSchema,
 } from "@unitex/project-model"
 import { z } from "zod"
 
@@ -90,6 +92,8 @@ export const projectSchema = projectRecordSchema.extend({
 export type Project = z.infer<typeof projectSchema>
 
 const projectNameSchema = nameSchema(200)
+/** As long as `namedVersionSchema` allows. */
+const versionNameSchema = nameSchema(200)
 
 export const memberSchema = z.object({
   id: userIdSchema,
@@ -119,7 +123,44 @@ export type ServerInvitation = z.infer<typeof serverInvitationSchema>
 /** How many days an invitation lasts. Null if it never expires. */
 const invitationDays = z.int().min(1).max(30).nullable().default(7)
 
+/** What the app needs to know of a project's history before it loads it. */
+export const projectHistorySchema = z.object({
+  /** The number of the last update, so the present moment. 0 if it is empty. */
+  latest: z.int().min(0),
+  /** In the order of their moments. */
+  versions: z.array(namedVersionSchema),
+  /**
+   * Everyone who wrote in the project or named a version, also if they have
+   * left it. Accounts that were deleted are missing, and what they wrote has no
+   * author.
+   */
+  people: z.array(z.object({ id: userIdSchema, name: z.string() })),
+  /**
+   * The end of the visit before this one. A visit ends when the last connection
+   * of the account to the project closes, and one that begins within 30 minutes
+   * continues it. Null on the first visit. The number can be in the middle of a
+   * window.
+   */
+  lastVisit: z.object({ seq: z.int().min(0), at: z.int() }).nullable(),
+  /** Which other people changed the project since then. */
+  changedBy: z.array(userIdSchema),
+  /**
+   * The moment from which on the history has everything. What was there before
+   * is from a time without a history, or was folded. 0 if nothing was. Its time
+   * is null if it is not known. Null for people who only read or comment.
+   */
+  completeSince: z
+    .object({ seq: z.int().min(0), at: z.int().nullable() })
+    .nullable(),
+})
+export type ProjectHistory = z.infer<typeof projectHistorySchema>
+
 const inProject = z.object({ project: projectIdSchema })
+const inVersion = inProject.extend({ version: versionIdSchema })
+/** In an address, so it arrives as text. */
+const momentSchema = z
+  .union([z.int().min(0), z.string().regex(/^\d{1,15}$/)])
+  .transform(Number)
 const inFile = inProject.extend({ hash: contentHashSchema })
 const inMember = inProject.extend({ user: userIdSchema })
 
@@ -259,6 +300,70 @@ export const routes = {
     access: { project: "edit" },
     params: inProject,
     body: BYTES,
+  },
+
+  /**
+   * People who only read or comment get `latest` and the versions, without who
+   * made them. The rest is empty for them.
+   */
+  getHistory: {
+    method: "GET",
+    path: "/projects/:project/history",
+    access: { project: "read" },
+    params: inProject,
+    answer: projectHistorySchema,
+  },
+  /**
+   * What came after a number, as `encodeParts` of the project model. 0 gives
+   * all. If a merged window contains the number, the whole window comes and
+   * replaces what the client had after the window before it.
+   *
+   * People who only read or comment always get everything, folded at the named
+   * versions and the present, with 0 for all times and without authors.
+   *
+   * The answer can break off if the server folds the history at this moment.
+   * Then ask again.
+   */
+  getHistoryParts: {
+    method: "GET",
+    path: "/projects/:project/history/parts/:after",
+    access: { project: "read" },
+    params: inProject.extend({ after: momentSchema }),
+    answer: BYTES,
+  },
+  /**
+   * Names a moment. With null it is the present: all that the server has stored,
+   * so wait until the client's own edits are saved. The answer has the real
+   * number, which is the end of the window that contains the given one.
+   *
+   * If there is a version with this ID, nothing changes and the answer is that
+   * one. `too-large` means that there is no room for more versions: there are
+   * `MAX_NAMED_VERSIONS`, or the text that they keep takes too much space.
+   */
+  nameVersion: {
+    method: "PUT",
+    path: "/projects/:project/versions/:version",
+    access: { project: "edit" },
+    params: inVersion,
+    body: z.object({
+      name: versionNameSchema,
+      seq: z.int().min(1).nullable(),
+    }),
+    answer: namedVersionSchema,
+  },
+  renameVersion: {
+    method: "PATCH",
+    path: "/projects/:project/versions/:version",
+    access: { project: "edit" },
+    params: inVersion,
+    body: z.object({ name: versionNameSchema }),
+  },
+  /** Its text stays in the history until that gets too large. */
+  deleteVersion: {
+    method: "DELETE",
+    path: "/projects/:project/versions/:version",
+    access: { project: "edit" },
+    params: inVersion,
   },
 
   listMembers: {

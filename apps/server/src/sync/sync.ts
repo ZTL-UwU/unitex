@@ -9,6 +9,7 @@ import {
   type ContentHash,
   type ProjectId,
   type SnapshotResult,
+  type VersionId,
 } from "@unitex/project-model"
 import {
   closeCodes,
@@ -26,10 +27,12 @@ import { projectBlobs } from "../files.ts"
 import { isFromOwnPage, noProject, RequestError } from "../http.ts"
 import { requireAccess } from "../projects.ts"
 import { project, projectMember, session } from "../schema.ts"
-import { Budget, costOfTime } from "./budget.ts"
+import { Budget, costOfBytes, costOfTime } from "./budget.ts"
 import { DocumentGone, hasContent } from "./documents.ts"
 import { Connection, MAX_MESSAGE_BYTES } from "./connection.ts"
+import { createHistoryKeeper, type HistoryAnswer } from "./history.ts"
 import { Room } from "./room.ts"
+import { createVisits } from "./visits.ts"
 import { decodeSnapshot, hashesIn, hasSnapshot } from "./yjs.ts"
 
 const MAX_CONNECTIONS_PER_ACCOUNT = 20
@@ -78,17 +81,25 @@ export interface SyncOptions {
   auth: Auth
   blobs: BlobStore
   quietMs?: number
+  /** Instead of `MAX_HISTORY_BYTES`. */
+  maxHistoryBytes?: number
 }
+
+const sourceOf = (project: ProjectId) => ({ project, kind: "source" }) as const
 
 export type Sync = ReturnType<typeof createSync>
 
 /** Lets people edit projects together. The parts of the server use it too. */
 export function createSync(options: SyncOptions) {
   const { config, db, auth, blobs, quietMs = QUIET_MS } = options
+  const history = createHistoryKeeper(db, options.maxHistoryBytes)
+  const visits = createVisits(db)
   const rooms = new Map<ProjectId, Room>()
   const connections = new Map<Connection, ProjectId>()
   /** By account. Kept, or coming back would be a way to get a new one. */
   const budgets = new Map<string, Budget>()
+  /** By account: the end of what it last asked of a history. */
+  const reading = new Map<string, Promise<unknown>>()
   /** The projects whose people soon hear that something changed. */
   const news = new Map<ProjectId, NodeJS.Timeout>()
   let isStopping = false
@@ -114,7 +125,8 @@ export function createSync(options: SyncOptions) {
     if (!room) {
       room = new Room({
         db,
-        key: { project: id, kind: "source" },
+        key: sourceOf(id),
+        onMerged: () => history.foldIfLarge(sourceOf(id)),
         onEnd: () => rooms.delete(id),
       })
       rooms.set(id, room)
@@ -125,6 +137,17 @@ export function createSync(options: SyncOptions) {
   function budgetOf(account: string): Budget {
     let budget = budgets.get(account)
     if (!budget) budgets.set(account, (budget = new Budget()))
+    return budget
+  }
+
+  /** Waits until an account may have more work done, unless it owes too much. */
+  async function turnOf(account: string): Promise<Budget> {
+    const budget = budgetOf(account)
+    if (budget.waitMs > MAX_DEBT_MS) {
+      const seconds = Math.ceil(budget.waitMs / 1000)
+      throw new RequestError("too-many-requests", "Try again later", seconds)
+    }
+    await budget.available()
     return budget
   }
 
@@ -157,6 +180,13 @@ export function createSync(options: SyncOptions) {
       return "try-again"
     }
   }
+
+  /** Whether someone has the project open, in any window. */
+  const isThere = (id: ProjectId, account: string) =>
+    [...connections].some(
+      ([connection, project]) =>
+        project === id && connection.account.id === account
+    )
 
   function isFull(id: ProjectId, account: Account): boolean {
     let inProject = 0
@@ -212,15 +242,26 @@ export function createSync(options: SyncOptions) {
       return refuse("too-many")
     }
     servers.accepted.handleUpgrade(request, socket, head, (webSocket) => {
+      const { project: id, account } = person
+      const room = roomOf(id)
       const connection: Connection = new Connection({
         socket: webSocket,
-        room: roomOf(person.project),
+        room,
         ...person,
         budget,
         onWork: work,
-        onClose: () => connections.delete(connection),
+        onClose: () => {
+          connections.delete(connection)
+          if (isThere(id, account.id)) return
+          visits.end(id, account.id, async () => {
+            // Their own last edits belong to the visit.
+            await room.stored().catch(() => {})
+            return room.storedSeq
+          })
+        },
       })
-      connections.set(connection, person.project)
+      if (!isThere(id, account.id)) visits.begin(id, account.id)
+      connections.set(connection, id)
       void work()
     })
   }
@@ -369,6 +410,11 @@ export function createSync(options: SyncOptions) {
       void work()
     },
 
+    /** Forgets what it noted about the history of a deleted project. */
+    projectDeleted(id: ProjectId): void {
+      history.forget(sourceOf(id))
+    },
+
     /** Tells everyone who has the project open, such as after a new name. */
     projectChanged(id: ProjectId): void {
       if (news.has(id)) return
@@ -389,13 +435,8 @@ export function createSync(options: SyncOptions) {
     ): Promise<void> {
       const filled = () =>
         new RequestError("already-filled", "The project has content already")
-      const budget = budgetOf(account)
-      if (budget.waitMs > MAX_DEBT_MS) {
-        const seconds = Math.ceil(budget.waitMs / 1000)
-        throw new RequestError("too-many-requests", "Try again later", seconds)
-      }
-      await budget.available()
-      if (await hasContent(db, { project: id, kind: "source" })) throw filled()
+      const budget = await turnOf(account)
+      if (await hasContent(db, sourceOf(id))) throw filled()
       const content = await read()
       await work()
       if (isStopping) {
@@ -404,7 +445,7 @@ export function createSync(options: SyncOptions) {
       await withRoom(id, async (room) => {
         while (!room.isReady) await room.ready()
         const start = performance.now()
-        const result = room.fill(content)
+        const result = room.fill(content, { account: { id: account } })
         budget.spend(costOfTime(performance.now() - start))
         if (result === "already-filled") throw filled()
         if (result === "refused") {
@@ -450,11 +491,12 @@ export function createSync(options: SyncOptions) {
     },
 
     /**
-     * The binary files that a project refers to, for finding those that nothing
-     * uses. Rejects if it cannot tell, and then none may be deleted.
+     * The binary files that a project or its history refers to, for finding
+     * those that nothing uses. Rejects if it cannot tell, and then none may be
+     * deleted.
      */
     async filesOf(id: ProjectId): Promise<Set<ContentHash>> {
-      return withRoom(id, (room) =>
+      const now = await withRoom(id, (room) =>
         room.read((doc) => {
           const opened = openProject(doc)
           if (opened.ok) opened.project.close()
@@ -465,6 +507,66 @@ export function createSync(options: SyncOptions) {
           return hashesIn(doc)
         })
       )
+      return new Set([...now, ...(await history.files(sourceOf(id)))])
+    },
+
+    /** The end of someone's visit before this one, see `createVisits`. */
+    lastVisit: visits.last,
+
+    /**
+     * The history after a number, or if that is null, what people may see who
+     * only read the project.
+     */
+    async historyParts(
+      id: ProjectId,
+      account: string,
+      after: number | null
+    ): Promise<HistoryAnswer> {
+      const read = async () => {
+        const budget = await turnOf(account)
+        const key = sourceOf(id)
+        // As it happens, so what fails or breaks off is paid for as well.
+        const onWork = (ms: number) => budget.spend(costOfTime(ms))
+        budget.spend(1)
+        const answer =
+          after === null
+            ? await history.partsForReaders(key, onWork)
+            : await history.parts(key, after, onWork)
+        budget.spend(costOfBytes(answer.bytes))
+        return answer
+      }
+      // One after the other, or many at once would all find something left.
+      const before = reading.get(account) ?? Promise.resolve()
+      const answer = before.then(read)
+      const end = answer
+        .catch(() => {})
+        .then(() => {
+          if (reading.get(account) === end) reading.delete(account)
+        })
+      reading.set(account, end)
+      return answer
+    },
+
+    /** Names a moment, or with null everything up to now. */
+    async nameVersion(
+      id: ProjectId,
+      account: string,
+      version: { id: VersionId; name: string; seq: number | null }
+    ) {
+      // Without a room, everything is stored.
+      await rooms
+        .get(id)
+        ?.stored()
+        .catch((error: unknown) => {
+          throw error instanceof DocumentGone ? noProject() : error
+        })
+      return history.nameVersion(sourceOf(id), account, version)
+    },
+
+    /** Resolves when no visit and no folding is left to be written. */
+    async settled(): Promise<void> {
+      await visits.settled()
+      await history.settled()
     },
 
     /** Stores everything, then ends all connections. */
@@ -487,6 +589,7 @@ export function createSync(options: SyncOptions) {
       await Promise.all(left)
       // Nobody is left to ask about, and someone may still wait for that.
       nobodyIsUnknown()
+      await Promise.all([visits.settled(), history.stop()])
     },
   }
 }

@@ -44,8 +44,10 @@ export function createProjectRoutes(
       const isNew = await renameProject(db, project, body.name)
       if (isNew) sync.projectChanged(project)
     },
-    deleteProject: ({ params: { project }, account }) =>
-      deleteProject(db, project, account.id),
+    async deleteProject({ params: { project }, account }) {
+      await deleteProject(db, project, account.id)
+      sync.projectDeleted(project)
+    },
     async fillProject({ params: { project }, account, readBytes }) {
       const endUpload = startUpload(account.id)
       try {

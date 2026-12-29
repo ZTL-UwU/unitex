@@ -240,14 +240,15 @@ export function applyWithin(
       return Map.prototype.get.call(map, key) as V | undefined
     }
   }
-  const { clients } = doc.store
-  watch(clients)
+  const watched: object[] = [doc.store.clients]
+  watch(doc.store.clients)
   doc.transact(({ deleteSet }) => {
     watch(deleteSet.clients)
+    watched.push(deleteSet.clients)
     Y.applyUpdate(doc, update, from)
   }, from)
-  // The one of the class again.
-  Reflect.deleteProperty(clients, "get")
+  // The one of the class again. Folding reads the deletions later.
+  for (const map of watched) Reflect.deleteProperty(map, "get")
 }
 
 /** Reads the first content of a project, and says what is wrong with it. */

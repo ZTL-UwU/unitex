@@ -7,6 +7,7 @@ import {
   customType,
   foreignKey,
   index,
+  integer,
   pgEnum,
   pgTable,
   primaryKey,
@@ -123,6 +124,14 @@ export const projectMember = pgTable(
       .notNull()
       .references(() => user.id),
     role: role().notNull(),
+    // A visit lasts from the first connection to the project until the last one
+    // closes. These two are when it ended and the number of the last update
+    // then, and null while it lasts. See `sync/visits.ts`.
+    leftAt: time("left_at"),
+    leftSeq: bigint("left_seq", { mode: "number" }),
+    /** The same for the visit before that one. */
+    lastVisitAt: time("last_visit_at"),
+    lastVisitSeq: bigint("last_visit_seq", { mode: "number" }),
   },
   (table) => [
     primaryKey({ columns: [table.projectId, table.userId] }),
@@ -187,7 +196,7 @@ export const documentKind = pgEnum("document_kind", ["source"])
 
 /**
  * The Yjs documents of projects. One is `state` and then the updates after it.
- * Only `sync/documents.ts` reads and writes these two tables.
+ * Only `sync/documents.ts` and `sync/history.ts` read and write these tables.
  */
 export const document = pgTable(
   "document",
@@ -200,6 +209,10 @@ export const document = pgTable(
     seq: bigint({ mode: "number" }).notNull(),
     /** All updates up to some number, merged. Null until that first happens. */
     state: bytes(),
+    /** As in `StoredHistory` of the project model. */
+    completeSince: bigint("complete_since", { mode: "number" })
+      .notNull()
+      .default(0),
   },
   (table) => [primaryKey({ columns: [table.projectId, table.kind] })]
 )
@@ -210,10 +223,71 @@ export const documentUpdate = pgTable(
     projectId: uuid("project_id").notNull(),
     kind: documentKind().notNull(),
     seq: bigint({ mode: "number" }).notNull(),
+    at: time("at").notNull(),
+    /**
+     * Who wrote it. Null if nobody knows. No reference, as in `documentPart`:
+     * edits must be stored even if their author's account was just deleted.
+     */
+    userId: uuid("user_id"),
     update: bytes().notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.projectId, table.kind, table.seq] }),
+    foreignKey({
+      columns: [table.projectId, table.kind],
+      foreignColumns: [document.projectId, document.kind],
+    }).onDelete("cascade"),
+  ]
+)
+
+/**
+ * What happened to a document up to its `state`, as in `HistoryPart` of the
+ * project model. The updates after that are in `documentUpdate`.
+ */
+export const documentPart = pgTable(
+  "document_part",
+  {
+    projectId: uuid("project_id").notNull(),
+    kind: documentKind().notNull(),
+    /** The last number of its window. */
+    seq: bigint({ mode: "number" }).notNull(),
+    /** Tells the parts of one window apart. */
+    index: integer().notNull(),
+    first: bigint({ mode: "number" }).notNull(),
+    startAt: time("start_at").notNull(),
+    endAt: time("end_at").notNull(),
+    /** May be an account that was deleted, and then nobody gets to know it. */
+    userId: uuid("user_id"),
+    update: bytes().notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.projectId, table.kind, table.seq, table.index],
+    }),
+    foreignKey({
+      columns: [table.projectId, table.kind],
+      foreignColumns: [document.projectId, document.kind],
+    }).onDelete("cascade"),
+  ]
+)
+
+/** Moments that someone gave a name. */
+export const documentVersion = pgTable(
+  "document_version",
+  {
+    projectId: uuid("project_id").notNull(),
+    kind: documentKind().notNull(),
+    /** Chosen by the client, so only unique in its document. */
+    id: uuid().notNull(),
+    seq: bigint({ mode: "number" }).notNull(),
+    name: text().notNull(),
+    createdAt: time("created_at").notNull(),
+    createdBy: uuid("created_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.kind, table.id] }),
     foreignKey({
       columns: [table.projectId, table.kind],
       foreignColumns: [document.projectId, document.kind],

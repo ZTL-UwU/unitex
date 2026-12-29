@@ -1,12 +1,17 @@
 import { randomUUID } from "node:crypto"
 
-import { hashContent, type ProjectId } from "@unitex/project-model"
+import {
+  hashContent,
+  type ProjectId,
+  type VersionId,
+} from "@unitex/project-model"
 import { routes, type Client, type RouteName } from "@unitex/server-api"
 import { eq } from "drizzle-orm"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 
 import {
   document,
+  documentVersion,
   invitation,
   project,
   projectFile,
@@ -68,8 +73,23 @@ async function newProject() {
     params,
     body: { role: "editor" },
   })
-  return { id, params, invitation: invitation.id, token }
+  const version = randomUUID() as string as VersionId
+  return { id, params, invitation: invitation.id, token, version }
 }
+
+/** The same with a text and a named version. `fillProject` needs one without. */
+async function newHistory() {
+  const target = await newProject()
+  const { params, version } = target
+  const { client } = people.owner
+  await client.fillProject({ params, body: firstContent() })
+  await client.nameVersion({
+    params: { ...params, version },
+    body: { name: "Draft", seq: null },
+  })
+  return target
+}
+
 type TestProject = Awaited<ReturnType<typeof newProject>>
 
 /** All that the server knows about a project. */
@@ -84,6 +104,10 @@ const stateOf = (id: ProjectId) =>
     server.db.select().from(invitation).where(eq(invitation.projectId, id)),
     server.db.select().from(projectFile).where(eq(projectFile.projectId, id)),
     server.db.select().from(document).where(eq(document.projectId, id)),
+    server.db
+      .select()
+      .from(documentVersion)
+      .where(eq(documentVersion.projectId, id)),
   ])
 
 type Call = (client: Client, target: TestProject) => Promise<unknown>
@@ -124,6 +148,16 @@ const table: Record<Exclude<RouteName, "signOut">, [Call, ...string[]]> = {
                                                               ok,   no,    no,       no,    gone,   gone,    out],
   fillProject:      [(c, { params }) => c.fillProject({ params, body: firstContent() }),
                                                               ok,   ok,    no,       no,    gone,   gone,    out],
+  getHistory:       [(c, { params }) => c.getHistory({ params }),
+                                                              ok,   ok,    ok,       ok,    gone,   gone,    out],
+  getHistoryParts:  [(c, { params }) => c.getHistoryParts({ params: { ...params, after: 0 } }),
+                                                              ok,   ok,    ok,       ok,    gone,   gone,    out],
+  nameVersion:      [(c, { params }) => c.nameVersion({ params: { ...params, version: randomUUID() }, body: { name: "Final", seq: null } }),
+                                                              ok,   ok,    no,       no,    gone,   gone,    out],
+  renameVersion:    [(c, { params, version }) => c.renameVersion({ params: { ...params, version }, body: { name: "Final" } }),
+                                                              ok,   ok,    no,       no,    gone,   gone,    out],
+  deleteVersion:    [(c, { params, version }) => c.deleteVersion({ params: { ...params, version } }),
+                                                              ok,   ok,    no,       no,    gone,   gone,    out],
   listMembers:      [(c, { params }) => c.listMembers({ params }),
                                                               ok,   ok,    ok,       ok,    gone,   gone,    out],
   changeRole:       [(c, { params }) => c.changeRole({ params: { ...params, user: people.viewer.id }, body: { role: "owner" } }),
@@ -158,12 +192,13 @@ const table: Record<Exclude<RouteName, "signOut">, [Call, ...string[]]> = {
                                                               ok,   ok,    ok,       ok,    gone,   gone,    out],
 }
 
-let target: TestProject | undefined
-describe.each(Object.entries(table))("%s", (_, [call, ...results]) => {
+describe.each(Object.entries(table))("%s", (name, [call, ...results]) => {
+  const create = /History|Version/.test(name) ? newHistory : newProject
+  let target: TestProject | undefined
   test.each(actors.map((actor, i) => [actor, results[i]!] as const))(
     "%s: %s",
     async (actor, expected) => {
-      target ??= await newProject()
+      target ??= await create()
       const before = await stateOf(target.id)
       const browser = actor === "signedOut" ? server.browser() : people[actor]
 
@@ -192,6 +227,7 @@ test("nobody can tell a project of others from none at all", async () => {
           path
             .replace(":project", id)
             .replace(":hash", hash)
+            .replace(":after", "0")
             .replace(/:\w+/, people.viewer.id),
         {
           method,

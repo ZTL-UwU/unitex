@@ -90,7 +90,7 @@ Histories for the limit, simulated without named versions. Someone types 60 char
 
 | Route | Who | Answer |
 |---|---|---|
-| `GET /projects/:project/history` | `read` | `{ latest, versions, people: { id, name }[], lastVisit: { seq, at } or null, changedBy }` |
+| `GET /projects/:project/history` | `read` | `{ latest, versions, people: { id, name }[], lastVisit: { seq, at } or null, changedBy, completeSince: { seq, at } or null }` |
 | `GET /projects/:project/history/parts/:after` | `read` | `encodeParts` of what came after this number. 0 for all. |
 | `PUT /projects/:project/versions/:version` | `edit` | `NamedVersion`, from `{ name, seq }` |
 | `PATCH /projects/:project/versions/:version` | `edit` | |

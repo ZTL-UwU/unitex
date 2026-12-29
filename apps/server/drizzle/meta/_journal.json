@@ -43,6 +43,13 @@
       "when": 1798584245418,
       "tag": "0005_no_saved_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798585778566,
+      "tag": "0006_project_history",
+      "breakpoints": true
     }
   ]
 }
