@@ -227,6 +227,14 @@
         "culori": "catalog:",
       },
     },
+    "packages/history": {
+      "name": "@unitex/history",
+      "version": "0.0.0",
+      "dependencies": {
+        "@unitex/project-model": "workspace:*",
+        "yjs": "catalog:",
+      },
+    },
     "packages/language-latex": {
       "name": "@unitex/language-latex",
       "version": "0.0.0",
@@ -908,6 +916,8 @@
     "@unitex/desktop": ["@unitex/desktop@workspace:apps/desktop"],
 
     "@unitex/editor": ["@unitex/editor@workspace:packages/editor"],
+
+    "@unitex/history": ["@unitex/history@workspace:packages/history"],
 
     "@unitex/language-latex": ["@unitex/language-latex@workspace:packages/language-latex"],
 

@@ -19,6 +19,7 @@ COPY packages/compiler-tex/package.json ./packages/compiler-tex/
 COPY packages/compiler-texyon/package.json ./packages/compiler-texyon/
 COPY packages/compiler-typst/package.json ./packages/compiler-typst/
 COPY packages/editor/package.json ./packages/editor/
+COPY packages/history/package.json ./packages/history/
 COPY packages/language-latex/package.json ./packages/language-latex/
 COPY packages/language-typst/package.json ./packages/language-typst/
 COPY packages/monaco-yjs/package.json ./packages/monaco-yjs/

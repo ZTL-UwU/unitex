@@ -52,6 +52,7 @@ packages/server-api       routes, roles and client of the server's API
 packages/monaco-yjs       Yjs binding for Monaco
 packages/project-folder   writes a project into a folder on disk, only for Node
 packages/project-model    project format, file tree, storage interface
+packages/history          compares moments of a project and brings text back
 packages/compiler-api     interfaces, engine selection, scheduling
 packages/compiler-typst   typst.ts driver
 packages/compiler-rtex    driver for realtime-tex, which runs LuaLaTeX
