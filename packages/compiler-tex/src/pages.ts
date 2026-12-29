@@ -77,6 +77,10 @@ export class Pages {
     }
   }
 
+  /** Whether any page is only in the PDF. */
+  get needsPdf() {
+    return this.#pages.some(({ isDrawn }) => isDrawn === false)
+  }
   get count() {
     return this.#pages.length
   }
@@ -145,9 +149,14 @@ export class Pages {
 
   /**
    * The run ended. `keeps`: it did not get to the end of the document, so pages
-   * after it may still be there. `pdf` is only asked for if a page needs it.
+   * after it may still be there. `pdf` is only asked for if a page needs it. A
+   * draft has none, and another run follows.
    */
-  async end(keeps: boolean, pdf: () => Uint8Array<ArrayBuffer> | null) {
+  async end(
+    keeps: boolean,
+    isDraft: boolean,
+    pdf: () => Uint8Array<ArrayBuffer> | null
+  ) {
     this.#isRunning = false
     if (!keeps) this.#pages.length = Math.min(this.#pages.length, this.#reached)
     for (const page of this.#pages) await this.#look(page)
@@ -155,6 +164,7 @@ export class Pages {
       this.#pdf = null
       return
     }
+    if (isDraft) return
     const data = pdf()
     const hash = data ? await hashOf(data) : ""
     if (hash === this.#pdf?.hash) return

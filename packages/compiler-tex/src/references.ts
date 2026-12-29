@@ -155,7 +155,9 @@ export class References {
    */
   async update(
     { main, name, project, written, log }: FinishedRun,
-    stopped: () => boolean
+    stopped: () => boolean,
+    /** Whether to load a program again that could not be loaded. */
+    tries = true
   ) {
     const found = new Map<string, Diagnostic>()
     const report = (item: Diagnostic) => {
@@ -217,14 +219,12 @@ export class References {
       used.add(out)
       if (old?.key !== key && ++count > runs)
         return report(says("error", text.tooManyFiles(job.name)))
-      const result = old?.key === key ? old.result : await this.#run(job)
+      const known = old?.key === key && !(tries && isUnreachable(old.result))
+      const result = known ? old.result : await this.#run(job)
       if (stopped()) return
       if ("error" in result) {
         // A broken style should not consume another five seconds on each pass.
-        if (
-          result.error !== text.unreachable &&
-          result.error !== text.programStopped(job.name)
-        )
+        if (result.error !== text.programStopped(job.name))
           this.#cache.set(out, { key, result })
         return report(says("error", result.error))
       }
@@ -387,6 +387,9 @@ export class References {
     return { made, diagnostics: [...found.values()] }
   }
 }
+
+const isUnreachable = (result: Result) =>
+  "error" in result && result.error === text.unreachable
 
 /** Without `.` and `..`. */
 function plain(path: string) {

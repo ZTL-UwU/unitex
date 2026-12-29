@@ -128,6 +128,7 @@ export class CheckpointRunner {
   readonly bindings: EngineBindings
 
   private readonly args: readonly string[]
+  private preambleMs = 0
   private readonly slowPageIntervalMs: number
   private readonly slowPageFirstTickMs: number
   private readonly now: () => number
@@ -396,6 +397,7 @@ export class CheckpointRunner {
       this.tickEnabled = prevTick
     }
     const elapsedMs = Math.max(0, this.now() - t0)
+    if (this.currentPageNumber === 0) this.preambleMs += elapsedMs
 
     // A command can ship several pages before emitting its single record.
     // Never dispatch speculative output before checking that record and close.
@@ -448,6 +450,7 @@ export class CheckpointRunner {
     const pageLines = this.stepPages.length ? this.pendingLines : undefined
     let checkpoint: SaveResult | undefined
     if (saveCheckpoints && result.reason !== "end") {
+      const isAsked = result.reasons.includes("explicit")
       const hasPage =
         this.stepPages.length > 0 || result.reasons.includes("page")
       const hasPara =
@@ -460,13 +463,15 @@ export class CheckpointRunner {
       else if (hasPara) kind = "paragraph"
       else if (hasLine) kind = "line"
       else if (hasTick && saveTicks) kind = "tick"
-      else if (result.reasons.includes("explicit")) kind = "paragraph"
+      else if (isAsked) kind = "paragraph"
 
       if (kind !== null) {
         checkpoint = this.store.save({
           kind,
           pageNumber: this.currentPageNumber,
-          costMs: elapsedMs,
+          // Without the one that the document asked for after its preamble,
+          // the next run would read all of it again.
+          costMs: isAsked ? this.preambleMs : elapsedMs,
           assigned: this.assigned,
           consumed: this.delivered,
           metadataBytes:

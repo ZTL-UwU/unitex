@@ -24,6 +24,7 @@ import type {
 export const folder = "/doc/"
 const own = "/unitex/"
 const startFile = `${own}start.tex`
+const draftFile = `${own}draft`
 const formatPath = "/texmf-dist/web2c/lualatex.fmt"
 
 /** `network`: it needed a file that could not be loaded. */
@@ -90,6 +91,8 @@ interface Extra {
   uses: ReadonlyMap<string, number>
   pdf: number
   output: string
+  isDraft: boolean
+  isInText: boolean
 }
 
 /** Nothing but a comment and space, so that it says the same in any catcodes. */
@@ -128,6 +131,10 @@ export class Engine {
   readonly #pdf: PdfFile
   readonly #texlive: Texlive
   readonly #startVersion: SourceVersion
+  /** The folder of the main file, with a slash at the end if it has one. */
+  readonly #home: string
+  /** The log and the PDF, which say nothing to the next run. */
+  readonly #hidden: ReadonlySet<string>
   readonly #extras = new Map<CheckpointId, Extra>()
   #uses = new Map<string, number>()
   #exceeded: Exceeded | null = null
@@ -136,6 +143,11 @@ export class Engine {
   #pauseAt = Infinity
   #written = 0
   #files = 0
+  /** Whether the run writes no PDF, decided when it reaches the text. */
+  #isDraft = false
+  #isInText = false
+  /** The document is at work, and not the host. */
+  #isRunning = false
   #isCancelled: () => boolean = () => false
 
   constructor(
@@ -145,6 +157,7 @@ export class Engine {
   ) {
     const { bindings, texlive, onTick } = parts
     this.#texlive = texlive
+    this.#home = homeOf(job)
     const module = (this.#module = this.#create(parts, job))
     const { FS } = module
     for (const path of ["/usr/bin", folder, own, "/home/user", "/tmp"])
@@ -168,12 +181,11 @@ export class Engine {
         { canOwn: true }
       )
     }
+    this.#makeFolders(sources)
     FS.chdir(folder)
     this.#watchFiles(new Set(Array.from(sources.values(), (v) => v.bytes)))
 
-    const hidden = new Set(
-      ["pdf", "log"].map((ending) => `${folder}${job.name}.${ending}`)
-    )
+    this.#hidden = new Set(["pdf", "log"].map((end) => `${job.name}.${end}`))
     this.runner = new CheckpointRunner(module, bindings, sources, {
       args: [
         "-no-shell-escape",
@@ -187,7 +199,8 @@ export class Engine {
       savePreamble: true,
       // Only a run that stops early needs what each page read and changed.
       recording: false,
-      auxiliary: (path) => path.startsWith(folder) && !hidden.has(path),
+      auxiliary: (path) =>
+        path.startsWith(folder) && !this.#hidden.has(path.slice(folder.length)),
       onTick: () => {
         onTick()
         const now = awake()
@@ -218,7 +231,22 @@ export class Engine {
     }
   }
 
-  #create({ create, wasm }: EngineParts, { time }: Job): Module {
+  /**
+   * TeX writes `parts/one.aux` for `parts/one.tex`, which it also finds in the
+   * folder of the main file. That needs a folder of this name in the project's.
+   */
+  #makeFolders(sources: ReadonlyMap<string, unknown>) {
+    const home = folder + this.#home
+    if (!this.#home) return
+    for (const path of sources.keys()) {
+      const end = path.lastIndexOf("/")
+      if (path.startsWith(home) && end > home.length)
+        this.#module.FS.mkdirTree(folder + path.slice(home.length, end))
+    }
+  }
+
+  #create({ create, wasm }: EngineParts, job: Job): Module {
+    const { time } = job
     // All runs of a session have the same time, or they would never settle. The
     // engine also takes the start of its random numbers from it.
     Date.now = () => time
@@ -235,7 +263,7 @@ export class Engine {
         imports: WebAssembly.Imports,
         done: (instance: WebAssembly.Instance, from: WebAssembly.Module) => void
       ) => done(new WebAssembly.Instance(wasm, imports), wasm),
-      preRun: [({ ENV }: LiveModule) => Object.assign(ENV, environment)],
+      preRun: [({ ENV }: LiveModule) => Object.assign(ENV, environmentOf(job))],
     })
     const { wasmMemory: memory } = module
     memory.grow = (pages) => {
@@ -268,7 +296,7 @@ export class Engine {
           : uses.readFirst
       if ((old | next) !== old) this.#uses.set(name, old | next)
     }
-    const { open, stat, write, lookupPath } = FS
+    const { open, stat, write, lookupPath, unlink, rename } = FS
     // How the C library asks whether a file is there. The answer that it is not
     // also counts, or a new file would change nothing.
     FS.lookupPath = (path, ...rest) => {
@@ -290,11 +318,19 @@ export class Engine {
         typeof flags === "string"
           ? /^r|\+/.test(flags)
           : (flags & 3) !== 1 && !(flags & 512)
+      if (path === draftFile && !isWrite) this.#isInText = true
       if (typeof path === "string") {
         if (isRead) use(path, false)
         if (isWrite) {
           use(path, true)
-          if (++this.#files > writtenFiles) this.#kill("storage")
+          const name = folder + nameOf(path)
+          const version = this.runner.sources.get(name)
+          if (this.#isRunning && version && !version.byteInput) {
+            this.#notLines = name
+            throw new Error("A file that is read by lines cannot be written")
+          }
+          if (this.#isRunning && ++this.#files > writtenFiles)
+            this.#kill("storage")
           const { object } = FS.analyzePath(path)
           if (object && shared.has(object.contents)) {
             object.contents = (object.contents as Uint8Array).slice()
@@ -307,8 +343,17 @@ export class Engine {
       if (typeof path === "string") use(path, false)
       return stat!.call(FS, path, ...rest)
     }
+    FS.unlink = (path) => {
+      use(path, true)
+      return unlink.call(FS, path)
+    }
+    FS.rename = (from, to) => {
+      use(from, true)
+      use(to, true)
+      return rename.call(FS, from, to)
+    }
     FS.write = (stream, from, at, length, ...rest) => {
-      this.#written += length
+      if (this.#isRunning) this.#written += length
       if (this.#written > writtenBytes) this.#kill("storage")
       return write.call(FS, stream, from, at, length, ...rest)
     }
@@ -324,22 +369,48 @@ export class Engine {
   sources = (project: ReadonlyMap<string, SourceVersion>) =>
     this.#withStart(project)
 
-  /** To be called when a run begins. */
-  begin(timeLimit: number, isCancelled: () => boolean) {
+  /**
+   * To be called when a run begins, after `restore`. A draft is much quicker with
+   * large images, but only a run that has not come to the text can become one.
+   */
+  begin(timeLimit: number, isCancelled: () => boolean, isDraft = false) {
     this.#deadline = awake() + timeLimit
     this.#isCancelled = isCancelled
     this.#exceeded = null
     this.#written = this.#files = 0
+    if (this.#isInText) return
+    this.#isDraft = isDraft
+    this.#module.FS.writeFile(draftFile, isDraft ? "1" : "0")
   }
 
   /** Goes back to a checkpoint, with these files instead of its own. */
   restore(id: CheckpointId, sources: ReadonlyMap<string, SourceVersion>) {
     const extra = this.#extras.get(id)!
-    this.runner.restore(id, { sources, full: this.isBroken })
+    this.#written = 0
+    this.runner.restore(id, {
+      sources,
+      full: this.isBroken,
+      keeps: (path) =>
+        ((extra.uses.get(path.slice(folder.length)) ?? 0) & uses.written) > 0,
+    })
+    this.#makeFolders(sources)
     this.isBroken = false
     this.#uses = new Map(extra.uses)
     this.#pdf.length = extra.pdf
     this.output = extra.output
+    this.#isDraft = extra.isDraft
+    this.#isInText = extra.isInText
+  }
+
+  /** Whether the present run has no PDF at its end. */
+  get isDrafting() {
+    return this.#isDraft
+  }
+
+  /** Whether a run from this checkpoint has no PDF at its end. */
+  isDraft(id: CheckpointId) {
+    const { isDraft, isInText } = this.#extras.get(id)!
+    return isDraft && isInText
   }
 
   /**
@@ -348,18 +419,23 @@ export class Engine {
    */
   step(ms: number, options: { save: boolean; savePage: boolean }): StepOutcome {
     this.#pauseAt = awake() + ms
+    this.#isRunning = true
     try {
       const outcome = this.runner.step({
         saveCheckpoints: options.save,
         savePages: options.savePage,
         recordOnTimeline: options.save,
       })
+      // Lua reports it as an error of the document, which then goes on.
+      if (outcome.result.reason === "end" && this.#exceeded) throw new Killed()
       const { checkpoint } = outcome
       if (checkpoint?.saved) {
         this.#extras.set(checkpoint.id!, {
           uses: new Map(this.#uses),
           pdf: this.#pdf.length,
           output: this.output,
+          isDraft: this.#isDraft,
+          isInText: this.#isInText,
         })
       }
       return outcome
@@ -368,6 +444,7 @@ export class Engine {
       throw this.#explain(error)
     } finally {
       this.#pauseAt = Infinity
+      this.#isRunning = false
     }
   }
 
@@ -408,7 +485,7 @@ export class Engine {
     const files = new Map<string, Uint8Array>()
     const inner = new Set<string>()
     for (const [path, use] of this.#uses) {
-      if (!(use & uses.written)) continue
+      if (!(use & uses.written) || this.#hidden.has(path)) continue
       const data = this.readFile(folder + path)
       if (data) files.set(path, data)
       if (!(use & uses.readFirst) && use & uses.readOwn) inner.add(path)
@@ -425,7 +502,8 @@ export class Engine {
     return FS.readFile(path).slice() as Uint8Array<ArrayBuffer>
   }
 
-  pdf = () => this.#pdf.read()
+  /** Null after a draft. */
+  pdf = () => (this.#isDraft ? null : this.#pdf.read())
 
   dispose() {
     this.runner.dispose()
@@ -444,6 +522,21 @@ function nameOf(path: string): string | null {
     else if (part && part !== ".") names.push(part)
   }
   return names.join("/") || null
+}
+
+const homeOf = ({ main }: Job) => main.slice(0, main.lastIndexOf("/") + 1)
+
+/** A document can name its files as seen from the main file, or from the root. */
+function environmentOf(job: Job) {
+  const home = homeOf(job).slice(0, -1)
+  if (!home) return environment
+  // The empty place at the end stands for the ones that TeX Live has set.
+  const places = `${folder}${home}:`
+  const names = ["TEXINPUTS", "LUAINPUTS", "OPENTYPEFONTS", "TTFONTS"]
+  return {
+    ...environment,
+    ...Object.fromEntries(names.map((name) => [name, places])),
+  }
 }
 
 const root = "/texmf-dist"

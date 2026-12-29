@@ -13,11 +13,13 @@ type Sources = ReadonlyMap<string, SourceVersion>
 /**
  * The last checkpoint whose past is the same with these files. What a checkpoint
  * has read only grows along the timeline, so half of them need no look. Null if
- * there is none, and a new engine has to begin.
+ * there is none, and a new engine has to begin. `fits` has to be the same for all
+ * from some place on.
  */
 export function startOf(
   runner: CheckpointRunner,
-  sources: Sources
+  sources: Sources,
+  fits: (id: CheckpointId) => boolean = () => true
 ): CheckpointId | null {
   const ids = runner
     .getTimeline()
@@ -26,11 +28,20 @@ export function startOf(
   let [good, bad] = [-1, ids.length]
   while (bad - good > 1) {
     const middle = (good + bad) >> 1
-    if (runner.canStartFrom(ids[middle]!, sources)) good = middle
+    const id = ids[middle]!
+    if (runner.canStartFrom(id, sources) && fits(id)) good = middle
     else bad = middle
   }
   return ids[good] ?? null
 }
+
+/**
+ * Whether a run makes no PDF. It takes a third less for a book with large images.
+ * Pages that need the PDF are shown when the document is settled, so the first run
+ * never has to make it.
+ */
+export const isDraft = (isFirst: boolean, needsPdf: boolean) =>
+  isFirst || !needsPdf
 
 /** Whether the run has done all that is needed. */
 export const isOver = ({ result }: StepOutcome) => result.reason === "end"

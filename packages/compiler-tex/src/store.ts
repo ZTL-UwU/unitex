@@ -494,7 +494,12 @@ export class CheckpointStore {
       old?.image
     )
     this.fs.restore(n.files)
-    this.fs.syncSources(this.sources, sources, recover)
+    this.fs.syncSources(
+      this.sources,
+      sources,
+      recover,
+      options.sources && options.keeps
+    )
     refresh?.()
     const positions = new Map<string, number>()
     for (const [index, stream] of streams.entries()) {

@@ -31,7 +31,7 @@ import { Jumps } from "./jumps.ts"
 import { maxRuns, share } from "./limits.ts"
 import type { OpenInput } from "./messages.ts"
 import { batch, Pages } from "./pages.ts"
-import { isOver, savesPage, startOf } from "./plan.ts"
+import { isDraft, isOver, savesPage, startOf } from "./plan.ts"
 import type { References } from "./references.ts"
 import type { StepOutcome } from "./runner.ts"
 import type { Texlive } from "./texlive.ts"
@@ -77,6 +77,8 @@ interface Finished {
   /** It did not get to the end of the document, for this reason. */
   failure: { exceeded: Exceeded | null } | null
   isFatal: boolean
+  /** It made no PDF. */
+  isDraft: boolean
 }
 
 /** A document on its way to the point where nothing changes any more. */
@@ -91,6 +93,8 @@ interface Build {
 interface Work {
   /** Null for an export, which shows nothing. */
   request: CompileRequest | null
+  /** Nothing has changed, so somebody asked for the same once more. */
+  isRepeated: boolean
   signal: () => boolean
   startedAt: number
   emit(event: CompileEvent): void
@@ -173,10 +177,12 @@ export class TexSession {
     const { revision } = request
     this.#isCancelled = false
     this.#revision = revision
+    const isRepeated = this.#pending.length === 0
     this.#apply(this.#pending.splice(0))
     if (request.fullPreview) this.#pages.startAgain()
     const work: Work = {
       request,
+      isRepeated,
       signal,
       startedAt: awake(),
       emit,
@@ -215,6 +221,7 @@ export class TexSession {
     }
     const work: Work = {
       request: null,
+      isRepeated: true,
       signal,
       startedAt: awake(),
       emit: () => {},
@@ -406,10 +413,16 @@ export class TexSession {
           written: last.written,
           log: last.log,
         },
-        () => this.#isCancelled
+        () => this.#isCancelled,
+        // While someone types, not again with each word.
+        count === 1 && work.isRepeated
       )
       await this.#turn()
       build.isCurrent = !this.#takeOver(build, last, made)
+      if (build.isCurrent && last.isDraft && this.#pages.needsPdf) {
+        build.isCurrent = false
+        continue
+      }
       if (build.isCurrent) return [...diagnostics, ...items].slice(0, 500)
       if (count >= maxRuns) {
         // The next compile need not go on, or it would do so for ever.
@@ -465,28 +478,33 @@ export class TexSession {
     if (this.#engine?.isLost) this.#drop()
     let engine = this.#engine ?? this.#start(build)
     const { root } = engine.runner
+    const isFirst = build.inputs.size === 0 && !this.#hasEarlierPages
+    const drafts = isShown && isDraft(isFirst, this.#pages.needsPdf)
     let id = isShown
-      ? startOf(engine.runner, engine.sources(inputs))
+      ? startOf(
+          engine.runner,
+          engine.sources(inputs),
+          (id) => drafts || !engine.isDraft(id)
+        )
       : root !== null &&
           engine.runner.canStartFrom(root, engine.sources(inputs))
         ? root
         : null
     if (id === null && !this.#isNew) engine = this.#start(build)
     const left = work.startedAt + this.#timeoutMs * share - awake()
-    engine.begin(Math.max(left, 1000), work.signal)
     if (this.#isNew) {
       // It was made with the files as they were then.
       id = null
       if (!isSameFiles(engine.runner.sources, engine.sources(inputs)))
         engine = this.#start(build)
-      engine.begin(Math.max(left, 1000), work.signal)
     }
     this.#isNew = false
+    if (id !== null) engine.restore(id, engine.sources(inputs))
+    engine.begin(Math.max(left, 1000), work.signal, drafts)
     let failure: Finished["failure"] = null
     let pages = 0
     try {
       if (id !== null) {
-        engine.restore(id, engine.sources(inputs))
         pages = engine.runner.info(id)!.pageNumber
         if (isShown) engine.runner.cutTimeline(id)
       }
@@ -497,7 +515,6 @@ export class TexSession {
         if (!this.#hasFonts) this.#pages.forgetFonts()
         this.#hasFonts = true
       }
-      const isFirst = build.inputs.size === 0 && !this.#hasEarlierPages
       for (;;) {
         const outcome = engine.step(slice, {
           save: isShown,
@@ -521,8 +538,10 @@ export class TexSession {
     const log = this.#readLog(engine)
     const isFatal = failure !== null || fatal.test(log)
     if (isShown) {
-      await this.#pages.end(isFatal && this.#pages.count > pages, () =>
-        failure ? null : engine.pdf()
+      await this.#pages.end(
+        isFatal && this.#pages.count > pages,
+        engine.isDrafting && !isFatal,
+        () => (failure ? null : engine.pdf())
       )
     }
     // Files that only this run itself has read are none for the next one.
@@ -531,7 +550,15 @@ export class TexSession {
       files.delete(path)
       build.inputs.delete(path)
     }
-    return { written: files, read: engine.read, log, pages, failure, isFatal }
+    return {
+      written: files,
+      read: engine.read,
+      log,
+      pages,
+      failure,
+      isFatal,
+      isDraft: engine.isDrafting,
+    }
   }
 
   /** A run before this one has shown pages, so its end is near. */
@@ -548,12 +575,8 @@ export class TexSession {
 
   #diagnose({ log, failure, written, isFatal }: Finished): Diagnostic[] {
     const items = readLog(log, this.#files.keys())
-    const bibliography = `${this.#name}.bbl`
-    if (
-      written.has(`${this.#name}.bcf`) &&
-      !this.#files.has(bibliography as ProjectPath) &&
-      !this.#build.inputs.has(bibliography)
-    )
+    // Also if the project has a .bbl, because that can be old.
+    if (written.has(`${this.#name}.bcf`))
       items.push(says("warning", text.needsBibliography("Biber")))
     const why = failure && this.#limit(failure.exceeded)
     if (why) items.unshift(says("error", why))
