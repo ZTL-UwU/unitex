@@ -61,6 +61,11 @@ export interface RunnerOptions {
    */
   readonly onParagraph?: (paragraph: ParagraphEvent) => void
   readonly onRecord?: (record: RecordEvent) => void
+  /**
+   * Called while the engine works. True asks for a pause at the next command,
+   * without a checkpoint. It may throw to end the run.
+   */
+  readonly onTick?: () => boolean
   /** Custom high-resolution clock (defaults to `performance.now`). */
   readonly now?: () => number
 }
@@ -136,6 +141,8 @@ export class CheckpointRunner {
   private lastCheckpointAt = 0
   private ticksSincePage = 0
   private tickEnabled = true
+  /** The tick was for a checkpoint, and not only for a pause. */
+  private tickSaves = false
   private lineWatch: ((path: string, line: number) => boolean) | null = null
 
   // A file may close before the next surviving checkpoint. Keep the greatest
@@ -233,20 +240,23 @@ export class CheckpointRunner {
       if (read) m.FS.read = read
     }
     m.tick = () => {
+      const pause = options.onTick?.() ? 1 : 0
       // A registered source cannot be saved until its first line has a position.
       if (
         !this.tickEnabled ||
         this.slowPageIntervalMs <= 0 ||
         this.delivered.size === 0
       ) {
-        return 0
+        return pause
       }
       const threshold =
         this.ticksSincePage === 0 &&
         !this.store.nearFocus(this.currentPageNumber)
           ? this.slowPageFirstTickMs
           : this.slowPageIntervalMs
-      return this.now() - this.lastCheckpointAt >= threshold ? 1 : 0
+      if (this.now() - this.lastCheckpointAt < threshold) return pause
+      this.tickSaves = true
+      return 1
     }
 
     this.store = new CheckpointStore(
@@ -294,6 +304,11 @@ export class CheckpointRunner {
   private readPaths(paths?: readonly string[]) {
     for (const path of paths ?? [])
       if (!this.delivered.has(path)) this.delivered.set(path, Infinity)
+  }
+
+  /** The engine looked for a file that is not there. */
+  noteMissing(path: string) {
+    if (!this.delivered.has(path)) this.delivered.set(path, Infinity)
   }
 
   private handleLine(path: string, line: number): boolean {
@@ -371,6 +386,7 @@ export class CheckpointRunner {
     }
     const prevTick = this.tickEnabled
     this.tickEnabled = saveCheckpoints && saveTicks
+    this.tickSaves = false
     let result: StepResult
     try {
       const first = !this.started
@@ -437,7 +453,7 @@ export class CheckpointRunner {
       const hasPara =
         this.stepParagraphs.length > 0 || result.reasons.includes("paragraph")
       const hasLine = result.reasons.includes("line")
-      const hasTick = result.reasons.includes("tick")
+      const hasTick = result.reasons.includes("tick") && this.tickSaves
 
       let kind: CheckpointKind | null = null
       if (hasPage) kind = options?.savePages === false ? null : "page"
@@ -520,7 +536,11 @@ export class CheckpointRunner {
       this.delivered.set(path, Math.max(this.delivered.get(path) ?? 0, line))
     this.started = true
     this.currentPageNumber = info.pageNumber
-    this.pendingLines = new Map()
+    // The page that a tick interrupted has read these already.
+    const lines = info.kind === "tick" && this.linesReadByCheckpoint.get(id)
+    this.pendingLines = new Map(
+      lines ? [...lines].map(([path, range]) => [path, { ...range }]) : []
+    )
     this.ticksSincePage = 0
     this.lastCheckpointAt = this.now()
   }
@@ -611,6 +631,25 @@ export class CheckpointRunner {
       if (this.store.canMoveSources(id, sources, path, line)) return id
     }
     return null
+  }
+
+  /** Whether nothing that a checkpoint has read is different in `sources`. */
+  canStartFrom(
+    id: CheckpointId,
+    sources: ReadonlyMap<string, SourceVersion>
+  ): boolean {
+    return this.store.canMoveSources(id, sources)
+  }
+
+  /** The first checkpoint, or null before there is one. */
+  get root(): CheckpointId | null {
+    return this.store.root
+  }
+
+  /** Forgets every checkpoint after this one, for a run that goes on there. */
+  cutTimeline(id: CheckpointId): void {
+    const ids = this.timeline.map((entry) => entry.id)
+    this.spliceTimeline(ids.slice(0, ids.indexOf(id) + 1), [])
   }
 
   /**

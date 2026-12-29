@@ -73,6 +73,7 @@ export function testPlan(files: string[] | null) {
     desktop,
     server,
     rtex: affected.has("packages/compiler-rtex"),
+    tex: affected.has("packages/compiler-tex"),
     folder: affected.has("packages/project-folder"),
     multi: web || server,
     browsers: [
@@ -119,9 +120,13 @@ function run(...args: string[]) {
 if (import.meta.main) {
   const mode = process.argv[2]
   if (mode === "unit") {
-    // These two run on runners of their own. A full run names no folders, so
+    // These run on runners of their own. A full run names no folders, so
     // that it has every other project, wherever that is.
-    const others = ["@unitex/server", "@unitex/compiler-rtex"]
+    const others = [
+      "@unitex/server",
+      "@unitex/compiler-rtex",
+      "@unitex/compiler-tex",
+    ]
     const units = JSON.parse(process.env.UNITS!) as string[]
     run(
       "run",

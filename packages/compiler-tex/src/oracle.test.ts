@@ -1,5 +1,5 @@
 import { test, expect } from "vitest"
-import { requirePageOrder, requirePageList } from "./oracle.ts"
+import { requirePageOrder, requirePageList } from "../test/oracle.ts"
 test("requires nonempty page lists in consecutive order", () => {
   expect(() => requirePageList({ number: 1 })).toThrow()
   expect(() =>

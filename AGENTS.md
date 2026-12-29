@@ -56,7 +56,7 @@ packages/history          compares moments of a project and brings text back
 packages/compiler-api     interfaces, engine selection, scheduling
 packages/compiler-typst   typst.ts driver
 packages/compiler-rtex    driver for realtime-tex, which runs LuaLaTeX
-packages/compiler-tex     checkpoint store and runner for the realtime LuaTeX engine
+packages/compiler-tex     driver for our own TeX engine, which runs LuaLaTeX
 packages/compiler-texyon  Texyon driver
 packages/compiler-node    runs command-line compilers and language servers
 packages/language-typst   completes and explains Typst, with Tinymist

@@ -3,13 +3,8 @@ import {
   OnlineStopIndex,
   reconstructAuxiliary,
   type IndexedPage,
-} from "../src/live-stop.ts"
-import type {
-  StepResult,
-  PageEvent,
-  RecordEvent,
-  RecordRow,
-} from "../src/types.ts"
+} from "./live-stop.ts"
+import type { StepResult, PageEvent, RecordEvent, RecordRow } from "./types.ts"
 
 function makePage(
   number: number,
