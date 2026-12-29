@@ -623,3 +623,90 @@ describe("malformed documents", () => {
     }
   })
 })
+
+describe("restoring from another copy", () => {
+  /** A copy that stays as the project is now. */
+  const copyOf = (project: Project) => new Project(copyDoc(project.doc))
+
+  test("is one edit that others get and can go on from", () => {
+    const a = projectWith(
+      { path: "text.tex", text: "one 👩 two" },
+      { path: "pic.png", blob: { hash: hash("a"), size: 1 } },
+      "gone/away.tex",
+      "kept.tex"
+    )
+    const saved = plainView(a)
+    const old = copyOf(a)
+
+    const text = idOf(a, "text.tex")
+    a.replaceContent(text, "one 👨 two three")
+    a.replaceContent(idOf(a, "pic.png"), { hash: hash("b"), size: 2 })
+    a.renameFile(text, "gone/text.tex")
+    a.renameFile(idOf(a, "kept.tex"), "text.tex")
+    a.deleteFile(idOf(a, "gone/away.tex"))
+    a.addFiles([{ path: "new.tex", text: "" }])
+    a.setMain(text)
+    a.setTarget(typst)
+    a.doc.getMap("files").set("bad", 1)
+
+    const b = copyOf(a)
+    const file = b.file(text)!
+    const updates: Uint8Array[] = []
+    a.doc.on("update", (update: Uint8Array) => updates.push(update))
+    expect(a.restoreFrom(old)).toEqual(ok)
+    expect(plainView(a)).toEqual(saved)
+    expect(updates).toHaveLength(1)
+
+    // Someone was typing in a file that both have.
+    if (file.kind === "text") file.text.insert(0, "B: ")
+    sync(a.doc, b.doc)
+    expect(plainView(b)).toEqual(plainView(a))
+    expect(a.textOf(text)).toBe("B: one 👩 two")
+    // The editor's binding still holds the right text.
+    // Not `toEqual`, which would walk through the whole document.
+    const now = b.file(text)!
+    expect(
+      now.kind === "text" && file.kind === "text" && now.text === file.text
+    ).toBe(true)
+
+    b.renameFile(text, "again.tex")
+    sync(a.doc, b.doc)
+    expect(a.file(text)!.path).toBe("again.tex")
+    expect(a.restoreFrom(old)).toEqual(ok)
+    expect(plainView(a)).toEqual(saved)
+  })
+
+  test("does not double files if two people do it", () => {
+    const a = projectWith("x.tex")
+    const saved = plainView(a)
+    const old = copyOf(a)
+    a.deleteFile(idOf(a, "x.tex"))
+    const b = copyOf(a)
+    a.restoreFrom(old)
+    b.restoreFrom(old)
+    sync(a.doc, b.doc)
+    expect(plainView(a)).toEqual(saved)
+    expect(plainView(b)).toEqual(saved)
+  })
+
+  test("keeps a clash as it was", () => {
+    const [a, b] = pair()
+    a.addFiles([{ path: "x", text: "a" }])
+    b.addFiles([{ path: "x", text: "b" }])
+    sync(a.doc, b.doc)
+    const saved = plainView(a)
+    const old = copyOf(a)
+    for (const file of a.view.files) a.deleteFile(file.id)
+    a.restoreFrom(old)
+    expect(plainView(a)).toEqual(saved)
+  })
+
+  test("leaves our target and main file if the other's are broken", () => {
+    const [project, broken] = pair()
+    broken.doc.getMap("meta").set("target", "x")
+    broken.doc.getMap("meta").set("main", 5)
+    const before = plainView(project)
+    project.restoreFrom(broken)
+    expect(plainView(project)).toEqual(before)
+  })
+})

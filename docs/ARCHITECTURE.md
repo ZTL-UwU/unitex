@@ -99,11 +99,9 @@ Every machine works out these names from the document alone. Nothing is written 
 
 Folders whose names differ only in case are not a clash. Both spellings stay, and on Windows and macOS they are one folder.
 
-### Snapshots and versions
+### Snapshots
 
 `takeSnapshot` gives compilers all files at one moment, and `diffSnapshots` the changes between two. A binary file whose content is missing is left out and reported.
-
-A saved version is a whole Yjs state. Restoring one is a new edit that makes the project the same again, so it syncs like any other. Files keep their IDs, and files that are not in the version are deleted. Versions refer to binary files by hash, so cleaning up unused files has to look at versions too.
 
 ### Import and export
 
@@ -147,7 +145,7 @@ The desktop app can hold local projects next to projects from [several servers](
 
 A self-hosted server may be older than the desktop app. `GET /api/version` never changes and says which API versions the server speaks. The two use the newest version both know, as in `/api/v1/…`, and show a clear message if there is none.
 
-Every storage adapter implements the same three interfaces: a list of projects, Yjs updates and saved versions, and files by hash. One shared set of tests, `@unitex/project-model/contract`, checks them all.
+Every storage adapter implements the same three interfaces: a list of projects, Yjs updates, and files by hash. One shared set of tests, `@unitex/project-model/contract`, checks them all.
 
 ### Editing together
 
@@ -256,9 +254,9 @@ interface ProjectFolder {
 
 ### Sharing a local project
 
-The person picks a server where they are signed in, and the app uploads the project. The copy is a new document with the current text, because the edits of the old one contain everything that was ever deleted. Saved versions can contain it too. So they are a separate choice, which the dialog offers only if there are any, off and with what it means. Each version becomes a new document as well.
+The person picks a server where they are signed in, and the app uploads the project. The copy is a new document with the current text, because the edits of the old one contain everything that was ever deleted.
 
-Files, versions and text go to the server in parts of an upload that nobody sees. The last request turns it into a project, all of it or nothing. If something fails, the app deletes what it created on the server, which also deletes by itself what nobody finished within a day. The upload can then be repeated. The original always stays. Once the copy is complete, the app asks whether to delete it. Importing to the server and creating a project there work the same way.
+Files and text go to the server in parts of an upload that nobody sees. The last request turns it into a project, all of it or nothing. If something fails, the app deletes what it created on the server, which also deletes by itself what nobody finished within a day. The upload can then be repeated. The original always stays. Once the copy is complete, the app asks whether to delete it. Importing to the server and creating a project there work the same way.
 
 ## Compiler API
 
@@ -565,7 +563,7 @@ The main process takes Electron's single-instance lock before it starts one stor
 
 SQLite's write-ahead log lets an edit commit by appending to the log and lets SQLite recover committed edits after a crash. With `synchronous=FULL` SQLite syncs the log before confirming each commit, including when power might fail before the next checkpoint. We also request `fullfsync` on systems that support it. Keep the database and its WAL together. The worker checks `user_version` before opening for writes and refuses a newer or damaged store. It never falls back to an empty one.
 
-The page cannot wait for answers once its window closes. So it hands over a whole edit at once, however large, and an edit does not wait for a file that is being stored. Files, versions and compacted states go one part after another, which keeps little of them in memory. Before the app ends, the worker stores what it was given and closes the database.
+The page cannot wait for answers once its window closes. So it hands over a whole edit at once, however large, and an edit does not wait for a file that is being stored. Files and compacted states go one part after another, which keeps little of them in memory. Before the app ends, the worker stores what it was given and closes the database.
 
 If the database cannot be read, the projects page says why, whether anything is lost and what to do, and shows no list. `newer` asks for an update of the app. `damaged` can show the file in its folder, or rename it and start without projects after a dialog of the system. The file is never deleted. The records of [project folders](#project-folder-on-desktop) are a database of their own, which a bar in the project offers to replace in the same way. The app then no longer knows which files in the folders are its own. It takes those that are equal to the project's, and asks about each that differs. In an open project, a full disk or an edit that is too large shows the bar that offers a download.
 

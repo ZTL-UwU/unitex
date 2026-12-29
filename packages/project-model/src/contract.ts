@@ -2,13 +2,12 @@ import { expect } from "vitest"
 
 import type { ContentHash } from "./bytes.ts"
 import { hashContent } from "./bytes.ts"
-import type { ProjectId, VersionId } from "./ids.ts"
+import type { ProjectId } from "./ids.ts"
 import type {
   BlobStore,
   DocumentStore,
   ProjectList,
   ProjectRecord,
-  SavedVersion,
   StoredBlob,
 } from "./storage.ts"
 
@@ -51,8 +50,6 @@ export interface BlobStoreHarness extends StoreHarness<BlobStore> {
 
 const projectA = "00000000-0000-4000-8000-00000000000a" as ProjectId
 const projectB = "00000000-0000-4000-8000-00000000000b" as ProjectId
-const version1 = "00000000-0000-4000-8000-000000000001" as VersionId
-const version2 = "00000000-0000-4000-8000-000000000002" as VersionId
 
 const bytes = (...values: number[]) => new Uint8Array(values)
 /** Compares content only: adapters may return a Node `Buffer`. */
@@ -139,19 +136,11 @@ export function documentStoreContract(
 ): ContractCase[] {
   const updates = async (store: DocumentStore, project = projectA) =>
     (await store.load(project)).updates.map(plain)
-  const version = (
-    id: VersionId,
-    createdAt: number,
-    name: string | null = null
-  ): SavedVersion => ({ id, createdAt, name })
 
   return casesFor(harness, {
     "reads as empty at first": async (store) => {
       expect(await store.load(projectA)).toEqual({ updates: [], cursor: 0 })
-      expect(await store.listVersions(projectA)).toEqual([])
-      expect(await store.loadVersion(projectA, version1)).toBeNull()
       await store.delete(projectA)
-      await store.deleteVersion(projectA, version1)
     },
 
     "returns updates in order, also after a restart": async (store) => {
@@ -172,10 +161,7 @@ export function documentStoreContract(
     "keeps projects apart": async (store) => {
       await store.append(projectA, bytes(1))
       await store.append(projectB, bytes(2))
-      await store.saveVersion(projectA, version(version1, 1), bytes(3))
       expect(await updates(store, projectB)).toEqual([[2]])
-      expect(await store.listVersions(projectB)).toEqual([])
-      expect(await store.loadVersion(projectB, version1)).toBeNull()
 
       const { cursor } = await store.load(projectA)
       await store.compact(projectB, cursor, bytes(9))
@@ -218,13 +204,10 @@ export function documentStoreContract(
     "does not bring a deleted document back": async (store) => {
       await store.append(projectA, bytes(1))
       const { cursor } = await store.load(projectA)
-      await store.saveVersion(projectA, version(version1, 1), bytes(2))
       await store.delete(projectA)
       await store.compact(projectA, cursor, bytes(1))
       for (const opened of [store, await harness.reopen(store)]) {
         expect(await updates(opened)).toEqual([])
-        expect(await opened.listVersions(projectA)).toEqual([])
-        expect(await opened.loadVersion(projectA, version1)).toBeNull()
       }
     },
 
@@ -237,46 +220,13 @@ export function documentStoreContract(
       expect((await opened.load(projectA)).cursor).toBeGreaterThan(cursor)
     },
 
-    "keeps versions, newest first": async (store) => {
-      await store.saveVersion(projectA, version(version1, 1000), bytes(1))
-      await store.saveVersion(projectA, version(version2, 2000), bytes(2))
-      for (const opened of [store, await harness.reopen(store)]) {
-        expect(await opened.listVersions(projectA)).toEqual([
-          version(version2, 2000),
-          version(version1, 1000),
-        ])
-        expect(plain(await opened.loadVersion(projectA, version1))).toEqual([1])
-      }
-    },
-
-    "renames and deletes a version": async (store) => {
-      await store.saveVersion(projectA, version(version1, 1000), bytes(1))
-      await store.saveVersion(projectA, version(version2, 2000), bytes(2))
-      const named = version(version1, 1000, "Submitted")
-      await store.saveVersion(projectA, named, bytes(1))
-      await store.deleteVersion(projectA, version2)
-      expect(await store.listVersions(projectA)).toEqual([named])
-      expect(await store.loadVersion(projectA, version2)).toBeNull()
-    },
-
-    "keeps versions out of updates": async (store) => {
-      await store.append(projectA, bytes(1))
-      await store.saveVersion(projectA, version(version1, 1), bytes(9))
-      const { cursor } = await store.load(projectA)
-      await store.compact(projectA, cursor, bytes(1))
-      expect(await updates(store)).toEqual([[1]])
-      expect(plain(await store.loadVersion(projectA, version1))).toEqual([9])
-    },
-
     "keeps its own copy of bytes": async (store) => {
       const mine = bytes(1, 2)
       await store.append(projectA, mine)
-      await store.saveVersion(projectA, version(version1, 1), mine)
       mine.fill(9)
       expect(await updates(store)).toEqual([[1, 2]])
       ;(await store.load(projectA)).updates[0]!.fill(9)
       expect(await updates(store)).toEqual([[1, 2]])
-      expect(plain(await store.loadVersion(projectA, version1))).toEqual([1, 2])
     },
   })
 }

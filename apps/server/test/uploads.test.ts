@@ -1,15 +1,9 @@
-import { randomUUID } from "node:crypto"
-
-import {
-  hashContent,
-  type ProjectId,
-  type VersionId,
-} from "@unitex/project-model"
+import { hashContent } from "@unitex/project-model"
 import { eq } from "drizzle-orm"
 import { afterAll, beforeAll, expect, test } from "vitest"
 
-import { project, projectFile, projectVersion } from "../src/schema.ts"
-import { deleteUnfinished, MAX_VERSIONS } from "../src/uploads.ts"
+import { project, projectFile } from "../src/schema.ts"
+import { deleteUnfinished } from "../src/uploads.ts"
 import { startServer, type Person, type TestServer } from "./server.ts"
 import { firstContent } from "./sync-client.ts"
 
@@ -30,19 +24,10 @@ const upload = async (isUpload = true) => {
 const listed = async () =>
   (await ann.client.listProjects()).map(({ id }) => id as string)
 
-const state = new TextEncoder().encode("the state of a version")
-async function version(params: { project: string }, createdAt = 1) {
-  const hash = await hashContent(state)
-  await ann.client.uploadFile({
-    params: { ...params, hash },
-    body: state,
-  })
-  return {
-    id: randomUUID() as VersionId,
-    name: "Draft",
-    createdAt,
-    state: hash,
-  }
+const content = new TextEncoder().encode("a figure")
+async function addFile(params: { project: string }) {
+  const hash = await hashContent(content)
+  await ann.client.uploadFile({ params: { ...params, hash }, body: content })
 }
 
 test("an upload is in the list once its text is there", async () => {
@@ -60,68 +45,18 @@ test("an upload is in the list once its text is there", async () => {
   expect(await listed()).toContain(other.project)
 })
 
-test("versions come before the text, and nobody adds one later", async () => {
+test("the files of an upload go with it", async () => {
   const params = await upload()
-  const old = await version(params, 1)
-  const recent = await version(params, 2)
-  for (const { id, ...body } of [old, recent, old]) {
-    await ann.client.addVersion({ params: { ...params, version: id }, body })
-  }
-  expect(await ann.client.listVersions({ params })).toEqual([recent, old])
-
-  const { id, ...body } = await version(params)
-  const missing = await hashContent(new Uint8Array([1]))
-  await expect(
-    ann.client.addVersion({
-      params: { ...params, version: id },
-      body: { ...body, state: missing },
-    })
-  ).rejects.toMatchObject({ code: "invalid-request" })
-
-  await ann.client.fillProject({ params, body: firstContent() })
-  await expect(
-    ann.client.addVersion({ params: { ...params, version: id }, body })
-  ).rejects.toMatchObject({ code: "already-filled" })
-  expect(await ann.client.listVersions({ params })).toHaveLength(2)
-
-  // They go with the project.
+  await addFile(params)
+  const isOfProject = eq(projectFile.projectId, params.project)
+  expect(await server.db.$count(projectFile, isOfProject)).toBe(1)
   await ann.client.deleteProject({ params })
-  for (const table of [projectVersion, projectFile]) {
-    const isLeft = eq(table.projectId, params.project)
-    expect(await server.db.$count(table, isLeft)).toBe(0)
-  }
-})
-
-test("takes any date that Postgres takes, and not endlessly many versions", async () => {
-  const params = await upload()
-  const last = Date.UTC(9999, 11, 31, 23, 59, 59, 999)
-  const { id, ...body } = await version(params, last)
-  const add = (createdAt: number, version = id) =>
-    ann.client.addVersion({
-      params: { ...params, version },
-      body: { ...body, createdAt },
-    })
-  await add(last)
-  expect((await ann.client.listVersions({ params }))[0]!.createdAt).toBe(last)
-  await expect(add(last + 1)).rejects.toMatchObject({ code: "invalid-request" })
-
-  await server.db.insert(projectVersion).values(
-    Array.from({ length: MAX_VERSIONS - 1 }, () => ({
-      projectId: params.project as ProjectId,
-      id: randomUUID(),
-      name: null,
-      createdAt: new Date(),
-      state: body.state,
-    }))
-  )
-  await expect(add(1, randomUUID() as VersionId)).rejects.toMatchObject({
-    code: "too-large",
-  })
+  expect(await server.db.$count(projectFile, isOfProject)).toBe(0)
 })
 
 test("the clean-up deletes old uploads that broke off, and nothing else", async () => {
   const brokenOff = await upload()
-  await version(brokenOff)
+  await addFile(brokenOff)
   const recent = await upload()
   const done = await upload()
   await ann.client.fillProject({ params: done, body: firstContent() })

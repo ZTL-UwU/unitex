@@ -1,12 +1,7 @@
 import { z } from "zod"
 
 import type { Bytes, ContentHash } from "./bytes.ts"
-import {
-  projectIdSchema,
-  versionIdSchema,
-  type ProjectId,
-  type VersionId,
-} from "./ids.ts"
+import { projectIdSchema, type ProjectId } from "./ids.ts"
 
 /**
  * Where projects are kept: SQLite, Postgres, IndexedDB, a disk or S3.
@@ -61,16 +56,7 @@ export interface StoredDocument {
   cursor: number
 }
 
-export const savedVersionSchema = z.object({
-  id: versionIdSchema,
-  createdAt: z.int(),
-  /** Null for the versions that the app saves by itself. */
-  name: z.string().min(1).max(200).nullable(),
-})
-/** A point in a project's history. Its content is loaded separately. */
-export type SavedVersion = z.infer<typeof savedVersionSchema>
-
-/** Yjs data. A document exists once it has an update or a version. */
+/** Yjs data. A document exists once it has an update. */
 export interface DocumentStore {
   /** Adds one Yjs update. Acknowledge an edit only after this resolves. */
   append(project: ProjectId, update: Uint8Array): Promise<void>
@@ -82,22 +68,8 @@ export interface DocumentStore {
    * document or compacted further in the meantime.
    */
   compact(project: ProjectId, cursor: number, state: Uint8Array): Promise<void>
-  /** Removes the document's updates and versions. */
+  /** Removes the document's updates. */
   delete(project: ProjectId): Promise<void>
-
-  /**
-   * Adds a version, or replaces the one with the same ID, as when naming it.
-   * `state` is a complete Yjs update that opens without any other data.
-   */
-  saveVersion(
-    project: ProjectId,
-    version: SavedVersion,
-    state: Uint8Array
-  ): Promise<void>
-  /** Newest first. */
-  listVersions(project: ProjectId): Promise<SavedVersion[]>
-  loadVersion(project: ProjectId, id: VersionId): Promise<Bytes | null>
-  deleteVersion(project: ProjectId, id: VersionId): Promise<void>
 }
 
 export interface StoredBlob {

@@ -182,25 +182,6 @@ export const projectFile = pgTable(
   ]
 )
 
-/** Versions that came with an upload. Their states are files of the project. */
-export const projectVersion = pgTable(
-  "project_version",
-  {
-    projectId: uuid("project_id").notNull(),
-    id: uuid().notNull(),
-    name: text(),
-    createdAt: time("created_at").notNull(),
-    state: text().notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.projectId, table.id] }),
-    foreignKey({
-      columns: [table.projectId, table.state],
-      foreignColumns: [projectFile.projectId, projectFile.hash],
-    }).onDelete("cascade"),
-  ]
-)
-
 /** What a project keeps in Yjs. Comments will be a second document. */
 export const documentKind = pgEnum("document_kind", ["source"])
 

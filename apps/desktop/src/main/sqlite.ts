@@ -4,10 +4,8 @@ import { DatabaseSync } from "node:sqlite"
 import {
   contentHashSchema,
   projectRecordSchema,
-  savedVersionSchema,
   type Bytes,
   type ProjectId,
-  type SavedVersion,
   type StoredBlob,
 } from "@unitex/project-model"
 import { z } from "zod"
@@ -54,6 +52,7 @@ function failure(error: unknown): Failure {
 
 // Publish a complete schema without ever opening an existing empty or
 // unrecognised file as a fresh project store. linkSync cannot replace a file.
+// Nothing uses the table `versions` any more. It is always empty.
 function create(file: string) {
   const temporary = file + "." + randomUUID()
   const db = new DatabaseSync(temporary)
@@ -120,8 +119,6 @@ const digest = (bytes: Bytes) =>
   contentHashSchema.parse(createHash("sha256").update(bytes).digest("hex"))
 const recordOf = (row: { record?: unknown }) =>
   projectRecordSchema.parse(JSON.parse(String(row.record)))
-const versionOf = (row: { record?: unknown }) =>
-  savedVersionSchema.parse(JSON.parse(String(row.record)))
 
 /** One owner in the storage worker. No transaction ever waits for the page. */
 export function sqlite(file: string) {
@@ -151,9 +148,6 @@ export function sqlite(file: string) {
   }
   function append(project: ProjectId, data: Bytes) {
     void sql.run`INSERT INTO updates(project,data) VALUES(${project},${data})`
-  }
-  function save(project: ProjectId, version: SavedVersion, data: Bytes) {
-    void sql.run`INSERT OR REPLACE INTO versions VALUES(${project},${version.id},${version.createdAt},${JSON.stringify(version)},${data})`
   }
 
   function execute(
@@ -227,24 +221,7 @@ export function sqlite(file: string) {
         break
       }
       case "deleteDocument":
-        transaction(db, () => {
-          void sql.run`DELETE FROM updates WHERE project=${r.project}`
-          void sql.run`DELETE FROM versions WHERE project=${r.project}`
-        })
-        break
-      case "saveVersion":
-        save(r.project, r.version, input(r.data))
-        break
-      case "versions":
-        return sql.all`SELECT record FROM versions WHERE project=${r.project} ORDER BY created DESC,id`.map(
-          versionOf
-        )
-      case "version": {
-        const row = sql.get`SELECT data FROM versions WHERE project=${r.project} AND id=${r.id}`
-        return row ? output(row.data as Bytes) : null
-      }
-      case "deleteVersion":
-        void sql.run`DELETE FROM versions WHERE project=${r.project} AND id=${r.id}`
+        void sql.run`DELETE FROM updates WHERE project=${r.project}`
         break
       case "putBlob": {
         const bytes = input(r.data)

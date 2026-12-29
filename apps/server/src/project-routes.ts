@@ -24,7 +24,6 @@ import {
   viewInvitation,
 } from "./projects.ts"
 import type { Sync } from "./sync/sync.ts"
-import { addVersion, listVersions } from "./uploads.ts"
 
 export function createProjectRoutes(
   db: Database,
@@ -57,10 +56,6 @@ export function createProjectRoutes(
         endUpload()
       }
     },
-
-    listVersions: ({ params: { project } }) => listVersions(db, project),
-    addVersion: ({ params: { project, version: id }, body }) =>
-      addVersion(db, project, { ...body, id }),
 
     listMembers: ({ params: { project }, account, role }) =>
       listMembers(db, project, { id: account.id, role }),

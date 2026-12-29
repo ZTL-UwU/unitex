@@ -36,6 +36,13 @@
       "when": 1798252260303,
       "tag": "0004_invitation_never_expires",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798584245418,
+      "tag": "0005_no_saved_versions",
+      "breakpoints": true
     }
   ]
 }

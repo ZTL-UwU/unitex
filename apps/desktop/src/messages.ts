@@ -9,9 +9,7 @@ import {
   projectIdSchema,
   projectPathSchema,
   projectRecordSchema,
-  savedVersionSchema,
   snapshotFileSchema,
-  versionIdSchema,
 } from "@unitex/project-model"
 import { z } from "zod"
 
@@ -31,7 +29,6 @@ const project = projectIdSchema
 /** Also of a server. `storage` is only for those of this computer. */
 const anyProject = projectKeySchema
 const hash = contentHashSchema
-const id = versionIdSchema
 const cursor = z.int().nonnegative()
 const token = z.uuid()
 const data = z.union([
@@ -51,15 +48,6 @@ const storageInput = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("load"), project }),
   z.strictObject({ op: z.literal("compact"), project, cursor, data }),
   z.strictObject({ op: z.literal("deleteDocument"), project }),
-  z.strictObject({
-    op: z.literal("saveVersion"),
-    project,
-    version: savedVersionSchema.strict(),
-    data,
-  }),
-  z.strictObject({ op: z.literal("versions"), project }),
-  z.strictObject({ op: z.literal("version"), project, id }),
-  z.strictObject({ op: z.literal("deleteVersion"), project, id }),
   z.strictObject({ op: z.literal("putBlob"), data }),
   z.strictObject({ op: z.literal("blob"), hash }),
   z.strictObject({ op: z.literal("hasBlob"), hash }),
@@ -76,7 +64,6 @@ export const storageValue = z.union([
   hash,
   projectRecordSchema,
   z.array(projectRecordSchema),
-  z.array(savedVersionSchema),
   z.array(blobInfo),
   z.object({ data, cursor }),
 ])

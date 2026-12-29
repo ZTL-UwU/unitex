@@ -14,7 +14,7 @@ import {
   MemoryDocumentStore,
   MemoryProjectList,
 } from "./memory.ts"
-import type { BlobStore, ProjectRecord, SavedVersion } from "./storage.ts"
+import type { BlobStore, ProjectRecord } from "./storage.ts"
 
 function harness<Store>(Adapter: new () => Store): StoreHarness<Store> {
   return { open: async () => new Adapter(), reopen: async (store) => store }
@@ -71,7 +71,6 @@ describe("broken adapters fail", () => {
       "returns updates in order, also after a restart",
       "compacts what was loaded and keeps later updates",
       "never uses a number twice",
-      "keeps versions, newest first",
     ])
   })
 
@@ -122,17 +121,6 @@ describe("broken adapters fail", () => {
     expect(await failures(documentStoreContract(harness(Broken)))).toContain(
       "keeps updates that arrive together"
     )
-  })
-
-  test("versions in the order they were saved", async () => {
-    class Broken extends MemoryDocumentStore {
-      override async listVersions(project: ProjectId): Promise<SavedVersion[]> {
-        return (await super.listVersions(project)).reverse()
-      }
-    }
-    expect(await failures(documentStoreContract(harness(Broken)))).toEqual([
-      "keeps versions, newest first",
-    ])
   })
 
   test("blobs that hand out their own memory and skip the hash check", async () => {
