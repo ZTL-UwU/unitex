@@ -28,7 +28,9 @@ static uint64_t annot_layout_digest;
 static uint64_t pdf_final_history = 1469598103934665603ULL;
 int record_test_depth, record_log_depth, record_aux_depth, record_aux_fd;
 int record_csname_depth, record_lhs_depth;
-int record_in_resource_scan, record_resource_index;
+int record_effect_depth, record_resource_index;
+static uint64_t pdf_mapping_history = 1469598103934665603ULL;
+static int pdf_final_read;
 static int record_edef_depth;
 static uint16_t edef_line_stack[64];
 static uint8_t edef_obj_stack[64];
@@ -162,7 +164,7 @@ void record_line_read(int direct_only) {
   int k = in_open;
   if (k < 0 || k > max_in_open || (line_flags[k] & 2))
     return;
-  if (direct_only || record_csname_depth ||
+  if (direct_only || record_effect_depth || record_csname_depth ||
       (record_test_depth && !record_aux_depth) || k >= 16 || k == 0 ||
       record_edef_depth > 64) {
     line_flags[k] |= 1;
@@ -235,13 +237,14 @@ void record_pdf_counter_read(int c) {
   if (!(pdf_counter_flags[c] & 2))
     pdf_counter_flags[c] |= 1;
   if (c <= 4) {
-    if (record_log_depth && !record_test_depth && !record_csname_depth)
+    if (!record_effect_depth && record_log_depth && !record_test_depth &&
+        !record_csname_depth)
       return;
     if (record_resource_index == c + 1 && !record_test_depth &&
         !record_csname_depth && !record_edef_depth)
       return;
-    if (c >= 3 && record_edef_depth > 0 && record_edef_depth <= 64 &&
-        !record_test_depth && !record_csname_depth &&
+    if (!record_effect_depth && c >= 3 && record_edef_depth > 0 &&
+        record_edef_depth <= 64 && !record_test_depth && !record_csname_depth &&
         (pdf_counter_flags[c] & 2)) {
       edef_obj_stack[record_edef_depth - 1] |= 1u << c;
       return;
@@ -355,7 +358,7 @@ void record_get_next_done(int cs) {
     int is_prim =
         (cur_cmd == extension_cmd && (cur_chr == use_image_resource_code ||
                                       cur_chr == use_box_resource_code));
-    if (!is_prim && record_in_resource_scan <= 0) {
+    if (!is_prim) {
       pdf_obj_layout_read = 1;
       in_obj_macro_token_list = 0;
     }
@@ -370,7 +373,7 @@ void record_macro_call(int cs, int ref_count) {
     if (record_edef_depth == 0 && record_aux_depth == 0 &&
         record_csname_depth == 0 && record_log_depth == 0) {
       long long v = parse_resource_wrapper_val(ref_count);
-      if (v > 0) {
+      if (v > 0 && !in_obj_macro_token_list) {
         in_obj_macro_token_list = ref_count;
       } else {
         pdf_obj_layout_read = 1;
@@ -379,6 +382,17 @@ void record_macro_call(int cs, int ref_count) {
       pdf_obj_layout_read = 1;
     }
   }
+}
+
+/* The primitive itself reached the backend, with precisely its own
+   wrapper digits next. A macro stealing those digits never gets here. */
+int record_resource_wrapper(void) {
+  int list = in_obj_macro_token_list;
+  if (!list || istate != token_list || istart != list ||
+      iloc != token_link(token_link(token_link(list))))
+    return 0;
+  in_obj_macro_token_list = 0;
+  return (int)parse_resource_wrapper_val(list);
 }
 
 void record_tokenlist_end(int start) {
@@ -407,8 +421,8 @@ void record_read_hit(int p, int fetch) {
   if (record_lhs_depth > 0 || (fetch && scanner_status == matching))
     return;
   if (line_taint[p]) {
-    if (record_csname_depth || (record_test_depth && !record_aux_depth) ||
-        record_edef_depth > 64) {
+    if (record_effect_depth || record_csname_depth ||
+        (record_test_depth && !record_aux_depth) || record_edef_depth > 64) {
       record_line_mask_page(line_taint[p]);
     } else if (record_log_depth) {
       /* log/terminal only */
@@ -454,6 +468,42 @@ static void string_value(int s) {
 static int is_name(int p) {
   return (p >= hash_base && p < frozen_control_sequence) || p > eqtb_size;
 }
+/* Map operations depend on order, including replacement/removal. The
+   host verifies the contents of map files separately. */
+void record_map_item(const char *item, int type) {
+  if (!record_active)
+    return;
+  digest = pdf_mapping_history;
+  mix64(type);
+  record_string(item);
+  pdf_mapping_history = digest;
+}
+
+void record_glyph_mapping(int glyph, int unicode) {
+  if (!record_active)
+    return;
+  digest = pdf_mapping_history;
+  mix64(-1);
+  string_value(glyph);
+  string_value(unicode);
+  pdf_mapping_history = digest;
+}
+
+void record_include_char(int font_id, int code) {
+  if (!record_active)
+    return;
+  digest = pdf_final_history;
+  mix64(-1);
+  mix64(font_id);
+  mix64(code);
+  pdf_final_history = digest;
+}
+
+void record_pdf_final_read(void) {
+  if (record_active)
+    pdf_final_read = 1;
+}
+
 static void identity(int p) {
   if (is_name(p))
     string_value(cs_text(p));
@@ -1049,6 +1099,75 @@ static void dest_tree(PDF pdf, int t) {
   mix64(-1);
 }
 
+/* The backend stores these strings in the registry, independently of the
+   TeX token registers. Use raw lookups and interned keys, as pdfgen.c does.
+   No metamethods, conversions or NUL-terminated string comparisons. */
+static void registry_string(int key) {
+  lua_rawgeti(Luas, LUA_REGISTRYINDEX, lua_key_index(pdf_data));
+  lua_rawget(Luas, LUA_REGISTRYINDEX);
+  if (!lua_istable(Luas, -1)) {
+    host_risks |= risk_object;
+    lua_pop(Luas, 1);
+    return;
+  }
+  lua_rawgeti(Luas, LUA_REGISTRYINDEX, key);
+  lua_rawget(Luas, -2);
+  if (lua_type(Luas, -1) == LUA_TSTRING) {
+    size_t len;
+    const char *data = lua_tolstring(Luas, -1, &len);
+    mix64(len);
+    for (size_t i = 0; i < len; i++)
+      mix64((unsigned char)data[i]);
+  } else {
+    mix64(-1);
+  }
+  lua_pop(Luas, 2);
+}
+
+/* Both TeX and Lua update backend registers. Some settings are latched
+   when the file opens, others are consulted only at PDF close. Inherited
+   page attributes in particular can change even previously shipped pages. */
+static void pdf_page_settings(PDF pdf) {
+  for (int i = c_pdf_compress_level; i <= c_pdf_ptex_prefix; i++) {
+    switch (i) {
+    case c_pdf_compress_level:
+    case c_pdf_obj_compress_level:
+    case c_pdf_recompress:
+    case c_pdf_omit_infodict:
+    case c_pdf_suppress_optional_info:
+    case c_pdf_ptex_prefix:
+      break;
+    default:
+      mix64(get_tex_extension_count_register(i));
+    }
+  }
+  for (int i = d_pdf_h_origin; i <= d_pdf_xform_margin; i++)
+    mix64(get_tex_extension_dimen_register(i));
+  for (int i = t_pdf_page_attr; i <= t_pdf_pk_mode; i++)
+    toks_value(get_tex_extension_toks_register(i));
+  registry_string(lua_key_index(pageattributes));
+  registry_string(lua_key_index(pagesattributes));
+  registry_string(lua_key_index(pageresources));
+  registry_string(lua_key_index(xformattributes));
+  registry_string(lua_key_index(xformresources));
+  mix64(pdf->major_version);
+  mix64(pdf->minor_version);
+  mix64(pdf->gamma);
+  mix64(pdf->image_gamma);
+  mix64(pdf->image_hicolor);
+  mix64(pdf->image_apply_gamma);
+  mix64(pdf->pk_resolution);
+  mix64(pdf->pk_fixed_dpi);
+  mix64(pdf->decimal_digits);
+  mix64(pdf->gen_tounicode);
+  mix64(pdf->omit_cidset);
+  mix64(pdf->omit_charset);
+  mix64(pdf->omit_mediabox);
+  mix64(pdf->inclusion_copy_font);
+  mix64(t1_wide_mode);
+  mix64(pdf_mapping_history);
+}
+
 static void boundary(void) {
   page_builder();
   mix64(cur_level);
@@ -1146,6 +1265,7 @@ static void boundary(void) {
   /* Live PDF state that can affect later pages or the last page on PDF close,
      without raw object numbers or past shipped actions/outlines. */
   PDF pdf = static_pdf;
+  pdf_page_settings(pdf);
   mix64(pdf->link_state);
   mix64(pdf->link_stack_ptr);
   for (int i = 1; i <= pdf->link_stack_ptr; i++) {
@@ -1175,6 +1295,23 @@ static uint64_t pdf_final_digest(void) {
   toks_value(pdf_names_toks);
   toks_value(pdf_trailer_toks);
   mix64(!!pdf_catalog_openaction);
+  toks_value(pdf_trailer_id);
+  registry_string(lua_key_index(catalog));
+  registry_string(lua_key_index(info));
+  registry_string(lua_key_index(names));
+  registry_string(lua_key_index(trailer));
+  registry_string(lua_key_index(trailerid));
+  mix64(pdf_compress_level);
+  mix64(pdf_obj_compress_level);
+  mix64(pdf_recompress);
+  mix64(pdf_omit_infodict);
+  mix64(pdf_suppress_optional_info);
+  mix64(pdf_ptex_prefix);
+  mix64(static_pdf->force_file);
+  mix64(static_pdf->omit_infodict);
+  mix64(static_pdf->compress_level);
+  mix64(static_pdf->objcompresslevel);
+  mix64(static_pdf->recompress);
   return digest;
 }
 
@@ -1320,6 +1457,7 @@ static void record_fonts(void) {
     digest = 1469598103934665603ULL;
     record_string(font_name(f));
     record_string(font_filename(f));
+    string_value(pdf_font_attr(f));
     mix64(font_size(f));
     mix64(font_checksum(f));
     mix64(font_slant(f));
@@ -1527,9 +1665,14 @@ void record_page(void) {
   emit_pdf_counter_rows();
   digest = 1469598103934665603ULL;
   boundary();
-  emit(0, 0, digest);
+  uint64_t live = digest, final_pdf = pdf_final_digest();
+  /* Lua can read metadata back, even when the PDF writer only needs it
+     at close. An old suffix with no such consumer ignores this row. */
+  emit(0x80040009u, 4 | pdf_final_read, final_pdf);
+  pdf_final_read = 0;
+  emit(0, 0, live);
   emit(0, 1, links);
-  emit(0, 2, pdf_final_digest());
+  emit(0, 2, final_pdf);
   links = 0;
   record_flags = flags;
   record_active = 1;
@@ -1556,6 +1699,8 @@ void record_finish(void) {
       emit(0x80040001u + k, 1, 0);
   if (pdf_obj_layout_read)
     emit(0x80040008u, 1, 0);
+  if (pdf_final_read)
+    emit(0x80040009u, 1, 0);
   for (int k = 1; k < image_cap; k++)
     if (image_reads[k])
       emit(0x90000000u + k, 1, 0);
