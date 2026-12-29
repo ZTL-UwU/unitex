@@ -67,9 +67,11 @@ test("loads a package through the server of the page", async ({
   await addLine(
     page,
     "- Another one",
-    '#import "@preview/greet:1.2.3": greet\n#greet("Ada")'
+    '#import "@preview/greet:1.2.3": greet\n#pagebreak()\n#greet("Ada")'
   )
-  await isBuilt(page, { timeout: 30_000 })
+  // Only a build with the package has a second page.
+  await expect(drawing(page, 2)).toBeVisible({ timeout: 30_000 })
+  await isBuilt(page)
   expect(appServer.registryRequests).toContain("/greet-1.2.3.tar.gz")
   // Kept on the disk: the registry is asked once.
   const before = appServer.registryRequests.length

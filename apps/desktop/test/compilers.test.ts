@@ -212,7 +212,10 @@ async function startWaiting({
     const file = readdirSync(output, { recursive: true }).find((file) =>
       String(file).endsWith(".pid")
     )
-    return Number(readFileSync(join(output, String(file)), "utf8"))
+    const pid = Number(readFileSync(join(output, String(file)), "utf8"))
+    // The file is there a moment before the number is in it.
+    if (!pid) throw new Error("The program has not started")
+    return pid
   }, 10_000)
   expect(isRunning(pid)).toBe(true)
   return { id, session, events, pid }
