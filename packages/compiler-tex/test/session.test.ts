@@ -522,6 +522,28 @@ test.concurrent("a compile after an export ends", async ({ open }) => {
   expect(last).toEqual(done(true))
 })
 
+test.concurrent(
+  "dates the document today, also in its PDF",
+  async ({ open }) => {
+    const today = () =>
+      new Date().toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      })
+    const before = today()
+    const bench = await open({ "main.tex": article("\\today") })
+    const { previews } = await bench.compile()
+    const shown = lettersOf(lastPage(previews)).replaceAll(/\s/g, "")
+    // Midnight may come in between.
+    const days = [before, today()].map((day) => day.replaceAll(/\s/g, ""))
+    expect(days.some((day) => shown.includes(day))).toBe(true)
+    const { data } = await bench.session.export("pdf")
+    const pdf = new TextDecoder("latin1").decode(data as Uint8Array)
+    expect(pdf).toContain(`CreationDate (D:${new Date().getFullYear()}`)
+  }
+)
+
 describe("the driver", () => {
   test("leaves nothing in the browser's storage", async () => {
     const root = await navigator.storage.getDirectory()

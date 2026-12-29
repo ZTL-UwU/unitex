@@ -10,11 +10,7 @@ import {
   type PageRange,
   type SourceLocation,
 } from "@unitex/compiler-api"
-import type {
-  FileChange,
-  FileContent,
-  ProjectPath,
-} from "@unitex/project-model"
+import type { FileChange, ProjectPath } from "@unitex/project-model"
 
 import { commandsIn, packagesIn } from "./commands.ts"
 import { readLog, says } from "./diagnostics.ts"
@@ -32,6 +28,7 @@ import { maxRuns, share } from "./limits.ts"
 import type { OpenInput } from "./messages.ts"
 import { batch, Pages } from "./pages.ts"
 import { isDraft, isOver, savesPage, startOf } from "./plan.ts"
+import { ProjectFiles, wholeFile } from "./project-files.ts"
 import type { References } from "./references.ts"
 import type { StepOutcome } from "./runner.ts"
 import type { Texlive } from "./texlive.ts"
@@ -46,8 +43,6 @@ const firstPages: PageRange = { first: 0, last: 2 }
 const patience = 250
 const commandFiles = 400
 
-/** TeX reads these line by line, so that an edit keeps what is before it. */
-const isLines = (path: string) => /\.(?:tex|ltx|tikz|pgf)$/i.test(path)
 const isFont = (path: string) => /\.(?:otf|ttf|ttc|pfb|enc|map)$/i.test(path)
 /** The run found a mistake in an auxiliary file, which it wrote itself. */
 const auxError = /^(?:\.\/)?[^\n:]*\.aux:\d+: /m
@@ -110,10 +105,7 @@ export class TexSession {
   readonly #main: ProjectPath
   readonly #name: string
   readonly #timeoutMs: number
-  readonly #files = new Map<ProjectPath, FileContent>()
-  readonly #versions = new Map<string, SourceVersion>()
-  /** Text files that TeX does not read line by line. */
-  readonly #notLines = new Set<string>()
+  readonly #project: ProjectFiles
   readonly #pages: Pages
   readonly #build: Build = { inputs: new Map(), last: null, isCurrent: false }
   #time: number
@@ -134,6 +126,11 @@ export class TexSession {
     this.#name = main
       .slice(main.lastIndexOf("/") + 1)
       .replace(/(?<=.)\.[^.]*$/, "")
+    this.#project = new ProjectFiles(
+      this.#name,
+      tools.parts.bindings.source,
+      files
+    )
     this.#timeoutMs = timeoutMs
     this.#time = tools.now()
     const { texlive } = tools
@@ -146,7 +143,6 @@ export class TexSession {
             ) ?? null),
       search: (name) => texlive.search(name, "/texmf-dist/fonts/"),
     })
-    for (const [path, content] of files) this.#write(path, content)
   }
 
   // What the page asks for.
@@ -157,7 +153,7 @@ export class TexSession {
 
   /** Gets the engine ready before anybody compiles. */
   prepare() {
-    if (this.#engine || !this.#files.has(this.#main)) return
+    if (this.#engine || !this.#project.files.has(this.#main)) return
     try {
       const engine = this.#start()
       engine.begin(this.#timeoutMs * share, () => false)
@@ -256,10 +252,12 @@ export class TexSession {
       texts: this.#pages.texts,
       pathOf: (name) => {
         const path = name.slice(folder.length) as ProjectPath
-        return name.startsWith(folder) && this.#files.has(path) ? path : null
+        return name.startsWith(folder) && this.#project.files.has(path)
+          ? path
+          : null
       },
       text: (path) => {
-        const content = this.#files.get(path)
+        const content = this.#project.files.get(path)
         return content?.kind === "text" ? content.text : undefined
       },
     }))
@@ -278,41 +276,15 @@ export class TexSession {
       }
       for (const [name, info] of own) found.set(name, info)
     }
-    for (const content of this.#files.values())
+    for (const content of this.#project.files.values())
       if (content.kind === "text") commandsIn(content.text, found)
     return [...found.values()]
   }
 
   // Files.
 
-  #write(path: ProjectPath, content: FileContent) {
-    this.#files.set(path, content)
-    const bytes =
-      content.kind === "text"
-        ? new TextEncoder().encode(content.text)
-        : content.bytes
-    const lines =
-      content.kind === "text" && isLines(path) && !this.#notLines.has(path)
-    this.#versions.set(path, this.#version(bytes, lines))
-  }
-
-  #version = (bytes: Uint8Array, lines = false): SourceVersion =>
-    lines
-      ? this.#tools.parts.bindings.source(bytes)
-      : { byteInput: true, bytes, starts: [] }
-
   #apply(changes: FileChange[]) {
-    const last = new Map(changes.map((change) => [change.path, change]))
-    for (const [path, change] of last) {
-      const old = this.#files.get(path)
-      if (change.type === "delete") {
-        if (!old) continue
-        this.#files.delete(path)
-        this.#versions.delete(path)
-      } else {
-        if (old && isSame(old, change.content)) continue
-        this.#write(path, change.content)
-      }
+    for (const path of this.#project.apply(changes)) {
       if (isFont(path)) this.#hasFonts = false
       if (this.#build.last?.read.has(path)) this.#build.isCurrent = false
       this.#jumps = null
@@ -326,25 +298,6 @@ export class TexSession {
     }
   }
 
-  /** Whether a file of the project is one that its own runs write. */
-  #isOutput(path: string) {
-    const rest = path.startsWith(`${this.#name}.`)
-      ? path.slice(this.#name.length + 1)
-      : ""
-    return /^(?:aux|log|pdf|out|toc|lof|lot|nav|snm|vrb|bcf|idx|ilg|blg|run\.xml|synctex(?:\.gz)?|fls|fdb_latexmk)$/.test(
-      rest
-    )
-  }
-
-  /** What the next run finds in its folder. */
-  #inputs({ inputs }: Build): Map<string, SourceVersion> {
-    const all = new Map<string, SourceVersion>()
-    for (const [path, version] of this.#versions)
-      if (!this.#isOutput(path)) all.set(path, version)
-    for (const [path, version] of inputs) all.set(path, version)
-    return all
-  }
-
   // Runs.
 
   #start(build = this.#build): Engine {
@@ -353,7 +306,7 @@ export class TexSession {
     this.#engine = new Engine(
       { ...parts, onTick: () => heart.beat("works") },
       { main: this.#main, name: this.#name, time: this.#time },
-      this.#inputs(build)
+      this.#project.inputs(build.inputs)
     )
     this.#isNew = true
     return this.#engine
@@ -375,7 +328,7 @@ export class TexSession {
    * read. Returns what there is to say about it.
    */
   async #settle(build: Build, work: Work): Promise<Diagnostic[]> {
-    if (!this.#files.has(this.#main))
+    if (!this.#project.files.has(this.#main))
       return [says("error", text.noMainFile(this.#main))]
     let hasDropped = false
     for (let count = 1; ; count++) {
@@ -401,15 +354,12 @@ export class TexSession {
         continue
       }
 
-      const project = new Map(
-        Array.from(this.#versions, ([path, { bytes }]) => [path, bytes])
-      )
       this.#tools.heart.beat("loads")
       const { made, diagnostics } = await this.#tools.references.update(
         {
           main: this.#main,
           name: this.#name,
-          project,
+          project: this.#project.bytes(),
           written: last.written,
           log: last.log,
         },
@@ -443,14 +393,13 @@ export class TexSession {
     let isDifferent = false
     for (const [path, data] of next) {
       const old = inputs.get(path)
-      const own = this.#isOutput(path) ? undefined : this.#versions.get(path)
-      const now = old ?? own
+      const now = old ?? this.#project.input(path)
       if (data === null) {
         if (!old) continue
         inputs.delete(path)
       } else {
         if (now && isEqual(now.bytes, data)) continue
-        inputs.set(path, this.#version(data))
+        inputs.set(path, wholeFile(data))
       }
       if (read.has(path)) isDifferent = true
     }
@@ -464,18 +413,14 @@ export class TexSession {
         return await this.#tryRun(build, work)
       } catch (error) {
         if (!(error instanceof NotLines)) throw error
-        const path = error.path as ProjectPath
-        const content = this.#files.get(path)
-        if (!content || this.#notLines.has(path)) throw error
-        this.#notLines.add(path)
-        this.#write(path, content)
+        if (!this.#project.readWhole(error.path as ProjectPath)) throw error
       }
     }
   }
 
   async #tryRun(build: Build, work: Work): Promise<Finished> {
     const isShown = work.request !== null
-    const inputs = this.#inputs(build)
+    const inputs = this.#project.inputs(build.inputs)
     if (this.#engine?.isLost) this.#drop()
     let engine = this.#engine ?? this.#start(build)
     const { root } = engine.runner
@@ -575,7 +520,7 @@ export class TexSession {
   }
 
   #diagnose({ log, failure, written, isFatal }: Finished): Diagnostic[] {
-    const items = readLog(log, this.#files.keys())
+    const items = readLog(log, this.#project.files.keys())
     // Also if the project has a .bbl, because that can be old.
     if (written.has(`${this.#name}.bcf`))
       items.push(says("warning", text.needsBibliography("Biber")))
@@ -644,11 +589,6 @@ export class TexSession {
 }
 
 const isError = ({ severity }: Diagnostic) => severity === "error"
-
-const isSame = (a: FileContent, b: FileContent) =>
-  a.kind === "text"
-    ? b.kind === "text" && a.text === b.text
-    : b.kind === "binary" && a.hash === b.hash
 
 const isEqual = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((byte, i) => byte === b[i])

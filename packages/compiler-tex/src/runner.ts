@@ -140,6 +140,8 @@ export class CheckpointRunner {
   private started = false
   private currentPageNumber = 0
   private lastCheckpointAt = 0
+  /** Until then nothing is saved, because the last save found no room. */
+  private savesAgainAt = 0
   private ticksSincePage = 0
   private tickEnabled = true
   /** The tick was for a checkpoint, and not only for a pause. */
@@ -246,7 +248,8 @@ export class CheckpointRunner {
       if (
         !this.tickEnabled ||
         this.slowPageIntervalMs <= 0 ||
-        this.delivered.size === 0
+        this.delivered.size === 0 ||
+        this.now() < this.savesAgainAt
       ) {
         return pause
       }
@@ -465,7 +468,8 @@ export class CheckpointRunner {
       else if (hasTick && saveTicks) kind = "tick"
       else if (isAsked) kind = "paragraph"
 
-      if (kind !== null) {
+      const savedAt = this.now()
+      if (kind !== null && (isAsked || savedAt >= this.savesAgainAt)) {
         checkpoint = this.store.save({
           kind,
           pageNumber: this.currentPageNumber,
@@ -477,6 +481,12 @@ export class CheckpointRunner {
           metadataBytes:
             512 + this.delivered.size * 72 + this.pendingLines.size * 96,
         })
+        if (checkpoint.reason === "budget") {
+          // Each attempt copies all that changed since the last one that
+          // fitted. Spend at most a twentieth of the run on attempts.
+          const now = this.now()
+          this.savesAgainAt = now + Math.max(1000, 20 * (now - savedAt))
+        }
         if (checkpoint.saved && checkpoint.id !== undefined) {
           this.assigned.clear()
           this.lastCheckpointAt = this.now()
