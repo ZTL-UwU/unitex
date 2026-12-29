@@ -33,13 +33,19 @@ const isRunning = (pid: number) => {
 
 /**
  * Types a word, and waits for this in the list. Not all of it at once, because
- * the list gets what a server adds at the first key after its answer.
+ * the list gets what a server adds at the first key after its answer. A server
+ * that has just started can answer after the last key, which is then typed again.
  */
 async function completes(page: Page, typed: string, label: string) {
   await page.keyboard.type(typed, { delay: 60 })
-  await expect(
-    suggestions(page).filter({ hasText: label }).first()
-  ).toBeVisible()
+  const suggestion = suggestions(page).filter({ hasText: label }).first()
+  await expect(async () => {
+    if (!(await suggestion.isVisible())) {
+      await page.keyboard.press("Backspace")
+      await page.keyboard.type(typed.at(-1)!)
+    }
+    await expect(suggestion).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 15_000 })
 }
 
 /** A folder with a TexLab that takes this long for an answer. */
