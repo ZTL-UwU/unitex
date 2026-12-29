@@ -3,10 +3,8 @@ import { replay } from "./replay.mjs"
 
 self.onmessage = async ({ data }) => {
   try {
-    const { variant, name, samples, limit } = data
-    const { default: create } = await import(
-      variant === "host" ? "/host.mjs" : "/live.mjs"
-    )
+    const { name, samples, limit } = data
+    const { default: create } = await import("/luatex.mjs")
     const read = async (p) => {
       const response = await fetch("/" + p)
       if (!response.ok) throw Error("Missing " + p)

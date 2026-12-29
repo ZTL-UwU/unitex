@@ -1,4 +1,4 @@
-import { mount } from "./mount.mjs"
+import { start } from "../texlive.mjs"
 import { attach } from "../protocol.mjs"
 import { source } from "../sources.mjs"
 
@@ -9,7 +9,6 @@ const now = () => performance.now()
 export async function book(
   {
     name,
-    variant = "live",
     recording = true,
     draft = false,
     onParagraph,
@@ -38,58 +37,38 @@ export async function book(
       encode(previous.slice(0, start) + insert + previous.slice(end))
     )
   }
-  const original = variant === "host"
   const tree = new Map(sizes)
-  if (!original) {
-    const format = "/texmf-dist/web2c/lualatex.fmt"
-    const bytes = await read("live-lualatex.fmt")
-    assets.set(format, bytes)
-    tree.set(format, bytes.length)
-  }
-  const module = await WebAssembly.compile(await read(variant + ".wasm"))
+  const format = "/texmf-dist/web2c/lualatex.fmt"
+  assets.set(format, await read("lualatex.fmt"))
+  tree.set(format, assets.get(format).length)
+  const module = await WebAssembly.compile(await read("luatex.wasm"))
   let log = ""
   const print = (line) => {
     log = (log + "\n" + line).slice(-2500)
   }
-  const m = create({
-    thisProgram: "/usr/bin/luahbtex",
-    stdin: () => null,
+  const m = start(create, module, {
+    env,
+    sizes: tree,
     print,
-    printErr: print,
-    instantiateWasm(imports, done) {
-      return done(new WebAssembly.Instance(module, imports), module)
+    read(p) {
+      if (!assets.has(p)) throw Error("missing " + p)
+      return assets.get(p)
     },
-    preRun: [(m) => Object.assign(m.ENV, env)],
   })
   const { FS } = m
-  for (const dir of ["/usr/bin", "/doc", "/home/user", "/var/lib/texmf"])
-    FS.mkdirTree(dir)
-  FS.writeFile("/usr/bin/luahbtex", new Uint8Array(1))
-  mount(FS, tree, (p) => {
-    if (!assets.has(p)) throw Error("missing " + p)
-    return assets.get(p)
-  })
-  FS.chdir("/doc")
-  for (const path of ["rtex-dl.lua", "rtex-dl-walk.lua", "rtex-dl-fonts.lua"])
+  for (const path of [
+    "page-list.lua",
+    "page-list-walk.lua",
+    "page-list-fonts.lua",
+  ])
     FS.writeFile(path, await read(path))
-  const script = decoder
-    .decode(await read("pages.lua"))
-    .replace(
-      "local bytes = dl.page_binary",
-      "tex.host_list('',-1,false) local bytes = dl.page_binary"
-    )
-  // The control has the same traversal but no native byte callback.
-  const control = `
-    tex.host_tag = function() return 0 end
-    tex.host_list = function(bytes,tag)
-      if tag == -1 then return end
-      local f = assert(io.open("control.bin","wb"))
-      f:write(bytes)
-      f:close()
-      tex.host_wait()
-    end
-  `
-  FS.writeFile("pages.lua", (original ? control : "") + script)
+  const script = decoder.decode(await read("pages.lua"))
+  const timed = script.replace(
+    "local bytes = list.page",
+    "tex.host_list('',-1,false) local bytes = list.page"
+  )
+  if (timed === script) throw Error("No page list to time in pages.lua")
+  FS.writeFile("pages.lua", timed)
   const hooks =
     String.raw`\AddToHook{begindocument/end}{\directlua{dofile("pages.lua")}}` +
     (paragraphs
@@ -115,8 +94,7 @@ export async function book(
     onParagraph,
     sources,
     recording,
-    auxiliary: (p) =>
-      !original && p.startsWith("/doc/") && !/\.(pdf|log)$/.test(p),
+    auxiliary: (p) => p.startsWith("/doc/") && !/\.(pdf|log)$/.test(p),
     onPage(p) {
       page = p
       pages++
@@ -160,9 +138,6 @@ export async function book(
       throw Error(log + "\n" + e.stack, { cause: e })
     }
     if (result.status) throw Error(log + "\nexit " + result.status)
-    if (original && result.reason !== "end") {
-      page = { number: ++pages, bytes: FS.readFile("control.bin") }
-    }
     if (page && !page.bytes) throw Error("No list at " + page.number)
     return { ...result, page, record }
   }

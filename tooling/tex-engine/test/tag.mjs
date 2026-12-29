@@ -4,7 +4,7 @@ import { book } from "./book.mjs"
 import { fixture } from "./fixture.mjs"
 
 const [out, fixtures, name] = process.argv.slice(2)
-const { default: create } = await import(join(out, "live.mjs"))
+const { default: create } = await import(join(out, "luatex.mjs"))
 let armed = false,
   lines
 const h = await book(

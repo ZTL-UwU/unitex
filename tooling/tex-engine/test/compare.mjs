@@ -1,21 +1,28 @@
+// Compares what node.mjs wrote for a book with the expected digests, or with
+// what another engine gave: compare.mjs OUT BOOK [OTHER_OUT]. A line of a page
+// has its number and the digests of its list and of its links and destinations.
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
-const [out, name] = process.argv.slice(2)
-function result(variant) {
-  return JSON.parse(readFileSync(join(out, name + "-" + variant + ".json")))
+const [out, name, other = join(import.meta.dirname, "expected")] =
+  process.argv.slice(2)
+const lines = (folder, file) =>
+  readFileSync(join(folder, file + ".txt"), "utf8").split("\n")
+const expected = lines(other, name)
+
+function check(actual, expected, what) {
+  const i = actual.findIndex((line, i) => line !== expected[i])
+  assert.ok(
+    i < 0 && actual.length === expected.length,
+    `${what}: expected ${expected[i]}, got ${actual[i]}`
+  )
 }
-const original = result("host"),
-  live = result("live")
-assert.deepEqual(live.pages, original.pages)
-assert.deepEqual(live.outputs, original.outputs)
-assert.equal(live.pages.length, { fpga: 263, howell: 177, hott: 462 }[name])
-if (process.argv.includes("--draft")) {
-  const draft = result("live-draft")
-  assert.deepEqual(draft.pages, live.pages)
-  assert.deepEqual(draft.targets, live.targets)
-  for (const [path, digest] of Object.entries(live.outputs))
-    if (!path.endsWith(".pdf")) assert.equal(draft.outputs[path], digest, path)
+check(lines(out, name), expected, name)
+if (existsSync(join(out, name + "-draft.txt"))) {
+  // The PDF of a draft is empty.
+  const text = (all) => all.filter((line) => !/^file \S+\.pdf /.test(line))
+  check(text(lines(out, name + "-draft")), text(expected), name + " draft")
 }
-console.log(name, live.pages.length, "matching pages")
+const pages = expected.filter((line) => line.startsWith("page ")).length
+console.log(name, pages, "matching pages")

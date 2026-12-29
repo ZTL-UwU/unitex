@@ -1,26 +1,28 @@
-import { fixture } from "./fixture.mjs"
+// Typesets a whole book and writes digests of its page lists, links and files
+// to OUT/BOOK.txt, for compare.mjs.
+import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { createHash } from "node:crypto"
-import assert from "node:assert/strict"
 import { book, run } from "./book.mjs"
-const [out, fixtures, name, variant = "live", limit, draft] =
-  process.argv.slice(2)
+import { fixture } from "./fixture.mjs"
+
+const [out, fixtures, name, mode] = process.argv.slice(2)
+const draft = mode === "draft"
 const read = fixture(out, fixtures)
-const { default: create } = await import(
-  join(out, variant === "host" ? "host.mjs" : "live.mjs")
-)
-const h = await book({ name, variant, draft: !!draft }, read, create)
+const { default: create } = await import(join(out, "luatex.mjs"))
+const h = await book({ name, draft }, read, create)
 const hash = (b) => createHash("sha256").update(b).digest("hex")
-const pages = [],
-  targets = []
+const result = ["input " + hash(read(name + ".bin"))]
+
+// Rebuild the auxiliary files from the writes that the engine reports.
 const lists = new Map()
 const list = /\.(aux|toc|lof|lot|out)$/
 for (const name of h.m.FS.readdir("/doc")) {
   const path = "/doc/" + name
   if (list.test(path)) lists.set(path, h.m.FS.readFile(path))
 }
-const stats = run(h, +limit || Infinity, ({ page, record, writes }) => {
+const stats = run(h, Infinity, ({ page, writes }) => {
   for (const event of page?.writes ?? writes ?? []) {
     const { path, bytes, at } = event
     if (!list.test(path)) continue
@@ -34,28 +36,21 @@ const stats = run(h, +limit || Infinity, ({ page, record, writes }) => {
     }
   }
   if (!page) return
-  pages.push(hash(page.bytes))
-  if (page.links)
-    targets.push([page.links, page.destinations, page.unsupported])
-  if (page.number === 1)
-    console.log(
-      "first",
-      record?.risks,
-      record?.rows?.length,
-      page.links?.slice(0, 1)
-    )
+  const targets = [page.links, page.destinations, page.unsupported]
+  const digests = [page.bytes, JSON.stringify(targets)].map((x) =>
+    hash(x).slice(0, 16)
+  )
+  result.push(`page ${page.number} ${digests.join(" ")}`)
 })
-const outputs = {}
-for (const file of h.m.FS.readdir("/doc"))
-  if (/\.(aux|toc|lof|lot|out|pdf)$/.test(file))
-    outputs[file] = hash(h.m.FS.readFile(file))
-if (variant !== "host")
-  for (const [file, digest] of Object.entries(outputs))
-    if (list.test(file))
-      assert.equal(hash(lists.get("/doc/" + file)), digest, file)
-const label = name + "-" + variant + (draft ? "-draft" : "")
+for (const file of h.m.FS.readdir("/doc").sort()) {
+  if (!list.test(file) && !file.endsWith(".pdf")) continue
+  const digest = hash(h.m.FS.readFile(file))
+  result.push(`file ${file} ${digest}`)
+  if (list.test(file))
+    assert.equal(hash(lists.get("/doc/" + file)), digest, file)
+}
 writeFileSync(
-  join(out, label + ".json"),
-  JSON.stringify({ pages, outputs, targets })
+  join(out, name + (draft ? "-draft" : "") + ".txt"),
+  result.join("\n") + "\n"
 )
-console.log(label, stats, outputs[h.main.replace(/tex$/, "pdf")])
+console.log(name, draft ? "draft" : "", stats)

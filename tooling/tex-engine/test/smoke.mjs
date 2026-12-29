@@ -11,8 +11,8 @@ import { move, source } from "../sources.mjs"
 Date.now = () => 1772323200000
 const out = process.argv[2]
 const read = (name) => readFileSync(join(out, name))
-const { default: create } = await import(pathToFileURL(join(out, "live.mjs")))
-const module = new WebAssembly.Module(read("live.wasm"))
+const { default: create } = await import(pathToFileURL(join(out, "luatex.mjs")))
+const module = new WebAssembly.Module(read("luatex.wasm"))
 const encode = (s) => new TextEncoder().encode(s)
 const tex = String.raw
 const init = tex`\catcode"7B=1 \catcode"7D=2
@@ -1782,4 +1782,4 @@ assert.throws(
 )
 // Emscripten sets the Node exit code on the two expected exceptions above.
 process.exitCode = 0
-console.log("Live engine smoke tests passed")
+console.log("Checkpoint smoke tests passed")

@@ -69,7 +69,7 @@ if (revision === "plan") {
   )
   console.log([...unique.values()].join(" "))
 } else {
-  const { default: create } = await import(join(out, "live.mjs"))
+  const { default: create } = await import(join(out, "luatex.mjs"))
   const h = await book({ name, edits: edits.slice(0, +revision) }, read, create)
   const pages = [],
     names = new Map(),

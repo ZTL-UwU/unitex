@@ -10,28 +10,16 @@ const paths = new Map()
 function allow(folder, ...names) {
   for (const p of names) paths.set("/" + p, join(folder, p))
 }
+allow(join(dir, ".."), "test/worker.mjs", "test/replay.mjs", "test/book.mjs")
+allow(join(dir, ".."), "protocol.mjs", "sources.mjs", "texlive.mjs")
 allow(
-  join(dir, ".."),
-  "test/mount.mjs",
-  "test/worker.mjs",
-  "test/replay.mjs",
-  "test/book.mjs"
+  join(dir, "../tex"),
+  "pages.lua",
+  "page-list.lua",
+  "page-list-walk.lua",
+  "page-list-fonts.lua"
 )
-allow(join(dir, ".."), "pages.lua", "protocol.mjs", "sources.mjs")
-allow(
-  join(out, "../rtex/tex"),
-  "rtex-dl.lua",
-  "rtex-dl-walk.lua",
-  "rtex-dl-fonts.lua"
-)
-allow(
-  out,
-  "live-lualatex.fmt",
-  "live.mjs",
-  "host.mjs",
-  "host.wasm",
-  "live.wasm"
-)
+allow(out, "lualatex.fmt", "luatex.mjs", "luatex.wasm")
 allow(fixtures, name + ".bin", name + ".json")
 const server = createServer((req, res) => {
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
@@ -49,7 +37,8 @@ const server = createServer((req, res) => {
   createReadStream(path).pipe(res)
 })
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
-const variants = mode === "speed" ? ["host", "live", "record"] : ["record"]
+// The marks alone, and with the record of what each page reads.
+const variants = mode === "speed" ? ["marks", "record"] : ["record"]
 try {
   for (let i = 0; i < (mode === "restore" ? 1 : +count); i++) {
     for (const v of i % 2 ? variants.toReversed() : variants) {
@@ -72,7 +61,6 @@ try {
             }),
           {
             name,
-            variant: v === "record" ? "live" : v,
             recording: v === "record",
             limit: +stop || Infinity,
             samples: mode === "restore" ? +count : 0,

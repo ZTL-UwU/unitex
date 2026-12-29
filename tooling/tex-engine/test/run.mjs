@@ -1,8 +1,7 @@
 /**
- * Runs the engine without TeX Live: a page with a rule, a pause between two
- * commands, questions to the host during a long loop, and a second run in the
- * same instance. Proves that it was put together well. What it does with
- * documents is tested elsewhere.
+ * Runs the engine without its adapter and without TeX Live: a page with a rule, a
+ * pause between two commands, questions to the host during a long loop, and a
+ * second run in the same instance.
  */
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -12,9 +11,9 @@ import { pathToFileURL } from "node:url"
 const folder = process.argv[2]
 const read = (name) => readFileSync(join(folder, name))
 const { default: create } = await import(
-  pathToFileURL(join(folder, "host.mjs")).href
+  pathToFileURL(join(folder, "luatex.mjs")).href
 )
-const module = new WebAssembly.Module(read("host.wasm"))
+const module = new WebAssembly.Module(read("luatex.wasm"))
 
 // Check progress separately in TeX, string operations and Lua code.
 const checks = String.raw`
@@ -92,6 +91,10 @@ function run(name) {
   assert.ok(ticks > 0, "LuaTeX asks its host now and then")
   pause = false
 
+  // It waits after the page too.
+  assert.equal(engine._host_go_on(), 1, text())
+  assert.equal(engine._host_waits(), 16, text())
+
   // This is how a program ends in Emscripten.
   assert.throws(
     () => engine._host_go_on(),
@@ -116,28 +119,6 @@ Object.assign(engine.ENV, environment("second"))
 engine.startAgain()
 assert.equal(run("second"), first, "two runs give the same PDF")
 
-// It reads the memory of the engine, which is all that it imports.
-const memory = new WebAssembly.Memory({ initial: 1 })
-const { hash, high } = new WebAssembly.Instance(
-  new WebAssembly.Module(read("hash.wasm")),
-  { env: { memory } }
-).exports
-const of = () => [hash(0), high()].join()
-const empty = of()
-new Uint8Array(memory.buffer)[4095] = 1
-assert.notEqual(of(), empty)
-new Uint8Array(memory.buffer)[4095] = 0
-assert.equal(of(), empty)
-
-const core = new WebAssembly.Module(read("core.wasm"))
-const imports = {}
-for (const { module, name } of WebAssembly.Module.imports(core)) {
-  assert.ok(["wasi_snapshot_preview1", "rtex"].includes(module), module)
-  imports[module] ??= {}
-  imports[module][name] = () => 0
-}
-const { exports } = new WebAssembly.Instance(core, imports)
-exports._initialize?.()
-const text = new Uint8Array(exports.memory.buffer, exports.rtex_version(), 16)
-assert.match(Buffer.from(text).toString("latin1"), /^\d+\.\d+\.\d+\0/)
+// Emscripten sets the exit code of Node too.
+process.exitCode = 0
 console.log("The engine runs")

@@ -3,13 +3,11 @@ import { join } from "node:path"
 export const fixture = (out, fixtures) => (p) =>
   readFileSync(
     join(
-      p.endsWith(".bin") || p.endsWith(".json")
+      /\.(bin|json)$/.test(p)
         ? fixtures
-        : p === "pages.lua"
-          ? join(import.meta.dirname, "..")
-          : p.endsWith(".lua")
-            ? join(out, "../rtex/tex")
-            : out,
+        : p.endsWith(".lua")
+          ? join(import.meta.dirname, "../tex")
+          : out,
       p
     )
   )
