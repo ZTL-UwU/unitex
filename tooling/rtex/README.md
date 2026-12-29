@@ -138,6 +138,8 @@ The book check opts into reviewed closing code. In the pinned `bkm-pdftex.def`, 
 
 `risks` is cumulative. Refuse reuse on unknown bits, errors, unsupported page events or untracked effects. Document and package Lua, including the host hook, can both trigger the first two bits. The recorder neither infers trust nor compares the Lua heap. Require an independently audited policy for those bits or run to the end.
 
+No such policy may admit Lua that calls `pdf.includeimage` or `pdf.includefont`. The first writes an image into the PDF at once and returns its object number, the second initializes a font and can allocate an object for it. The recorder logs neither call. Only the object layout digest can change, and a host compares that only when a later page reads it. Run to the end if document or package code can reach either function.
+
 |   Bit | Reason                                                                                         |
 | ----: | ---------------------------------------------------------------------------------------------- |
 |     1 | TeX entered Lua, including direct, deferred and function calls                                 |
