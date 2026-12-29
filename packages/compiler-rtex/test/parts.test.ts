@@ -376,8 +376,9 @@ describe("full runs", () => {
         every = Infinity
       ) => {
         for (let second = 1; second <= seconds; second++) {
-          // No more at once than a computer that is awake.
-          now += 1000
+          // No more at once than a computer that is awake. The clock adds up
+          // fractions, so whole seconds could end just before a limit.
+          now += 1000.001
           if (second % every === 0) processes.turnPage(id, false)
           if (processes.stopOutdated(editedAt)) return true
         }

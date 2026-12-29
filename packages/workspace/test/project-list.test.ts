@@ -97,8 +97,7 @@ test("a server that never lists the projects is a problem, and asked again", asy
   expect(ask).toHaveBeenCalledTimes(1)
   // It still counts if it comes after all.
   answer([known, added])
-  await pass(500)
-  expect(shown()).toEqual([known.id, added.id])
+  await vi.waitFor(() => expect(shown()).toEqual([known.id, added.id]))
   expect(list.getState().problem).toBeNull()
   stop()
 })
