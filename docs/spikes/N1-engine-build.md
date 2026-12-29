@@ -280,3 +280,55 @@ No proposed stop missed a changed page, link or destination, or left an unexplai
 | HoTT | 321, 322 | 224 | 228 | Input position, then incoming `\count364` (slot 333814) differs until page 228 |
 
 The original 2/36 paragraph result included the absolute source positions and PDF history. Saving line dependencies now lets the old suffix determine whether a shifted definition is observable. Preserving exact type tests for resource wrappers also matters. Counting an existence test as reading the wrapped number delayed FPGA 106 until page 162 in a development build.
+
+### Held-out sample
+
+The sequence used 31 distinct revisions per book. Counts include insertions and their inverses. No stop missed a changed page, link or destination, or left an unexplained auxiliary byte. Of 112 stops, 50 certified reusable suffix writes. Two needed FPGA list corrections and 28 needed HoTT bookmark corrections. The other 32 withheld writes conservatively. The checker treats a file closing between the edit and the next shipout as a miss when it cannot establish a first eligible boundary.
+
+| Fast within three pages | FPGA | Thesis | HoTT | All |
+| --- | ---: | ---: | ---: | ---: |
+| Empty line | 8/10 | 8/10 | 4/10 | 20/30 |
+| Split or join line | 8/10 | 8/10 | 4/10 | 20/30 |
+| Split or join paragraph | 6/10 | 8/10 | 2/10 | 16/30 |
+| Label | 2/6 | 0/6 | 6/6 | 8/18 |
+| Section | 0/6 | 0/6 | 0/6 | 0/18 |
+| Footnote | 0/6 | 0/6 | 0/6 | 0/18 |
+| Figure | 0/6 | 0/6 | 0/6 | 0/18 |
+| Link | 6/6 | 6/6 | 6/6 | 18/18 |
+| All fast | 30/60 | 30/60 | 22/60 | 82/180 |
+| Any early stop | 42/60 | 30/60 | 40/60 | 112/180 |
+
+Each row below includes both directions. The reason is the observed blocker at the three-page limit, or the reason that limit was unreachable. A boundary mismatch is a difference in the combined live digest or stream bindings. Its individual components are not distinguishable in this trace. Slot 333594 is `\count144` in this build.
+
+| Book | Edit numbers | Stop | Reason |
+| --- | --- | ---: | --- |
+| FPGA | 5–6 | 64 | Live `\@failedlist` after the paragraph split |
+| FPGA | 17–20 | 73 | Level 2 line dependency |
+| FPGA | 21–22 | 73 | Boundary |
+| FPGA | 29–30, 51–52 | 131, 217 | Live `\count144` after a label |
+| FPGA | 9–12, 31–34, 55–56 | None | Boundary after section or footnote edits |
+| FPGA | 13–14, 35–36, 53–54, 57–58 | None | Final page changed |
+| Thesis | 7–8, 29–30, 51–52 | None | Live `\count144` after a label |
+| Thesis | 17–22 | None | Edit at line 327 of `ch_altro.tex`. The last shipout with it open had read only 323 lines |
+| Thesis | 9–10, 13–14, 31–32, 35–36, 57–58 | None | Final page changed |
+| Thesis | 11–12, 33–34, 53–56 | None | Boundary after section or footnote edits |
+| HoTT | 1–6, 45–50 | 104, 346 | Boundary and intervening level 2 line dependencies |
+| HoTT | 39–44 | 263 | Level 2 line dependency |
+| HoTT | 21–22 | None | Page count changed between 462 and 464 |
+| HoTT | 9–10, 31–32, 53–54 | None | Final page changed |
+| HoTT | 11–14, 33–36, 55–58 | None | Boundary after footnote or figure edits |
+
+### Build, output and restores
+
+Two empty build directories with the pinned source archives and the bundle above produced identical `out/` trees, checked by recursive byte comparison. Both builds passed both smoke suites, format and package checksums, and the store instrumentation tests (110,647 scalar marks). The [recipe pins](../../tooling/rtex/checksums.txt) cover the package and modules. The [format pin](../../tooling/rtex/format-checksum.txt) covers the standalone dump.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Unchanged host.wasm | `a2021d29df5560f7c21e26ba0517e2d0bb346f801bb782c896b0f7815d88b04c` |
+| live.wasm | `9f0b148b99a52194010085d158530edcab598a69f90f90879ca0d0274d28daea` |
+| live.mjs | `a5dc0ece5b08333407a0caec185f92000b00f61a03e2c8eab9e06baa20a0a8f4` |
+| live-lualatex.fmt | `9c5725c01d44f347589fe2c5da0109f79a2ee55dfd9f6fe5f7fcc2cb7907b61a` |
+| 0.0.11-unitex.6 package | `a8a18f9a9d078e8bcba5aa65f42939502a11ca01cf246ee65a078fb23296bbb0` |
+| Source archive | `2227de58ad5b845c8fbfa180f36ee44c8d8c228071e74df81df242d35b6f8c6a` |
+
+All 263 FPGA, 177 thesis and 462 HoTT lists matched the plain build. The final PDF hashes agree with the opening table and all compared auxiliary files matched. Draft mode matched the live lists, links, destinations and non-PDF outputs. Paragraph tags arrived on pages 2, 2 and 3 respectively. Each book passed 334 whole-heap Node restores, including 120, 197 and 173 paragraph waits. Replay also compares auxiliary reads and closing writes, status and tail events.
