@@ -12,7 +12,7 @@ set -eu
 export LC_ALL=C TZ=UTC GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 umask 022
 
-version=0.0.11-unitex.5
+version=0.0.11-unitex.6
 texlive="texlive-20260301-source.tar.xz"
 texlive_url=https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/$texlive
 # From the .sha512 file beside it, whose signature by TeX Live was checked.
