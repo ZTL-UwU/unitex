@@ -9,13 +9,20 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 
-import type { ProjectStorage, ProjectId } from "@unitex/project-model"
+import type {
+  ProjectStorage,
+  ProjectId,
+  VersionId,
+} from "@unitex/project-model"
 import {
   blobStoreContract,
   documentStoreContract,
   projectListContract,
+  TEST_HISTORY_BYTES,
+  textsOf,
 } from "@unitex/project-model/contract"
 import { afterEach, describe, expect, test } from "vitest"
+import * as Y from "yjs"
 
 import { requests, chunkSize } from "../messages.ts"
 import { desktopStorage } from "../storage.ts"
@@ -31,7 +38,7 @@ function fresh() {
   return join(folder, "projects.sqlite")
 }
 function bridge(file: string) {
-  const db = sqlite(file)
+  const db = sqlite(file, { maxHistoryBytes: TEST_HISTORY_BYTES })
   cleanup.push(db.close)
   return {
     storage: async (input: unknown) =>
@@ -77,7 +84,7 @@ test("leaves empty, damaged and newer files alone", async () => {
     const file = fresh()
     if (bytes === null) {
       using db = new DatabaseSync(file)
-      db.exec("PRAGMA user_version=2")
+      db.exec("PRAGMA user_version=3")
     } else writeFileSync(file, bytes)
     const before = readFileSync(file)
     await expect(desktopStorage(bridge(file)).projects.list()).rejects.toThrow(
@@ -91,7 +98,7 @@ test("leaves the unfinished log of a newer app alone", async () => {
   const file = fresh()
   const newer = fresh()
   using db = new DatabaseSync(newer)
-  db.exec("PRAGMA journal_mode=WAL; PRAGMA user_version=2")
+  db.exec("PRAGMA journal_mode=WAL; PRAGMA user_version=3")
   // As after a crash: closing it would empty the log.
   for (const end of ["", "-wal"]) copyFileSync(newer + end, file + end)
   const log = readFileSync(file + "-wal")
@@ -100,6 +107,84 @@ test("leaves the unfinished log of a newer app alone", async () => {
     "newer"
   )
   expect(readFileSync(file + "-wal")).toEqual(log)
+})
+
+/** A database as version 1 of the app made it, with one project. */
+function createVersion1(file: string, id: ProjectId) {
+  using db = new DatabaseSync(file)
+  db.exec(`
+    CREATE TABLE projects(id TEXT PRIMARY KEY, record TEXT NOT NULL) STRICT;
+    CREATE TABLE updates(cursor INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, data BLOB NOT NULL) STRICT;
+    CREATE INDEX byProject ON updates(project,cursor);
+    CREATE TABLE versions(project TEXT, id TEXT, created INTEGER NOT NULL, record TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY(project,id)) STRICT;
+    CREATE TABLE blobs(hash TEXT PRIMARY KEY, data BLOB NOT NULL, storedAt INTEGER NOT NULL) STRICT;
+    PRAGMA user_version=1;
+  `)
+  const record = { id, name: "paper", createdAt: 1, updatedAt: 2000 }
+  db.prepare("INSERT INTO projects VALUES(?,?)").run(id, JSON.stringify(record))
+  const doc = new Y.Doc()
+  const updates: Uint8Array[] = []
+  doc.on("update", (update: Uint8Array) => updates.push(update))
+  doc.getText().insert(0, "Hello old world")
+  doc.getText().delete(5, 4)
+  doc.getText().insert(11, "!")
+  const insert = db.prepare("INSERT INTO updates(project,data) VALUES(?,?)")
+  for (const update of updates) insert.run(id, update)
+  return { record, doc }
+}
+
+test("opens a database from before the history", async () => {
+  const file = fresh()
+  const id = crypto.randomUUID() as ProjectId
+  const { record, doc } = createVersion1(file, id)
+  const { projects, documents } = desktopStorage(bridge(file))
+  expect(await projects.list()).toEqual([record])
+  const { updates, cursor } = await documents.load(id)
+  expect([updates.length, cursor]).toEqual([3, 3])
+
+  const time = { start: 2000, end: 2000, user: null }
+  const first = { first: 1, seq: 3, ...time }
+  const before = await documents.loadHistory(id)
+  expect(before).toMatchObject({ parts: [first], completeSince: 3 })
+  expect(textsOf(before.parts)).toEqual({ 3: "Hello world!" })
+  const version = { id: crypto.randomUUID() as VersionId, name: "x", seq: 2 }
+  expect((await documents.nameVersion(id, version)).seq).toBe(3)
+
+  // The project changes before anything is compacted.
+  const vector = Y.encodeStateVector(doc)
+  doc.getText().insert(0, "> ")
+  await documents.append(id, Y.encodeStateAsUpdate(doc, vector))
+  await projects.put({ ...record, updatedAt: 9000 })
+  const state = Y.encodeStateAsUpdate(doc)
+  await documents.compact(id, 4, state, "history")
+  for (const opened of [documents, desktopStorage(bridge(file)).documents]) {
+    const { parts, versions } = await opened.loadHistory(id)
+    expect(parts).toMatchObject([first, { first: 4, seq: 4 }])
+    expect(textsOf(parts)).toEqual({ 3: "Hello world!", 4: "> Hello world!" })
+    expect(versions).toHaveLength(1)
+    expect((await opened.load(id)).updates).toHaveLength(1)
+  }
+  using db = open(file)
+  expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(2)
+})
+
+test("leaves an old database as it was if the upgrade fails", async () => {
+  const file = fresh()
+  const id = crypto.randomUUID() as ProjectId
+  const { record } = createVersion1(file, id)
+  {
+    using db = new DatabaseSync(file)
+    db.exec("CREATE TABLE parts(x)")
+  }
+  await expect(desktopStorage(bridge(file)).projects.list()).rejects.toThrow()
+  {
+    using db = new DatabaseSync(file)
+    expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(1)
+    db.exec("DROP TABLE parts")
+  }
+  const { projects, documents } = desktopStorage(bridge(file))
+  expect(await projects.list()).toEqual([record])
+  expect((await documents.load(id)).updates).toHaveLength(3)
 })
 
 test("notices a damaged page when it opens", async () => {

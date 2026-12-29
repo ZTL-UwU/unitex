@@ -47,6 +47,7 @@
     "app-builder-lib": "catalog:",
     "electron": "catalog:",
     "electron-builder": "catalog:",
-    "tailwindcss": "catalog:"
+    "tailwindcss": "catalog:",
+    "yjs": "catalog:"
   }
 }

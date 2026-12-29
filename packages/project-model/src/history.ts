@@ -166,6 +166,8 @@ function* folding(
   const folded: HistoryPart[] = []
   // It forgets what is deleted after each transaction, and so at each stop.
   const doc = new Y.Doc()
+  let deleted: DeleteSet[] = []
+  doc.on("afterTransaction", ({ deleteSet }) => void deleted.push(deleteSet))
   let vector: Uint8Array | undefined
   let first = parts[0]?.first ?? 0
   let start = Infinity
@@ -177,15 +179,17 @@ function* folding(
     end = Math.max(end, part.end)
     const next = parts[i + 1]
     if (next?.seq === part.seq || !wanted.has(part.seq)) continue
+    const update = changesOf(doc, vector, Y.mergeDeleteSets(deleted))
     folded.push({
       first,
       seq: part.seq,
       start,
       end,
       user: null,
-      update: Y.encodeStateAsUpdate(doc, vector) as Bytes,
+      update,
     })
     vector = Y.encodeStateVector(doc)
+    deleted = []
     if (next) first = next.first
     start = Infinity
     end = -Infinity
@@ -193,6 +197,44 @@ function* folding(
   doc.destroy()
   return folded
 }
+
+type DeleteSet = Y.Transaction["deleteSet"]
+
+/**
+ * What a document has beyond `vector`, with `deleted` as its deletions. Yjs
+ * would add all deletions there ever were, and so at each stop once more.
+ */
+function changesOf(
+  doc: Y.Doc,
+  vector: Uint8Array | undefined,
+  deleted: DeleteSet
+): Bytes {
+  const { store } = doc
+  const { pendingStructs, pendingDs } = store
+  store.pendingStructs = null
+  store.pendingDs = null
+  const whole = Y.encodeStateAsUpdate(doc, vector)
+  // An update ends with its deletions.
+  const end = whole.length - encodeDeleted(Y.snapshot(doc).ds).length
+  const ds = encodeDeleted(deleted)
+  const update = new Uint8Array(end + ds.length)
+  update.set(whole.subarray(0, end))
+  update.set(ds, end)
+  store.pendingStructs = pendingStructs
+  store.pendingDs = pendingDs
+  // What waits for something that is not here yet. It may come after the last
+  // stop.
+  const waiting = [pendingStructs?.update, pendingDs].filter((part) => !!part)
+  if (waiting.length === 0) return update
+  return Y.mergeUpdates([
+    update,
+    ...waiting.map((part) => Y.convertUpdateFormatV2ToV1(part!)),
+  ]) as Bytes
+}
+
+/** A snapshot begins with deletions, and ends with a 0 if it has no more. */
+const encodeDeleted = (deleted: DeleteSet) =>
+  Y.encodeSnapshot(Y.createSnapshot(deleted, new Map())).subarray(0, -1)
 
 /** Every binary file that these updates mention, also those replaced since. */
 export function filesInUpdates(

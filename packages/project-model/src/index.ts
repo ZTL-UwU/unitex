@@ -5,6 +5,7 @@
  * - `take-snapshot.ts`: what compilers get.
  * - `import-export.ts`, `zip.ts`: folders and archives.
  * - `history.ts`: who changed what and when.
+ * - `local-history.ts`: how the storage of this computer records that.
  * - `@unitex/project-model/memory`: storage that forgets, for tests.
  * - `@unitex/project-model/contract`: tests that every storage adapter runs.
  */
@@ -13,6 +14,7 @@ export * from "./bytes.ts"
 export * from "./document.ts"
 export * from "./history.ts"
 export * from "./ids.ts"
+export * from "./local-history.ts"
 export {
   exportFiles,
   importFiles,

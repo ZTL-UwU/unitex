@@ -1,6 +1,7 @@
 import {
   createProject,
   exportFiles,
+  filesInUpdates,
   importFiles,
   openStoredProject,
   parseProjectPath,
@@ -290,12 +291,20 @@ export async function deleteProject(
 /** A file is stored before a document refers to it. */
 const RECENT = 60 * 60 * 1000
 
-/** Deletes the binary files that no project has any more. */
+/** Deletes the binary files that no project, and no history of one, has. */
 export async function deleteUnusedFiles(
   storage: ProjectStorage,
-  now = Date.now(),
-  /** These too if they are recent, because their project was deleted. */
-  deleted: ReadonlySet<ContentHash> = new Set()
+  {
+    now = Date.now(),
+    deleted = new Set(),
+    hasHistory = true,
+  }: {
+    now?: number
+    /** These too if they are recent, because their project was deleted. */
+    deleted?: ReadonlySet<ContentHash>
+    /** Not in offline copies. */
+    hasHistory?: boolean
+  } = {}
 ): Promise<void> {
   const { projects, documents, blobs } = storage
   const unused = new Set<ContentHash>()
@@ -318,6 +327,15 @@ export async function deleteUnusedFiles(
     )
     opened.project.doc.destroy()
     if (!isWhole) return
+    if (!hasHistory) continue
+    try {
+      const { parts } = await documents.loadHistory(id)
+      const inHistory = filesInUpdates(parts.map(({ update }) => update))
+      for (const hash of inHistory) unused.delete(hash)
+    } catch (error) {
+      console.warn("The history could not be read:", error)
+      return
+    }
   }
   for (const hash of unused) await blobs.delete(hash)
 }

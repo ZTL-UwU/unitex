@@ -182,6 +182,8 @@ export async function keepDocument(
   copy?: KeepOptions
 ): Promise<Kept> {
   const { projects, documents } = storage
+  // That of a project on a server is there.
+  const keepOld = copy ? "nothing" : "history"
   const release = await holdOpen(id, copy?.scope)
   const doc = new Y.Doc()
   const channel = new BroadcastChannel(
@@ -376,7 +378,7 @@ export async function keepDocument(
       if (rest === pending) return true
       if (isForgotten) return false
       const next = rest ? Y.mergeUpdates([state, rest]) : state
-      await documents.compact(id, cursor, next)
+      await documents.compact(id, cursor, next, keepOld)
     }
     return false
   }
@@ -442,7 +444,7 @@ export async function keepDocument(
     const stored = new Y.Doc()
     for (const update of updates) Y.applyUpdate(stored, update)
     if (isForgotten) return
-    await documents.compact(id, cursor, Y.encodeStateAsUpdate(stored))
+    await documents.compact(id, cursor, Y.encodeStateAsUpdate(stored), keepOld)
     stored.destroy()
   }
 

@@ -4,6 +4,7 @@ import {
   blobStoreContract,
   documentStoreContract,
   projectListContract,
+  TEST_HISTORY_BYTES,
   type ContractCase,
   type StoreHarness,
 } from "./contract.ts"
@@ -20,6 +21,13 @@ function harness<Store>(Adapter: new () => Store): StoreHarness<Store> {
   return { open: async () => new Adapter(), reopen: async (store) => store }
 }
 
+/** Gets histories that are soon too large. */
+class SmallDocumentStore extends MemoryDocumentStore {
+  constructor() {
+    super({ maxHistoryBytes: TEST_HISTORY_BYTES })
+  }
+}
+
 function blobHarness(Adapter: new () => MemoryBlobStore) {
   return {
     ...harness<BlobStore>(Adapter),
@@ -31,7 +39,7 @@ function blobHarness(Adapter: new () => MemoryBlobStore) {
 
 describe.each([
   ["project list", projectListContract(harness(MemoryProjectList))],
-  ["documents", documentStoreContract(harness(MemoryDocumentStore))],
+  ["documents", documentStoreContract(harness(SmallDocumentStore))],
   ["blobs", blobStoreContract(blobHarness(MemoryBlobStore))],
 ])("memory %s", (_, cases) => {
   for (const { name, run } of cases) test(name, run)
@@ -64,21 +72,31 @@ describe("broken adapters fail", () => {
 
   test("documents that forget on restart", async () => {
     const cases = documentStoreContract({
-      open: async () => new MemoryDocumentStore(),
-      reopen: async () => new MemoryDocumentStore(),
+      open: async () => new SmallDocumentStore(),
+      reopen: async () => new SmallDocumentStore(),
     })
     expect(await failures(cases)).toEqual([
       "returns updates in order, also after a restart",
       "compacts what was loaded and keeps later updates",
       "never uses a number twice",
+      "says what was written when, also after compacting and a restart",
+      "keeps named moments exact",
+      "renames and deletes named versions",
+      "deletes the history with its document only",
+      "folds the oldest half of a large history",
     ])
   })
 
   test("a compaction that drops later updates", async () => {
-    class Broken extends MemoryDocumentStore {
-      override async compact(project: ProjectId, _: number, state: Uint8Array) {
+    class Broken extends SmallDocumentStore {
+      override async compact(
+        project: ProjectId,
+        _: number,
+        state: Uint8Array,
+        keep: "history" | "nothing"
+      ) {
         const { cursor } = await this.load(project)
-        await super.compact(project, cursor, state)
+        await super.compact(project, cursor, state, keep)
       }
     }
     expect(await failures(documentStoreContract(harness(Broken)))).toEqual([
@@ -89,15 +107,16 @@ describe("broken adapters fail", () => {
   })
 
   test("a compaction that recreates a deleted document", async () => {
-    class Broken extends MemoryDocumentStore {
+    class Broken extends SmallDocumentStore {
       override async compact(
         project: ProjectId,
         cursor: number,
-        state: Uint8Array
+        state: Uint8Array,
+        keep: "history" | "nothing"
       ) {
         if ((await this.load(project)).cursor === 0) {
           await this.append(project, state)
-        } else await super.compact(project, cursor, state)
+        } else await super.compact(project, cursor, state, keep)
       }
     }
     expect(await failures(documentStoreContract(harness(Broken)))).toEqual([
@@ -105,8 +124,30 @@ describe("broken adapters fail", () => {
     ])
   })
 
+  test("a compaction that keeps no history", async () => {
+    class Broken extends SmallDocumentStore {
+      override async compact(
+        project: ProjectId,
+        cursor: number,
+        state: Uint8Array
+      ) {
+        await super.compact(project, cursor, state, "nothing")
+      }
+    }
+    expect(await failures(documentStoreContract(harness(Broken)))).toEqual([
+      "says what was written when, also after compacting and a restart",
+      "goes on with the last window for ten minutes",
+      "never takes the merged state for something new",
+      "gives only what came after a moment",
+      "keeps named moments exact",
+      "names the end of a merged window",
+      "keeps what a compaction cannot read",
+      "folds the oldest half of a large history",
+    ])
+  })
+
   test("documents that lose one of two simultaneous updates", async () => {
-    class Broken extends MemoryDocumentStore {
+    class Broken extends SmallDocumentStore {
       private saved = new Map<ProjectId, Bytes[]>()
       override async append(project: ProjectId, update: Uint8Array) {
         const before = this.saved.get(project) ?? []

@@ -145,6 +145,40 @@ test("folding keeps what a stop had, and nothing that came and went", () => {
   expect(said.join()).not.toContain("secret")
 })
 
+test("folding does not repeat what was deleted before", () => {
+  const log = record()
+  const stops: number[] = []
+  for (let i = 0; i < 100; i++) {
+    log.edit(ana, i, (text) => text.insert(0, "word "))
+    log.edit(ana, i, (text) => text.delete(1, 2))
+    stops.push(log.updates.length)
+  }
+  const parts = gatherParts(log.updates, stops)
+  const folded = foldParts(parts, stops)
+  for (const [seq, text] of replay(folded)) {
+    expect(text).toBe(log.states.get(seq))
+  }
+  const sizes = folded.map(({ update }) => update.length)
+  expect(sizes.at(-1)).toBeLessThan(2 * sizes[0]!)
+  // Folding once more changes nothing.
+  expect(foldParts(folded, stops)).toEqual(folded)
+})
+
+test("folding keeps what waits for a later part", () => {
+  const log = record()
+  log.edit(ana, 1, (text) => text.insert(0, "one "))
+  log.edit(ana, 2, (text) => text.insert(4, "two "))
+  log.edit(ana, 3, (text) => text.delete(4, 2))
+  const [one, ...rest] = log.updates
+  // As if the first came late.
+  const mixed = [...rest, one!].map((update, i) => ({ ...update, seq: i + 1 }))
+  const parts = gatherParts(mixed, [1, 2])
+  const all = [...foldParts(parts, [1, 2]), ...parts.slice(2)]
+  const doc = new Y.Doc()
+  for (const { update } of all) Y.applyUpdate(doc, update)
+  expect(doc.getText().toString()).toBe("one o ")
+})
+
 test("a folded history goes on with ordinary parts", () => {
   const log = record()
   log.edit(ana, 1, (text) => text.insert(0, "one "))

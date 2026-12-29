@@ -6,7 +6,8 @@ import {
   type ProjectStorage,
 } from "@unitex/project-model"
 import { zipSync } from "fflate"
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
+import * as Y from "yjs"
 
 import { addFilesTo } from "../src/add-files.ts"
 import { fileNameOf } from "../src/device-files.ts"
@@ -261,15 +262,58 @@ test("deletes only files that nothing needs", async () => {
   const tomorrow = Date.now() + 24 * 60 * 60 * 1000
   await deleteUnusedFiles(storage)
   expect(await left()).toHaveLength(2)
-  await deleteUnusedFiles(storage, tomorrow)
+  await deleteUnusedFiles(storage, { now: tomorrow })
   expect(await left()).toHaveLength(1)
   expect(await left()).not.toContain(unused)
 
   // A project that cannot be read may need anything.
   await storage.blobs.put(new Uint8Array([0, 1, 2]))
   await storage.documents.append(outcome.id, new Uint8Array([9, 9]))
-  await deleteUnusedFiles(storage, tomorrow)
+  await deleteUnusedFiles(storage, { now: tomorrow })
   expect(await left()).toHaveLength(2)
+})
+
+test("keeps files that only the history has", async () => {
+  const storage = newStorage()
+  const outcome = await importProject(storage, {
+    kind: "zip",
+    file: zipFile("a.zip", { "main.typ": "", "a.png": picture }),
+  })
+  if (!outcome.ok) return expect.fail(outcome.problem)
+  const { id } = outcome
+  const project = await openIn(storage, id)
+  project.deleteFile(project.fileAt("a.png")!.id)
+  await storage.documents.append(id, Y.encodeStateAsUpdate(project.doc))
+  const { cursor } = await storage.documents.load(id)
+  const compact = (keep: "history" | "nothing") =>
+    storage.documents.compact(
+      id,
+      cursor,
+      Y.encodeStateAsUpdate(project.doc),
+      keep
+    )
+  const count = async () => {
+    let count = 0
+    for await (const _ of storage.blobs.list()) count++
+    return count
+  }
+  const now = Date.now() + 24 * 60 * 60 * 1000
+  await deleteUnusedFiles(storage, { now })
+  expect(await count()).toBe(1)
+  await compact("history")
+  await deleteUnusedFiles(storage, { now })
+  expect(await count()).toBe(1)
+
+  // It cannot tell what the history needs.
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  vi.spyOn(storage.documents, "loadHistory").mockRejectedValueOnce(new Error())
+  await deleteUnusedFiles(storage, { now })
+  expect(await count()).toBe(1)
+
+  // An offline copy has no history.
+  await compact("nothing")
+  await deleteUnusedFiles(storage, { now, hasHistory: false })
+  expect(await count()).toBe(0)
 })
 
 test("asks about files that others add while it asks", async () => {

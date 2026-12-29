@@ -104,6 +104,60 @@ test("brings a window up to date with edits not stored yet", async () => {
   await vi.waitFor(() => expect(textOf(b)).toBe("Hello soon"))
 })
 
+test.for([
+  ["keeps the history of a project that is only here", false],
+  ["records nothing for an offline copy", true],
+] as const)("%s", async ([, isCopy]) => {
+  const storage = newStorage()
+  const id = await store(storage)
+  const { updates: before } = await storage.documents.load(id)
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, before[0]!)
+  const appended: Promise<void>[] = []
+  doc.on("update", (update: Uint8Array) => {
+    appended.push(storage.documents.append(id, update))
+  })
+  const opened = openProject(doc)
+  if (!opened.ok) return expect.fail(opened.problem.type)
+  for (let i = 0; i < 200; i++) mainText(opened.project).insert(5, "x")
+  mainText(opened.project).delete(5, 199)
+  await Promise.all(appended)
+
+  // One more, and there are so many that they become one.
+  const close = isCopy
+    ? await openCopy(storage, id).then((kept) => {
+        const again = openProject(kept.doc)
+        if (again.ok) mainText(again.project).insert(5, "!")
+        return () => kept.close()
+      })
+    : await open(storage, id).then((session) => {
+        mainText(session.project).insert(5, "!")
+        return () => session.close()
+      })
+  await close()
+  const { updates, cursor } = await storage.documents.load(id)
+  expect(updates).toHaveLength(1)
+  expect(await storedText(storage, id)).toBe("Hello!x")
+  const { parts, completeSince } = await storage.documents.loadHistory(id)
+  // A copy has nothing but its content.
+  expect(completeSince).toBe(isCopy ? cursor : 0)
+  const whole = new Y.Doc({ gc: false })
+  for (const { update } of parts) Y.applyUpdate(whole, update)
+  let deleted = 0
+  Y.iterateDeletedStructs(
+    ...([
+      new Y.Transaction(whole, null, true),
+      Y.createDeleteSetFromStructStore(whole.store),
+      (struct: Y.Item | Y.GC) => {
+        const isText =
+          struct instanceof Y.Item && struct.content instanceof Y.ContentString
+        if (isText) deleted += struct.length
+      },
+    ] as const)
+  )
+  expect(deleted).toBe(isCopy ? 0 : 199)
+})
+
 /** Opens a window that reads the storage just before `a` ends, and asks after. */
 async function openWhile(name: string, id: ProjectId, end: () => unknown) {
   const slow = openIndexedDbStorage(name)
