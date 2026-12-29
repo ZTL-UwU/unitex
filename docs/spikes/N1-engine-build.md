@@ -255,11 +255,39 @@ The test permits the fixture Lua and callbacks (risk bits 1 and 2) and reviewed 
 
 [repairs.mjs](../../tooling/rtex/test/repairs.mjs) checks original offsets, generations, truncations and the bytes of every later page and close. For a changed bookmark record, it requires the edited file's exact hex path and applies the measured line delta to the decimal field only. It independently reconstructs changed list page numbers from ordered `\@input` and `\@writefile` records. It rejects a second difference in the same record and compares the entire reconstructed file set byte for byte. The repair code is a test oracle. The host can discard the provisional writes and finish during idle time.
 
+### PDF state audit
+
+I checked the pinned LuaTeX manual against the dispatchers in `tex/textoken.c`, `tex/extensions.c` and `lua/lpdflib.c`, and the register ranges in `pdf/pdftables.h`. The groups below cover the top-level subcommands and Lua setters. A boundary difference blocks preview reuse even when no later command explicitly reads the setting. For example, the writer applies inherited `pagesattr` at close. A changed `/Rotate` can affect every page without changing a single RTDL list.
+
+| Interface | Names | Comparison |
+| --- | --- | --- |
+| `\pdfvariable` | `decimaldigits imageresolution pkresolution uniqueresname majorversion minorversion pagebox inclusionerrorlevel ignoreunknownimages gamma imageapplygamma imagegamma imagehicolor imageaddfilename inclusioncopyfonts gentounicode pkfixeddpi omitcidset omitcharset omitmediabox linking omitprocset` | Boundary includes the register values and settings cached by the backend |
+| `\pdfvariable` | `horigin vorigin threadmargin destmargin linkmargin xformmargin pageattr pageresources pagesattr xformattr xformresources pkmode` | Boundary includes all six dimensions and these token lists |
+| `\pdfvariable` | `compresslevel objcompresslevel recompress omitinfodict suppressoptionalinfo ptexprefix trailerid` | `pdfFinal` and ordinary register dependencies on reads |
+| `\pdfextension` | `literal lateliteral save restore setmatrix` | Pending node lists in the boundary. Refuse unaudited literals and transformations |
+| `\pdfextension` | `colorstack linkstate startlink endlink dest` | Active stacks, link state, pending actions and destination trees in the boundary. Keep the shipped page's own links and destinations |
+| `\pdfextension` | `annot obj refobj` | Content in pending references and object layout, with last-number keys. Refuse unsupported annotations, file-backed and unreviewed raw objects |
+| `\pdfextension` | `thread startthread endthread` | Refuse reuse for pending threads or active thread state |
+| `\pdfextension` | `outline catalog info names trailer includechars` | `pdfFinal`, including open actions and explicit font character inclusion |
+| `\pdfextension` | `mapfile mapline glyphtounicode fontattr` | Ordered map and glyph operations in the boundary, PDF font attributes in the font row. Check the underlying files separately |
+| `\pdffeedback` | `lastlink retval lastobj lastannot` | Individual counters and layout where a number identifies an object |
+| `\pdffeedback` | `xformname fontname fontobjnum pageref fontsize colorstackinit` | Object layout for numbered references, font row for size, boundary for the new colour stack |
+| `\pdffeedback` | `creationdate version revision` | Fixed clock and pinned engine |
+| Lua `pdf` | `setpageattributes setpagesattributes setpageresources setxformattributes setxformresources` | Boundary compares registry strings by length and bytes, separately from the TeX token lists |
+| Lua `pdf` | `setdecimaldigits setpkresolution setmajorversion setminorversion setorigin setimageresolution setthreadmargin setdestmargin setlinkmargin setxformmargin setinclusionerrorlevel setignoreunknownimages setgentounicode setomitcidset setomitcharset setomitmediabox setomitprocset settypeonewidemode` | Boundary includes the corresponding registers, backend settings and Type 1 mode |
+| Lua `pdf` | `setfontattributes` | Dirty font row including the PDF attribute string |
+| Lua `pdf` | `setcatalog setinfo setnames settrailer settrailerid setforcefile` | `pdfFinal`. Reading document strings back in Lua also makes key `0x80040009` live |
+| Lua `pdf` | `setcompresslevel setobjcompresslevel setrecompress setsuppressoptionalinfo setomitinfo setptexprefix` | `pdfFinal` and ordinary register dependencies on reads |
+
+Lua map, colour stack and character inclusion calls share the corresponding state above. Reading the object type, maximum number or written and dropped counts and reserving a number require the layout. The layout includes written status for each object. Lua object construction and annotation registration raise a risk. Other Lua effects, including handles stored in Lua tables and arbitrary callbacks, require the host's separate policy. None of these digests certifies an exported PDF.
+
 ### Negative controls
 
 The [smoke suite](../../tooling/rtex/test/smoke.mjs) runs the same comparison on small TeX jobs. For each blocked pair it removes the relevant read or dependency mask, removes the later file read, or substitutes the matching boundary digest, then asserts that the otherwise forbidden stop would pass. For a file-only refusal it removes the write and closing dependencies and requires the false equality. These are trace mutations. The destination and pending-link controls remove the whole boundary comparison on jobs differing in the targeted field. They do not rebuild a different C engine per field.
 
 The pairs cover raw and macro-expanded `\inputlineno`, escaping and restored definitions, log-only reads, a deferred write, readback, descriptor reuse, parent and child files, Lua input and saved nest lines, SyncTeX, a disappearing destination, a pending versus shipped link, object references and last-object reads. A changed outline title affects the final digest alone. Existence tests and comparison with a primitive leave a fresh resource wrapper opaque. Comparing two macro bodies or expanding `\meaning` exposes its digits. A changed title in a list entry and a changed bookmark payload are separate negative checks.
+
+I ran the added guards against the earlier `9f0b148b` engine from `afebf3e`, logging mismatches in place of stopping at the first assertion. It missed 19 checks. The first eight were inherited rotation, five Lua page and form settings, the final metadata digest and a subsequent Lua metadata read. Three more exposed a resource number through width scanning, digit expansion after a sign and a macro testing expanded digits with `\ifodd`. The earlier engine also missed `pdf.getnofobjects()`. The other seven were Lua inside a message, log or deferred write, a saved macro expanded for Lua, a line deciding whether a write runs Lua, and both immediate assignment primitives. The simple direct `\ifodd` test was already guarded. Direct resource consumption, identical attributes, unobserved metadata and a plain diagnostic remain eligible. A synthetic row checks both directions of the missing-key comparison, including after rewinding over a later assignment of a nonzero value.
 
 ### Original sample
 
