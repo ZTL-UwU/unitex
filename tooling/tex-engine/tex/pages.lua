@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: GPL-2.0-or-later
--- Install once at begindocument/end. The traversal and binary layout come
--- unchanged from the pinned engine package. A tag belongs to real lines,
+-- Install once at begindocument/end. Hands a list of each shipped page, and of
+-- the lines of a chosen paragraph, to the host. A tag belongs to real lines,
 -- not to the first page shipped after a paragraph is broken.
-local dl = dofile("rtex-dl.lua")
+local list = dofile("page-list.lua")
 local page, active = 0, 0
 local attr = luatexbase.new_attribute("unitex.paragraph")
 local hlist, vlist = node.id("hlist"), node.id("vlist")
@@ -28,7 +28,7 @@ luatexbase.add_to_callback("post_linebreak_filter", function(head)
     if found then
         active = tag
         local box = node.vpack(node.copy_list(head))
-        local bytes = dl.paragraph_binary(box)
+        local bytes = list.paragraph(box)
         node.flush_node(box)
         tex.host_list(bytes, tag, true)
     end
@@ -38,7 +38,7 @@ end, "unitex.lines")
 luatexbase.add_to_callback("pre_shipout_filter", function(head)
     page = page + 1
     local tag = active ~= 0 and contains(head) and active or 0
-    local bytes = dl.page_binary(head, nil, nil, page, {})
+    local bytes = list.page(head, page)
     tex.host_list(bytes, tag, false)
     return true
 end, "unitex.page")
