@@ -67,13 +67,12 @@ test("loads a package through the server of the page", async ({
   await addLine(
     page,
     "- Another one",
-    '#import "@preview/greet:1.2.3": greet\n#greet("Ada")'
+    '#import "@preview/greet:1.2.3": greet\n#pagebreak()\n#greet("Ada")'
   )
-  // Until the next build starts, the page still shows that the last one is done.
-  await expect
-    .poll(() => appServer.registryRequests, { timeout: 30_000 })
-    .toContain("/greet-1.2.3.tar.gz")
-  await isBuilt(page, { timeout: 30_000 })
+  // Only a build with the package has a second page.
+  await expect(drawing(page, 2)).toBeVisible({ timeout: 30_000 })
+  await isBuilt(page)
+  expect(appServer.registryRequests).toContain("/greet-1.2.3.tar.gz")
   // Kept on the disk: the registry is asked once.
   const before = appServer.registryRequests.length
   const again = await page.request.get("/typst-packages/greet-1.2.3.tar.gz")
