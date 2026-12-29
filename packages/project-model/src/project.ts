@@ -326,19 +326,27 @@ export class Project {
    * Makes this project the same as another copy of it, as an edit on top of
    * what is there. Files that are in both keep their identity, and text changes
    * only where it differs. Files the other copy does not have are deleted.
+   *
+   * `only` limits it to some files, and says whether the target and the main
+   * file change too.
    */
-  restoreFrom(other: Project): OperationResult {
+  restoreFrom(
+    other: Project,
+    only?: { files: ReadonlySet<FileId>; settings: boolean }
+  ): OperationResult {
     this.refresh()
     other.refresh()
     const problem = this.refusal()
     if (problem) return failed(problem)
 
-    const keys = new Set([...this.entries.keys(), ...other.entries.keys()])
+    const keys =
+      only?.files ?? new Set([...this.entries.keys(), ...other.entries.keys()])
     this.write(keys, () => {
       // A copy that has no valid one leaves ours.
       const { target, main } = other.current
-      if (target) this.setMeta("target", target)
-      if (main) this.setMeta("main", main.id)
+      const settings = only?.settings ?? true
+      if (settings && target) this.setMeta("target", target)
+      if (settings && main) this.setMeta("main", main.id)
       for (const key of keys) {
         const theirs = other.entries.get(key)
         const ours = this.entries.get(key)
