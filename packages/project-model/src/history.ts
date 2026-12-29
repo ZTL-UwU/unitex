@@ -4,6 +4,12 @@ import { z } from "zod"
 import type { Bytes, ContentHash } from "./bytes.ts"
 import { blobReferenceSchema } from "./document.ts"
 import { versionIdSchema } from "./ids.ts"
+import {
+  concat,
+  encodeDeleted,
+  packUpdate,
+  type DeleteSet,
+} from "./pack-update.ts"
 import { decodeUtf8, encodeUtf8 } from "./utf8.ts"
 
 /**
@@ -111,10 +117,9 @@ function partsOf(window: readonly TimedUpdate[]): HistoryPart[] {
       start: Math.min(...times),
       end: Math.max(...times),
       user,
-      update:
-        own.length === 1
-          ? new Uint8Array(own[0]!.update)
-          : (Y.mergeUpdates(own.map(({ update }) => update)) as Bytes),
+      update: new Uint8Array(
+        packUpdate(Y.mergeUpdates(own.map(({ update }) => update)))
+      ),
     }
   })
 }
@@ -198,8 +203,6 @@ function* folding(
   return folded
 }
 
-type DeleteSet = Y.Transaction["deleteSet"]
-
 /**
  * What a document has beyond `vector`, with `deleted` as its deletions. Yjs
  * would add all deletions there ever were, and so at each stop once more.
@@ -216,10 +219,7 @@ function changesOf(
   const whole = Y.encodeStateAsUpdate(doc, vector)
   // An update ends with its deletions.
   const end = whole.length - encodeDeleted(Y.snapshot(doc).ds).length
-  const ds = encodeDeleted(deleted)
-  const update = new Uint8Array(end + ds.length)
-  update.set(whole.subarray(0, end))
-  update.set(ds, end)
+  const update = concat(whole.subarray(0, end), encodeDeleted(deleted))
   store.pendingStructs = pendingStructs
   store.pendingDs = pendingDs
   // What waits for something that is not here yet. It may come after the last
@@ -231,10 +231,6 @@ function changesOf(
     ...waiting.map((part) => Y.convertUpdateFormatV2ToV1(part!)),
   ]) as Bytes
 }
-
-/** A snapshot begins with deletions, and ends with a 0 if it has no more. */
-const encodeDeleted = (deleted: DeleteSet) =>
-  Y.encodeSnapshot(Y.createSnapshot(deleted, new Map())).subarray(0, -1)
 
 /** Every binary file that these updates mention, also those replaced since. */
 export function filesInUpdates(

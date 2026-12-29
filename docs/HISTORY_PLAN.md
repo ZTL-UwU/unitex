@@ -65,7 +65,7 @@ deleteVersion(project, id): Promise<void>
 
 The merged state is stored apart from the updates that came after it, as on the server, so that it never gets into the history as if someone had written it. Only a project from before the history takes it as its first part. `"nothing"` also deletes a history until then, because later parts could not be shown without it. `completeSince` is the moment from which on nothing is missing: the end of that first part, or of what was folded.
 
-Measured on this computer's storage with a text of 100 KB. Five hours of typing without a break, stored 50,000 times, make a history of 1.05 MB in 32 parts. The updates had 1.45 MB. SQLite was on an SSD. The browser's database was in memory, so a disk adds to its times.
+Measured on this computer's storage with a text of 100 KB. Five hours of typing without a break, stored 50,000 times, make a history of 0.23 MB, with the text itself. The updates had 1.45 MB. `packUpdate` joins what was typed in one go. Without it the history had 1.02 MB, and it adds less than 1 ms to a compaction of 2,000 updates. SQLite was on an SSD. The browser's database was in memory, so a disk adds to its times.
 
 | | SQLite | IndexedDB in Chromium |
 |---|---|---|
@@ -73,7 +73,7 @@ Measured on this computer's storage with a text of 100 KB. Five hours of typing 
 | Compacting 200 updates | 4.5 ms | 13 ms, and 9.5 ms without history |
 | Compacting 2,000 updates | 51 ms | 133 ms |
 
-Folding 16 MB in 390 parts took 2 seconds in the browser, and never kept the page busy for more than 25 ms at once.
+Folding 16 MB in 390 parts took 2 seconds in the browser, and never kept the page busy for more than 25 ms at once. That history was mostly long passages that came and went. Folding ordinary typing makes it larger: those five hours grow from 0.23 to 0.4 MB, because Yjs keeps a piece of its own for each gap that deleted text leaves.
 
 ### Routes
 
