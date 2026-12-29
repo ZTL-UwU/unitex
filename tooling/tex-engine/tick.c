@@ -1,4 +1,4 @@
-/* What luatex.patch asks now and then: whether the host wants the engine to stop.
+/* What LuaTeX asks its host now and then: whether it should stop.
    A file of its own, because LuaTeX's macros break Emscripten's header. */
 #include <emscripten.h>
 

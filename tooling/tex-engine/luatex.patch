@@ -1,3 +1,598 @@
+--- a/libs/lua53/lua53-src/src/lstrlib.c
++++ b/libs/lua53/lua53-src/src/lstrlib.c
+@@ -2,6 +2,7 @@
+ ** $Id: lstrlib.c,v 1.254.1.1 2017/04/19 17:29:57 roberto Exp $
+ ** Standard library for string operations and pattern-matching
+ ** See Copyright Notice in lua.h
++** Changed by unitex on 2026-12-26.
+ */
+ 
+ #define lstrlib_c
+@@ -51,6 +52,18 @@
+ 
+ 
+ 
++/* Ask the host about time during long string operations too. */
++extern void host_check(void);
++
++static void check_time (size_t work) {
++  static size_t left = 65536;
++  if (work >= left) {
++    host_check();
++    left = 65536;
++  }
++  else left -= work;
++}
++
+ static int str_len (lua_State *L) {
+   size_t l;
+   luaL_checklstring(L, 1, &l);
+@@ -132,6 +145,7 @@
+     luaL_Buffer b;
+     char *p = luaL_buffinitsize(L, &b, totallen);
+     while (n-- > 1) {  /* first n-1 copies (followed by separator) */
++      check_time(1);
+       memcpy(p, s, l * sizeof(char)); p += l;
+       if (lsep > 0) {  /* empty 'memcpy' is not that cheap */
+         memcpy(p, sep, lsep * sizeof(char));
+@@ -324,6 +338,7 @@
+ 
+ static int singlematch (MatchState *ms, const char *s, const char *p,
+                         const char *ep) {
++  check_time(1);
+   if (s >= ms->src_end)
+     return 0;
+   else {
+@@ -348,6 +363,7 @@
+     int e = *(p+1);
+     int cont = 1;
+     while (++s < ms->src_end) {
++      check_time(1);
+       if (*s == e) {
+         if (--cont == 0) return s+1;
+       }
+@@ -426,6 +442,7 @@
+   if (ms->matchdepth-- == 0)
+     luaL_error(ms->L, "pattern too complex");
+   init: /* using goto's to optimize tail recursion */
++  check_time(1);
+   if (p != ms->p_end) {  /* end of pattern? */
+     switch (*p) {
+       case '(': {  /* start capture */
+@@ -534,6 +551,7 @@
+     l2--;  /* 1st char will be checked by 'memchr' */
+     l1 = l1-l2;  /* 's2' cannot be found after that */
+     while (l1 > 0 && (init = (const char *)memchr(s1, *s2, l1)) != NULL) {
++      check_time(1 + l2 / 64);
+       init++;   /* 1st char is already checked */
+       if (memcmp(init, s2+1, l2) == 0)
+         return init-1;
+--- a/texk/web2c/luatexdir/font/luafont.c
++++ b/texk/web2c/luatexdir/font/luafont.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2006-2011 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -1663,6 +1663,7 @@
+     int *l_fonts = NULL;
+     int save_ref ;
+     boolean no_math = false;
++    font_tables[f]->_record_dirty = 1;
+     /*tex Will we save a cache of the \LUA\ table? */
+     save_ref = 1;
+     ss = NULL;
+@@ -1945,6 +1946,7 @@
+     int s_top;
+     const char *ss;
+     boolean no_math = false;
++    font_tables[f]->_record_dirty = 1;
+     /*tex Speedup: */
+     no_math = n_boolean_field(L, lua_key_index(nomath), 0);
+     /*tex Type: */
+--- a/texk/web2c/luatexdir/font/mapfile.c
++++ b/texk/web2c/luatexdir/font/mapfile.c
+@@ -3,7 +3,7 @@
+ Copyright 1996-2006 Han The Thanh <thanh@pdftex.org>
+ Copyright 2006-2010 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-29.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -598,6 +598,7 @@
+ 
+ void process_map_item(char *s, int type)
+ {
++    record_map_item(s, type);
+     char *p;
+     int mode;
+     if (*s == ' ') {
+--- a/texk/web2c/luatexdir/font/texfont.c
++++ b/texk/web2c/luatexdir/font/texfont.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2006-2013 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -1816,6 +1816,7 @@
+ void set_expand_params(internal_font_number f, int stretch_limit, int shrink_limit, int font_step)
+ {
+     set_font_step(f, font_step);
++    font_tables[f]->_record_dirty = 1;
+     set_font_max_shrink(f, shrink_limit);
+     set_font_max_stretch(f, stretch_limit);
+ }
+@@ -1904,7 +1905,8 @@
+        nolig=true;
+     f = letter_space_font(k, fix_int(cur_val, -1000, 1000), nolig);
+     equiv(u) = f;
+-    eqtb[font_id_base + f] = eqtb[u];
++    record_touch(font_id_base + f, 2);
++    eqtb[font_id_base + f] = eqtb[record_read(u)];
+     font_id_text(f) = t;
+ }
+ 
+@@ -1932,7 +1934,8 @@
+     k = cur_val;
+     f = copy_font_info(k);
+     equiv(u) = f;
+-    eqtb[font_id_base + f] = eqtb[u];
++    record_touch(font_id_base + f, 2);
++    eqtb[font_id_base + f] = eqtb[record_read(u)];
+     font_id_text(f) = t;
+ }
+ 
+@@ -1945,6 +1948,7 @@
+     scan_toks(false, true);
+     s2 = tokens_to_string(def_ref);
+     delete_token_ref(def_ref);
++    record_glyph_mapping(s1, s2);
+     def_tounicode(s1, s2);
+     flush_str(s2);
+     flush_str(s1);
+--- a/texk/web2c/luatexdir/font/texfont.h
++++ b/texk/web2c/luatexdir/font/texfont.h
+@@ -2,7 +2,7 @@
+ 
+    Copyright 2006-2010 Taco Hoekwater <taco@luatex.org>
+ 
+-   This file is part of LuaTeX.
++   This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+    LuaTeX is free software; you can redistribute it and/or modify it under
+    the terms of the GNU General Public License as published by the Free
+@@ -180,6 +180,7 @@
+     int         _charinfo_count;
+     int         _charinfo_size;
+     charinfo   *_charinfo;
++    int         _record_dirty;
+     int         _ligatures_disabled;
+     int         _pdf_font_num;        /* maps to a PDF resource ID */
+     str_number  _pdf_font_attr;       /* pointer to additional attributes */
+--- a/texk/web2c/luatexdir/image/writeimg.c
++++ b/texk/web2c/luatexdir/image/writeimg.c
+@@ -5,7 +5,7 @@
+ Copyright 1996-2006 Han The Thanh <thanh@pdftex.org>
+ Copyright 2006-2012 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under the terms
+ of the GNU General Public License as published by the Free Software Foundation;
+@@ -430,6 +430,8 @@
+     img_transform(idict) = transform;
+     last_saved_image_index = img_objnum(idict);
+     last_saved_image_pages = img_totalpages(idict);
++    record_pdf_counter_write(4);
++    record_pdf_counter_write(5);
+ }
+ 
+ void scan_pdfrefximage(PDF pdf)
+@@ -442,14 +444,18 @@
+     image_dict *idict;
+     /*tex This scans |<rule spec>| to |alt_rule|. */
+     scaled_whd alt_rule, dim;
++    int wrapper = record_resource_wrapper();
+     alt_rule = scan_alt_rule();
+     /*tex Begin of experiment. */
+     if (scan_keyword("keepopen")) {
+         open = 1;
+     }
+     /*tex End of experiment. */
+-    scan_int();
++    scan_resource_index(5);
++    if (wrapper && wrapper != cur_val)
++        record_pdf_obj_layout_read();
+     check_obj_type(pdf, obj_type_ximage, cur_val);
++    record_image_use(cur_val);
+     tail_append(new_rule(image_rule));
+     idict = idict_array[obj_data_ptr(pdf, cur_val)];
+     /*tex Begin of experiment, */
+--- a/texk/web2c/luatexdir/lang/texlang.c
++++ b/texk/web2c/luatexdir/lang/texlang.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2006-2012 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -35,6 +35,25 @@
+ 
+ static int next_lang_id = 0;
+ 
++/* Patterns and exceptions are fixed by the format. Mutations set
++   risk_patterns. The other parameters can change and change back. */
++void record_languages(void)
++{
++    record_word(next_lang_id);
++    for (int i = 0; i < next_lang_id && i < MAX_TEX_LANGUAGES; ++i) {
++        const struct tex_language *lang = tex_languages[i];
++        if (!lang)
++            continue;
++        record_word(lang->id);
++        record_word(lang->pre_hyphen_char);
++        record_word(lang->post_hyphen_char);
++        record_word(lang->pre_exhyphen_char);
++        record_word(lang->post_exhyphen_char);
++        record_word(lang->hyphenation_min);
++    }
++    record_word(-1);
++}
++
+ struct tex_language *new_language(int n)
+ {
+     struct tex_language *lang;
+@@ -162,6 +181,7 @@
+ 
+ void load_patterns(struct tex_language *lang, const unsigned char *buff)
+ {
++    if (record_flags) host_risks |= risk_patterns;
+     if (lang == NULL || buff == NULL || strlen((const char *) buff) == 0)
+         return;
+     if (lang->patterns == NULL) {
+@@ -172,6 +192,7 @@
+ 
+ void clear_patterns(struct tex_language *lang)
+ {
++    if (record_flags) host_risks |= risk_patterns;
+     if (lang == NULL)
+         return;
+     if (lang->patterns != NULL) {
+@@ -280,6 +301,7 @@
+ 
+ void load_hyphenation(struct tex_language *lang, const unsigned char *buff)
+ {
++    if (record_flags) host_risks |= risk_patterns;
+     const char *s;
+     const char *value;
+     char *cleaned;
+@@ -319,6 +341,7 @@
+ 
+ void clear_hyphenation(struct tex_language *lang)
+ {
++    if (record_flags) host_risks |= risk_patterns;
+     if (lang == NULL)
+         return;
+     if (lang->exceptions != 0) {
+--- a/texk/web2c/luatexdir/lua/lcallbacklib.c
++++ b/texk/web2c/luatexdir/lua/lcallbacklib.c
+@@ -2,7 +2,7 @@
+ 
+    Copyright 2006-2008 Taco Hoekwater <taco@luatex.org>
+ 
+-   This file is part of LuaTeX.
++   This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+    LuaTeX is free software; you can redistribute it and/or modify it under
+    the terms of the GNU General Public License as published by the Free
+@@ -540,6 +540,7 @@
+         lua_pushstring(L, "No such callback exists.");
+         return 2;
+     }
++    record_callback(s, t2);
+     if (t2 == LUA_TFUNCTION) {
+         callback_set[cb] = cb;
+     } else if (t2 == LUA_TBOOLEAN) {
+--- a/texk/web2c/luatexdir/lua/limglib.c
++++ b/texk/web2c/luatexdir/lua/limglib.c
+@@ -2,7 +2,7 @@
+ 
+    Copyright 2006-2013 Taco Hoekwater <taco@luatex.org>
+ 
+-   This file is part of LuaTeX.
++   This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+    LuaTeX is free software; you can redistribute it and/or modify it under
+    the terms of the GNU General Public License as published by the Free
+@@ -484,6 +484,7 @@
+         if (img_objnum(d) == 0) {
+             lua_pushnil(L);
+         } else {
++            record_pdf_obj_layout_read();
+             lua_pushinteger(L, img_objnum(d));
+         }
+     } else if (lua_key_eq(s,index)) {
+--- a/texk/web2c/luatexdir/lua/lnodelib.c
++++ b/texk/web2c/luatexdir/lua/lnodelib.c
+@@ -2,7 +2,7 @@
+ 
+     Copyright 2006-2013 Taco Hoekwater <taco@luatex.org>
+ 
+-    This file is part of LuaTeX.
++    This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+     LuaTeX is free software; you can redistribute it and/or modify it under
+     the terms of the GNU General Public License as published by the Free
+@@ -8716,6 +8716,7 @@
+ {
+     halfword n = lua_tointeger(L, 1);
+     if (n != null) {
++        record_saved_line_read();
+         switch (type(n)) {
+             case glyph_node:
+                 lua_pushinteger(L,synctex_tag_glyph(n));
+--- a/texk/web2c/luatexdir/lua/lpdflib.c
++++ b/texk/web2c/luatexdir/lua/lpdflib.c
+@@ -2,7 +2,7 @@
+ 
+    Copyright 2006-2011 Taco Hoekwater <taco@luatex.org>
+ 
+-   This file is part of LuaTeX.
++   This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+    LuaTeX is free software; you can redistribute it and/or modify it under
+    the terms of the GNU General Public License as published by the Free
+@@ -101,6 +101,7 @@
+ 
+ static int l_immediateobj(lua_State * L)
+ {
++    if (record_flags) host_risks |= risk_object;
+     int n, first_arg = 1;
+     int k;
+     lstring buf;
+@@ -122,6 +123,7 @@
+         k = pdf_create_obj(static_pdf, obj_type_obj, static_pdf->obj_ptr + 1);
+     }
+     pdf_last_obj = k;
++    record_pdf_counter_write(0);
+     switch (n - first_arg + 1) {
+         case 0:
+             luaL_error(L, "pdf.immediateobj() needs at least one argument");
+@@ -236,6 +238,7 @@
+         k = pdf_create_obj(static_pdf, obj_type_obj, static_pdf->obj_ptr + 1);
+     }
+     pdf_last_obj = k;
++    record_pdf_counter_write(0);
+     if (immediate == 0) {
+         obj_data_ptr(static_pdf, k) = pdf_get_mem(static_pdf, pdfmem_obj_size);
+         init_obj_obj(static_pdf, k);
+@@ -418,6 +421,7 @@
+         k = pdf_create_obj(static_pdf, obj_type_obj, static_pdf->obj_ptr + 1);
+     }
+     pdf_last_obj = k;
++    record_pdf_counter_write(0);
+     obj_data_ptr(static_pdf, k) = pdf_get_mem(static_pdf, pdfmem_obj_size);
+     init_obj_obj(static_pdf, k);
+     switch (n - first_arg + 1) {
+@@ -464,6 +468,7 @@
+ 
+ static int l_obj(lua_State * L)
+ {
++    if (record_flags) host_risks |= risk_object;
+     int k, n;
+     ensure_output_state(static_pdf, ST_HEADER_WRITTEN);
+     n = lua_gettop(L);
+@@ -491,6 +496,7 @@
+ 
+ static int l_reserveobj(lua_State * L)
+ {
++    record_pdf_obj_layout_read();
+     int n;
+     const char *st_s = NULL;
+     n = lua_gettop(L);
+@@ -498,6 +504,7 @@
+         case 0:
+             static_pdf->obj_count++;
+             pdf_last_obj = pdf_create_obj(static_pdf, obj_type_obj, static_pdf->obj_ptr + 1);
++            record_pdf_counter_write(0);
+             break;
+         case 1:
+             if (lua_type(L, -1) != LUA_TSTRING)
+@@ -505,6 +512,7 @@
+             st_s = luaL_checkstring(L, 1);
+             if (lua_key_eq(st_s, annot)) {
+                 pdf_last_annot = pdf_create_obj(static_pdf, obj_type_annot, 0);
++                record_pdf_counter_write(1);
+             } else {
+                 luaL_error(L, "pdf.reserveobj() optional string must be \"annot\"");
+             }
+@@ -519,6 +527,7 @@
+ 
+ static int l_registerannot(lua_State * L)
+ {
++    if (record_flags) host_risks |= risk_object;
+     int n, i;
+     n = lua_gettop(L);
+     switch (n) {
+@@ -561,13 +570,13 @@
+ static int l_get_pageresources  (lua_State * L) { l_get_pdf_value(pageresources); }
+ static int l_get_pageattributes (lua_State * L) { l_get_pdf_value(pageattributes); }
+ static int l_get_pagesattributes(lua_State * L) { l_get_pdf_value(pagesattributes); }
+-static int l_get_catalog        (lua_State * L) { l_get_pdf_value(catalog); }
+-static int l_get_info           (lua_State * L) { l_get_pdf_value(info); }
+-static int l_get_names          (lua_State * L) { l_get_pdf_value(names); }
+-static int l_get_trailer        (lua_State * L) { l_get_pdf_value(trailer); }
++static int l_get_catalog        (lua_State * L) { record_pdf_final_read(); l_get_pdf_value(catalog); }
++static int l_get_info           (lua_State * L) { record_pdf_final_read(); l_get_pdf_value(info); }
++static int l_get_names          (lua_State * L) { record_pdf_final_read(); l_get_pdf_value(names); }
++static int l_get_trailer        (lua_State * L) { record_pdf_final_read(); l_get_pdf_value(trailer); }
+ static int l_get_xformresources (lua_State * L) { l_get_pdf_value(xformresources); }
+ static int l_get_xformattributes(lua_State * L) { l_get_pdf_value(xformattributes); }
+-static int l_get_trailerid      (lua_State * L) { l_get_pdf_value(trailerid); }
++static int l_get_trailerid      (lua_State * L) { record_pdf_final_read(); l_get_pdf_value(trailerid); }
+ 
+ /*
+ 
+@@ -586,6 +595,7 @@
+             lua_pushinteger(L, static_pdf->posstruct->pos.v);
+             return 1;
+         } else if (valid_pdf_key) {
++            record_pdf_final_read();
+             lua_get_metatablelua(pdf_data);
+             lua_replace(L, -3);
+             lua_rawget(L, -2);
+@@ -618,6 +628,7 @@
+ 
+ static int getpdfobjtype(lua_State * L)
+ {
++    record_pdf_obj_layout_read();
+     if (lua_type(L, 1) == LUA_TNUMBER) {
+         int n = (int) lua_tointeger(L, 1);
+         if (n > 0 && n <= static_pdf->obj_ptr) {
+@@ -631,6 +642,7 @@
+ 
+ static int getpdfmaxobjnum(lua_State * L)
+ {
++    record_pdf_obj_layout_read();
+     lua_pushinteger(L, static_pdf->obj_ptr);
+     return 1;
+ }
+@@ -705,24 +717,28 @@
+ 
+ static int l_get_lastlink(lua_State * L)
+ {
++    record_pdf_counter_read(2);
+     lua_pushinteger(L, (pdf_last_link));
+     return 1 ;
+ }
+ 
+ static int l_get_retval(lua_State * L)
+ {
++    record_pdf_counter_read(6);
+     lua_pushinteger(L, (pdf_retval));
+     return 1 ;
+ }
+ 
+ static int l_get_lastobj(lua_State * L)
+ {
++    record_pdf_counter_read(0);
+     lua_pushinteger(L, (pdf_last_obj));
+     return 1 ;
+ }
+ 
+ static int l_get_lastannot(lua_State * L)
+ {
++    record_pdf_counter_read(1);
+     lua_pushinteger(L, (pdf_last_annot));
+     return 1 ;
+ }
+@@ -958,6 +974,7 @@
+ static int getpdffontname(lua_State * L)
+ {
+     int c, ff ;
++    record_pdf_obj_layout_read();
+     if (lua_type(L, 1) == LUA_TNUMBER) {
+         c = (int) lua_tointeger(L, 1);
+      /* pdf_check_vf(c); */
+@@ -974,6 +991,7 @@
+ 
+ static int getpdffontobjnum(lua_State * L)
+ {
++    record_pdf_obj_layout_read();
+     if (lua_type(L, 1) == LUA_TNUMBER) {
+         int ff;
+         int c = (int) lua_tointeger(L, 1);
+@@ -1002,6 +1020,7 @@
+ 
+ static int getpdfpageref(lua_State * L)
+ {
++    record_pdf_obj_layout_read();
+     if (lua_type(L, 1) == LUA_TNUMBER) {
+         int c = (int) lua_tointeger(L, 1);
+         if (c > 0) {
+@@ -1015,6 +1034,7 @@
+ 
+ static int getpdfxformname(lua_State * L)
+ {
++    record_pdf_obj_layout_read();
+     if (lua_type(L, 1) == LUA_TNUMBER) {
+         int c = (int) lua_tointeger(L, 1);
+         check_obj_type(static_pdf, obj_type_xform, c);
+@@ -1238,6 +1258,7 @@
+         /* is this dup needed? */
+         /*s = xstrdup(st);*/
+         i = maketexstring(st); /* brrr */
++        font_tables[f]->_record_dirty = 1;
+         set_pdf_font_attr(f, i);
+         /*free(s);*/
+     }
+@@ -1253,11 +1274,13 @@
+         for (i=1; i<=n; i++) {
+             lua_rawgeti(L, 2, i);
+             c = lua_tointeger(L, 3);
++            record_include_char(f, c);
+             pdf_mark_char(f,c);
+             lua_pop(L, 1);
+         }
+     } else {
+         int c = lua_tointeger(L, 2);
++        record_include_char(f, c);
+         pdf_mark_char(f,c);
+     }
+     return 0;
+@@ -1298,6 +1321,7 @@
+ 
+ static int getpdfnofobjects(lua_State * L)
+ {
++    record_pdf_obj_layout_read();
+     int k;
+     int written = 0;
+     int dropped = 0;
+--- a/texk/web2c/luatexdir/lua/lstatslib.c
++++ b/texk/web2c/luatexdir/lua/lstatslib.c
+@@ -2,7 +2,7 @@
+ 
+    Copyright 2006-2011 Taco Hoekwater <taco@luatex.org>
+ 
+-   This file is part of LuaTeX.
++   This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+    LuaTeX is free software; you can redistribute it and/or modify it under
+    the terms of the GNU General Public License as published by the Free
+@@ -443,6 +443,10 @@
+         }
+         break;
+     case 'N':
++        if (stats[i].value == &get_obj_ptr || stats[i].value == &get_pdf_gone ||
++            stats[i].value == &get_pdf_ptr || stats[i].value == &get_pdf_os_cntr ||
++            stats[i].value == &get_pdf_os_objidx || stats[i].value == &get_pdf_mem_ptr)
++            record_pdf_obj_layout_read();
+         n = stats[i].value;
+         lua_pushinteger(L, n());
+         break;
+@@ -451,6 +455,8 @@
+         lua_pushinteger(L, g());
+         break;
+     case 'g':
++        if (stats[i].value == &line)
++            record_line_read(1);
+         lua_pushinteger(L, *(int *) (stats[i].value));
+         break;
+     case 'B':
 --- a/texk/web2c/luatexdir/lua/ltexlib.c
 +++ b/texk/web2c/luatexdir/lua/ltexlib.c
 @@ -2,7 +2,7 @@
@@ -5,31 +600,168 @@
     Copyright 2006-2012 Taco Hoekwater <taco@luatex.org>
  
 -   This file is part of LuaTeX.
-+   This file is part of LuaTeX. Changed by unitex on 2026-12-25.
++   This file is part of LuaTeX. Changed by unitex on 2026-12-25 and 2026-12-28.
  
     LuaTeX is free software; you can redistribute it and/or modify it under
     the terms of the GNU General Public License as published by the Free
-@@ -3198,6 +3198,15 @@
+@@ -2339,6 +2339,7 @@
+     } else if (lua_key_eq(field,prevgraf)) {
+         lua_pushinteger(L, r->pg_field);
+     } else if (lua_key_eq(field,modeline)) {
++        record_saved_line_read();
+         lua_pushinteger(L, r->ml_field);
+     } else if (lua_key_eq(field,prevdepth)) {
+         lua_pushinteger(L, r->prev_depth_field);
+@@ -2539,7 +2540,8 @@
+         geq_define(u, set_font_cmd, f);
+     else
+         eq_define(u, set_font_cmd, f);
+-    eqtb[font_id_base + f] = eqtb[u];
++    record_touch(font_id_base + f, 2);
++    eqtb[font_id_base + f] = eqtb[record_read(u)];
+     /*tex
+ 
+         This is tricky: when we redefine a string we loose the old one. So this
+@@ -3062,7 +3064,7 @@
+ {
+     int boxnum = get_box_id(L, 1, true);
+     ship_out(static_pdf, box(boxnum), SHIPPING_PAGE);
+-    box(boxnum) = null;
++    box(record_box(boxnum)) = null;
+     return 0;
+ }
+ 
+@@ -3198,6 +3200,56 @@
      return 0;
  }
  
 +extern int host_wait;
 +
++/* Push one host-supplied line on the ordinary tex.sprint input stack.
++   Run only while the outer main loop is suspended. */
++int host_insert(const char *s, int n)
++{
++    extern int host_can_insert(void);
++    if (!host_can_insert() || !Luas || n <= 0 || n >= buf_size - first)
++        return 0;
++    lua_pushlstring(Luas, s, n);
++    luac_store(Luas, -1, PARTIAL_LINE, DEFAULT_CAT_TABLE);
++    lua_pop(Luas, 1);
++    lua_string_start();
++    return 1;
++}
++
++static int capture_tag;
++void host_arm(int tag)
++{
++    capture_tag = tag;
++}
++
++static int tex_host_tag(lua_State * L)
++{
++    lua_pushinteger(L, capture_tag);
++    return 1;
++}
++
++static int tex_host_list(lua_State * L)
++{
++    extern void host_event(int, const void *, int, int, int, int, int);
++    size_t length;
++    const char *bytes = luaL_checklstring(L, 1, &length);
++    int tag = luaL_checkinteger(L, 2);
++    int paragraph = lua_toboolean(L, 3);
++    host_event(paragraph ? 8 : 9, bytes, length, tag, 0, 0, 0);
++    if (paragraph) {
++        capture_tag = 0;
++        host_wait |= 8;
++    }
++    return 0;
++}
++
 +static int tex_host_wait(lua_State * L)
 +{
 +    (void) L;
-+    host_wait = 1;
++    host_wait |= 1;
 +    return 0;
 +}
 +
  static int tex_run_end(lua_State * L)
  {
      (void) L;
-@@ -3700,6 +3709,7 @@
+@@ -3227,7 +3279,7 @@
+     if (lua_type(L,1) == LUA_TNUMBER) {
+         halfword boxnumber = lua_tointeger(L,1);
+         boxdata = box(boxnumber);
+-        box(boxnumber) = null;
++        box(record_box(boxnumber)) = null;
+     } else {
+         boxdata = nodelist_from_lua(L,1);
+         if (type(boxdata) != hlist_node && type(boxdata) != vlist_node) {
+@@ -3268,7 +3320,9 @@
+     set_obj_xform_depth(static_pdf, index, depth(boxdata));
+     set_obj_xform_type(static_pdf, index, type);
+     set_obj_xform_margin(static_pdf, index, margin);
++    if (record_flags) host_risks |= risk_object;
+     last_saved_box_index = index;
++    record_pdf_counter_write(3);
+     lua_pushinteger(L, index);
+     if (immediate) {
+         pdf_cur_form = last_saved_box_index;
+@@ -3302,6 +3356,7 @@
+             alt.dp = (scaled) lua_roundnumber(L,4);
+         }
+         /* sort of the same as backend */
++        record_pdf_obj_use(index);
+         check_obj_type(static_pdf, obj_type_xform, index);
+         nat.wd = obj_xform_width(static_pdf, index);
+         nat.ht = obj_xform_height(static_pdf, index);
+@@ -3334,6 +3389,7 @@
+         lua_pushnil(L);
+     } else {
+         index = lua_tointeger(L,1);
++        record_pdf_obj_use(index);
+         check_obj_type(static_pdf, obj_type_xform, index);
+         lua_pushinteger(L, (int) obj_xform_width(static_pdf, index));
+         lua_pushinteger(L, (int) obj_xform_height(static_pdf, index));
+@@ -3348,6 +3404,7 @@
+     /* no checking yet as this might go */
+     halfword b;
+     int index = lua_tointeger(L,1);
++    record_pdf_obj_use(index);
+     check_obj_type(static_pdf, obj_type_xform, index);
+     b = obj_xform_box(static_pdf, index);
+     nodelist_to_lua(L, b);
+@@ -3382,6 +3439,7 @@
+ }
+ static int lua_get_synctex_mode(lua_State * L)
+ {
++    record_saved_line_read();
+     lua_pushinteger(L,synctex_get_mode());
+     return 1;
+ }
+@@ -3395,6 +3453,7 @@
+ 
+ static int lua_get_synctex_tag(lua_State * L)
+ {
++    record_saved_line_read();
+     lua_pushinteger(L,synctex_get_tag());
+     return 1;
+ }
+@@ -3422,6 +3481,7 @@
+ 
+ static int lua_get_synctex_line(lua_State * L)
+ {
++    record_saved_line_read();
+     lua_pushinteger(L,synctex_get_line());
+     return 1;
+ }
+@@ -3700,6 +3760,9 @@
      /* test */
      { "runtoks", runtoks },
      { "quittoks", quittoks },
 +    { "host_wait", tex_host_wait },
++    { "host_tag", tex_host_tag },
++    { "host_list", tex_host_list },
      { "forcehmode", forcehmode },
      { "getmodevalues", tex_getmodevalues },
      /* private */
@@ -40,11 +772,19 @@
  Copyright 2006-2013 Taco Hoekwater <taco@@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-25.
++This file is part of LuaTeX. Changed by unitex on 2026-12-25 and 2026-12-28.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
-@@ -278,6 +278,15 @@
+@@ -128,6 +128,7 @@
+ 
+ void luafunctioncall(int slot)
+ {
++    host_risks |= 1;
+     int i ;
+     int stacktop = lua_gettop(Luas);
+     lua_active++;
+@@ -278,6 +279,15 @@
      return lua_gettop(L) - n;
  }
  
@@ -60,7 +800,7 @@
  void luainterpreter(void)
  {
      lua_State *L;
-@@ -394,6 +403,7 @@
+@@ -394,6 +404,7 @@
      lua_createtable(L, 0, 0);
      lua_setglobal(L, "texconfig");
      Luas = L;
@@ -68,6 +808,762 @@
  }
  
  int hide_lua_table(lua_State * L, const char *name)
+@@ -550,6 +561,7 @@
+ 
+ void luacall_vf(int p, int f, int c)
+ {
++    host_risks |= 1;
+     int i;
+     int stacktop = lua_gettop(Luas);
+     if (Luas == NULL) {
+@@ -612,6 +624,7 @@
+ 
+ void late_lua(PDF pdf, halfword p)
+ {
++    host_risks |= 1;
+     halfword t;
+     (void) pdf;
+     t = late_lua_type(p);
+@@ -631,6 +644,7 @@
+ 
+ void luatokencall(int p, int nameptr)
+ {
++    host_risks |= 1;
+     LoadS ls;
+     int i;
+     int l = 0;
+--- a/texk/web2c/luatexdir/pdf/pdfaction.c
++++ b/texk/web2c/luatexdir/pdf/pdfaction.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2011 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -119,6 +119,7 @@
+ 
+ void write_action(PDF pdf, halfword p)
+ {
++    record_action(p);
+     char *s;
+     int d = 0;
+     if (pdf_action_type(p) == pdf_action_user) {
+--- a/texk/web2c/luatexdir/pdf/pdfannot.c
++++ b/texk/web2c/luatexdir/pdf/pdfannot.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2011 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -75,6 +75,7 @@
+             back_input();
+     } else {
+         if (scan_keyword("useobjnum")) {
++            record_pdf_obj_layout_read();
+             scan_int();
+             k = cur_val;
+             check_obj_type(pdf, obj_type_annot, k);
+@@ -88,6 +89,8 @@
+         set_pdf_annot_objnum(tail_par, k);
+         scan_toks(false, true);
+         set_pdf_annot_data(tail_par, def_ref);
++        record_annotation(tail_par);
+     }
+     pdf_last_annot = k;
++    record_pdf_counter_write(1);
+ }
+--- a/texk/web2c/luatexdir/pdf/pdfcolorstack.c
++++ b/texk/web2c/luatexdir/pdf/pdfcolorstack.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2011 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -355,3 +355,22 @@
+         i++;
+     }
+ }
++
++void record_colors(void)
++{
++    record_word(colstacks_used);
++    for (int i = 0; i < colstacks_used; ++i) {
++        colstack_type *s = &colstacks[i];
++        record_word(s->literal_mode);
++        record_word(s->page_start);
++        record_string(s->page_current);
++        record_string(s->form_current);
++        record_string(s->form_init);
++        record_word(s->page_used);
++        for (int j = 0; j < s->page_used; ++j)
++            record_string(s->page_stack[j]);
++        record_word(s->form_used);
++        for (int j = 0; j < s->form_used; ++j)
++            record_string(s->form_stack[j]);
++    }
++}
+--- a/texk/web2c/luatexdir/pdf/pdfdest.c
++++ b/texk/web2c/luatexdir/pdf/pdfdest.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2011 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -136,6 +136,7 @@
+         set_rect_dimens(pdf, p, parent_box, cur, alt_rule);
+         break;
+     }
++    record_destination(p);
+ }
+ 
+ void write_out_pdf_mark_destinations(PDF pdf)
+--- a/texk/web2c/luatexdir/pdf/pdffont.c
++++ b/texk/web2c/luatexdir/pdf/pdffont.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2014 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-29.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -208,6 +208,7 @@
+     delete_token_ref(def_ref);
+     j = str_string(s) + str_length(s);
+     for (k = str_string(s); k < j; k++) {
++        record_include_char(f, *k);
+         pdf_mark_char(f, *k);
+     }
+     flush_str(s);
+--- a/texk/web2c/luatexdir/pdf/pdfgen.c
++++ b/texk/web2c/luatexdir/pdf/pdfgen.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2013 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -1934,6 +1934,7 @@
+                 pdf_rectangle(pdf, j);
+                 if (pdf_action_type(pdf_link_action(j)) != pdf_action_user)
+                     pdf_puts(pdf, "/A ");
++                record_link(j);
+                 write_action(pdf, pdf_link_action(j));
+                 pdf_end_dict(pdf);
+                 pdf_end_obj(pdf);
+@@ -2567,6 +2568,7 @@
+         } else {
+             check_o_mode(pdf, "catalog", 1 << OMODE_PDF, true);
+             p = scan_action(pdf);
++            record_openaction(p);
+             pdf_catalog_openaction = pdf_create_obj(pdf, obj_type_others, 0);
+             pdf_begin_obj(pdf, pdf_catalog_openaction, OBJSTM_ALWAYS);
+             write_action(pdf, p);
+--- a/texk/web2c/luatexdir/pdf/pdflink.c
++++ b/texk/web2c/luatexdir/pdf/pdflink.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2012 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -197,6 +197,7 @@
+     set_pdf_link_action(cur_list.tail_field, r);
+     set_pdf_link_objnum(cur_list.tail_field, k);
+     pdf_last_link = k;
++    record_pdf_counter_write(2);
+     /*tex
+         Although it is possible to set |obj_annot_ptr(k) := tail| here, it is not
+         safe if nodes are later copied/destroyed/moved; a better place to do this
+--- a/texk/web2c/luatexdir/pdf/pdfobj.c
++++ b/texk/web2c/luatexdir/pdf/pdfobj.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2011 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -169,6 +169,7 @@
+         k = pdf_create_obj(pdf, obj_type_obj, 0);
+     } else {
+         if (scan_keyword("useobjnum")) {
++            record_pdf_obj_layout_read();
+             scan_int();
+             k = cur_val;
+             check_obj_type(pdf, obj_type_obj, k);
+@@ -206,12 +207,15 @@
+         free_lstring(st);
+         st = NULL;
+     }
++    record_object(k);
+     pdf_last_obj = k;
++    record_pdf_counter_write(0);
+ }
+ 
+ void scan_refobj(PDF pdf)
+ {
+     scan_int();
++    record_pdf_obj_use(cur_val);
+     check_obj_type(pdf, obj_type_obj, cur_val);
+     new_whatsit(pdf_refobj_node);
+     pdf_obj_objnum(tail_par) = cur_val;
+@@ -219,6 +223,7 @@
+ 
+ void scan_refobj_lua(PDF pdf, int k)
+ {
++    record_pdf_obj_use(k);
+     check_obj_type(pdf, obj_type_obj, k);
+     new_whatsit(pdf_refobj_node);
+     pdf_obj_objnum(tail_par) = k;
+--- a/texk/web2c/luatexdir/pdf/pdfoutline.c
++++ b/texk/web2c/luatexdir/pdf/pdfoutline.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2011 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -125,6 +125,7 @@
+     }
+     scan_toks(false, true);
+     q = def_ref;
++    record_outline(q, j, i, r, p);
+     if (j == 0) {
+         j = pdf_create_obj(pdf, obj_type_others, 0);
+         pdf_begin_obj(pdf, j, OBJSTM_ALWAYS);
+--- a/texk/web2c/luatexdir/pdf/pdfshipout.c
++++ b/texk/web2c/luatexdir/pdf/pdfshipout.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2010-2012 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -284,7 +284,12 @@
+     if (shipping_mode == SHIPPING_PAGE && (post_callback_id > 0))
+         (void) run_callback(post_callback_id, "->");
+     /*tex Finish sheet {\sl Sync\TeX} information record. */
+-    if (synctex_par)
++    if (synctex_par) {
++        host_risks |= risk_synctex;
++        record_saved_line_read();
+         synctexteehs();
++    }
+     global_shipping_mode = NOT_SHIPPING;
++    if (shipping_mode == SHIPPING_PAGE)
++        host_shipout();
+ }
+--- a/texk/web2c/luatexdir/pdf/pdfxform.c
++++ b/texk/web2c/luatexdir/pdf/pdfxform.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2011 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -103,18 +103,24 @@
+         normal_error("pdf backend", "xforms cannot be used with a void box");
+     /*tex Save the pointer to the box: */
+     set_obj_xform_box(pdf, k, p);
++    record_form(k, p);
+     set_obj_xform_width(pdf, k, width(p));
+     set_obj_xform_height(pdf, k, height(p));
+     set_obj_xform_depth(pdf, k, depth(p));
+-    box(cur_val) = null;
++    box(record_box(cur_val)) = null;
+     last_saved_box_index = k;
++    record_pdf_counter_write(3);
+ }
+ 
+ void scan_pdfrefxform(PDF pdf)
+ {
+     scaled_whd alt_rule, dim, nat;
++    int wrapper = record_resource_wrapper();
+     alt_rule = scan_alt_rule();
+-    scan_int();
++    scan_resource_index(4);
++    if (wrapper && wrapper != cur_val)
++        record_pdf_obj_layout_read();
++    record_pdf_obj_use(cur_val);
+     check_obj_type(pdf, obj_type_xform, cur_val);
+     tail_append(new_rule(box_rule));
+     nat.wd = obj_xform_width(pdf, cur_val);
+--- a/texk/web2c/luatexdir/tex/arithmetic.c
++++ b/texk/web2c/luatexdir/tex/arithmetic.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2009-2010 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -813,3 +813,11 @@
+ {
+     return (val < min ? min : (val > max ? max : val));
+ }
++
++void record_randoms(void)
++{
++    record_word(random_seed);
++    record_word(j_random);
++    for (int i = 0; i < 55; ++i)
++        record_word(randoms[i]);
++}
+--- a/texk/web2c/luatexdir/tex/buildpage.c
++++ b/texk/web2c/luatexdir/tex/buildpage.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2010 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -305,7 +305,7 @@
+     show_box(box(n));
+     end_diagnostic(true);
+     flush_node_list(box(n));
+-    box(n) = null;
++    box(record_box(n)) = null;
+ }
+ 
+ /*tex
+@@ -883,7 +883,7 @@
+                 n = subtype(r);
+                 ensure_vbox(n);
+                 if (box(n) == null)
+-                    box(n) = new_null_box();
++                    box(record_box(n)) = new_null_box();
+                 p = box(n) + list_offset;
+                 while (vlink(p) != null)
+                     p = vlink(p);
+@@ -953,7 +953,7 @@
+                         t = list_ptr(box(n));
+                         list_ptr(box(n)) = null;
+                         flush_node(box(n));
+-                        box(n) = vpack(t, 0, additional, body_direction_par);
++                        box(record_box(n)) = vpack(t, 0, additional, body_direction_par);
+ 
+                     } else {
+                         while (vlink(s) != null)
+@@ -1026,7 +1026,7 @@
+     save_vfuzz = vfuzz_par;
+     /*tex Inhibit error messages. */
+     vfuzz_par = max_dimen;
+-    box(output_box_par) = filtered_vpackage(vlink(page_head),
++    box(record_box(output_box_par)) = filtered_vpackage(vlink(page_head),
+         best_size, exactly, page_max_depth, output_group, body_direction_par, 0, 0);
+     vbadness_par = save_vbadness;
+     vfuzz_par = save_vfuzz;
+@@ -1100,7 +1100,7 @@
+     flush_node_list(page_disc);
+     page_disc = null;
+     ship_out(static_pdf, box(output_box_par), SHIPPING_PAGE);
+-    box(output_box_par) = null;
++    box(record_box(output_box_par)) = null;
+ }
+ 
+ /*tex
+--- a/texk/web2c/luatexdir/tex/conditional.c
++++ b/texk/web2c/luatexdir/tex/conditional.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2009-2010 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -71,7 +71,9 @@
+     scanner_status = skipping;
+     skip_line = line;
+     while (1) {
++        record_lhs_depth++;
+         get_next();
++        record_lhs_depth--;
+         if (cur_cmd == fi_or_else_cmd) {
+             if (l == 0)
+                 break;
+@@ -225,7 +227,7 @@
+         /*tex the list is empty */
+         cur_cs = null_cs;
+     }
+-    b = (eq_type(cur_cs) != undefined_cs_cmd);
++    b = (eq_type_field(eqtb[record_defined(cur_cs)]) != undefined_cs_cmd);
+     flush_list(n);
+     last_cs_name = cur_cs;
+     is_in_csname -= 1;
+@@ -399,11 +401,17 @@
+              */
+             save_scanner_status = scanner_status;
+             scanner_status = normal;
++            record_ifx_begin();
+             get_next();
+             n = cur_cs;
+             p = cur_cmd;
+             q = cur_chr;
++            /* The second operand determines whether this comparison
++               inspects the first macro's body. */
++            if (pending_obj_macro == n)
++                pending_obj_macro = 0;
+             get_next();
++            record_ifx_done(n, cur_cs, cur_cmd == p && cur_cmd >= call_cmd);
+             if (cur_cmd != p) {
+                 b = false;
+             } else if (cur_cmd < call_cmd) {
+@@ -422,7 +430,7 @@
+                 */
+                 p = token_link(cur_chr);
+                 /*tex Omit reference counts. */
+-                q = token_link(equiv(n));
++                q = token_link(equiv_field(eqtb[n]));
+                 if (p == q) {
+                     b = true;
+                 } else {
+--- a/texk/web2c/luatexdir/tex/directions.c
++++ b/texk/web2c/luatexdir/tex/directions.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2009-2014 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -29,7 +29,7 @@
+     int save_cur_chr = cur_chr;
+     get_x_token();
+     if (cur_cmd == assign_dir_cmd) {
+-        cur_val = eqtb[cur_chr].cint;
++        cur_val = eqtb[record_read(cur_chr)].cint;
+         goto EXIT;
+     } else {
+         back_input();
+--- a/texk/web2c/luatexdir/tex/dumpdata.c
++++ b/texk/web2c/luatexdir/tex/dumpdata.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2009-2010 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -32,7 +32,7 @@
+ 
+ */
+ 
+-#define FORMAT_ID (907+60)
++#define FORMAT_ID 0x55580101 /* unitex, checkpoint engine format 1 */
+ #if ((FORMAT_ID>=0) && (FORMAT_ID<=256))
+ #error Wrong value for FORMAT_ID.
+ #endif
+--- a/texk/web2c/luatexdir/tex/equivalents.c
++++ b/texk/web2c/luatexdir/tex/equivalents.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2009-2010 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -617,8 +617,10 @@
+ {
+     check_full_save_stack();
+     if (l == level_zero) {
++        record_clear_save_taint(save_ptr);
+         save_type(save_ptr) = restore_zero;
+     } else {
++        record_save_taint(save_ptr, p);
+         save_word(save_ptr) = eqtb[p];
+         save_type(save_ptr) = saved_eqtb;
+         incr(save_ptr);
+@@ -642,8 +644,9 @@
+ 
+ void eq_define(halfword p, quarterword t, halfword e)
+ {
++    record_touch(p, cur_level == level_one ? 2 : 3);
+     boolean trace = tracing_assigns_par > 0;
+-    if ((eq_type(p) == t) && (equiv(p) == e)) {
++    if ((eq_type_field(eqtb[p]) == t) && (equiv_field(eqtb[p]) == e)) {
+         if (trace)
+             diagnostic_trace(p, "reassigning");
+         eq_destroy(eqtb[p]);
+@@ -651,13 +654,14 @@
+     }
+     if (trace)
+         diagnostic_trace(p, "changing");
+-    if (eq_level(p) == cur_level)
++    if (eq_level_field(eqtb[p]) == cur_level)
+         eq_destroy(eqtb[p]);
+     else if (cur_level > level_one)
+-        eq_save(p, eq_level(p));
+-    set_eq_level(p, cur_level);
+-    set_eq_type(p, t);
+-    set_equiv(p, e);
++        eq_save(p, eq_level_field(eqtb[p]));
++    record_clear_taint(p);
++    eq_level_field(eqtb[p]) = cur_level;
++    eq_type_field(eqtb[p]) = t;
++    equiv_field(eqtb[p]) = e;
+     if (trace)
+         diagnostic_trace(p, "into");
+ }
+@@ -672,6 +676,7 @@
+ 
+ void eq_word_define(halfword p, int w)
+ {
++    record_touch(p, cur_level == level_one ? 2 : 3);
+     boolean trace = tracing_assigns_par > 0;
+     if (eqtb[p].cint == w) {
+         if (trace)
+@@ -684,6 +689,7 @@
+         eq_save(p, xeq_level[p]);
+         xeq_level[p] = cur_level;
+     }
++    record_clear_taint(p);
+     eqtb[p].cint = w;
+     if (trace)
+         diagnostic_trace(p, "into");
+@@ -700,22 +706,26 @@
+ 
+ void geq_define(halfword p, quarterword t, halfword e)
+ {
++    record_touch(p, 2);
+     boolean trace = tracing_assigns_par > 0;
+     if (trace)
+         diagnostic_trace(p, "globally changing");
+     eq_destroy(eqtb[p]);
+-    set_eq_level(p, level_one);
+-    set_eq_type(p, t);
+-    set_equiv(p, e);
++    record_clear_taint(p);
++    eq_level_field(eqtb[p]) = level_one;
++    eq_type_field(eqtb[p]) = t;
++    equiv_field(eqtb[p]) = e;
+     if (trace)
+         diagnostic_trace(p, "into");
+ }
+ 
+ void geq_word_define(halfword p, int w)
+ {
++    record_touch(p, 2);
+     boolean trace = tracing_assigns_par > 0;
+     if (trace)
+         diagnostic_trace(p, "globally changing");
++    record_clear_taint(p);
+     eqtb[p].cint = w;
+     xeq_level[p] = level_one;
+     if (trace)
+@@ -786,25 +796,31 @@
+                     will therefore survive.
+                 */
+                 if (p < int_base || p > eqtb_size) {
+-                    if (eq_level(p) == level_one) {
++                    if (eq_level_field(eqtb[p]) == level_one) {
+                         /*tex Destroy the saved value: */
+                         eq_destroy(save_word(save_ptr));
++                        record_clear_save_taint(save_ptr);
+                         if (trace)
+                             diagnostic_trace(p, "retaining");
+                     } else {
+                         /*tex Destroy the current value: */
+                         eq_destroy(eqtb[p]);
+                         /*tex Restore the saved value: */
++                        record_touch(p, 2);
+                         eqtb[p] = save_word(save_ptr);
++                        record_restore_taint(save_ptr, p);
+                         if (trace)
+                             diagnostic_trace(p, "restoring");
+                     }
+                 } else if (xeq_level[p] != level_one) {
++                    record_touch(p, 2);
+                     eqtb[p] = save_word(save_ptr);
+                     xeq_level[p] = l;
++                    record_restore_taint(save_ptr, p);
+                     if (trace)
+                         diagnostic_trace(p, "restoring");
+                 } else {
++                    record_clear_save_taint(save_ptr);
+                     if (trace)
+                         diagnostic_trace(p, "retaining");
+                 }
+@@ -1218,3 +1234,5 @@
+         print_char('?');
+     }
+ }
++
++#include "record.h"
+--- a/texk/web2c/luatexdir/tex/equivalents.h
++++ b/texk/web2c/luatexdir/tex/equivalents.h
+@@ -2,7 +2,7 @@
+ 
+    Copyright 2009 Taco Hoekwater <taco@luatex.org>
+ 
+-   This file is part of LuaTeX.
++   This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+    LuaTeX is free software; you can redistribute it and/or modify it under
+    the terms of the GNU General Public License as published by the Free
+@@ -379,6 +379,92 @@
+ #  define eqtb_size (scaled_base+biggest_reg)                           /* largest subscript of |eqtb| */
+ 
+ extern memory_word *eqtb;
++extern unsigned char *record_flags;
++extern void record_touch(int, int);
++extern void record_read_hit(int, int);
++extern void record_save_taint(int, int);
++extern void record_clear_save_taint(int);
++extern void record_restore_taint(int, int);
++extern void record_clear_taint(int);
++extern void record_edef_begin(void);
++extern void record_edef_end(int, int);
++extern void record_let_done(int, int);
++extern void record_get_next_done(int);
++extern void record_macro_call(int, int);
++extern void record_image_use(int);
++extern void record_tokenlist_end(int);
++extern void record_ifx_begin(void);
++extern void record_ifx_done(int, int, int);
++extern void record_line_literal(void);
++extern int record_confined_scan, record_confined_fetch, record_the_direct;
++extern void record_line_read(int);
++extern void record_line_reset(int);
++extern void record_saved_line_read(void);
++extern void record_pdf_counter_write(int);
++extern void record_pdf_counter_read(int);
++extern void record_pdf_obj_layout_read(void);
++extern void record_pdf_obj_use(int);
++extern void record_openaction(int);
++extern int record_test_depth, record_log_depth, record_aux_depth, record_aux_fd;
++extern int record_csname_depth, record_lhs_depth;
++extern int record_effect_depth, record_resource_index;
++extern int record_resource_wrapper(void);
++extern void scan_resource_index(int);
++extern void record_pdf_final_read(void);
++extern void record_map_item(const char *, int);
++extern void record_glyph_mapping(int, int);
++extern void record_include_char(int, int);
++extern int pending_obj_macro;
++extern halfword in_obj_macro_token_list;
++extern void record_table(unsigned, sa_tree, int);
++extern void record_word(int);
++extern void record_string(const char *);
++extern void record_form(int, int);
++extern void record_object(int);
++extern void record_annotation(int);
++enum {
++    risk_pending_lua = 32, risk_user_node = 64, risk_thread = 128,
++    risk_math = 256, risk_patterns = 512, risk_object = 1024,
++    risk_node = 2048, risk_whatsit = 4096, risk_alignment = 8192,
++    risk_image = 16384, risk_save = 32768, risk_synctex = 65536
++};
++extern void record_start(void);
++extern void record_page(void);
++extern void record_finish(void);
++extern void record_missing(const unsigned char *, int);
++extern void record_action(int);
++extern void record_outline(int, int, int, int, int);
++extern void record_link(int);
++extern void record_destination(int);
++extern void record_callback(const char *, int);
++extern int host_wait, host_pages;
++extern unsigned host_risks;
++extern void host_shipout(void);
++static inline int record_box(int n) {
++    record_touch(box_base + n, 3);
++    return n;
++}
++/* A positive byte is an ordinary slot already touched this page.
++   Zero is untouched. The high bit requests tracking of each use. */
++static inline int record_read(int p) {
++    if (record_flags && (signed char) record_flags[p] <= 0)
++        record_read_hit(p, 0);
++    return p;
++}
++/* Fetching a control sequence can forward a resource to its consumer.
++   Reading its definition through another API observes the number. */
++static inline int record_fetch(int p) {
++    if (record_flags && (signed char) record_flags[p] <= 0)
++        record_read_hit(p, 1);
++    return p;
++}
++
++/* Existence tests do not expand the definition or inspect its body. */
++static inline int record_defined(int p) {
++    if (record_flags && !(record_flags[p] & 3))
++        record_touch(p, 1);
++    return p;
++}
+ 
+ extern halfword eqtb_top;                                               /* maximum of the |eqtb| */
+ 
+@@ -389,9 +475,9 @@
+ #  define eq_type_field(A) (A).hh.b0
+ #  define equiv_field(A) (A).hh.rh
+ 
+-#  define eq_level(A) eq_level_field(eqtb[(A)])                         /* level of definition */
+-#  define eq_type(A) eq_type_field(eqtb[(A)])                           /* command code for equivalent */
+-#  define equiv(A) equiv_field(eqtb[(A)])                               /* equivalent value */
++#  define eq_level(A) eq_level_field(eqtb[record_read(A)])                         /* level of definition */
++#  define eq_type(A) eq_type_field(eqtb[record_read(A)])                           /* command code for equivalent */
++#  define equiv(A) equiv_field(eqtb[record_read(A)])                               /* equivalent value */
+ 
+ #  define set_eq_level(A,B) eq_level((A)) = (B)
+ #  define set_eq_type(A,B) eq_type((A)) = (B)
+@@ -455,8 +541,8 @@
+ 
+ extern void print_save_stack(void);
+ 
+-#  define int_par(A)   eqtb[int_base+(A)].cint
+-#  define dimen_par(A) eqtb[dimen_base+(A)].cint
++#  define int_par(A)   eqtb[record_read(int_base+(A))].cint
++#  define dimen_par(A) eqtb[record_read(dimen_base+(A))].cint
+ #  define loc_par(A)   equiv(local_base+(A))
+ #  define glue_par(A)  equiv(glue_base+(A))
+ 
 --- a/texk/web2c/luatexdir/tex/expand.c
 +++ b/texk/web2c/luatexdir/tex/expand.c
 @@ -2,7 +2,7 @@
@@ -75,20 +1571,20 @@
  Copyright 2009-2010 Taco Hoekwater <taco@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-26.
++This file is part of LuaTeX. Changed by unitex on 2026-12-26 and 2026-12-28.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
-@@ -60,6 +60,9 @@
- */
+@@ -61,6 +61,9 @@
  
  int is_in_csname = 0;
-+
+ 
 +extern int host_budget;
 +extern void host_check(void);
- 
++
  void expand(void)
  {
+     /*tex token that is being ``expanded after'' */
 @@ -77,6 +80,8 @@
      halfword backup_backup;
      /*tex temporary storage of |scanner_status| */
@@ -98,7 +1594,119 @@
      incr(expand_depth_count);
      if (expand_depth_count >= expand_depth)
          overflow("expansion depth", (unsigned) expand_depth);
-@@ -648,6 +653,8 @@
+@@ -256,7 +261,20 @@
+                 }
+                 break;
+             case convert_cmd:
+-                conv_toks();
++                switch (cur_chr) {
++                    case lua_code:
++                    case lua_function_code:
++                    case lua_bytecode_code:
++                    case immediate_assignment_code:
++                    case immediate_assigned_code:
++                    case uniform_deviate_code:
++                        record_effect_depth++;
++                        conv_toks();
++                        record_effect_depth--;
++                        break;
++                    default:
++                        conv_toks();
++                }
+                 break;
+             case the_cmd:
+                 ins_the_toks();
+@@ -267,7 +285,9 @@
+                     break;
+                 }
+                 /*tex End of experiment. */
++                record_test_depth++;
+                 conditional();
++                record_test_depth--;
+                 break;
+             case fi_or_else_cmd:
+                 /*tex
+@@ -300,6 +320,7 @@
+                 }
+                 break;
+             case input_cmd:
++                record_effect_depth++;
+                 /*tex Initiate or terminate input from a file */
+                 if (cur_chr == 1)
+                     force_eof = true;
+@@ -312,6 +333,7 @@
+                     insert_relax();
+                 else
+                     start_input();
++                record_effect_depth--;
+                 break;
+             case lua_expandable_call_cmd:
+                 if (cur_chr <= 0) {
+@@ -319,7 +341,9 @@
+                 } else {
+                     str_number u = save_cur_string();
+                     luacstrings = 0;
++                    record_effect_depth++;
+                     luafunctioncall(cur_chr);
++                    record_effect_depth--;
+                     restore_cur_string(u);
+                     if (luacstrings > 0)
+                         lua_string_start();
+@@ -332,7 +356,10 @@
+                     str_number u = save_cur_string();
+                     luacstrings = 0;
+                     lua_rawgeti(Luas, LUA_REGISTRYINDEX, cur_chr);
++                    host_risks |= 1;
++                    record_effect_depth++;
+                     lua_call(Luas,0,0);
++                    record_effect_depth--;
+                     restore_cur_string(u);
+                     if (luacstrings > 0)
+                         lua_string_start();
+@@ -342,7 +369,9 @@
+                 do_variable();
+                 break;
+             case feedback_cmd:
++                record_effect_depth++;
+                 do_feedback();
++                record_effect_depth--;
+                 break;
+             default:
+                 /*tex Complain about an undefined macro */
+@@ -397,11 +426,13 @@
+     r = get_avail();
+     p = r;
+     is_in_csname += 1;
++    record_csname_depth++;
+     do {
+         get_x_token();
+         if (cur_cs == 0)
+             store_new_token(cur_tok);
+     } while (cur_cs == 0);
++    record_csname_depth--;
+     if (cur_cmd != end_cs_name_cmd) {
+         /*tex Complain about missing \.{\\endcsname}. */
+         complain_missing_csname();
+@@ -420,7 +451,7 @@
+         flush_list(r);
+         if (cur_cs == null_cs) {
+             /*tex skip */
+-        } else if (eq_type(cur_cs) == undefined_cs_cmd) {
++        } else if (eq_type_field(eqtb[record_defined(cur_cs)]) == undefined_cs_cmd) {
+             /*tex skip */
+         } else {
+             cur_tok = cur_cs + cs_token_flag;
+@@ -438,7 +469,8 @@
+         last_cs_name = cur_cs ;
+         free_lstring(ss);
+         flush_list(r);
+-        if (eq_type(cur_cs) == undefined_cs_cmd) {
++        int is_undef = (eq_type_field(eqtb[record_defined(cur_cs)]) == undefined_cs_cmd);
++        if (is_undef) {
+             /*tex The |save_stack| might change! */
+             eq_define(cur_cs, relax_cmd, too_big_char);
+         };
+@@ -648,8 +680,12 @@
      halfword save_warning_index = warning_index;
      /*tex character used in parameter */
      int match_chr = 0;
@@ -106,7 +1714,109 @@
 +        host_check();
      warning_index = cur_cs;
      ref_count = cur_chr;
++    if (pending_obj_macro)
++        record_macro_call(cur_cs, ref_count);
      r = token_link(ref_count);
+     if (tracing_macros_par > 0) {
+         /*tex Show the text of the macro being expanded. */
+--- a/texk/web2c/luatexdir/tex/extensions.c
++++ b/texk/web2c/luatexdir/tex/extensions.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2010 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under the terms
+ of the GNU General Public License as published by the Free Software Foundation;
+@@ -281,6 +281,7 @@
+         if (i == null_font)
+             normal_error("pdf backend", "invalid font identifier");
+         scan_toks(false, true);
++        font_tables[i]->_record_dirty = 1;
+         set_pdf_font_attr(i, tokens_to_string(def_ref));
+         if (str_length(pdf_font_attr(i)) == 0) {
+             /*tex From |tokens_to_string|. */
+@@ -580,6 +581,7 @@
+     */
+     cur_cs = write_loc;
+     /*tex Expand macros, etc. */
++    record_confined_scan = 1;
+     q = scan_toks(false, true);
+     get_token();
+     if (cur_tok != end_write_token) {
+@@ -610,10 +612,21 @@
+     lstring *s = NULL;
+     int callback_id;
+     int lua_retval;
+-    expand_macros_in_tokenlist(write_tokens(p));
+-    old_setting = selector;
+     j = write_stream(p);
+     if (file_can_be_written(j)) {
++        int prev_fd = record_aux_fd;
++        record_aux_fd = fileno(write_file[j]);
++        record_aux_depth++;
++        expand_macros_in_tokenlist(write_tokens(p));
++        record_aux_depth--;
++        record_aux_fd = prev_fd;
++    } else {
++        record_log_depth++;
++        expand_macros_in_tokenlist(write_tokens(p));
++        record_log_depth--;
++    }
++    old_setting = selector;
++    if (file_can_be_written(j)) {
+         selector = j;
+     } else if ((j == term_only) && (selector == term_and_log)) {
+         /*tex write to the terminal if file isn't open */
+--- a/texk/web2c/luatexdir/tex/inputstack.c
++++ b/texk/web2c/luatexdir/tex/inputstack.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2009-2010 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -553,6 +553,8 @@
+ 
+ void end_token_list(void)
+ {
++    if (in_obj_macro_token_list)
++        record_tokenlist_end(istart);
+     /*tex Leave a token-list input level: */
+     if (token_type >= backed_up) {
+         /*tex The token list to be deleted: */
+@@ -661,8 +663,10 @@
+     if (first == buf_size)
+         check_buffer_overflow(first);
+     incr(in_open);
++    record_line_reset(in_open);
+     push_input();
+     iindex = (unsigned short)(in_open);
++    input_file[iindex] = NULL; /* pseudo-inputs have no FILE */
+     source_filename_stack[iindex] = 0;
+     full_source_filename_stack[iindex] = NULL;
+     eof_seen[iindex] = false;
+@@ -688,6 +692,7 @@
+ 
+ void end_file_reading(void)
+ {
++    record_line_reset(iindex);
+     first = istart;
+     line = line_stack[iindex];
+     if ((iname >= 18) && (iname <= 20)) {
+@@ -697,6 +702,7 @@
+     } else if (iname > 17) {
+         /*tex Forget it. */
+         lua_a_close_in(cur_file, 0);
++        input_file[iindex] = NULL;
+         source_filename_stack[iindex] = 0;
+         if (full_source_filename_stack[iindex] != NULL) {
+             free(full_source_filename_stack[iindex]);
 --- a/texk/web2c/luatexdir/tex/mainbody.c
 +++ b/texk/web2c/luatexdir/tex/mainbody.c
 @@ -4,7 +4,7 @@
@@ -114,11 +1824,11 @@
  Copyright 2009-2010 Taco Hoekwater <taco@@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-25.
++This file is part of LuaTeX. Changed by unitex on 2026-12-25 and 2026-12-28.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
-@@ -513,6 +513,53 @@
+@@ -513,6 +513,54 @@
  }
  
  
@@ -127,6 +1837,7 @@
 +
 +static void finish_body(void)
 +{
++    record_finish();
 +    flush_node(text_dir_ptr);
 +    /*tex Prepare for death. */
 +    final_cleanup();
@@ -172,9 +1883,11 @@
  void main_body(void)
  {
      static char pdftex_map[] = "pdftex.map";
-@@ -588,10 +635,9 @@
+@@ -587,11 +635,11 @@
+     /*tex Initialize synctex primitive */
      synctexinitcommand();
      /*tex Come to life. */
++    record_start();
      main_control();
 -    flush_node(text_dir_ptr);
 -    /*tex Prepare for death. */
@@ -193,11 +1906,23 @@
  Copyright 2009-2010 Taco Hoekwater <taco@@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-25.
++This file is part of LuaTeX. Changed by unitex on 2026-12-25 and 2026-12-28.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
-@@ -998,6 +998,27 @@
+@@ -101,6 +101,11 @@
+ #define goto_return 2
+ 
+ static int main_control_state;
++
++int host_can_insert(void)
++{
++    return host_wait && main_control_state == goto_next;
++}
+ static int local_level = 0;
+ 
+ /*tex
+@@ -998,6 +1003,27 @@
  
  */
  
@@ -216,8 +1941,8 @@
 +void host_check(void)
 +{
 +    host_budget = 1000;
-+    if (host_tick() && !host_wait)
-+        host_wait = 2;
++    if (host_tick())
++        host_wait |= 2;
 +}
 +
 +void main_control_go_on(void);
@@ -225,7 +1950,7 @@
  void main_control(void)
  {
      main_control_state = goto_next;
-@@ -1005,6 +1026,16 @@
+@@ -1005,6 +1031,16 @@
      if (equiv(every_job_loc) != null) {
          begin_token_list(equiv(every_job_loc), every_job_text);
      }
@@ -242,85 +1967,997 @@
      while (1) {
          if (main_control_state == goto_skip_token) {
              main_control_state = goto_next;
-@@ -1026,7 +1057,11 @@
+@@ -1026,7 +1062,15 @@
          }
          /*tex run the command */
          (jump_table[(abs(mode) + cur_cmd)])();
 -        if (main_control_state == goto_return) {
 +        if (--host_budget < 0)
 +            host_check();
++        /* Only here has the command released the box and finished mutating
++           the input stack. A command can have shipped more than one page. */
++        if (host_pages)
++            record_page();
 +        if (main_control_state == goto_return)
 +            host_wait = 0;
 +        if (main_control_state == goto_return || host_wait) {
              return;
          }
      }
---- a/libs/lua53/lua53-src/src/lstrlib.c
-+++ b/libs/lua53/lua53-src/src/lstrlib.c
-@@ -2,6 +2,7 @@
- ** $Id: lstrlib.c,v 1.254.1.1 2017/04/19 17:29:57 roberto Exp $
- ** Standard library for string operations and pattern-matching
- ** See Copyright Notice in lua.h
-+** Changed by unitex on 2026-12-26.
+@@ -2131,7 +2175,7 @@
+         try_couple_nodes(tail,s);
+     } else {
+         try_couple_nodes(tail,list_ptr(p));
+-        box(cur_val) = null;
++        box(record_box(cur_val)) = null;
+         list_ptr(p) = null;
+         flush_node(p);
+     }
+@@ -2786,6 +2830,8 @@
+             e = (cur_chr >= 2);
+             get_r_token();
+             p = cur_cs;
++            if (e)
++                record_edef_begin();
+             q = scan_toks(true, e);
+             if (j != 0) {
+                 q = get_avail();
+@@ -2794,6 +2840,8 @@
+                 set_token_link(def_ref, q);
+             }
+             define(p, call_cmd + (a % 4), def_ref);
++            if (e)
++                record_edef_end(p, def_ref);
+             break;
+         case let_cmd:
+             n = cur_chr;
+@@ -2858,7 +2906,11 @@
+             }
+             if (cur_cmd >= call_cmd)
+                 add_token_ref(cur_chr);
+-            define(p, cur_cmd, cur_chr);
++            {
++                halfword src = cur_cs;
++                define(p, cur_cmd, cur_chr);
++                record_let_done(p, src);
++            }
+             break;
+         case shorthand_def_cmd:
+             /*tex
+@@ -3357,6 +3409,7 @@
+             n = cur_chr;
+             scan_font_ident();
+             f = cur_val;
++            font_tables[f]->_record_dirty = 1;
+             if (n == no_lig_code) {
+                 set_no_ligatures(f);
+             } else if (n < lp_code_base) {
+@@ -3490,6 +3543,7 @@
+ 
+ void get_r_token(void)
+ {
++    record_lhs_depth++;
+   RESTART:
+     do {
+         get_token();
+@@ -3510,6 +3564,7 @@
+         ins_error();
+         goto RESTART;
+     }
++    record_lhs_depth--;
+ }
+ 
+ void assign_internal_value(int a, halfword p, int val)
+@@ -3735,7 +3790,7 @@
+             else
+                 scan_normal_dimen();
+             if (q == advance_cmd)
+-                cur_val = cur_val + eqtb[l].cint;
++                cur_val = cur_val + eqtb[record_read(l)].cint;
+         } else {
+             scan_glue(p);
+             if (q == advance_cmd) {
+@@ -3771,12 +3826,12 @@
+         if (p < glue_val_level) {
+             if (q == multiply_cmd) {
+                 if ((p == int_val_level) || (p == attr_val_level)) {
+-                    cur_val = mult_integers(eqtb[l].cint, cur_val);
++                    cur_val = mult_integers(eqtb[record_read(l)].cint, cur_val);
+                 } else {
+-                    cur_val = nx_plus_y(eqtb[l].cint, cur_val, 0);
++                    cur_val = nx_plus_y(eqtb[record_read(l)].cint, cur_val, 0);
+                 }
+             } else {
+-                cur_val = x_over_n(eqtb[l].cint, cur_val);
++                cur_val = x_over_n(eqtb[record_read(l)].cint, cur_val);
+             }
+         } else {
+             halfword s = equiv(l);
+@@ -3909,7 +3964,7 @@
+     scan_optional_equals();
+     scan_normal_dimen();
+     if (box(b) != null)
+-        varmem[box(b) + c].cint = cur_val;
++        varmem[box(record_box(b)) + c].cint = cur_val;
+ }
+ 
+ void new_interaction(void)
+@@ -3999,7 +4054,10 @@
+     int c;           /* identifies \.{\\message} and \.{\\errmessage} */
+     str_number s;    /* the message */
+     c = cur_chr;
++    record_log_depth++;
++    record_confined_scan = 1;
+     (void) scan_toks(false, true);
++    record_log_depth--;
+     old_setting = selector;
+     selector = new_string;
+     token_show(def_ref);
+@@ -4123,8 +4181,10 @@
+     int n;      /* level of \.{\\if...\\fi} nesting */
+     switch (cur_chr) {
+     case show_lists:
+-        if (file_can_be_written(show_stream_par))
++        if (file_can_be_written(show_stream_par)) {
+             selector = show_stream_par;
++            record_saved_line_read();
++        }
+         begin_diagnostic();
+         show_activities();
+         break;
+@@ -4159,14 +4219,18 @@
+         break;
+         /*tex Cases for |show_whatever| */
+     case show_groups:
+-        if (file_can_be_written(show_stream_par))
++        if (file_can_be_written(show_stream_par)) {
+             selector = show_stream_par;
++            record_saved_line_read();
++        }
+         begin_diagnostic();
+         show_save_groups();
+         break;
+     case show_ifs:
+-        if (file_can_be_written(show_stream_par))
++        if (file_can_be_written(show_stream_par)) {
+             selector = show_stream_par;
++            record_saved_line_read();
++        }
+         begin_diagnostic();
+         tprint_nl("");
+         print_ln();
+@@ -4329,7 +4393,7 @@
+             eqtb[k] = eqtb[par_shape_loc];
+         for (k = output_routine_loc; k <= toks_base + biggest_reg; k++)
+             eqtb[k] = eqtb[undefined_control_sequence];
+-        box(0) = null;
++        box(record_box(0)) = null;
+         set_eq_type(box_base, box_ref_cmd);
+         set_eq_level(box_base, level_one);
+         for (k = box_base + 1; k <= (box_base + biggest_reg); k++)
+--- a/texk/web2c/luatexdir/tex/mathcodes.c
++++ b/texk/web2c/luatexdir/tex/mathcodes.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2006-2010 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -358,3 +358,9 @@
+     undumpmathcode();
+     undumpdelcode();
+ }
++
++void record_math_codes(void)
++{
++    record_table(4, mathcode_head, 1);
++    record_table(5, delcode_head, 1);
++}
+--- a/texk/web2c/luatexdir/tex/packaging.c
++++ b/texk/web2c/luatexdir/tex/packaging.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2010 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under the terms
+ of the GNU General Public License as published by the Free Software Foundation;
+@@ -876,6 +876,7 @@
+                 if (last_badness > hbadness_par) {
+                     int callback_id = callback_defined(hpack_quality_callback);
+                     if (callback_id > 0) {
++                        record_saved_line_read();
+                         halfword rule = null;
+                         if (last_badness > 100) {
+                             run_callback(callback_id, "SdNdd->N","underfull",last_badness,r,abs(pack_begin_line),line,&rule);
+@@ -947,6 +948,7 @@
+                 int callback_id = callback_defined(hpack_quality_callback);
+                 halfword rule = null;
+                 if (callback_id > 0) {
++                    record_saved_line_read();
+                     run_callback(callback_id, "SdNdd->N","overfull",overshoot,r,abs(pack_begin_line),line,&rule);
+                 } else if (overfull_rule_par > 0) {
+                     rule = new_rule(normal_rule);
+@@ -979,6 +981,7 @@
+                 if (last_badness > hbadness_par) {
+                     int callback_id = callback_defined(hpack_quality_callback);
+                     if (callback_id > 0) {
++                        record_saved_line_read();
+                         halfword rule = null;
+                         run_callback(callback_id, "SdNdd->N","tight",last_badness,r,abs(pack_begin_line),line,&rule);
+                         if (rule != null) {
+@@ -1362,6 +1365,7 @@
+                 if (last_badness > vbadness_par) {
+                     int callback_id = callback_defined(vpack_quality_callback);
+                     if (callback_id > 0) {
++                        record_saved_line_read();
+                         if (last_badness > 100) {
+                             run_callback(callback_id, "SdNdd->","underfull",last_badness,r,abs(pack_begin_line),line);
+                         } else {
+@@ -1422,6 +1426,7 @@
+             if ((overshoot > vfuzz_par) || (vbadness_par < 100)) {
+                 int callback_id = callback_defined(vpack_quality_callback);
+                 if (callback_id > 0) {
++                    record_saved_line_read();
+                     run_callback(callback_id, "SdNdd->","overfull",overshoot,r,abs(pack_begin_line),line);
+                     goto EXIT;
+                 } else {
+@@ -1444,6 +1449,7 @@
+                 if (last_badness > vbadness_par) {
+                     int callback_id = callback_defined(vpack_quality_callback);
+                     if (callback_id > 0) {
++                        record_saved_line_read();
+                         run_callback(callback_id, "SdNdd->","tight",last_badness,r,abs(pack_begin_line),line);
+                         goto EXIT;
+                     } else {
+@@ -1995,9 +2001,9 @@
+     flush_node(v);
+     if (q == null) {
+         /*tex The |eq_level| of the box stays the same. */
+-        box(n) = null;
++        box(record_box(n)) = null;
+     } else {
+-        box(n) = filtered_vpackage(q, 0, additional, max_depth_par, split_keep_group, vdir, 0, 0);
++        box(record_box(n)) = filtered_vpackage(q, 0, additional, max_depth_par, split_keep_group, vdir, 0, 0);
+     }
+     if (m == exactly) {
+         return filtered_vpackage(p, h, exactly, split_max_depth_par, split_off_group, vdir, 0, 0);
+@@ -2031,7 +2037,7 @@
+             scan_register_num();
+             cur_box = box(cur_val);
+             /*tex The box becomes void, at the same level. */
+-            box(cur_val) = null;
++            box(record_box(cur_val)) = null;
+             break;
+         case copy_code:
+             scan_register_num();
+--- a/texk/web2c/luatexdir/tex/primitive.c
++++ b/texk/web2c/luatexdir/tex/primitive.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2008-2010 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -525,6 +525,7 @@
+                     goto FOUND;
+         if (cs_next(p) == 0) {
+             if (no_new_control_sequence) {
++                record_missing(buffer + j, l);
+                 p = undefined_control_sequence;
+             } else {
+                 p = insert_id(p, (buffer + j), (unsigned) l);
+@@ -559,6 +560,7 @@
+                 goto FOUND;
+         if (cs_next(p) == 0) {
+             if (no_new_control_sequence) {
++                record_missing((const unsigned char *) s, l);
+                 p = undefined_control_sequence;
+             } else {
+                 p = insert_id(p, (const unsigned char *) s, (unsigned) l);
+--- a/texk/web2c/luatexdir/tex/scanning.c
++++ b/texk/web2c/luatexdir/tex/scanning.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2012 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under the terms
+ of the GNU General Public License as published by the Free Software Foundation;
+@@ -214,13 +214,13 @@
+             scanned_result(equiv(m), tok_val_level);
+             break;
+         case assign_int_cmd:
+-            scanned_result(eqtb[m].cint, int_val_level);
++            scanned_result(eqtb[record_read(m)].cint, int_val_level);
+             break;
+         case assign_attr_cmd:
+-            scanned_result(eqtb[m].cint, int_val_level);
++            scanned_result(eqtb[record_read(m)].cint, int_val_level);
+             break;
+         case assign_dimen_cmd:
+-            scanned_result(eqtb[m].cint, dimen_val_level);
++            scanned_result(eqtb[record_read(m)].cint, dimen_val_level);
+             break;
+         case assign_glue_cmd:
+             scanned_result(equiv(m), glue_val_level);
+@@ -232,13 +232,13 @@
+             if (m == (int_base + line_direction_code)) {
+                 m = int_base + text_direction_code;
+             }
+-            scanned_result(eqtb[m].cint, int_val_level);
++            scanned_result(eqtb[record_read(m)].cint, int_val_level);
+             break;
+         case assign_dir_cmd:
+             if (m == (int_base + line_direction_code)) {
+                 m = int_base + text_direction_code;
+             }
+-            scanned_result(eqtb[m].cint, dir_val_level);
++            scanned_result(eqtb[record_read(m)].cint, dir_val_level);
+             break;
+         case math_style_cmd:
+             scanned_result(m, int_val_level);
+@@ -443,6 +443,7 @@
+                 } else {
+                     switch (m) {
+                         case input_line_no_code:
++                            record_line_read(0);
+                             cur_val = line;
+                             break;
+                         case badness_code:
+@@ -452,12 +453,15 @@
+                             cur_val = get_luatexversion();
+                             break;
+                         case last_saved_box_resource_index_code:
++                            record_pdf_counter_read(3);
+                             cur_val = last_saved_box_index;
+                             break;
+                         case last_saved_image_resource_index_code:
++                            record_pdf_counter_read(4);
+                             cur_val = last_saved_image_index;
+                             break;
+                         case last_saved_image_resource_pages_code:
++                            record_pdf_counter_read(5);
+                             cur_val = last_saved_image_pages;
+                             break;
+                         case last_x_pos_code:
+@@ -1019,7 +1023,10 @@
+ 
+ /*tex Sets |cur_val| to an integer: */
+ 
+-void scan_int(void)
++/* Only the matching, unsigned internal quantity can pass an opaque
++   index. Expansion, signs, nested scans and dimension arguments are
++   ordinary observations of any object number they inspect. */
++static void scan_integer(int resource)
+ {
+     /*tex should the answer be negated? */
+     boolean negative;
+@@ -1044,6 +1051,8 @@
+             negative = !negative;
+             cur_tok = other_token + '+';
+         }
++        if (cur_tok == other_token + '+')
++            resource = 0;
+     } while (cur_tok == other_token + '+');
+ 
+   RESTART:
+@@ -1118,7 +1127,15 @@
+     } else if (cur_cmd == math_style_cmd) {
+         cur_val = cur_chr;
+     } else if ((cur_cmd >= min_internal_cmd) && (cur_cmd <= max_internal_cmd)) {
+-        scan_something_internal(int_val_level, false);
++        if (resource && cur_cmd == last_item_cmd &&
++            ((resource == 4 && cur_chr == last_saved_box_resource_index_code) ||
++             (resource == 5 && cur_chr == last_saved_image_resource_index_code))) {
++            record_resource_index = resource;
++            scan_something_internal(int_val_level, false);
++            record_resource_index = 0;
++        } else {
++            scan_something_internal(int_val_level, false);
++        }
+     } else {
+         /*tex Scan a numeric constant. */
+         radix = 10;
+@@ -1183,6 +1200,16 @@
+         negate(cur_val);
+ }
+ 
++void scan_int(void)
++{
++    scan_integer(0);
++}
++
++void scan_resource_index(int resource)
++{
++    scan_integer(resource);
++}
++
+ /*tex
+ 
+     The following code is executed when |scan_something_internal| was called
+@@ -1665,6 +1692,8 @@
+     int c;
+     str_number s;
+     halfword retval;
++    int direct = record_the_direct;
++    record_the_direct = 0;
+     /*tex Handle \.{\\unexpanded} or \.{\\detokenize} and |return|. */
+     if (odd(cur_chr)) {
+         c = cur_chr;
+@@ -1686,6 +1715,8 @@
+         }
+     }
+     get_x_token();
++    if (direct && cur_cmd == last_item_cmd && cur_chr == input_line_no_code)
++        record_line_literal();
+     scan_something_internal(tok_val_level, false);
+     if (cur_val_level >= ident_val_level) {
+         /*tex Copy the token list */
+@@ -1827,6 +1858,7 @@
+     scan_optional_equals();
+     scan_normal_dimen();
+     set_font_param(f, n, cur_val);
++    font_tables[f]->_record_dirty = 1;
+ }
+ 
+ void get_font_dimen(void)
+@@ -1981,7 +2013,9 @@
+     scan_left_brace();
+     unbalance = 1;
+     while (1) {
++        record_lhs_depth++;
+         get_token();
++        record_lhs_depth--;
+         if (cur_tok < right_brace_limit) {
+             if (cur_cmd < right_brace_cmd) {
+                 incr(unbalance);
+@@ -2068,6 +2102,9 @@
+     halfword unbalance;
+     /*tex possible `\.{\#\{}' token */
+     halfword hash_brace;
++    /* The caller stores the result without scanning it again. */
++    int confined = record_confined_scan;
++    record_confined_scan = 0;
+     if (macro_def)
+         scanner_status = defining;
+     else
+@@ -2083,7 +2120,9 @@
+         /*tex Scan and build the parameter part of the macro definition. */
+         while (1) {
+             /*tex Set |cur_cmd|, |cur_chr|, |cur_tok|: */
++            record_lhs_depth++;
+             get_token();
++            record_lhs_depth--;
+             if (cur_tok < right_brace_limit)
+                 break;
+             if (cur_cmd == mac_param_cmd) {
+@@ -2096,7 +2135,9 @@
+ 
+                 */
+                 s = match_token + cur_chr;
++                record_lhs_depth++;
+                 get_token();
++                record_lhs_depth--;
+              /* if (cur_cmd == left_brace_cmd) { */
+                 if (cur_tok < left_brace_limit) {
+                     hash_brace = cur_tok;
+@@ -2155,7 +2196,9 @@
+ 
+             */
+             while (1) {
++                record_confined_fetch = confined;
+                 get_next();
++                record_confined_fetch = 0;
+                 if (cur_cmd >= call_cmd) {
+                     if (token_info(token_link(cur_chr)) == protected_token) {
+                         cur_cmd = relax_cmd;
+@@ -2167,6 +2210,7 @@
+                 if (cur_cmd != the_cmd) {
+                     expand();
+                 } else {
++                    record_the_direct = confined;
+                     q = the_toks();
+                     if (token_link(temp_token_head) != null) {
+                         set_token_link(p, token_link(temp_token_head));
+@@ -2176,7 +2220,9 @@
+             }
+             x_token();
+         } else {
++            record_lhs_depth++;
+             get_token();
++            record_lhs_depth--;
+         }
+         if (cur_tok < right_brace_limit) {
+             if (cur_cmd < right_brace_cmd) {
+@@ -2192,8 +2238,11 @@
+                 s = cur_tok;
+                 if (xpand)
+                     get_x_token();
+-                else
++                else {
++                    record_lhs_depth++;
+                     get_token();
++                    record_lhs_depth--;
++                }
+                 if (cur_cmd != mac_param_cmd) {
+                     if ((cur_tok <= zero_token) || (cur_tok > t)) {
+                         print_err("Illegal parameter number in definition of ");
+--- a/texk/web2c/luatexdir/tex/texdeffont.c
++++ b/texk/web2c/luatexdir/tex/texdeffont.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2008-2010 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -213,7 +213,8 @@
+     f = read_font_info(u, fn, s, natural_dir);
+     xfree(fn);
+     equiv(u) = f;
+-    eqtb[font_id_base + f] = eqtb[u];
++    record_touch(font_id_base + f, 2);
++    eqtb[font_id_base + f] = eqtb[record_read(u)];
+     /*tex
+ 
+         This is tricky: when we redefine a string we loose the old one. So this
+--- a/texk/web2c/luatexdir/tex/texfileio.c
++++ b/texk/web2c/luatexdir/tex/texfileio.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2009-2010 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -478,6 +478,21 @@
+ 
  */
  
- #define lstrlib_c
-@@ -50,6 +51,18 @@
- 
- 
- 
-+
-+/* Ask the host about time during long string operations too. */
-+extern void host_check(void);
-+
-+static void check_time (size_t work) {
-+  static size_t left = 65536;
-+  if (work >= left) {
-+    host_check();
-+    left = 65536;
-+  }
-+  else left -= work;
++/* Line numbers for suspended parents live in the child's stack entry. */
++int host_move(int fd, int delta)
++{
++    for (int k = 1; k <= in_open; k++) {
++        if (input_file[k] && fileno(input_file[k]) == fd) {
++            if (k == in_open)
++                line += delta;
++            else
++                line_stack[k + 1] += delta;
++            return 1;
++        }
++    }
++    return 0;
 +}
++
+ boolean lua_input_ln(alpha_file f, int n, boolean bypass_eoln)
+ {
+     boolean lua_result;
+@@ -502,7 +517,28 @@
+             lua_result = false;
+         }
+     } else {
+-        lua_result = input_ln(f, bypass_eoln);
++        /* Registered source streams never go through stdio. The host
++           advances by exactly one physical line and supplies no terminator. */
++        extern int host_line(int, unsigned char *, int, int);
++        int length = host_line(fileno(f), buffer + first, buf_size - first, n);
++        if (length >= 0 && (length & 0x40000000)) {
++            length &= 0x3fffffff;
++            host_wait |= 4;
++        }
++        if (length == -2) {
++            lua_result = input_ln(f, bypass_eoln);
++        } else {
++            last = first;
++            lua_result = length >= 0;
++            if (lua_result) {
++                last += length;
++                buffer[last] = ' ';
++                if (last > max_buf_stack)
++                    max_buf_stack = last;
++                while (last > first && buffer[last - 1] == ' ')
++                    --last;
++            }
++        }
+     }
+     if (lua_result == true) {
+         /*tex Fix up the input buffer using callbacks */
+--- a/texk/web2c/luatexdir/tex/texmath.c
++++ b/texk/web2c/luatexdir/tex/texmath.c
+@@ -2,7 +2,7 @@
  
- static int str_len (lua_State *L) {
-   size_t l;
-@@ -132,6 +145,7 @@
-     luaL_Buffer b;
-     char *p = luaL_buffinitsize(L, &b, totallen);
-     while (n-- > 1) {  /* first n-1 copies (followed by separator) */
-+      check_time(1);
-       memcpy(p, s, l * sizeof(char)); p += l;
-       if (lsep > 0) {  /* empty 'memcpy' is not that cheap */
-         memcpy(p, sep, lsep * sizeof(char));
-@@ -324,6 +338,7 @@
+ Copyright 2008-2010 Taco Hoekwater <taco@luatex.org>
  
- static int singlematch (MatchState *ms, const char *s, const char *p,
-                         const char *ep) {
-+  check_time(1);
-   if (s >= ms->src_end)
-     return 0;
-   else {
-@@ -348,6 +363,7 @@
-     int e = *(p+1);
-     int cont = 1;
-     while (++s < ms->src_end) {
-+      check_time(1);
-       if (*s == e) {
-         if (--cont == 0) return s+1;
-       }
-@@ -426,6 +442,7 @@
-   if (ms->matchdepth-- == 0)
-     luaL_error(ms->L, "pattern too complex");
-   init: /* using goto's to optimize tail recursion */
-+  check_time(1);
-   if (p != ms->p_end) {  /* end of pattern? */
-     switch (*p) {
-       case '(': {  /* start capture */
-@@ -534,6 +551,7 @@
-     l2--;  /* 1st char will be checked by 'memchr' */
-     l1 = l1-l2;  /* 's2' cannot be found after that */
-     while (l1 > 0 && (init = (const char *)memchr(s1, *s2, l1)) != NULL) {
-+      check_time(1 + l2 / 64);
-       init++;   /* 1st char is already checked */
-       if (memcmp(init, s2+1, l2) == 0)
-         return init-1;
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under the terms
+ of the GNU General Public License as published by the Free Software Foundation;
+@@ -2841,3 +2841,9 @@
+     else
+         print_int(-1);
+ }
++
++void record_math_tables(void)
++{
++    record_table(6, math_fam_head, 1);
++    record_table(7, math_param_head, 1);
++}
+--- a/texk/web2c/luatexdir/tex/texnodes.c
++++ b/texk/web2c/luatexdir/tex/texnodes.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2006-2010 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under the terms
+ of the GNU General Public License as published by the Free Software Foundation;
+@@ -1773,6 +1773,8 @@
+             break;
+     }
+     if (synctex_anyway_mode) {
++        host_risks |= risk_synctex;
++        record_saved_line_read();
+         /*tex See table above. */
+         switch (i) {
+             case glyph_node:
+@@ -1817,6 +1819,8 @@
+                 break;
+         }
+     } else if (synctex_par) {
++        host_risks |= risk_synctex;
++        record_saved_line_read();
+         /*tex Handle the \SYNTEX\ extension. */
+         switch (i) {
+             case glue_node:
+@@ -1860,6 +1864,8 @@
+     register halfword n = get_node(glyph_node_size);
+     (void) memset((void *) (varmem + n + 1), 0, (sizeof(memory_word) * (glyph_node_size - 1)));
+     if (synctex_anyway_mode > 1) {
++        host_risks |= risk_synctex;
++        record_saved_line_read();
+         synctex_tag_glyph(n) = forced_tag ? forced_tag : cur_input.synctex_tag_field;
+         synctex_line_glyph(n) = forced_line ? forced_line : synctex_line_field ? synctex_line_field : line;
+     }
+@@ -1873,6 +1879,8 @@
+     register halfword n = get_node(glyph_node_size);
+     (void) memset((void *) (varmem + n + 1), 0, (sizeof(memory_word) * (glyph_node_size - 1)));
+     if (synctex_anyway_mode > 1) {
++        host_risks |= risk_synctex;
++        record_saved_line_read();
+         synctex_tag_glyph(n) = forced_tag ? forced_tag : cur_input.synctex_tag_field;
+         synctex_line_glyph(n) = forced_line ? forced_line : synctex_line_field ? synctex_line_field : line;
+     }
+@@ -2070,6 +2078,8 @@
+         \stoptyping
+         */
+     } else if (synctex_par) {
++        host_risks |= risk_synctex;
++        record_saved_line_read();
+         /*tex Handle synctex extension. */
+         switch (t) {
+             case math_node:
+--- a/texk/web2c/luatexdir/tex/textcodes.c
++++ b/texk/web2c/luatexdir/tex/textcodes.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2006-2010 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -528,3 +528,15 @@
+     undumpsfcodes();
+     undumphjcodes();
+ }
++
++void record_text_tables(void)
++{
++    record_table(1, lccode_head, 1);
++    record_table(2, uccode_head, 1);
++    record_table(3, sfcode_head, 1);
++    for (int h = 0; h <= catcode_max; ++h)
++        record_table(0x10000 + h, catcode_heads[h], catcode_valid[h]);
++    if (hjcode_heads)
++        for (int h = 0; h <= hjcode_max; ++h)
++            record_table(0x20000 + h, hjcode_heads[h], 1);
++}
+--- a/texk/web2c/luatexdir/tex/textoken.c
++++ b/texk/web2c/luatexdir/tex/textoken.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2006-2011 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under the terms
+ of the GNU General Public License as published by the Free Software Foundation;
+@@ -1091,8 +1091,8 @@
+             case skip_blanks + active_char_cmd:
+                 /*tex Process an active-character.  */
+                 cur_cs = active_to_cs(cur_chr, false);
+-                cur_cmd = eq_type(cur_cs);
+-                cur_chr = equiv(cur_cs);
++                cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++                cur_chr = equiv_field(eqtb[cur_cs]);
+                 istate = mid_line;
+                 if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
+                     check_outer_validity();
+@@ -1147,8 +1147,8 @@
+                 /*tex Finish line, emit a \.{\\par}; */
+                 iloc = ilimit + 1;
+                 cur_cs = par_loc;
+-                cur_cmd = eq_type(cur_cs);
+-                cur_chr = equiv(cur_cs);
++                cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++                cur_chr = equiv_field(eqtb[cur_cs]);
+                 if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
+                     check_outer_validity();
+                 break;
+@@ -1270,8 +1270,8 @@
+                     /*tex Finish line, emit a \.{\\par}. */
+                     iloc = ilimit + 1;
+                     cur_cs = par_loc;
+-                    cur_cmd = eq_type(cur_cs);
+-                    cur_chr = equiv(cur_cs);
++                    cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++                    cur_chr = equiv_field(eqtb[cur_cs]);
+                     if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
+                         check_outer_validity();
+                     return true;
+@@ -1301,8 +1301,8 @@
+                     return true;
+                 case active_char_cmd:
+                     cur_cs = active_to_cs(cur_chr, false);
+-                    cur_cmd = eq_type(cur_cs);
+-                    cur_chr = equiv(cur_cs);
++                    cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++                    cur_chr = equiv_field(eqtb[cur_cs]);
+                     istate = mid_line;
+                     if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
+                         check_outer_validity();
+@@ -1367,8 +1367,8 @@
+                     return true;
+                 case active_char_cmd:
+                     cur_cs = active_to_cs(cur_chr, false);
+-                    cur_cmd = eq_type(cur_cs);
+-                    cur_chr = equiv(cur_cs);
++                    cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++                    cur_chr = equiv_field(eqtb[cur_cs]);
+                     istate = mid_line;
+                     if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
+                         check_outer_validity();
+@@ -1444,8 +1444,8 @@
+                     return true;
+                 case active_char_cmd:
+                     cur_cs = active_to_cs(cur_chr, false);
+-                    cur_cmd = eq_type(cur_cs);
+-                    cur_chr = equiv(cur_cs);
++                    cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++                    cur_chr = equiv_field(eqtb[cur_cs]);
+                     istate = mid_line;
+                     if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
+                         check_outer_validity();
+@@ -1681,8 +1681,8 @@
+             break;
+         }
+     }
+-    cur_cmd = eq_type(cur_cs);
+-    cur_chr = equiv(cur_cs);
++    cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++    cur_chr = equiv_field(eqtb[cur_cs]);
+     return retval;
+ }
+ 
+@@ -1984,7 +1984,7 @@
+     if (t >= cs_token_flag) {
+         /*tex A control sequence token */
+         cur_cs = t - cs_token_flag;
+-        cur_cmd = eq_type(cur_cs);
++        cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
+         if (cur_cmd >= outer_call_cmd) {
+             if (cur_cmd == dont_expand_cmd) {
+                 /*tex
+@@ -1998,7 +1998,7 @@
+                 */
+                 cur_cs = token_info(iloc) - cs_token_flag;
+                 iloc = null;
+-                cur_cmd = eq_type(cur_cs);
++                cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
+                 if (cur_cmd > max_command_cmd) {
+                     cur_cmd = relax_cmd;
+                     cur_chr = no_expand_flag;
+@@ -2008,7 +2008,7 @@
+                 check_outer_validity();
+             }
+         }
+-        cur_chr = equiv(cur_cs);
++        cur_chr = equiv_field(eqtb[cur_cs]);
+     } else {
+         cur_cmd = token_cmd(t);
+         cur_chr = token_chr(t);
+@@ -2061,6 +2061,8 @@
+         insert_vj_template();
+         goto RESTART;
+     }
++    if (pending_obj_macro || in_obj_macro_token_list)
++        record_get_next_done(cur_cs);
+ }
+ 
+ /*tex
+@@ -2677,22 +2679,27 @@
+     /*tex color stack init str */
+     char *str;
+     if (scan_keyword("lastlink")) {
++        record_pdf_counter_read(2);
+         push_selector;
+         print_int(pdf_last_link);
+         pop_selector;
+     } else if (scan_keyword("retval")) {
++        record_pdf_counter_read(6);
+         push_selector;
+         print_int(pdf_retval);
+         pop_selector;
+     } else if (scan_keyword("lastobj")) {
++        record_pdf_counter_read(0);
+         push_selector;
+         print_int(pdf_last_obj);
+         pop_selector;
+     } else if (scan_keyword("lastannot")) {
++        record_pdf_counter_read(1);
+         push_selector;
+         print_int(pdf_last_annot);
+         pop_selector;
+     } else if (scan_keyword("xformname")) {
++        record_pdf_obj_layout_read();
+         scan_int();
+         check_obj_type(static_pdf, obj_type_xform, cur_val);
+         push_selector;
+@@ -2703,6 +2710,7 @@
+         /*tex No further action. */
+         return 2;
+     } else if (scan_keyword("fontname")) {
++        record_pdf_obj_layout_read();
+         scan_font_ident();
+         if (cur_val == null_font)
+             normal_error("pdf backend", "invalid font identifier when asking 'fontname'");
+@@ -2714,6 +2722,7 @@
+         print_int(obj_info(static_pdf, pdf_font_num(ff)));
+         pop_selector;
+     } else if (scan_keyword("fontobjnum")) {
++        record_pdf_obj_layout_read();
+         scan_font_ident();
+         if (cur_val == null_font)
+             normal_error("pdf backend", "invalid font identifier when asking 'objnum'");
+@@ -2733,6 +2742,7 @@
+         tprint("pt");
+         pop_selector;
+     } else if (scan_keyword("pageref")) {
++        record_pdf_obj_layout_read();
+         scan_int();
+         if (cur_val <= 0)
+             normal_error("pdf backend", "invalid page number when asking 'pageref'");
+@@ -3280,27 +3290,35 @@
+     if (get_o_mode() != OMODE_PDF) {
+         return 0;
+     } else if (scan_keyword("lastlink")) {
++        record_pdf_counter_read(2);
+         print_int(pdf_last_link);
+     } else if (scan_keyword("retval")) {
++        record_pdf_counter_read(6);
+         print_int(pdf_retval);
+     } else if (scan_keyword("lastobj")) {
++        record_pdf_counter_read(0);
+         print_int(pdf_last_obj);
+     } else if (scan_keyword("lastannot")) {
++        record_pdf_counter_read(1);
+         print_int(pdf_last_annot);
+     } else if (scan_keyword("xformname")) {
++        record_pdf_obj_layout_read();
+         print_int(obj_info(static_pdf, i));
+     } else if (scan_keyword("creationdate")) {
+         return 0;
+     } else if (scan_keyword("fontname")) {
++        record_pdf_obj_layout_read();
+         set_ff(i);
+         print_int(obj_info(static_pdf, pdf_font_num(ff)));
+     } else if (scan_keyword("fontobjnum")) {
++        record_pdf_obj_layout_read();
+         set_ff(i);
+         print_int(pdf_font_num(ff));
+     } else if (scan_keyword("fontsize")) {
+         print_scaled(font_size(i));
+         tprint("pt");
+     } else if (scan_keyword("pageref")) {
++        record_pdf_obj_layout_read();
+         print_int(pdf_get_obj(static_pdf, obj_type_page, i, false));
+     } else if (scan_keyword("colorstackinit")) {
+         return 0;
+--- a/texk/web2c/luatexdir/utils/managed-sa.c
++++ b/texk/web2c/luatexdir/utils/managed-sa.c
+@@ -2,7 +2,7 @@
+ 
+ Copyright 2006-2010 Taco Hoekwater <taco@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under the terms
+ of the GNU General Public License as published by the Free Software Foundation;
+@@ -97,11 +97,13 @@
+     } else {
+         store_sa_stack(head, n, head->tree[h][m][l], gl);
+     }
++    head->record_dirty = 1;
+     head->tree[h][m][l] = v;
+ }
+ 
+ void rawset_sa_item(sa_tree head, int n, sa_tree_item v)
+ {
++    head->record_dirty = 1;
+     head->tree[HIGHPART_PART(n)][MIDPART_PART(n)][LOWPART_PART(n)] = v;
+ }
+ 
+@@ -135,6 +137,7 @@
+ sa_tree copy_sa_tree(sa_tree b)
+ {
+     sa_tree a = (sa_tree) Mxmalloc_array(sa_tree_head, 1);
++    a->record_dirty = 1;
+     a->stack_step = b->stack_step;
+     a->stack_size = b->stack_size;
+     a->stack_type = b->stack_type;
+@@ -177,6 +180,7 @@
+ {
+     sa_tree_head *a;
+     a = (sa_tree_head *) xmalloc(sizeof(sa_tree_head));
++    a->record_dirty = 1;
+     a->dflt = dflt;
+     a->stack = NULL;
+     a->tree = (sa_tree_item ***) Mxcalloc_array(sa_tree_item **, HIGHPART);
+@@ -256,6 +260,7 @@
+     int h, m, l;
+     boolean f;
+     sa_tree a = (sa_tree) Mxmalloc_array(sa_tree_head, 1);
++    a->record_dirty = 1;
+     undump_int(x);
+     a->stack_step = x;
+     a->stack_size = x;
+--- a/texk/web2c/luatexdir/utils/managed-sa.h
++++ b/texk/web2c/luatexdir/utils/managed-sa.h
+@@ -2,7 +2,7 @@
+ 
+    Copyright 2006-2010 Taco Hoekwater <taco@luatex.org>
+ 
+-   This file is part of LuaTeX.
++   This file is part of LuaTeX. Changed by unitex on 2026-12-28.
+ 
+    LuaTeX is free software; you can redistribute it and/or modify it under
+    the terms of the GNU General Public License as published by the Free
+@@ -70,6 +70,7 @@
+ 
+ 
+ typedef struct {
++    int record_dirty;           /* assignments, copies and group restores */
+     int stack_size;             /* initial stack size   */
+     int stack_step;             /* increment stack step */
+     int stack_type;

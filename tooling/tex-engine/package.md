@@ -1,25 +1,19 @@
-# The LaTeX engine of unitex for browsers, VERSION
+# The TeX engine of unitex for browsers, VERSION
 
-| File                                           | Is                                                                              | Licence        |
-| ---------------------------------------------- | ------------------------------------------------------------------------------- | -------------- |
-| `host.wasm`, `host.mjs`                        | LuaHBTeX from TeX Live 2026, changed by `luatex.patch`                          | GPL 3 or later |
-| `live.wasm`, `live.mjs`                        | LuaHBTeX with the additional changes in `live.patch`, `bridge.c` and `record.h` | GPL 3 or later |
-| `protocol.mjs`, `sources.mjs`, `tex/pages.lua` | Host and page adapters for the checkpoint engine                                | GPL 2 or later |
-| `core.wasm`, `tex/`                            | The core of realtime-tex, from the fork of unitex                               | MIT, BSD       |
-| `hash.wasm`                                    | A checksum of the engine's memory                                               | MIT            |
+| File                                                                | Is                                                                                    | Licence        |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------- |
+| `luatex.wasm`, `luatex.mjs`                                         | LuaHBTeX from TeX Live 2026, changed by `luatex.patch`, `record.h` and `bridge.c`     | GPL 3 or later |
+| `protocol.mjs`, `sources.mjs`, `tex/pages.lua`                      | Connect the engine with its host                                                      | GPL 2 or later |
+| `tex/page-list.lua`, `page-list-walk.lua` and `page-list-fonts.lua` | Write what a page draws as a list. From realtime-tex, changed by unitex on 2026-12-29 | MIT            |
+| `tick.c`                                                            | How LuaTeX asks its host whether to stop                                              | MIT            |
 
 LuaTeX itself is under the GPL 2 or later, but the library of MetaPost in it needs
-version 3. unitex made its changes on 2026-12-25, 2026-12-26 and 2026-12-28.
+version 3. unitex made its changes to LuaTeX between 2026-12-25 and 2026-12-29.
 
-`NOTICES.txt` has the notices and licences of everything inside, except for Rust's
-standard library, which is in `NOTICES-rust.html`.
+`NOTICES.txt` has the notices and licences of everything inside.
 
-The complete source is in `rtex-engine-VERSION-source.tar`, which is published
-beside this package: TeX Live's sources (`TEXLIVE`),
-`luatex.patch`, the live engine sources, https://github.com/ZTL-UwU/realtime-tex at commit
-`RTEX_COMMIT`, and the scripts that build
-these files again, byte for byte. `UNITEX.md` in the fork lists what unitex
-changed there. Whoever passes the engine on has to offer that source too.
-`recipe/README.md` in it says how to build from those sources, and what is
-downloaded besides: the compilers, as containers, Rust's standard library for
-WebAssembly, and the crates of realtime-tex.
+The complete source is in `tex-engine-VERSION-source.tar`, which is published
+beside this package: TeX Live's sources (`TEXLIVE`), our changes, and the scripts
+that build these files again, byte for byte. Whoever passes the engine on has to
+offer that source too. `recipe/README.md` in it says how to build from it, how a
+host uses the engine, and what is downloaded besides: the compiler, as a container.

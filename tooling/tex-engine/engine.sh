@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the original browser host and the checkpoint engine from LuaHBTeX.
+# Builds luatex.wasm and luatex.mjs from the patched source of TeX Live.
 # Runs in the container with Emscripten, without network. See build.sh.
 set -eu
 export LC_ALL=C TZ=UTC EM_CACHE=/work/emscripten-cache
@@ -73,47 +73,29 @@ part texk/web2c $own $last lib/lib.a
 
 echo "Linking"
 cd texk/web2c
-link() {
-  name=$1 exports=$2
-  shift 2
-  libs=../../libs
-  mkdir -p /work/out
-  emcc -O3 -fwasm-exceptions -c /recipe/tick.c -o tick.o
-  # shellcheck disable=SC2086
-  em++ $flags $own tick.o "$@" \
-    $libs/lua53/.libs/libtexlua53.a $libs/zziplib/libzzip.a \
-    $libs/libpng/libpng.a $libs/harfbuzz/libharfbuzz.a \
-    $libs/graphite2/libgraphite2.a $libs/pplib/libpplib.a $libs/zlib/libz.a \
-    lib/lib.a ../kpathsea/.libs/libkpathsea.a $last \
-    -o /work/out/$name.mjs -sMODULARIZE -sEXPORT_ES6 \
-    -sENVIRONMENT=web,worker,node -sWASM_ASYNC_COMPILATION=0 \
-    -sFORCE_FILESYSTEM -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 \
-    -sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=128MB -sMAXIMUM_MEMORY=4GB \
-    -sMEMORY_GROWTH_GEOMETRIC_STEP=0.2 -sSTACK_SIZE=8MB \
-    -sEXPORTED_FUNCTIONS=_main,_host_go_on,_host_sync_files,_host_waits,_sbrk$exports \
-    -sEXPORTED_RUNTIME_METHODS=FS,callMain,HEAPU8,ENV,stackSave,stackRestore,wasmMemory
-  node /recipe/start-again.mjs /work/out/$name.mjs
-}
-link host ""
-
-# Dependency tracking is off. Recompile all LuaTeX users of equivalents.h,
-# including generated sources, with the same configuration and libraries.
-patch -s -d /work/texlive -p1 </recipe/live.patch
-cp /recipe/record.h /work/texlive/texk/web2c/luatexdir/tex/
-find luatexdir -name '*.o' -delete
+libs=../../libs
+glue=/work/out/luatex.mjs
+# Files of their own, because LuaTeX's macros break Emscripten's header.
+for each in tick bridge; do
+  emcc -O3 -fwasm-exceptions -c /recipe/$each.c -o $each.o
+done
+# The base leaves 16 MiB and padding below the data, for one flag per 256 bytes.
+# See marks.py.
 # shellcheck disable=SC2086
-make -j"$jobs" $own > /work/live.log 2>&1 || { tail -60 /work/live.log; exit 1; }
-emcc -O3 -fwasm-exceptions -c /recipe/bridge.c -o bridge.o
-# Leave 16 MiB + padding below the data segment, one flag per 256 bytes.
-link live ",_host_move,_host_insert,_host_arm,_malloc,_free" bridge.o -sGLOBAL_BASE=16781312
+em++ $flags $own tick.o bridge.o -sGLOBAL_BASE=16781312 \
+  $libs/lua53/.libs/libtexlua53.a $libs/zziplib/libzzip.a \
+  $libs/libpng/libpng.a $libs/harfbuzz/libharfbuzz.a \
+  $libs/graphite2/libgraphite2.a $libs/pplib/libpplib.a $libs/zlib/libz.a \
+  lib/lib.a ../kpathsea/.libs/libkpathsea.a $last \
+  -o $glue -sMODULARIZE -sEXPORT_ES6 \
+  -sENVIRONMENT=web,worker,node -sWASM_ASYNC_COMPILATION=0 \
+  -sFORCE_FILESYSTEM -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 \
+  -sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=128MB -sMAXIMUM_MEMORY=4GB \
+  -sMEMORY_GROWTH_GEOMETRIC_STEP=0.2 -sSTACK_SIZE=8MB \
+  -sEXPORTED_FUNCTIONS=_main,_host_go_on,_host_sync_files,_host_waits,_sbrk,_host_move,_host_insert,_host_arm,_malloc,_free \
+  -sEXPORTED_RUNTIME_METHODS=FS,callMain,HEAPU8,ENV,stackSave,stackRestore,wasmMemory
+node /recipe/start-again.mjs $glue
+
+echo "Marking every write to memory"
 python3 /recipe/test/marks.py
 sh /recipe/marks.sh
-
-# A hash of the engine's memory, which it must not change.
-clang --target=wasm32 -O3 -msimd128 -nostdlib -Wl,--no-entry,--import-memory \
-  /recipe/hash.c -o /work/out/hash.wasm
-wasm-dis --all-features /work/out/hash.wasm -o hash.wat
-if grep -qE 'store|memory\.(fill|copy|init|grow|atomic)' hash.wat; then
-  echo "hash.wasm writes into the engine's memory" >&2
-  exit 1
-fi

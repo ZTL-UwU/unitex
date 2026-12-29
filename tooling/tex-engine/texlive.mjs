@@ -1,10 +1,29 @@
+// Starts the engine with our TeX Live files, in Node and in browsers. For the
+// format and the tests.
 const posix = {
   dirname: (p) => p.slice(0, p.lastIndexOf("/")) || "/",
   basename: (p) => p.split("/").pop(),
 }
-const root = "/texmf-dist",
-  epoch = 1772323200
-export function mount(FS, sizes, read) {
+const root = "/texmf-dist"
+export const epoch = 1772323200
+export const env = {
+  HOME: "/home/user",
+  LC_ALL: "C",
+  TZ: "UTC",
+  SOURCE_DATE_EPOCH: String(epoch),
+  FORCE_SOURCE_DATE: "1",
+  TEXMFCNF: root + "/web2c",
+  TEXMFDIST: root,
+  TEXMFMAIN: root,
+  TEXMF: "!!" + root,
+  TEXMFDBS: "!!" + root,
+  openout_any: "a",
+  TEXMFCACHE: "/var/lib/texmf",
+  TEXFORMATS: root + "/web2c",
+}
+
+// Keep only directory listings and sizes until TeX reads a file.
+function mount(FS, sizes, read) {
   const dirs = new Map()
   for (const name of sizes.keys()) {
     for (let p = name; p !== "/"; p = posix.dirname(p)) {
@@ -77,4 +96,23 @@ export function mount(FS, sizes, read) {
       FS.mkdirTree(posix.dirname(path))
       FS.writeFile(path, read(path))
     }
+}
+
+export function start(create, module, { env, sizes, read, print }) {
+  const m = create({
+    thisProgram: "/usr/bin/luahbtex",
+    stdin: () => null,
+    print,
+    printErr: print,
+    instantiateWasm: (imports, done) =>
+      done(new WebAssembly.Instance(module, imports), module),
+    preRun: [(m) => Object.assign(m.ENV, env)],
+  })
+  const { FS } = m
+  for (const dir of ["/usr/bin", "/doc", "/home/user", "/var/lib/texmf"])
+    FS.mkdirTree(dir)
+  FS.writeFile("/usr/bin/luahbtex", new Uint8Array(1))
+  mount(FS, sizes, read)
+  FS.chdir("/doc")
+  return m
 }

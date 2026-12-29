@@ -1,69 +1,104 @@
-# The LaTeX engine for browsers
+# Our TeX engine for browsers
 
-`build.sh` makes two LuaHBTeX engines. The application still uses `host.wasm` with the core of realtime-tex. The checkpoint engine, `live.wasm`, has its own glue, format identifier and checksums. It needs no Rust core. Both come from the same verified TeX Live source tree.
+`build.sh` makes unitex's own engine: LuaHBTeX from TeX Live 2026 as WebAssembly, with our changes. It can go back to any earlier point of a run, and says what each page read and changed, so that a host can stop early after an edit. The app does not use it yet, and the package is not released. The name of its files leaves room for other engines, such as pdfTeX.
 
-    sh tooling/rtex/build.sh <empty folder outside the repository>
+    sh tooling/tex-engine/build.sh <empty folder outside the repository>
 
-It needs Linux on x86-64, Docker, curl, git, patch, tar with xz and the checksum programs of coreutils, about 7 GB, and 5 to 20 minutes. The files are then in `out/`:
+It needs Linux on x86-64, Docker, curl, patch, tar with xz and the checksum programs of coreutils, about 5 GB with the container, and 5 to 20 minutes. It needs no TeX installation. The files are then in `out/`:
 
-| File                               | Is                                                                               |
-| ---------------------------------- | -------------------------------------------------------------------------------- |
-| `rtex-engine-<version>.tgz`        | The engine as a package, with its licences                                       |
-| `rtex-engine-<version>-source.tar` | Everything it was built from. Whoever passes the engine on has to offer this too |
+| File                              | Is                                                                                |
+| --------------------------------- | --------------------------------------------------------------------------------- |
+| `luatex.wasm`, `luatex.mjs`       | The engine and its script                                                         |
+| `tex-engine-<version>.tgz`        | Both as the package `@unitex/tex-engine`, with what a host needs and the licences |
+| `tex-engine-<version>-source.tar` | Everything it was built from. Whoever passes the engine on has to offer this too  |
+| `lualatex.fmt`                    | The format of LuaLaTeX, only with [`TEXLIVE_BUNDLE`](#format-and-inputs) set      |
 
 ## The same bytes everywhere
 
-The sources, both containers, Rust's standard library and the crates are pinned by checksum. Everything is downloaded first, and the engine is then compiled without network. `build.sh` ends with an error if the result differs from `checksums.txt`. The workflow [Engine](../../.github/workflows/engine.yml) runs it for each pull request that changes this folder.
+The source of TeX Live and the container are pinned by checksum. Everything is downloaded first, and the engine is then compiled without network. `build.sh` ends with an error if the result differs from `checksums.txt`. The workflow [TeX engine](../../.github/workflows/tex-engine.yml) runs it for each pull request that changes this folder.
 
-After a change, run it, look at what changed, and put the checksums that it prints into `checksums.txt`. Raise `version` in `build.sh` too. If `host.wasm` changed, build the TeX Live bundle again too, because a format of LaTeX works only with the engine that made it.
+After a change, run it, look at what changed, and put the checksums that it prints into `checksums.txt`. Raise `version` in `build.sh` too. If `luatex.wasm` changed, make the format again as well, because it works only with the engine that made it, and put its checksum into `format-checksum.txt`.
+
+If the script that Emscripten writes changed, `mark-glue.mjs` stops and names its new checksum. Look for new ways in which it writes to the engine's memory before you put that in.
 
 ## From the published source
 
-`rtex-engine-<version>-source.tar` contains this folder as `recipe/`, both sources beside it and the two bundle reader modules in `texlive/`. Then only the containers, Rust's standard library and the crates are downloaded:
+`tex-engine-<version>-source.tar` contains this folder as `recipe/`, TeX Live's source beside it and the reader of our TeX Live files in `texlive/`. Then only the container is downloaded:
 
-    tar -xf rtex-engine-<version>-source.tar && cd rtex-engine-<version>-source
-    TEXLIVE_SOURCE=texlive-20260301-source.tar.xz RTEX_SOURCE=realtime-tex.tar sh recipe/build.sh <empty folder>
-
-## Changing the core
-
-The core comes from the branch `unitex` of [our fork](https://github.com/ZTL-UwU/realtime-tex/tree/unitex) of realtime-tex, whose `UNITEX.md` lists what differs from the original and how to take over a new version. After a change there:
-
-1. Tag the commit with the new version of the engine, such as `0.0.11-unitex.3`, and push both. A commit that no branch or tag has can disappear.
-2. Put the commit into `rtex_commit` in `build.sh`, and into `rtex_sha256` what `git archive --format=tar --prefix=realtime-tex/ <commit> | sha256sum` prints.
-3. Go on as after any other change, above.
+    tar -xf tex-engine-<version>-source.tar && cd tex-engine-<version>-source
+    TEXLIVE_SOURCE=texlive-20260301-source.tar.xz sh recipe/build.sh <empty folder>
 
 ## Publishing
 
-Run the workflow _Engine_ on `main` by hand with _publish_ on. It builds the engine once more and puts both archives into a release of the repository.
+Run the workflow _TeX engine_ on `main` by hand with _publish_ on. It builds the engine once more and puts both archives into a release of the repository.
 
 ## Files
 
-| File                                     | Does                                                                                                                                                                                                          |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `luatex.patch`                           | Lets LuaTeX return to its host between two commands and go on later, and lets the host stop it. GPL 2 or later, like LuaTeX. The engine as a whole is under the GPL 3 or later, because of MetaPost's library |
-| `tick.c`                                 | How LuaTeX asks the host                                                                                                                                                                                      |
-| `hash.c`                                 | A checksum of blocks of the engine's memory, to find what changed since a snapshot                                                                                                                            |
-| `engine.sh`, `core.sh`, `pack.sh`        | The steps inside the containers                                                                                                                                                                               |
-| `start-again.mjs`                        | Changes to the script that Emscripten writes                                                                                                                                                                  |
-| `notices.mjs`, `licences/`, `package.md` | The licences and the README of the package                                                                                                                                                                    |
-| `smoke.mjs`                              | Runs the finished engine without TeX Live                                                                                                                                                                     |
+| File                                     | Does                                                                                                                                                                                                                                                                                   |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `luatex.patch`, `record.h`               | Our changes to LuaTeX: it returns to its host between two commands and goes on later, the host can stop it, and it reports pages, links, writes and what each page read. GPL 2 or later, like LuaTeX. The engine as a whole is under the GPL 3 or later, because of MetaPost's library |
+| `bridge.c`, `tick.c`                     | How LuaTeX calls its host                                                                                                                                                                                                                                                              |
+| `engine.sh`, `marks.sh`, `pack.sh`       | The steps inside the container                                                                                                                                                                                                                                                         |
+| `start-again.mjs`                        | Changes to the script that Emscripten writes                                                                                                                                                                                                                                           |
+| `marks.py`, `mark-glue.mjs`              | Mark each block of memory that the engine or its script writes to                                                                                                                                                                                                                      |
+| `protocol.mjs`, `sources.mjs`            | The host's side: events, waits and reading sources line by line                                                                                                                                                                                                                        |
+| `tex/`                                   | Lua code that writes what a page draws as a list. The three `page-list` files come from realtime-tex, under the MIT licence. Each says what we changed                                                                                                                                 |
+| `texlive.mjs`, `format.mjs`              | Start the engine with our TeX Live files, and dump the format of LuaLaTeX                                                                                                                                                                                                              |
+| `notices.mjs`, `licences/`, `package.md` | The licences and the README of the package                                                                                                                                                                                                                                             |
+| `test/`                                  | [Tests](#tests)                                                                                                                                                                                                                                                                        |
 
-Where the changes come from: the reports on [R2](../../docs/spikes/R2-snapshots.md), [R3](../../docs/spikes/R3-core-without-threads.md) and [R3b](../../docs/spikes/R3b-memory.md).
+What the engine costs and how it was tested is in the report on [N1](../../docs/spikes/N1-engine-build.md).
 
-## Checkpoint engine contract
+## Independent of other engines
 
-The recipe links the existing host first, applies [live.patch](live.patch), rebuilds LuaTeX with [record.h](record.h) and [bridge.c](bridge.c), then instruments the linked module. The package contains both engines. Its new version does not change which release the application installs. The LuaTeX changes and live adapter use GPL 2 or later. MetaPost makes the linked module GPL 3 or later.
+Nothing here may need the app's other LaTeX engines, their packages or their recipes. [The test](../tex-engine.test.ts) reads every file for that. Only the reader of our TeX Live files comes from another folder, [lookup.mjs](../texlive/lookup.mjs), and the bytes of a page list are read by [compiler-api](../../packages/compiler-api/src/display-list/format.ts).
+
+## Tests
+
+`build.sh` runs those that need no TeX Live, so CI does too:
+
+| File                     | Tests                                                                                                     |
+| ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `run.mjs`                | The engine without its adapter: waits, ticks, a stop in a loop, a second run in the same instance         |
+| `smoke.mjs`              | Small TeX jobs: positions in sources, restores, links, writes, what a page reads, and when a run may stop |
+| `lists.mjs`, `lists.lua` | Page and paragraph lists of boxes with every kind of node, against `expected/lists.txt`                   |
+| `marks.py`, `bulk.mjs`   | That no write to memory is missed                                                                         |
+
+The rest need the format and three books, which are not in the repository. Use absolute paths. `OUT` is the `out` folder of a build and `FIXTURES` a folder with `<book>.bin` and `<book>.json`, which `prepare.mjs` collects from a trusted project. `BOOK` is `fpga`, `howell` or `hott`.
+
+```sh
+T=tooling/tex-engine/test
+node "$T/prepare.mjs" "$OUT" "$FIXTURES" "$TEXLIVE_BUNDLE" "$BOOK" "$PROJECT"
+# Every page list, link, destination and file of the book, against expected/.
+node "$T/node.mjs" "$OUT" "$FIXTURES" "$BOOK"
+node "$T/node.mjs" "$OUT" "$FIXTURES" "$BOOK" draft
+node "$T/compare.mjs" "$OUT" "$BOOK"
+# The tag of a chosen paragraph, and restores at random places.
+node "$T/tag.mjs" "$OUT" "$FIXTURES" "$BOOK"
+node "$T/restore.mjs" "$OUT" "$FIXTURES" "$BOOK" 334
+node "$T/browser.mjs" "$OUT" "$FIXTURES" chromium "$BOOK" restore 16 48
+# How long the marks take, without and with the record.
+node "$T/browser.mjs" "$OUT" "$FIXTURES" chromium "$BOOK" speed 2
+```
+
+`expected/<book>.txt` has the digest of the input and a line for each page and file. After a wanted change, copy the new `OUT/<book>.txt` there. To compare two engines instead, give `compare.mjs` the `out` folder of the other one after its own `node.mjs` run as a third argument.
+
+`edit.mjs` and `stops.mjs` measure where a run may stop after an edit. [The report](../../docs/spikes/N1-engine-build.md#checking-early-stops) says how. `sample2.mjs` makes a second set of edits.
+
+## Engine contract
+
+What a host has to know to run the engine, keep checkpoints and reuse old pages.
 
 ### Format and inputs
 
-The standalone engine build, including both smoke tests, needs no TeX installation. As with the existing engine, the LaTeX format is a TeX Live asset. Set `TEXLIVE_BUNDLE` to the existing bundle directory (containing `version` and the addressed objects) when running `build.sh` to also make and verify `out/live-lualatex.fmt`. This step needs the repository's Node version. To repeat just that step, from the repository root, with absolute paths:
+The LaTeX format belongs to the engine that made it, so this engine needs its own. [format.mjs](format.mjs) dumps it from a folder with our TeX Live files, which holds `version` and the objects that it names. It reads only the files of TeX there, not the format of another engine. Set `TEXLIVE_BUNDLE` to that folder when running `build.sh` to make `out/lualatex.fmt` and compare it with `format-checksum.txt`. To repeat just that step, from the repository root, with absolute paths:
 
-    node tooling/rtex/test/format.mjs "$OUT" "$TEXLIVE_BUNDLE"
+    node tooling/tex-engine/format.mjs "$OUT" "$TEXLIVE_BUNDLE"
     (cd "$OUT" && sha256sum -c "$RECIPE/format-checksum.txt")
 
-The input bundle must match the old host. Its format is never loaded for this dump. The new engine runs `lualatex.ini` under the job name `lualatex`, with a fixed clock, and writes format ID `0x55580101`. In a live-only mount, substitute the new bytes **and size** at `/texmf-dist/web2c/lualatex.fmt`. Leave the shared bundle alone. Key caches by both Wasm and format digests. The dump stays outside the engine package.
+The engine runs `lualatex.ini` under the job name `lualatex`, with a fixed clock, and writes format ID `0x55580101`. Mount the new bytes **and size** at `/texmf-dist/web2c/lualatex.fmt`. Leave the shared TeX Live files alone. Key caches by both Wasm and format digests. The format is not in the package.
 
-Create the synchronous module from `live.mjs` with an `instantiateWasm` callback for `live.wasm`, mount files, then call `attach(m, options)` from [protocol.mjs](protocol.mjs). See [test/book.mjs](test/book.mjs) for the mounting order. Load `tex/pages.lua` once at the LaTeX `begindocument/end` hook with `rtex-dl.lua`, `rtex-dl-fonts.lua` and `rtex-dl-walk.lua` accessible. Use a trusted loader and protected paths in a product host. The local test harness takes trusted books only.
+Create the synchronous module from `luatex.mjs` with an `instantiateWasm` callback for `luatex.wasm`, mount files, then call `attach(m, options)` from [protocol.mjs](protocol.mjs). See [texlive.mjs](texlive.mjs) and [test/book.mjs](test/book.mjs) for the mounting order. Load `tex/pages.lua` once at the LaTeX `begindocument/end` hook. It loads the three other files of [tex/](tex), so TeX has to find those too. Use a trusted loader and protected paths in a product host. The local test harness takes trusted books only.
 
 `sources` maps canonical, absolute FS paths to `source(bytes)` from [sources.mjs](sources.mjs). Keep those bytes immutable. The engine's line reader requests one physical line by descriptor and copies it into TeX's buffer without libc read-ahead. File callbacks and unregistered inputs retain LuaTeX's normal readers. Register each editable input before starting. Change versions only when restoring. Keep the mounted bytes consistent for other readers. LF, CRLF, bare CR, an empty file and an unterminated last line are supported. An overlong line (including the space TeX needs after it), a `\read` from a registered file, or saving an open registered stream outside this reader is refused. This includes an unconsumed `\openin` stream. Do not rebase Lua readers, pseudo-files or unregistered reads.
 
@@ -71,12 +106,12 @@ Create the synchronous module from `live.mjs` with an `instantiateWasm` callback
 
 ### Running and output
 
-Call `api.step(argv)` once, then `api.step()` at each wait. The raw exports are `callMain`, `_host_go_on()`, `_host_waits()` and the original `_host_sync_files()`. Never sync the registered sources. Wait queries have no side effects. `_host_waits()` returns a bit mask. Bits 1, 2, 4, 8 and 16 mean explicit `tex.host_wait()`, tick, line, paragraph and page. Zero means no pending wait. Requests coalesce at the outer command boundary. `step().reasons` lists all matched names in that order, and `reason` is the last of them. At exit (including a caught Emscripten exit) the result has `reasons: ["end"]`. Check `status` and consume `writes` and `tail`. Count physical pages via `onPage`.
+Call `api.step(argv)` once, then `api.step()` at each wait. The raw exports are `callMain`, `_host_go_on()`, `_host_waits()` and `_host_sync_files()`. Never sync the registered sources. Wait queries have no side effects. `_host_waits()` returns a bit mask. Bits 1, 2, 4, 8 and 16 mean explicit `tex.host_wait()`, tick, line, paragraph and page. Zero means no pending wait. Requests coalesce at the outer command boundary. `step().reasons` lists all matched names in that order, and `reason` is the last of them. At exit (including a caught Emscripten exit) the result has `reasons: ["end"]`. Check `status` and consume `writes` and `tail`. Count physical pages via `onPage`.
 
 The adapter detaches completed event data before invoking a consumer. Callbacks are synchronous. Do not reenter the engine. An exception can leave the interpreter midway through a command. Discard events since the last checkpoint and restore it completely before resuming, or discard the instance.
 
 - `m._host_arm(tag)` selects the next broken paragraph. Use a fresh positive attribute value below 2²⁷, or zero to disarm. `onParagraph({bytes,tag})` receives the binary paragraph list. The Lua callback tags the actual lines and searches nested boxes at shipout. One selection can be active. A paragraph can span pages or produce no visible lines. For an edit, arm only after reaching its input.
-- `onPage` runs synchronously after each physical shipout and stdio flush. `number` starts at one. `bytes` is the RTDL page list, `tag` the selected paragraph or zero. These two fields require the Lua hook. `links` and `destinations` have the driver's PageLinks shape in big points from the top left. LuaTeX supplies unrounded rectangle edges with margins and named destinations before PDF close. Include all destinations, even those referenced only later. The adapter handles named internal actions and literal URI actions. The latter accept a single `/A` dictionary with `/S/URI`, one balanced literal `/URI` string, optional `/Type/Action` and optional preceding `/Subtype/Link`. Decode PDF escapes, octal bytes and line continuations before strict UTF-8. Duplicate keys, other actions, extra keys such as `/Next` and unsupported encodings go to `unsupported`. Refuse reuse for these, numeric or remote actions, raw PDF objects, unreviewed annotations and page transformations. Validate URLs in the consumer. A complete export needs a clean run through PDF close. The `-draftmode` switch retains the backend traversal without producing a usable PDF.
+- `onPage` runs synchronously after each physical shipout and stdio flush. `number` starts at one. `bytes` is the page list in the format that [compiler-api](../../packages/compiler-api/src/display-list/format.ts) reads, `tag` the selected paragraph or zero. These two fields require the Lua hook. `links` and `destinations` have the driver's PageLinks shape in big points from the top left. LuaTeX supplies unrounded rectangle edges with margins and named destinations before PDF close. Include all destinations, even those referenced only later. The adapter handles named internal actions and literal URI actions. The latter accept a single `/A` dictionary with `/S/URI`, one balanced literal `/URI` string, optional `/Type/Action` and optional preceding `/Subtype/Link`. Decode PDF escapes, octal bytes and line continuations before strict UTF-8. Duplicate keys, other actions, extra keys such as `/Next` and unsupported encodings go to `unsupported`. Refuse reuse for these, numeric or remote actions, raw PDF objects, unreviewed annotations and page transformations. Validate URLs in the consumer. A complete export needs a clean run through PDF close. The `-draftmode` switch retains the backend traversal without producing a usable PDF.
 - `writes` is an ordered list for paths accepted by `auxiliary(path)`, by default under `/doc/` except PDF and log. Each event carries path and generation. Start from the input bytes at generation zero, clear on `truncate:true`, then apply `bytes` at byte offset `at`. A second truncation starts another generation, even within a page. `reads` on `onPage` and `step().tail` lists the accepted auxiliary paths opened for reading (including failed probes such as `\IfFileExists`) during that page or during closing. The closing phase matters for list files materialized from the auxiliary file. The adapter supports regular MEMFS files. Arbitrary renames, unlinks, partial truncations, duplicated descriptors, pipes and custom devices need a different file adapter.
 - `insert(m, line)` uses `_malloc`, `_host_insert` and `_free` to queue a single trusted TeX line in the restored interpreter. TeX performs the assignments with the current catcodes, grouping and ownership rules. For example, queue global definitions using `\expandafter\gdef\csname ...\endcsname`. The call rejects pending redispatch, newlines and oversized input. Use a pause before any expansion that needs the new value. The host cannot replace tokens already expanded into a box.
 
@@ -99,7 +134,7 @@ Compare the **union of keys in both runs**, including keys touched on just one s
 
 Failed lookups in `page.missing` are additional incoming reads by spelling, including failures of `\ifcsname`. Never compare control sequence slot numbers across branches.
 
-Walk the old suffix backwards, with two sets of keys. Start the page set empty and seed the closing set with `step().tail.close.keys`, `tail.missing` and the keys of `tail.auxLines`. For each set, **before** rewinding any row, union `flags >>> 16` for the rows whose keys are in that set. Remove keys with bit 2. For the page set add keys with bit 1 and the missing spellings on this page. Finally add `0x80030000 + k` to each set for each bit `k` in its union. A local definition can escape via a saved slot and be restored several pages later. Bit zero links those saves across pages. Bits 1 through 15 represent open files. Deeper inputs and expansions beyond 64 nested definitions fall back to direct reads. See [the offline comparison](test/reuse.mjs).
+Walk the old suffix backwards, with two sets of keys. Start the page set empty and seed the closing set with `step().tail.close.keys`, `tail.missing` and the keys of `tail.auxLines`. For each set, **before** rewinding any row, union `flags >>> 16` for the rows whose keys are in that set. Remove keys with bit 2. For the page set add keys with bit 1 and the missing spellings on this page. Finally add `0x80030000 + k` to each set for each bit `k` in its union. A local definition can escape via a saved slot and be restored several pages later. Bit zero links those saves across pages. Bits 1 through 14 represent open files. Bit 15 is internal and never emitted. Deeper inputs and expansions beyond 64 nested definitions fall back to direct reads. See [the offline comparison](test/reuse.mjs).
 
 The following unsigned numeric keys track tables, fonts, input line numbers and PDF object counters. Tables and fonts emit flags 15 when touched (including group restorations) and are always compared by logical value, ignoring allocation layout; an assignment followed by restoration to the original value can converge again. Input line numbers and PDF object counters use normal read/write liveness (flags 1, 2 and 4) so shifted lines or shifted object numbers block only when a later page observes them.
 

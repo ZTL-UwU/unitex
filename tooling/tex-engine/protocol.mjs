@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Synchronous adapter for live.mjs. It neither schedules TeX nor retains
+// Synchronous adapter for luatex.mjs. It neither schedules TeX nor retains
 // checkpoints. Attach after mounting the inputs, before callMain.
 import { reader } from "./sources.mjs"
 
