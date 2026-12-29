@@ -30,15 +30,16 @@ The server enforces this. It does not send what someone may not see.
 A Yjs document drops deleted text, and merging its updates drops who wrote them. The live document stays like that, because it keeps projects small and quick to open. The history is a second record beside it.
 
 - **Every update** is stored with its number, time and author. When the updates of a document are merged, they move into the history in the same transaction, instead of being deleted.
+- **Nothing gets into the merged state alone.** Merging on the server can include edits that are not stored yet. They have to be stored in the same transaction, or a crash would leave them out of the history, and all later edits that build on them could not be shown.
 - **A part** is what one author did within ten minutes, as one Yjs update. It says by itself who inserted and deleted what. The parts of all authors in the same ten minutes form a window. A moment is the number of the last update before it, and only the ends of windows can be shown. See `packages/project-model/src/history.ts`.
 - **A named version** is a name for a moment. Windows end there, so it stays exact.
 - **Limits:** 32 MiB for each project and 200 named versions. Beyond that, the oldest half is folded: text that was there at a named version stays, and what came and went in between is dropped, as are authors and times. The list then says since when it is complete.
 - **Projects from before** start with one part that holds their present text, without an author.
 - **Binary files** stay as long as the history mentions them.
 
-The author comes from the connection that sent an edit, and the time is when the server got it. Edits made offline count from when they arrive.
+The author comes from the connection that sent an edit, or from the request that gave a new project its content, and the time is when the server got it. Edits made offline count from when they arrive.
 
-**Computed in the client.** The app loads the parts when someone opens the history, applies them to a document that forgets nothing, and works out everything else there: sittings, comparisons, deleted passages, search and restoring. The server only stores, checks permissions and folds. For commenters and viewers it folds at each named version, so the parts themselves hold no more than those versions.
+**Computed in the client.** The app loads the parts when someone opens the history, applies them to a document that forgets nothing, and works out everything else there: sittings, comparisons, deleted passages, search and restoring. The server only stores, checks permissions and folds. For commenters and viewers it folds at each named version and at the present moment, and sets all times to 0. So the parts hold no more than those versions, except the lengths of text and the IDs of files that came and went.
 
 **Restoring is an ordinary edit.** Text that was put back is new to Yjs, so comparisons look at the text too: something removed and inserted again in the same place counts as unchanged.
 
@@ -62,17 +63,20 @@ renameVersion(project, id, name): Promise<void>
 deleteVersion(project, id): Promise<void>
 ```
 
+The merged state is stored apart from the updates that came after it, as on the server, so that it never gets into the history as if someone had written it. Only a project from before the history takes it as its first part.
+
 ### Routes
 
 | Route | Who | Answer |
 |---|---|---|
 | `GET /projects/:project/history` | `read` | `{ latest, versions, people: { id, name }[], lastVisit: { seq, at } or null, changedBy }` |
-| `GET /projects/:project/history/parts/:after` | `read` | `encodeParts` of the windows that end after this number. 0 for all. |
+| `GET /projects/:project/history/parts/:after` | `read` | `encodeParts` of what came after this number. 0 for all. |
 | `PUT /projects/:project/versions/:version` | `edit` | `NamedVersion`, from `{ name, seq }` |
 | `PATCH /projects/:project/versions/:version` | `edit` | |
 | `DELETE /projects/:project/versions/:version` | `edit` | |
 
-- `people` has everyone who wrote in the project or named a version, also those who have left it. It is empty for commenters and viewers, as is `changedBy`, and their versions have no `createdBy`. They always get all parts, whatever `:after` says.
+- **After a number:** updates that are not merged yet are gathered from there on. If a merged window contains the number, the whole window comes, and replaces what the client had for it.
+- `people` has everyone who wrote in the project or named a version, also those who have left it. It is empty for commenters and viewers, as is `changedBy`, and their versions have no `createdBy`. Their `lastVisit` is null. They always get all parts, whatever `:after` says.
 - `changedBy` lists who else changed the project since the last visit. It is enough for the notice, so the app doesn't load the history for it.
 - **Last visit:** a visit ends when the last connection of an account to the project closes. One that begins within 30 minutes continues the visit before.
 - Naming a moment inside a merged window names the end of that window.
@@ -95,7 +99,7 @@ Each is one pull request by Opus at medium effort. Neon reviews. The approved pr
 | H5. All of it in the apps, with the source only | `workspace`, `web`, `desktop`, `e2e` | H1 to H4 |
 | H6. Pages: old builds, marks, scrolling together | `preview`, `workspace`, `app-ui` | H5 |
 
-**H1 is done when** tests on PGlite and Postgres show: authors and times survive merging and a restart; two people who type at once keep their own text; a project from before opens and has its first part; a history over the limit is folded and all named versions still have their exact text; a viewer's parts contain no text that no named version had, and no account IDs; an old picture outlives the clean-up.
+**H1 is done when** tests on PGlite and Postgres show: authors and times survive merging and a restart; a crash between merging and storing loses no edit from the history; two people who type at once keep their own text; a project from before opens and has its first part; a history over the limit is folded and all named versions still have their exact text; a viewer's parts contain no text that no named version had, and no account IDs; an old picture outlives the clean-up.
 
 **H2 is done when** the shared storage contract covers all of it for each adapter, databases of the last version open with their projects, and a crash loses neither edits nor history.
 

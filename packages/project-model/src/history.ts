@@ -4,7 +4,7 @@ import { z } from "zod"
 import type { Bytes, ContentHash } from "./bytes.ts"
 import { blobReferenceSchema } from "./document.ts"
 import { versionIdSchema } from "./ids.ts"
-import { decodeUtf8Lossy, encodeUtf8 } from "./utf8.ts"
+import { decodeUtf8, encodeUtf8 } from "./utf8.ts"
 
 /**
  * What happened to a project, kept beside its document.
@@ -126,7 +126,9 @@ function partsOf(window: readonly TimedUpdate[]): HistoryPart[] {
  * stop, and stops that are not the end of a window are left out.
  *
  * It is for viewers, who may compare named versions but not see who wrote what
- * and when, and for histories that grow too large.
+ * and when, and for histories that grow too large. The times are still those of
+ * the edits, so take them out for viewers. What remains of dropped text is its
+ * length, and the ID of a file that came and went.
  */
 export function foldParts(
   parts: readonly HistoryPart[],
@@ -166,13 +168,15 @@ function* folding(
   const doc = new Y.Doc()
   let vector: Uint8Array | undefined
   let first = parts[0]?.first ?? 0
-  let start = parts[0]?.start ?? 0
-  let end = start
+  let start = Infinity
+  let end = -Infinity
   for (const [i, part] of parts.entries()) {
     if (i > 0) yield
     Y.applyUpdate(doc, part.update)
+    start = Math.min(start, part.start)
     end = Math.max(end, part.end)
-    if (parts[i + 1]?.seq === part.seq || !wanted.has(part.seq)) continue
+    const next = parts[i + 1]
+    if (next?.seq === part.seq || !wanted.has(part.seq)) continue
     folded.push({
       first,
       seq: part.seq,
@@ -182,8 +186,9 @@ function* folding(
       update: Y.encodeStateAsUpdate(doc, vector) as Bytes,
     })
     vector = Y.encodeStateVector(doc)
-    first = part.seq + 1
-    start = end
+    if (next) first = next.first
+    start = Infinity
+    end = -Infinity
   }
   doc.destroy()
   return folded
@@ -207,14 +212,16 @@ export function filesInUpdates(
   return hashes
 }
 
-const partHeaderSchema = z.tuple([
-  z.int().min(0), // first
-  z.int().min(0), // seq
-  z.number(), // start
-  z.number(), // end
-  z.string().nullable(), // user
-  z.int().min(0), // bytes of the update
-])
+const partHeaderSchema = z
+  .tuple([
+    z.int().min(0), // first
+    z.int().min(0), // seq
+    z.number(), // start
+    z.number(), // end
+    z.string().nullable(), // user
+    z.int().min(0), // bytes of the update
+  ])
+  .refine(([first, seq, start, end]) => first <= seq && start <= end)
 
 /**
  * Parts as one piece of data: the length of a header in 4 bytes, the header as
@@ -249,7 +256,7 @@ export function decodeParts(bytes: Uint8Array): HistoryPart[] {
   let at = 4 + view.getUint32(0)
   const header = z
     .array(partHeaderSchema)
-    .parse(JSON.parse(decodeUtf8Lossy(bytes.subarray(4, at))))
+    .parse(JSON.parse(decodeUtf8(bytes.subarray(4, at)) ?? ""))
   const parts = header.map(([first, seq, start, end, user, length]) => {
     const update = new Uint8Array(bytes.subarray(at, at + length))
     at += length

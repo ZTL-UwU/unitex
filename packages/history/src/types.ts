@@ -2,6 +2,7 @@ import type {
   BlobReference,
   FileId,
   HistoryPart,
+  OperationProblem,
   Project,
   ProjectPath,
 } from "@unitex/project-model"
@@ -52,6 +53,8 @@ export interface DiffRow {
   kind: "same" | "added" | "removed" | "mixed" | "reflowed"
   /** In the later state, from 1. Null for removed lines. */
   line: number | null
+  /** In the earlier state, from 1. Null for added lines. */
+  lineBefore: number | null
   /** Without the line break. */
   pieces: Piece[]
   /** The change that this line belongs to. */
@@ -130,8 +133,10 @@ export interface DeletedPassage {
   /** Of the file now, or the last one it had. */
   path: ProjectPath
   text: string
-  /** The sitting in which it went. Comparing with its `from` shows it. */
+  /** The sitting in which it went. */
   sitting: Moment
+  /** Its change when comparing the moment before that sitting with now. */
+  change: string
   at: number
   author: Author
   wholeFile: boolean
@@ -143,6 +148,8 @@ export interface DeletedPassage {
 export interface Wording {
   /** The sitting that led to it. */
   sitting: Moment
+  /** Its change when comparing the moments before and after that sitting. */
+  change: string | null
   at: number
   authors: Author[]
   pieces: Piece[]
@@ -182,11 +189,24 @@ export interface MissingFile {
   /** The file that includes it. */
   by: ProjectPath
   path: ProjectPath
+  /** What the missing one is called now, if it is there. */
+  now: ProjectPath | null
   /** Going back with these too would mend it. */
   fix: FileId[]
 }
 
-export type RevertResult = { ok: true } | { ok: false; reason: string }
+export type RevertResult =
+  { ok: true } | { ok: false; reason: Exclude<Change["revert"], "possible"> }
+export type RestoreResult =
+  { ok: true } | { ok: false; problem: OperationProblem }
+
+/** A file that exists or once did. */
+export interface KnownFile {
+  id: FileId
+  /** Now, or the last one it had. */
+  path: ProjectPath
+  exists: boolean
+}
 
 /**
  * Everything the history knows. It changes nothing by itself: the methods that
@@ -199,7 +219,16 @@ export interface ProjectHistory {
   /** The first that can be shown. Before it nothing was kept. */
   readonly earliest: Moment
 
-  /** Adds later parts, or those that arrived since. Known ones do no harm. */
+  /**
+   * If the history was too large and its beginning was folded: the moment from
+   * which on it is complete, and when that was.
+   */
+  readonly completeSince: { moment: Moment; at: number } | null
+
+  /**
+   * Adds later parts. A part whose numbers overlap known windows replaces them,
+   * because the last window grows until the server closes it.
+   */
   add(parts: readonly HistoryPart[]): void
   /** Oldest first. None if the parts do not say who and when. */
   sittings(): readonly Sitting[]
@@ -208,7 +237,11 @@ export interface ProjectHistory {
   deletedPassages(): readonly DeletedPassage[]
   /** The wordings over time of the text that a change touched. */
   wordings(comparison: Comparison, change: string): Wording[]
+  /** The same for the paragraph at a place in today's text. */
+  wordingsAt(file: FileId, offset: number): Wording[]
   search(query: string): SearchResult
+  /** In reading order, and then those that are gone. */
+  files(): readonly KnownFile[]
 
   /**
    * The project of that time, such as for building its pages with
@@ -230,5 +263,5 @@ export interface ProjectHistory {
     project: Project,
     moment: Moment,
     files: ReadonlySet<FileId>
-  ): RevertResult
+  ): RestoreResult
 }

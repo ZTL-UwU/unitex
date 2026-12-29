@@ -162,6 +162,18 @@ test("a folded history goes on with ordinary parts", () => {
   })
 })
 
+test("folded parts have the times of what they cover", () => {
+  const log = record()
+  log.edit(ana, 5000, (text) => text.insert(0, "a"))
+  log.edit(ben, 2000, (text) => text.insert(0, "b"))
+  log.edit(ana, 9000, (text) => text.insert(0, "c"))
+  const parts = gatherParts(log.updates, [2])
+  expect(foldParts(parts, [2, 3])).toMatchObject([
+    { first: 1, seq: 2, start: 2000, end: 5000 },
+    { first: 3, seq: 3, start: 9000, end: 9000 },
+  ])
+})
+
 test("folds in turns with the same result", async () => {
   const log = record()
   log.edit(ana, 1, (text) => text.insert(0, "one "))
@@ -198,4 +210,9 @@ test("encodes parts, and refuses anything else", () => {
   expect(decodeParts(encodeParts([]))).toEqual([])
   expect(() => decodeParts(bytes.subarray(0, -1))).toThrow()
   expect(() => decodeParts(new Uint8Array(2))).toThrow()
+  const damaged = bytes.slice()
+  damaged[damaged.indexOf(ana.charCodeAt(0), 4)] = 0xff
+  expect(() => decodeParts(damaged)).toThrow()
+  const inverted = encodeParts([{ ...parts[0]!, first: 9 }])
+  expect(() => decodeParts(inverted)).toThrow()
 })
