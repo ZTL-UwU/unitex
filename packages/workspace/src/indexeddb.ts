@@ -8,9 +8,7 @@ import {
   type ProjectList,
   type ProjectRecord,
   type ProjectStorage,
-  type SavedVersion,
   type StoredBlob,
-  type VersionId,
 } from "@unitex/project-model"
 import type { Role } from "@unitex/server-api"
 
@@ -23,7 +21,7 @@ import { joinConfirmed, type Confirmed } from "./server/confirmed.ts"
  * ```
  * projects   ID                 ProjectRecord
  * updates    rising number      { project, update }
- * versions   [project, ID]      { project, version, state }
+ * versions   always empty, and nothing uses it any more
  * blobs      hash               bytes
  * blobInfo   hash               StoredBlob, to list files without reading them
  * copies     ID                 CopyInfo, only for projects of a server
@@ -104,8 +102,7 @@ export function deleteDatabase(name: string): Promise<void> {
   })
 }
 
-type StoreName =
-  "projects" | "updates" | "versions" | "blobs" | "blobInfo" | "copies"
+type StoreName = "projects" | "updates" | "blobs" | "blobInfo" | "copies"
 
 class Database {
   readonly #name: string
@@ -268,12 +265,6 @@ class IndexedDbProjects implements ProjectList {
   }
 }
 
-interface VersionRow {
-  project: ProjectId
-  version: SavedVersion
-  state: Bytes
-}
-
 class IndexedDbDocuments implements DocumentStore {
   readonly #database: Database
   constructor(database: Database) {
@@ -318,63 +309,10 @@ class IndexedDbDocuments implements DocumentStore {
   }
 
   delete(project: ProjectId): Promise<void> {
-    return this.#database.run(
-      ["updates", "versions"],
-      "readwrite",
-      async (transaction) => {
-        for (const name of ["updates", "versions"]) {
-          const store = transaction.objectStore(name)
-          const keys = await result(store.index("project").getAllKeys(project))
-          for (const key of keys) store.delete(key)
-        }
-      }
-    )
-  }
-
-  saveVersion(
-    project: ProjectId,
-    { id, createdAt, name }: SavedVersion,
-    state: Uint8Array
-  ): Promise<void> {
-    return this.#database.run(["versions"], "readwrite", (transaction) => {
-      const row: VersionRow = {
-        project,
-        version: { id, createdAt, name },
-        state: new Uint8Array(state),
-      }
-      transaction.objectStore("versions").put(row)
-    })
-  }
-
-  async listVersions(project: ProjectId): Promise<SavedVersion[]> {
-    const rows = await this.#database.run(
-      ["versions"],
-      "readonly",
-      (transaction) =>
-        result<VersionRow[]>(
-          transaction.objectStore("versions").index("project").getAll(project)
-        )
-    )
-    return rows
-      .map(({ version }) => version)
-      .sort((a, b) => b.createdAt - a.createdAt)
-  }
-
-  async loadVersion(project: ProjectId, id: VersionId): Promise<Bytes | null> {
-    const row = await this.#database.run(
-      ["versions"],
-      "readonly",
-      (transaction) =>
-        result<VersionRow | undefined>(
-          transaction.objectStore("versions").get([project, id])
-        )
-    )
-    return row?.state ?? null
-  }
-
-  deleteVersion(project: ProjectId, id: VersionId): Promise<void> {
-    return this.#database.run(["versions"], "readwrite", (transaction) => {
-      transaction.objectStore("versions").delete([project, id])
+    return this.#database.run(["updates"], "readwrite", async (transaction) => {
+      const store = transaction.objectStore("updates")
+      const keys = await result(store.index("project").getAllKeys(project))
+      for (const key of keys) store.delete(key)
     })
   }
 }

@@ -589,7 +589,7 @@ export function openProject(doc: Y.Doc): OpenResult {
     : { ok: true, project: new Project(doc) }
 }
 
-/** Opens what `DocumentStore.load` or `loadVersion` returned. */
+/** Opens what `DocumentStore.load` returned. */
 export function openStoredProject(updates: readonly Uint8Array[]): OpenResult {
   const doc = new Y.Doc()
   try {

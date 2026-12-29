@@ -195,7 +195,7 @@ export function ProjectsPage({
   const imported = useDialog<
     Extract<ImportOutcome, { ok: true }> & { place: string }
   >()
-  const uploading = useDialog<{ project: StoredProject; versions: number }>()
+  const uploading = useDialog<StoredProject>()
   const copied = useDialog<{ project: StoredProject; site: Site }>()
 
   const onProblem = useCallback(
@@ -266,27 +266,18 @@ export function ProjectsPage({
     })
   }
 
-  const upload = (project: StoredProject, site: Site, withVersions: boolean) =>
+  const upload = (project: StoredProject, site: Site) =>
     doing(text.copying, async () => {
       try {
         const home = homeAt(placeOf(site))
-        const copy = await copyToServer(home, storage, project.id, {
-          withVersions,
-        })
+        const copy = await copyToServer(home, storage, project.id)
         if (!copy) return onReport({ title: text.projectDamaged })
         reloadAll()
-        const { missing, lostVersions } = copy
-        if (missing.length === 0 && lostVersions === 0) {
-          return copied.show({ project, site })
-        }
-        const details = [
-          missing.length > 0 &&
-            `${text.incompleteCopyDetail} ${missing.join(", ")}.`,
-          lostVersions > 0 && text.versionsNotCopied(lostVersions),
-        ]
+        const { missing } = copy
+        if (missing.length === 0) return copied.show({ project, site })
         onReport({
           title: text.incompleteServerCopy(project.name, site.name),
-          detail: details.filter(Boolean).join(" "),
+          detail: `${text.incompleteCopyDetail} ${missing.join(", ")}.`,
         })
       } catch (error) {
         console.error(error)
@@ -294,15 +285,9 @@ export function ProjectsPage({
       }
     })
 
-  const askToUpload = async (project: StoredProject) => {
-    if (!UploadDialog) return upload(project, signedIn[0]!, false)
-    const versions = await storage.documents
-      .listVersions(project.id)
-      .catch((error: unknown) => {
-        console.warn("The saved versions could not be read:", error)
-        return []
-      })
-    uploading.show({ project, versions: versions.length })
+  const askToUpload = (project: StoredProject) => {
+    if (!UploadDialog) return void upload(project, signedIn[0]!)
+    uploading.show(project)
   }
 
   const instead = here.problem && !local && unreadable?.(here.problem)
@@ -369,7 +354,7 @@ export function ProjectsPage({
         onImport={(from, place) => void importFrom(from, place)}
         onCopyToServer={
           signedIn.length > 0
-            ? (project) => void askToUpload(project as StoredProject)
+            ? (project) => askToUpload(project as StoredProject)
             : undefined
         }
         onRename={(project) => {
@@ -455,13 +440,12 @@ export function ProjectsPage({
       {UploadDialog && (
         <UploadDialog
           open={uploading.open}
-          projectName={uploading.about?.project.name ?? ""}
-          versions={uploading.about?.versions ?? 0}
+          projectName={uploading.about?.name ?? ""}
           servers={serverPlaces}
-          onUpload={(place, withVersions) => {
+          onUpload={(place) => {
             uploading.close()
             const site = siteAt(place)
-            if (site) void upload(uploading.about!.project, site, withVersions)
+            if (site) void upload(uploading.about!, site)
           }}
           onClose={uploading.close}
         />

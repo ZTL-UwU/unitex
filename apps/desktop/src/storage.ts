@@ -1,7 +1,6 @@
 import {
   contentHashSchema,
   projectRecordSchema,
-  savedVersionSchema,
   type Bytes,
   type ProjectId,
   type ProjectStorage,
@@ -148,24 +147,6 @@ export function desktopStorage(bridge: {
           data,
         }))),
       delete: (project) => change({ op: "deleteDocument", project }),
-      saveVersion: async (project, version, bytes) => {
-        const record = { ...version }
-        await write(bytes, (data) => ({
-          op: "saveVersion",
-          project,
-          version: record,
-          data,
-        }))
-      },
-      listVersions: (project) =>
-        run(async () =>
-          z
-            .array(savedVersionSchema)
-            .parse(await ask({ op: "versions", project }))
-        ),
-      loadVersion: (project, id) => read({ op: "version", project, id }),
-      deleteVersion: (project, id) =>
-        change({ op: "deleteVersion", project, id }),
     },
     blobs: {
       put: async (bytes) =>

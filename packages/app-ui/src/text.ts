@@ -332,10 +332,6 @@ export const english = {
   /** `server` is its address, where people use several. */
   incompleteServerCopy: (name: string, server = "the server") =>
     `${name} is on ${server} now, but not all of its files`,
-  versionsNotCopied: (count: number) =>
-    count === 1
-      ? "1 saved version is damaged and was left out."
-      : `${count} saved versions are damaged and were left out.`,
   copyFailed: "The project was not copied",
   copiedToServer: (name: string, server = "the server") =>
     `${name} is on ${server} now`,

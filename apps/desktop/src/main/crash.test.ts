@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 
-import type { ContentHash, ProjectId, VersionId } from "@unitex/project-model"
+import type { ContentHash, ProjectId } from "@unitex/project-model"
 import { expect, test } from "vitest"
 
 import { desktopStorage } from "../storage.ts"
@@ -13,9 +13,7 @@ import { sqlite } from "./sqlite.ts"
 
 const rounds = Number(process.env.UNITEX_CRASH_ROUNDS ?? 5)
 type Confirmation = { i: number } & (
-  | { op: "append" | "compact" }
-  | { op: "version"; id: VersionId }
-  | { op: "file"; hash: ContentHash }
+  { op: "append" | "compact" } | { op: "file"; hash: ContentHash }
 )
 
 test(
@@ -67,11 +65,6 @@ test(
                 break
               case "compact":
                 expect(updates[0]!.length).toBeGreaterThanOrEqual(i)
-                break
-              case "version":
-                expect(
-                  await documents.loadVersion(project, message.id)
-                ).toEqual(Uint8Array.of(i))
                 break
               case "file":
                 expect((await blobs.get(message.hash))?.at(-1)).toBe(i)

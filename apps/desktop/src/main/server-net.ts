@@ -22,10 +22,7 @@ const SILENCE_MS = 60_000
 const TOTAL_MS = 120_000
 /** What a slow line carries: 50 MiB in 44 minutes, and 16 MiB in 14. */
 const BYTES_PER_MS = 20
-/**
- * For what is not a file. The longest are lists: 10,000 saved versions with
- * long names have about 10 MB.
- */
+/** For what is not a file. The longest are lists, such as of projects. */
 const MAX_SHORT = 16 * 1024 * 1024
 
 const partitionOf = (server: ServerId) => `persist:server-${server}`

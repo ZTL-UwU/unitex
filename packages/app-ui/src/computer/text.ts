@@ -236,12 +236,6 @@ export const englishOfComputer = {
   uploadDetail:
     "The server gets a copy of the project as it is now, without what was deleted from it. Whoever runs the server can read it. The project on this computer stays, and the two do not follow each other.",
   server: "Server",
-  alsoVersions: (count: number) =>
-    count === 1
-      ? "Also upload its saved version"
-      : `Also upload its ${count} saved versions`,
-  alsoVersionsDetail:
-    "They can contain text that you have deleted since. Everyone who can open the project on the server can read them.",
   upload: "Upload",
 
   // Servers

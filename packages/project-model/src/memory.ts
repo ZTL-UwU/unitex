@@ -1,12 +1,11 @@
 import { hashContent, type Bytes, type ContentHash } from "./bytes.ts"
-import type { ProjectId, VersionId } from "./ids.ts"
+import type { ProjectId } from "./ids.ts"
 import type {
   BlobStore,
   DocumentStore,
   ProjectList,
   ProjectRecord,
   ProjectStorage,
-  SavedVersion,
   StoredBlob,
   StoredDocument,
 } from "./storage.ts"
@@ -44,7 +43,6 @@ export class MemoryProjectList implements ProjectList {
 type MemoryDocument = {
   /** By number, in rising order. */
   updates: Map<number, Bytes>
-  versions: Map<VersionId, { version: SavedVersion; state: Bytes }>
 }
 
 export class MemoryDocumentStore implements DocumentStore {
@@ -54,7 +52,7 @@ export class MemoryDocumentStore implements DocumentStore {
   private open(project: ProjectId): MemoryDocument {
     let document = this.documents.get(project)
     if (!document) {
-      document = { updates: new Map(), versions: new Map() }
+      document = { updates: new Map() }
       this.documents.set(project, document)
     }
     return document
@@ -84,33 +82,6 @@ export class MemoryDocumentStore implements DocumentStore {
 
   async delete(project: ProjectId) {
     this.documents.delete(project)
-  }
-
-  async saveVersion(
-    project: ProjectId,
-    version: SavedVersion,
-    state: Uint8Array
-  ) {
-    this.open(project).versions.set(version.id, {
-      version: { ...version },
-      state: new Uint8Array(state),
-    })
-  }
-
-  async listVersions(project: ProjectId) {
-    const versions = this.documents.get(project)?.versions.values() ?? []
-    return Array.from(versions, ({ version }) => ({ ...version })).sort(
-      (a, b) => b.createdAt - a.createdAt
-    )
-  }
-
-  async loadVersion(project: ProjectId, id: VersionId) {
-    const saved = this.documents.get(project)?.versions.get(id)
-    return saved ? new Uint8Array(saved.state) : null
-  }
-
-  async deleteVersion(project: ProjectId, id: VersionId) {
-    this.documents.get(project)?.versions.delete(id)
   }
 }
 

@@ -306,24 +306,18 @@ export async function deleteUnusedFiles(
   for (const { id } of await projects.list()) {
     const { updates } = await documents.load(id)
     // Projects on a server are listed here before anyone opens them.
-    const states = updates.length > 0 ? [updates] : []
-    for (const version of await documents.listVersions(id)) {
-      const state = await documents.loadVersion(id, version.id)
-      if (state) states.push([state])
+    if (updates.length === 0) continue
+    const opened = openStoredProject(updates)
+    // There is no telling what it needs.
+    if (!opened.ok) return
+    for (const file of opened.project.view.files) {
+      if (file.kind === "binary") unused.delete(file.blob.hash)
     }
-    for (const updates of states) {
-      const opened = openStoredProject(updates)
-      // There is no telling what it needs.
-      if (!opened.ok) return
-      for (const file of opened.project.view.files) {
-        if (file.kind === "binary") unused.delete(file.blob.hash)
-      }
-      const isWhole = opened.project.view.problems.every(
-        ({ type }) => type !== "bad-entry"
-      )
-      opened.project.doc.destroy()
-      if (!isWhole) return
-    }
+    const isWhole = opened.project.view.problems.every(
+      ({ type }) => type !== "bad-entry"
+    )
+    opened.project.doc.destroy()
+    if (!isWhole) return
   }
   for (const hash of unused) await blobs.delete(hash)
 }
