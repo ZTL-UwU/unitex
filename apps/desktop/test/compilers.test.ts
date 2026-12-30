@@ -100,8 +100,8 @@ function connect(
   const driverOf = connectCompilers({
     async callCompiler(value) {
       const copy = structuredClone(value)
-      const { project, call } = requests.callCompiler.input.parse(copy)
-      void connection.call(project, call)
+      const { project, call, isPast } = requests.callCompiler.input.parse(copy)
+      void connection.call(project, call, isPast)
       return undefined
     },
     onCompilerSaid(listener) {
@@ -325,6 +325,56 @@ test("deletes what is left of projects that are gone", async () => {
   expect(readdirSync(own)).toHaveLength(2)
   await host.tidy(async () => (name) => name === known)
   expect(readdirSync(own)).toEqual([known])
+})
+
+test("an older state has a folder of its own, which goes with it", async () => {
+  const { connection, driverOf, compilers } = connect()
+  const id = newId()
+  const read = (...path: string[]) =>
+    readFileSync(join(folder, id, ...path, "main.tex"), "utf8")
+  const present = await driverOf(id, compilers[0]!).open(
+    latex({ "main.tex": "Now" }),
+    options
+  )
+  await build(present)
+  const output = readdirSync(join(folder, id, "output"), { recursive: true })
+
+  const past = driverOf(id, compilers[0]!, true)
+  const old = await past.open(latex({ "main.tex": "Then" }), options)
+  expect(pdfOf(await build(old))).toContain("(Then)")
+  const [name] = readdirSync(join(folder, id, "past"))
+  expect(read("past", name!, "files")).toBe("Then")
+  expect(read("files")).toBe("Now")
+  expect(readdirSync(join(folder, id, "output"), { recursive: true })).toEqual(
+    output
+  )
+  await old.close()
+  expect(readdirSync(join(folder, id, "past"))).toEqual([])
+
+  // Also if the page goes without closing it.
+  const other = await past.open(latex({ "main.tex": "Then" }), options)
+  await build(other)
+  expect(readdirSync(join(folder, id, "past"))).toHaveLength(1)
+  await connection.end()
+  expect(readdirSync(join(folder, id, "past"))).toEqual([])
+  expect(read("files")).toBe("Now")
+})
+
+test("deletes what a crash left of older states", async () => {
+  const { host, driverOf, compilers } = connect()
+  const id = newId()
+  const old = join(folder, id, "past", crypto.randomUUID())
+  await mkdir(join(old, "files"), { recursive: true })
+  await mkdir(join(folder, id, "output"))
+  const past = driverOf(id, compilers[0]!, true)
+  const session = await past.open(latex({ "main.tex": "Then" }), options)
+  await build(session)
+  // Not known which projects there are, and one build runs already.
+  await host.tidy(async () => null)
+  expect(existsSync(old)).toBe(false)
+  expect(existsSync(join(folder, id, "output"))).toBe(true)
+  expect(readdirSync(join(folder, id, "past"))).toHaveLength(1)
+  await host.stop()
 })
 
 test("says which files the compiler does not get", async () => {

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { readdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 
@@ -63,7 +64,34 @@ export function createCompilerHost({
     return files
   }
 
-  async function driverOf(project: ProjectKey, id: string) {
+  /** In the folder of the project, for the builds of older states. */
+  const past = "past"
+  /** The names of those that are in use. */
+  const pastNames = new Set<string>()
+  /** Each has a folder that was never used, and deletes it. */
+  function pastPlace(project: ProjectKey) {
+    const name = randomUUID()
+    pastNames.add(name)
+    const own = join(folder, project, past, name)
+    const files = buildFiles(join(own, "files"))
+    return {
+      files,
+      output: join(own, "output"),
+      async remove() {
+        await files.close()
+        await rm(own, { recursive: true, force: true, maxRetries: 5 })
+        pastNames.delete(name)
+      },
+    }
+  }
+  const presentPlace = (project: ProjectKey) => ({
+    files: filesOf(project),
+    output: join(folder, project, "output"),
+    remove: async () => {},
+  })
+  type Place = ReturnType<typeof presentPlace>
+
+  async function driverOf(id: string, { files, output }: Place) {
     const manifest = (await manifests).find((manifest) => manifest.id === id)
     if (!manifest) {
       throw new CompilerError({ reason: "usage", detail: "No such compiler" })
@@ -74,8 +102,8 @@ export function createCompilerHost({
         manifest === latexmkPreset
           ? await installedLatexmk(forbiddenFolders)
           : manifest,
-      folder: filesOf(project),
-      outputFolder: join(folder, project, "output"),
+      folder: files,
+      outputFolder: output,
       forbiddenFolders,
     })
   }
@@ -84,6 +112,7 @@ export function createCompilerHost({
   function connect(send: (response: SessionResponse) => void) {
     interface Open {
       project: ProjectKey
+      place: Place
       session: Promise<ToolchainSession>
       /** Set once it is open. */
       ready: ToolchainSession | null
@@ -99,24 +128,39 @@ export function createCompilerHost({
         ({ project }) => projects === undefined || isAmong(project, projects)
       )
       await Promise.allSettled(
-        ours.map(async ({ session }) => (await session).close())
+        ours.map(async ({ session, place }) => {
+          try {
+            await (await session).close()
+          } finally {
+            await place.remove()
+          }
+        })
       )
     }
 
-    function sessionOf(id: number, project: ProjectKey): ToolchainSession {
+    function openOf(id: number, project: ProjectKey) {
       const open = sessions.get(id)
-      if (open?.ready && open.project === project) return open.ready
+      if (open?.ready && open.project === project)
+        return { ready: open.ready, place: open.place }
       throw new CompilerError({ reason: "usage", detail: "No such session" })
     }
+    const sessionOf = (id: number, project: ProjectKey) =>
+      openOf(id, project).ready
 
-    async function run(project: ProjectKey, call: SessionRequest) {
+    async function run(
+      project: ProjectKey,
+      call: SessionRequest,
+      isPast: boolean
+    ) {
       switch (call.type) {
         case "probe": {
-          const value = await (await driverOf(project, call.driver)).probe()
+          const driver = await driverOf(call.driver, presentPlace(project))
+          const value = await driver.probe()
           return answer({ type: "reply", id: call.id, method: "probe", value })
         }
         case "open": {
-          const driver = await driverOf(project, call.driver)
+          const place = (isPast ? pastPlace : presentPlace)(project)
+          const driver = await driverOf(call.driver, place)
           // Otherwise, nothing could stop the one before.
           if (sessions.has(call.session) || sessions.size >= maxSessions) {
             const detail = "Too many builds, or the same one twice"
@@ -127,15 +171,19 @@ export function createCompilerHost({
             // A script in the page can ask for it, but not allow it.
             shellEscape: call.options.shellEscape && mayRunPrograms(project),
           })
-          const open: Open = { project, session, ready: null }
+          const open: Open = { project, place, session, ready: null }
           sessions.set(call.session, open)
           try {
             open.ready = await session
           } catch (error) {
             sessions.delete(call.session)
+            await place.remove()
             throw error
           }
-          if (hasEnded) return open.ready.close()
+          if (hasEnded) {
+            await open.ready.close()
+            return place.remove()
+          }
           return answer({
             type: "reply",
             id: call.id,
@@ -146,13 +194,13 @@ export function createCompilerHost({
         case "update":
           return sessionOf(call.session, project).update(call.changes)
         case "compile": {
-          const files = filesOf(project)
-          const events = sessionOf(call.session, project).compile(call.request)
+          const { ready, place } = openOf(call.session, project)
+          const events = ready.compile(call.request)
           for await (const event of events) {
             answer({
               type: "event",
               id: call.id,
-              event: withSkipped(event, files.skipped),
+              event: withSkipped(event, place.files.skipped),
             })
           }
           return
@@ -164,9 +212,10 @@ export function createCompilerHost({
         case "cancel":
           return sessionOf(call.session, project).cancel()
         case "close": {
-          const session = sessionOf(call.session, project)
-          await session.close()
+          const { ready, place } = openOf(call.session, project)
+          await ready.close()
           sessions.delete(call.session)
+          await place.remove()
           return answer({
             type: "reply",
             id: call.id,
@@ -183,9 +232,13 @@ export function createCompilerHost({
     }
 
     const connection = {
-      async call(project: ProjectKey, call: SessionRequest): Promise<void> {
+      async call(
+        project: ProjectKey,
+        call: SessionRequest,
+        isPast = false
+      ): Promise<void> {
         try {
-          await run(project, call)
+          await run(project, call, isPast)
         } catch (error) {
           if (!(error instanceof CompilerError)) console.error(error)
           if (!("id" in call)) return
@@ -209,6 +262,15 @@ export function createCompilerHost({
     return connection
   }
 
+  /** Not what this process has begun meanwhile. */
+  async function removeOld(path: string) {
+    for (const name of await readdir(path).catch(() => [])) {
+      if (pastNames.has(name)) continue
+      const old = join(path, name)
+      await rm(old, { recursive: true, force: true, maxRetries: 5 })
+    }
+  }
+
   /** Stops what runs for these projects, or everything. */
   const stop = (projects?: Projects) =>
     Promise.all(Array.from(connections, (it) => it.stop(projects)))
@@ -217,14 +279,17 @@ export function createCompilerHost({
     connect,
     stop,
     /**
-     * Deletes what is there for projects that do not exist. `findOut` says
-     * which do, or null if it cannot.
+     * Deletes what is there for projects that do not exist, and what is left of
+     * older states. `findOut` says which exist, or null if it cannot.
      */
     async tidy(
       findOut: () => Promise<((name: string) => boolean) | null>
     ): Promise<void> {
       // In this order, because a new project can start to build meanwhile.
       const there = await readdir(folder).catch(() => [])
+      // What a crash left of older states. Nothing is ever read from there.
+      const left = there.map((name) => join(folder, name, past))
+      for (const path of left) await removeOld(path)
       const isKnown = there.length > 0 ? await findOut() : null
       if (!isKnown) return
       for (const name of there) {

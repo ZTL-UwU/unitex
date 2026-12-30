@@ -275,9 +275,17 @@ export const requests = {
     output: z.boolean(),
   },
   getCompilers: { input: z.undefined(), output: compilersSchema },
-  /** A call of a compiler session. `compilerSaid` brings what comes back. */
+  /**
+   * A call of a compiler session. `compilerSaid` brings what comes back. A
+   * session that opens with `isPast` builds an older state, in a folder of its
+   * own that goes when it closes.
+   */
   callCompiler: {
-    input: z.strictObject({ project: anyProject, call: sessionRequestSchema }),
+    input: z.strictObject({
+      project: anyProject,
+      call: sessionRequestSchema,
+      isPast: z.literal(true).optional(),
+    }),
     output: z.undefined(),
   },
   /**

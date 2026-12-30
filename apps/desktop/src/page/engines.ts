@@ -30,6 +30,7 @@ export const enginesFor = (
     name: compiler.name,
     place: "local" as const,
     driver: driverOf(project, compiler),
+    past: driverOf(project, compiler, true),
   })),
 ]
 

@@ -15,6 +15,8 @@ type Skipped = Extract<WriteResult, { ok: true }>["skipped"]
 export interface BuildFiles extends BuildFolder {
   /** Files that compilers do not get, because of their names. */
   readonly skipped: Skipped
+  /** Stops using the folder. It can be deleted then. */
+  close(): Promise<void>
 }
 
 /**
@@ -71,6 +73,10 @@ export function buildFiles(root: string): BuildFiles {
         throw new Error(`Could not write the files: ${JSON.stringify(result)}`)
       }
       ;({ skipped } = result)
+    },
+    async close() {
+      await folder?.close()
+      folder = null
     },
   }
 }

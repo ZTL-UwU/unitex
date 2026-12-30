@@ -45,6 +45,11 @@ export interface AvailableEngine {
   name: string
   driver: CompilerDriver
   place: EnginePlace
+  /**
+   * The same for older states, if `driver` keeps something between builds that
+   * is only for the present one, such as a folder.
+   */
+  past?: CompilerDriver
 }
 
 export interface CompileState {
@@ -370,6 +375,11 @@ export function createCompileSession({
   /** Programs may run for an old state only if they may for the present one. */
   const buildOfOld = () => ({ shellEscape, clean: true, timeoutMs: LIVE_MS })
 
+  const ofPast = (offer: EngineOffer): EngineOffer => {
+    const engine = engines.find((engine) => isSameEngine(offer, engine))
+    return engine?.past ? { ...offer, driver: engine.past } : offer
+  }
+
   function lend(): EngineLoan {
     loan?.close()
     const own: EngineLoan = {
@@ -402,6 +412,9 @@ export function createCompileSession({
       },
       async start(setup) {
         if (loan !== own) return null
+        const engine = ofPast(setup.engine)
+        const alternatives = setup.alternatives.map(ofPast)
+        setup = { ...setup, engine, alternatives }
         if (lent) {
           lent.restart({ ...setup, build: buildOfOld() })
           return lent
@@ -517,8 +530,10 @@ export function createCompileSession({
   }
 }
 
-const isSameEngine = (a: EngineOffer, b: EngineOffer | null | undefined) =>
-  a.driver === b?.driver && a.place === b.place
+const isSameEngine = (
+  a: EngineOffer,
+  b: Pick<EngineOffer, "driver" | "place"> | null | undefined
+) => a.driver === b?.driver && a.place === b.place
 
 const sameProblems = (a: readonly BlobProblem[], b: readonly BlobProblem[]) =>
   a.length === b.length &&

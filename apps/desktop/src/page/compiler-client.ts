@@ -48,8 +48,9 @@ export function connectCompilers(bridge: Bridge) {
     else asked.fail(new CompilerError(response.error))
   })
 
-  function send(project: ProjectKey, call: SessionRequest) {
-    bridge.callCompiler({ project, call }).catch((error: unknown) => {
+  function send(project: ProjectKey, call: SessionRequest, isPast = false) {
+    const message = { project, call, ...(isPast && { isPast }) }
+    bridge.callCompiler(message).catch((error: unknown) => {
       console.error(error)
       if (!("id" in call)) return
       const asked = waiting.get(call.id)
@@ -61,7 +62,8 @@ export function connectCompilers(bridge: Bridge) {
   /** `make` puts the new ID into the call. */
   const ask = <Method extends Reply["method"]>(
     project: ProjectKey,
-    make: (id: number) => Extract<SessionRequest, { type: Method }>
+    make: (id: number) => Extract<SessionRequest, { type: Method }>,
+    isPast = false
   ) =>
     new Promise<Values[Method]>((resolve, reject) => {
       const id = ++lastId
@@ -70,13 +72,14 @@ export function connectCompilers(bridge: Bridge) {
         event: () => {},
         fail: reject,
       })
-      send(project, make(id))
+      send(project, make(id), isPast)
     })
 
   function open(
     project: ProjectKey,
     driver: string,
     hasSynctex: boolean,
+    isPast: boolean,
     snapshot: ProjectSnapshot,
     options: BuildOptions
   ): Promise<Session> {
@@ -92,14 +95,18 @@ export function connectCompilers(bridge: Bridge) {
       pageToSource: async (location: PageLocation) =>
         (await synctex?.())?.pageToSource(location) ?? null,
     }
-    return ask(project, (id) => ({
-      type: "open",
-      id,
-      session,
-      driver,
-      project: snapshot,
-      options,
-    })).then(() => ({
+    return ask(
+      project,
+      (id) => ({
+        type: "open",
+        id,
+        session,
+        driver,
+        project: snapshot,
+        options,
+      }),
+      isPast
+    ).then(() => ({
       update(changes: FileChange[]) {
         for (const { type, path } of changes) {
           if (type === "write") paths.add(path)
@@ -140,13 +147,15 @@ export function connectCompilers(bridge: Bridge) {
 
   return (
     project: ProjectKey,
-    { id: driver, language, hasSynctex }: Compilers["compilers"][number]
+    { id: driver, language, hasSynctex }: Compilers["compilers"][number],
+    /** For older states: see `callCompiler` in the messages. */
+    isPast = false
   ): CompilerDriver => ({
     id: driver,
     language,
     probe: () => ask(project, (id) => ({ type: "probe", id, driver })),
     open: (snapshot, options) =>
-      open(project, driver, hasSynctex, snapshot, options),
+      open(project, driver, hasSynctex, isPast, snapshot, options),
   })
 }
 
