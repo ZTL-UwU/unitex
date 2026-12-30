@@ -68,6 +68,31 @@ test("an export that is cancelled leaves the PDF of the checkpoints", async () =
   expect(stopped).toBeGreaterThan(2)
 }, 180_000)
 
+test("a fatal error takes no later PDF away", async () => {
+  const long =
+    "\\pdfextension literal page{\\directlua{tex.sprint(string.rep('0 0 m 1 1 l n ', 9000))}}"
+  const main = (first: string, last: string) =>
+    article(
+      `${first}${long}\\newpage Two.${long}\\newpage ${last}`,
+      "\\pdfvariable compresslevel=0 "
+    )
+  const bench = open({ "main.tex": main("One", "Three") })
+  await follow(bench)
+  // In an export.
+  bench.change({ "main.tex": main("One", "\\input{nowhere}") })
+  bench.cancelAt(0)
+  await bench.compile()
+  bench.onTurn = () => {}
+  expect((await bench.session.export(() => false)).data).toBeNull()
+  await follow(bench, { "main.tex": main("One", "Four") })
+  expect((await bench.session.export(() => false)).data).not.toBeNull()
+  // In a compile.
+  bench.change({ "main.tex": main("One", "\\input{nowhere}") })
+  await bench.compile()
+  expect(bench.viewer.errors).not.toEqual([])
+  await follow(bench, { "main.tex": main("Other", "Five") })
+}, 180_000)
+
 test("files that nothing writes any more are gone", async () => {
   const asks = "\\IfFileExists{extra.dat}{Yes}{No}"
   const writes =
@@ -107,6 +132,17 @@ test("filecontents writes again, with its present text", async () => {
   bench.cancelAt(4)
   await bench.compile()
   await follow(bench)
+}, 180_000)
+
+test("what an old file has written goes away after it", async () => {
+  const main = (text: string) =>
+    `\\begin{filecontents}{part.tex}\n${text}\n\\end{filecontents}\n` +
+    article("\\input{part}\\IfFileExists{sub.dat}{Yes}{No}")
+  const writes =
+    "\\newwrite\\sub\\immediate\\openout\\sub=sub.dat \\immediate\\write\\sub{x}\\immediate\\closeout\\sub"
+  const bench = open({ "main.tex": main(writes) })
+  await follow(bench)
+  await follow(bench, { "main.tex": main("Nothing.") })
 }, 180_000)
 
 test("a database is read again after its error stopped the document", async () => {

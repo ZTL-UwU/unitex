@@ -63,6 +63,8 @@ MakeIndex and files loaded ahead of time.
   of the others change, as in a clean run. An ordinary
   LaTeX folder would keep them. `filecontents` without `overwrite` writes only a
   missing file, so each change of such a document takes two more runs.
+  What a run wrote only because of such a file goes away in the same way with
+  the next run. Nothing is removed twice, so this ends.
 - **After a fatal error,** a change in a file that TeX has not read, such as a
   database, starts without auxiliary files, because one of them may be the cause.
 - **No PDF until one is needed.** The viewer draws from page lists. A list has

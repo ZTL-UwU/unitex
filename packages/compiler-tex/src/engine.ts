@@ -389,6 +389,7 @@ export class Engine {
   restore(id: CheckpointId, sources: ReadonlyMap<string, SourceVersion>) {
     const extra = this.#extras.get(id)!
     this.#written = 0
+    this.#pdf.putInPlace()
     this.runner.restore(id, {
       sources,
       full: this.isBroken,

@@ -4,6 +4,8 @@ interface DeviceFs {
   makedev(major: number, minor: number): number
   registerDevice(device: number, operations: object): void
   mkdev(path: string, mode: number, device: number): void
+  analyzePath(path: string): { object?: { rdev: number } | null }
+  unlink(path: string): void
 }
 
 /**
@@ -17,11 +19,16 @@ interface DeviceFs {
 export class PdfFile {
   #data = new Uint8Array(2 ** 16)
   length = 0
+  readonly #fs: DeviceFs
+  readonly #path: string
+  readonly #device: number
 
   /** `onFull` ends the run. */
   constructor(fs: DeviceFs, path: string, onFull: () => never) {
-    const device = fs.makedev(80, 0)
-    fs.registerDevice(device, {
+    this.#fs = fs
+    this.#path = path
+    this.#device = fs.makedev(80, 0)
+    fs.registerDevice(this.#device, {
       open: () => (this.length = 0),
       close() {},
       llseek: (
@@ -49,7 +56,15 @@ export class PdfFile {
         return length
       },
     })
-    fs.mkdev(path, 0o666, device)
+    this.putInPlace()
+  }
+
+  /** After a fatal error, the engine deletes the PDF. To be called before a run. */
+  putInPlace() {
+    const { object } = this.#fs.analyzePath(this.#path)
+    if (object?.rdev === this.#device) return
+    if (object) this.#fs.unlink(this.#path)
+    this.#fs.mkdev(this.#path, 0o666, this.#device)
   }
 
   /** Starts another PDF. Returns what brings back the present one. */

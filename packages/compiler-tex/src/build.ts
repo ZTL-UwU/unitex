@@ -25,10 +25,13 @@ export interface Build {
   /** Nothing that `last` has read is different now. */
   isCurrent: boolean
   /**
-   * The files of `inputs` from before the last change. What the first complete run
-   * after it does not write goes away, as if nothing had ever written it.
+   * The files of `inputs` that may be left from an older document. The next
+   * complete run takes away those it does not write, as if nothing had ever
+   * written them. After a change these are all files.
    */
   before: Set<string>
+  /** What was taken away since the last change. It can come back, and then stays. */
+  gone: Set<string>
 }
 
 export const newBuild = (
@@ -38,11 +41,18 @@ export const newBuild = (
   last: null,
   isCurrent: false,
   before: new Set(),
+  gone: new Set(),
 })
+
+/** To be called when the project has changed. */
+export function doubt(build: Build) {
+  build.before = new Set(build.inputs.keys())
+  build.gone.clear()
+}
 
 /** Puts what a run wrote before the next one. True if that will differ. */
 export function takeOver(
-  { inputs, before }: Build,
+  { inputs, before, gone }: Build,
   { written, read }: Finished,
   made: ReadonlyMap<string, Uint8Array | null>,
   /** A file of the project, as a run finds it without one of ours. */
@@ -62,11 +72,16 @@ export function takeOver(
     }
     if (read.has(path)) isDifferent = true
   }
-  for (const path of before) {
-    if (next.has(path) || !inputs.delete(path)) continue
-    if (read.has(path)) isDifferent = true
-  }
+  const left = [...before].filter((path) => !next.has(path))
   before.clear()
+  for (const path of left) {
+    if (!inputs.delete(path)) continue
+    gone.add(path)
+    if (!read.has(path)) continue
+    isDifferent = true
+    // This run may have written files only because of it.
+    for (const other of inputs.keys()) if (!gone.has(other)) before.add(other)
+  }
   return isDifferent
 }
 

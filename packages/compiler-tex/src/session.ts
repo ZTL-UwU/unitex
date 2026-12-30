@@ -12,7 +12,13 @@ import {
 } from "@unitex/compiler-api"
 import type { FileChange, ProjectPath } from "@unitex/project-model"
 
-import { type Build, type Finished, newBuild, takeOver } from "./build.ts"
+import {
+  type Build,
+  doubt,
+  type Finished,
+  newBuild,
+  takeOver,
+} from "./build.ts"
 import { commandsIn, packagesIn } from "./commands.ts"
 import { readLog, says } from "./diagnostics.ts"
 import {
@@ -262,8 +268,7 @@ export class TexSession {
   #apply(changes: FileChange[]) {
     const { last } = this.#build
     const changed = this.#project.apply(changes)
-    if (changed.length > 0)
-      this.#build.before = new Set(this.#build.inputs.keys())
+    if (changed.length > 0) doubt(this.#build)
     if (last?.isFatal && changed.some((path) => !last.read.has(path))) {
       // Only BibTeX or MakeIndex has read it, and made what stopped the document.
       this.#build.inputs.clear()
