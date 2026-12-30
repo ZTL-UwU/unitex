@@ -10,10 +10,12 @@
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts",
-    "check": "bun check --no-script"
+    "check": "bun check --no-script",
+    "sample": "vite sample"
   },
   "dependencies": {
     "@unitex/compiler-api": "workspace:*",
+    "@unitex/history": "workspace:*",
     "@unitex/project-model": "workspace:*",
     "@unitex/server-api": "workspace:*",
     "@unitex/ui": "workspace:*",
@@ -23,7 +25,11 @@
     "react-resizable-panels": "catalog:"
   },
   "devDependencies": {
+    "@axe-core/playwright": "catalog:",
+    "@tailwindcss/vite": "catalog:",
     "@types/react": "catalog:",
-    "@types/react-dom": "catalog:"
+    "@types/react-dom": "catalog:",
+    "@unitex/editor": "workspace:*",
+    "@vitest/browser-playwright": "catalog:"
   }
 }

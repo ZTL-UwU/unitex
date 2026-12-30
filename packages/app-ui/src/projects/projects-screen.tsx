@@ -50,11 +50,12 @@ import {
   UsersIcon,
   XIcon,
 } from "lucide-react"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { type ReactNode, useRef, useState } from "react"
 
 import { Page, PageTitle } from "../frame/page.tsx"
 import { MoreMenu, type MenuItem } from "../menu.tsx"
 import { useText } from "../text.ts"
+import { useNow } from "../use-now.ts"
 import type { ProjectPlace } from "./project-dialogs.tsx"
 
 export interface ListedProject {
@@ -376,16 +377,6 @@ function StorageNote({
       </div>
     </Alert>
   )
-}
-
-/** The time, by the minute. */
-function useNow(): Date {
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 60_000)
-    return () => clearInterval(timer)
-  }, [])
-  return now
 }
 
 function Search({

@@ -61,12 +61,22 @@
   --color-kind-document: var(--kind-document);
   --color-kind-image: var(--kind-image);
   --color-kind-data: var(--kind-data);
+  --color-inserted: var(--inserted);
+  --color-inserted-line: var(--inserted-line);
+  --color-removed: var(--removed);
+  --color-removed-line: var(--removed-line);
+  --color-found: var(--found);
 }
 
 /*
  * The colours below the preset's own are ours. contrast.test.ts checks them,
  * and the greys marked "darker than the preset". --kind-* tint the icons of
  * files, and nothing else.
+ *
+ * Text that came or went has --inserted-line or --removed-line behind the line,
+ * --inserted-word or --removed-word behind the words in it, and a line in
+ * --inserted or --removed below or through them. --found is behind what someone
+ * searched for.
  *
  * Cursors have no utility classes: use lib/cursor-colors.ts, which turns a
  * number into a colour. --cursor-foreground is the text of a name label.
@@ -117,6 +127,14 @@
   --kind-document: oklch(0.5 0.12 255);
   --kind-image: oklch(0.52 0.09 165);
   --kind-data: oklch(0.52 0.1 70);
+
+  --inserted: #1f6b3a;
+  --inserted-line: #00b04a0d;
+  --inserted-word: #00b04a26;
+  --removed: #dd000e;
+  --removed-line: #ff64670d;
+  --removed-word: #ff64672e;
+  --found: #ffd978;
 
   --cursor-foreground: oklch(1 0 0);
   --cursor-1: oklch(0.4 0.16 260);
@@ -169,6 +187,14 @@
   --kind-image: oklch(0.76 0.08 165);
   --kind-data: oklch(0.78 0.09 75);
 
+  --inserted: #8fd0a0;
+  --inserted-line: #8fd0a014;
+  --inserted-word: #8fd0a033;
+  --removed: #ff6467;
+  --removed-line: #ff64671a;
+  --removed-word: #ff646740;
+  --found: #5f3f00;
+
   --cursor-foreground: oklch(0.145 0 0);
   --cursor-1: oklch(0.78 0.1 265);
   --cursor-2: oklch(0.66 0.16 55);
@@ -193,6 +219,17 @@
  */
 @utility panel-edge {
   @apply shadow-sm ring-1 ring-foreground/5 dark:ring-foreground/10;
+}
+
+/* Words that came or went. Never only a colour, so there is a line too. */
+@utility mark-inserted {
+  background: var(--inserted-word);
+  text-decoration: underline 2px var(--inserted);
+  text-underline-offset: 4px;
+}
+@utility mark-removed {
+  background: var(--removed-word);
+  text-decoration: line-through var(--removed);
 }
 
 @layer base {

@@ -14,6 +14,7 @@ import {
   MenubarRadioGroup,
   MenubarRadioItem,
   MenubarSeparator,
+  MenubarShortcut,
   MenubarTrigger,
 } from "@unitex/ui/components/menubar"
 import { EllipsisIcon } from "lucide-react"
@@ -133,6 +134,11 @@ function Entry({
           }}
         >
           {label}
+          {entry.keys && (
+            <MenubarShortcut className="pl-4 tracking-normal">
+              {entry.keys}
+            </MenubarShortcut>
+          )}
         </MenubarItem>
       )
     case "switch":

@@ -48,7 +48,8 @@ const kinds = [
   [/\.(sty|cls|bst|bbx|cbx|txt|md)$/i, FileTextIcon, "text-muted-foreground"],
 ] as const
 
-function KindIcon({ name }: { name: string }) {
+/** For a file with this name. */
+export function KindIcon({ name }: { name: string }) {
   const [, Icon, color] = kinds.find(([pattern]) => pattern.test(name)) ?? [
     null,
     FileIcon,
