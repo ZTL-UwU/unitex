@@ -151,17 +151,16 @@ export async function findLines({
 /** The lines that can have something on a page. */
 function linesOf(file: SourceFile, main: ProjectPath) {
   const text = printed(file.text, "latex").split("\n")
-  const raw = file.text.split("\n")
   const seen = visible(file.text, "latex").split("\n")
-  const begin = raw.findIndex((line) =>
+  const begin = seen.findIndex((line) =>
     /^[^%]*\\begin\s*\{document\}/.test(line)
   )
   const first = file.path === main ? begin : -1
-  return raw.flatMap((line, i) => {
-    if (i <= first || /^\s*(%|$)/.test(line)) return []
+  return seen.flatMap((line, i) => {
+    if (i <= first) return []
     const pictures = Array.from(line.matchAll(pictureOf), ([, name]) => name!)
     if (pictures.length === 0 && !/[\p{L}\p{N}]/u.test(text[i]!)) return []
-    return [{ file, line: i + 1, visible: seen[i]!, pictures }]
+    return [{ file, line: i + 1, visible: line, pictures }]
   })
 }
 

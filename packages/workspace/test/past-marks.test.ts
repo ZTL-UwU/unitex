@@ -10,7 +10,7 @@ import { describe, expect, test } from "vitest"
 
 import { findLines, joined, type SourceFile } from "../src/past/lines.ts"
 import { makeMarks, makeScrollMap, otherLine } from "../src/past/marks.ts"
-import { matchWords, tokensOf, wordsOf } from "../src/past/words.ts"
+import { matchWords, tokensOf, visible, wordsOf } from "../src/past/words.ts"
 
 const id = "main" as FileId
 const path = (name: string) => name as ProjectPath
@@ -444,5 +444,41 @@ describe("what prints nothing", () => {
     ])
     expect(words("a \\\\% b", "latex")).toEqual(["a"])
     expect(words("a https://x.org//y b // c", "typst")).toContain("y")
+  })
+  test("raw text has no comments, labels or commands", () => {
+    const same = (text: string, language: "latex" | "typst") =>
+      expect(visible(text, language)).toBe(text)
+    same("```\nsrc/*\n```\nWe measured.", "typst")
+    same("```c\nint x = 1; // old\n``` and", "typst")
+    same("````\n``` // a\n```` and", "typst")
+    same("Use `a <div>\n// b` here.", "typst")
+    same("Use \\verb|%d| for \\verb*+\\label{a}+ integers.", "latex")
+    same("Use \\lstinline[language=C]!%d! or \\lstinline{%d} here.", "latex")
+    same("Use \\mintinline{c}|%d| here.", "latex")
+    same('\\begin{verbatim}\n% a\nprintf("%d", x);\n\\end{verbatim}', "latex")
+
+    const words = (text: string, language: "latex" | "typst") =>
+      tokensOf(text, language).map(({ text }) => text)
+    expect(words("Use \\verb|%d \\emph| now % no", "latex")).toEqual([
+      "use",
+      "d",
+      "emph",
+      "now",
+    ])
+    expect(words("`@a <b>` @c // no", "typst")).toEqual(["a", "b"])
+  })
+
+  test("and what only looks like raw text hides nothing", () => {
+    const hidden = (text: string, language: "latex" | "typst") =>
+      visible(text, language).trimEnd()
+    // Two backticks are empty raw text.
+    expect(hidden("a ``b // c", "typst")).toBe("a ``b")
+    expect(hidden("a \\` b // `c`", "typst")).toBe("a \\` b")
+    expect(hidden("// `\na // `b", "typst").trim()).toBe("a")
+    expect(hidden("% \\begin{verbatim}\na % b", "latex").trim()).toBe("a")
+    expect(hidden("a \\\\verb|% b|", "latex")).toBe("a \\\\verb|")
+    expect(
+      hidden("\\begin{comment}\n\\verb|a|\n\\end{comment}\nb", "latex").trim()
+    ).toBe("b")
   })
 })

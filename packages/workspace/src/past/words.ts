@@ -21,13 +21,32 @@ const plain = (word: string) =>
   word.normalize("NFKC").replaceAll("\u00ad", "").toLowerCase()
 
 const blank = (text: string) => text.replace(/[^\n]/g, " ")
+/** Stands for a character of raw text, which no pattern may take away. */
+const raw = "\ue000"
+const keep = (text: string) => text.replace(/[^\n]/g, raw)
 /**
  * Comments, from left to right with what only looks like one. That begins with
  * something else, and stays.
  */
 const comments = {
-  latex: /\\(?:url|nolinkurl|path|href)\{[^}\n]*\}|\\[^A-Za-z]|%.*/g,
-  typst: /[a-z]+:\/\/\S*|`[^`\n]*`|\\.|\/\*[^]*?(?:\*\/|$)|\/\/.*/g,
+  latex: /\\(?:url|nolinkurl|path|href)\{[^}\n]*\}|\\[^A-Za-z]|%.*/,
+  typst: /[a-z]+:\/\/\S*|\\.|\/\*[^]*?(?:\*\/|$)|\/\/.*/,
+}
+/** Raw text, after what begins it. Two backticks of Typst have nothing in them. */
+const raws = {
+  latex:
+    /(?<verb>\\(?:verb\*?|lstinline(?:\[[^\]\n]*\])?|mintinline(?:\[[^\]\n]*\])?\{[^}\n]*\}))(?:\{[^}\n]*\}|(?<mark>[^\sA-Za-z*{[])[^\n]*?\k<mark>)|(?<begin>\\begin\{(?<name>[vV]erbatim\*?|lstlisting|minted)\})[^]*?(?=\\end\{\k<name>\})/,
+  typst: /(?<fence>`{3,})(?!`)[^]*?\k<fence>|``|`[^`]*`/,
+}
+const scan = {
+  latex: new RegExp(
+    `${raws.latex.source}|(?<other>${comments.latex.source})`,
+    "g"
+  ),
+  typst: new RegExp(
+    `${raws.typst.source}|(?<other>${comments.typst.source})`,
+    "g"
+  ),
 }
 /** What leaves nothing on a page, not even something else. */
 const silent = {
@@ -54,18 +73,32 @@ export type Language = keyof typeof unprinted
 const without = (source: string, patterns: readonly RegExp[]) =>
   patterns.reduce((text, pattern) => text.replace(pattern, blank), source)
 
+function strip(
+  source: string,
+  language: Language,
+  patterns: readonly RegExp[]
+): string {
+  const text = source.replace(scan[language], (text, ...rest) => {
+    const { other, verb, begin } = rest.at(-1) as Record<string, string>
+    if (other !== undefined)
+      return /^(?:%|\/[/*])/.test(other) ? blank(other) : other
+    const start = verb ?? begin ?? ""
+    return start + keep(text.slice(start.length))
+  })
+  // The places are the same, so what is still there can be put back.
+  return without(text, patterns).replace(
+    new RegExp(raw, "g"),
+    (_, at: number) => source[at]!
+  )
+}
+
 /** The source without comments and the like. Commands and formulas stay. */
 export const visible = (source: string, language: Language) =>
-  without(
-    source.replace(comments[language], (text) =>
-      /^(?:%|\/[/*])/.test(text) ? blank(text) : text
-    ),
-    silent[language]
-  )
+  strip(source, language, silent[language])
 
 /** The source without what is only for the compiler. */
 export const printed = (source: string, language: Language) =>
-  without(visible(source, language), unprinted[language])
+  strip(source, language, [...silent[language], ...unprinted[language]])
 
 /** The words of a source file. */
 export function tokensOf(source: string, language: Language): Token[] {
