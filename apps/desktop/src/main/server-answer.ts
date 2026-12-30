@@ -32,6 +32,7 @@ export interface NetRequest {
   signal?: AbortSignal
   /** The answer is a file. Otherwise it is short, and has to come soon. */
   isFile?: boolean
+  isHistory?: boolean
   /** Answers with a redirect. Otherwise it counts as no answer. */
   redirect?: "answer"
 }

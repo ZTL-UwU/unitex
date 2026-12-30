@@ -81,6 +81,8 @@ export type HistoryStatus =
 
 /** What someone else wrote while the restore dialog was open. */
 export interface WrittenMeanwhile {
+  /** For a rename, text is the previous path. */
+  kind?: "written" | "removed" | "deleted" | "renamed" | "replaced" | "added"
   author: Author
   file: FileId
   path: ProjectPath
@@ -157,6 +159,8 @@ export interface HistoryScreenProps {
   me: string | null
   /** IDs of the others who have the project open and may write. */
   othersHere?: readonly string[]
+  present?: readonly HistoryPerson[]
+  offline?: boolean
   onRangeChange: (range: HistoryRange) => void
   /** Back to the editor. */
   onClose: () => void

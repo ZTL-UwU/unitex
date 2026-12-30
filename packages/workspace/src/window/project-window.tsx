@@ -9,6 +9,7 @@ import {
   FilesPanel,
   FileTabs,
   MakingPdf,
+  NameVersionDialog,
   Message,
   NoFileOpen,
   NotSaved,
@@ -74,6 +75,12 @@ import {
   useSaveProblem,
 } from "./server-parts.tsx"
 import { isDocument, useFileActions, type Report } from "./use-file-actions.tsx"
+import {
+  ChangesSince,
+  ProjectHistoryWindow,
+  versionAction,
+} from "./project-history.tsx"
+import { nameVersion } from "./history.ts"
 import { usePdf } from "./use-pdf.tsx"
 
 /** The open project, for what a computer does with it. */
@@ -250,6 +257,7 @@ function ServerProject({
     <>
       <OpenProject
         {...props}
+        historyKey={state.end === "signed-out" ? "signed-out" : role}
         isReadOnly={state.isReadOnly}
         connection={<SyncStatus workbench={workbench} sync={sync} />}
         onShare={
@@ -294,6 +302,7 @@ const buildShortcut = isMac
   : { keys: "Control+S", label: "Ctrl+S" }
 
 function OpenProject({
+  home,
   workbench,
   onAllProjects,
   app,
@@ -303,6 +312,7 @@ function OpenProject({
   onCloseReport,
   onSaveProblem,
   computer,
+  historyKey,
   isReadOnly = false,
   connection,
   onShare,
@@ -311,6 +321,7 @@ function OpenProject({
   workbench: Workbench
   /** Then nothing here offers a change. */
   isReadOnly?: boolean
+  historyKey?: string
   connection?: ReactNode
   onShare?: () => void
   notice?: (download: () => void) => ReactNode
@@ -357,7 +368,38 @@ function OpenProject({
       : readLayout()
   })
 
-  useBuildShortcut(() => compile.build())
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [dismissed, dismiss] = useState(false)
+  const naming = useDialog<true>()
+  const server = "client" in home ? home : undefined
+  const pickRef = useRef(() => {})
+  const showHistory = useCallback(() => {
+    dismiss(true)
+    setHistoryOpen(true)
+  }, [])
+  const closeHistory = () => {
+    setHistoryOpen(false)
+    requestAnimationFrame(() => focusUnlessTouch(files))
+  }
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (
+        event.key.toLowerCase() !== "h" ||
+        !event.shiftKey ||
+        event.altKey ||
+        !(isMac ? event.metaKey : event.ctrlKey)
+      )
+        return
+      event.preventDefault()
+      event.stopPropagation()
+      if (!document.querySelector('[role="dialog"]')) showHistory()
+    }
+    addEventListener("keydown", shortcut, true)
+    return () => removeEventListener("keydown", shortcut, true)
+  }, [showHistory])
+  useBuildShortcut(() => {
+    if (!historyOpen) compile.build()
+  })
 
   const { shellEscape = false, follow } = computer ?? {}
   useEffect(() => compile.setShellEscape(shellEscape), [compile, shellEscape])
@@ -410,6 +452,16 @@ function OpenProject({
       )
     : []
   const isOnline = useIsOnline(workbench.sync)
+  const narrow = useSyncExternalStore(watchWidth, isNarrow)
+  const changes = server && isOnline && !dismissed && !isReadOnly && (
+    <ChangesSince
+      server={server}
+      workbench={workbench}
+      onOpen={showHistory}
+      onDismiss={() => dismiss(true)}
+      layout={narrow ? "bar" : "button"}
+    />
+  )
   const people = usePeople(workbench)
   const goToPerson = ({ id, file }: Person) => {
     const caret = workbench.people?.caretOf(id)
@@ -424,182 +476,229 @@ function OpenProject({
 
   return (
     <>
-      <EditorFrame
-        defaultLayout={layout}
-        onLayoutChange={writeLayout}
-        topBar={
-          <TopBar
-            onAllProjects={onAllProjects}
-            projectName={name}
-            place={place}
-            badge={isReadOnly && <ReadOnlyBadge />}
-            status={
-              <>
-                {connection}
-                {pdf.isMaking && <MakingPdf />}
-              </>
-            }
-            people={
-              people.length > 0 && (
-                <Collaborators people={people} onChoose={goToPerson} />
-              )
-            }
-            onShare={onShare}
-            build={
-              <BuildButton
-                stage={build.stage}
-                shortcut={buildShortcut}
-                onBuild={() => compile.build()}
-                onStop={compile.stop}
-              />
-            }
-            engine={
-              choice &&
-              target && (
-                <EnginePicker
-                  engines={engineOptions(engines, choice, text)}
-                  activeId={choice.chosen && keyOf(refOf(choice.chosen))}
-                  choice={remembered && keyOf(remembered)}
-                  target={targetName(target)}
-                  onChoose={chooseEngine}
-                  onSettings={showSettings}
-                  onComputerSettings={app.onComputerSettings}
+      <div
+        className="h-full"
+        inert={historyOpen}
+        style={historyOpen ? { visibility: "hidden" } : undefined}
+      >
+        <EditorFrame
+          defaultLayout={layout}
+          onLayoutChange={writeLayout}
+          topBar={
+            <TopBar
+              onAllProjects={onAllProjects}
+              projectName={name}
+              place={place}
+              badge={isReadOnly && <ReadOnlyBadge />}
+              status={
+                <>
+                  {connection}
+                  {!narrow && changes}
+                  {pdf.isMaking && <MakingPdf />}
+                </>
+              }
+              people={
+                people.length > 0 && (
+                  <Collaborators people={people} onChoose={goToPerson} />
+                )
+              }
+              onShare={onShare}
+              build={
+                <BuildButton
+                  stage={build.stage}
+                  shortcut={buildShortcut}
+                  onBuild={() => compile.build()}
+                  onStop={compile.stop}
                 />
-              )
-            }
-            account={accountMenu}
-            app={app}
-            file={{
-              onNewFile,
-              onAddFiles,
-              onDownloadPdf: canDownloadPdf ? pdf.download : null,
-              onDownloadProject: () => void downloadProject(),
-              onSettings: showSettings,
-              onOpenFolder: computer?.onOpenFolder,
-              onAllProjects,
-            }}
-          />
-        }
-        notice={
-          <>
-            {saveProblem && (
-              <NotSaved
-                reason={saveProblem}
-                onDownload={() => void downloadProject()}
-                onRetry={() => void session.save()}
-              />
-            )}
-            {notice?.(() => void downloadProject())}
-            {computer?.notice}
-            {pdf.notice}
-            {report && (
-              <ReportBar report={report} onClose={() => setReport(null)} />
-            )}
-            {shellReport && (
-              <ReportBar report={shellReport} onClose={onCloseReport} />
-            )}
-          </>
-        }
-        files={
-          <FilesPanel
-            files={view.files}
-            activeId={open.activeId}
-            mainId={view.main?.id}
-            people={people}
-            expandedFolders={open.expandedFolders}
-            onExpandedFoldersChange={files.setExpandedFolders}
-            onOpen={(id) => {
-              files.open(id as FileId)
-              focusUnlessTouch(files)
-            }}
-            onSelect={fileActions.select}
-            naming={fileActions.naming}
-            actions={actions}
-            onNewFile={onNewFile}
-            onAddFiles={onAddFiles}
-          />
-        }
-        editor={
-          <FileTabs
-            files={open.files}
-            activeId={open.activeId}
-            onActiveChange={(id) => {
-              files.open(id as FileId)
-              focusUnlessTouch(files)
-            }}
-            onClose={(id) => files.close(id as FileId)}
-            empty={
-              view.files.length > 0 ? (
-                <NoFileOpen />
-              ) : (
-                <EmptyProject onNewFile={onNewFile} onAddFiles={onAddFiles} />
-              )
-            }
-          >
-            {activeFile?.kind === "binary" ? (
-              <BinaryView
-                file={activeFile}
-                blobs={storage.blobs}
-                sync={workbench.sync}
-              />
-            ) : (
-              <div className="flex h-full flex-col">
-                {active?.isDeleted && (
-                  <div className="p-2">
-                    <FileDeleted
-                      name={baseName(active.path)}
-                      onAddAgain={
-                        isReadOnly
-                          ? undefined
-                          : () => {
-                              const problem = files.addAgain(active.id)
-                              if (problem) {
-                                setReport({
-                                  title: text.filesNotAdded,
-                                  detail: describeProblem(problem, text),
-                                })
-                              }
-                            }
-                      }
-                      onCloseFile={() => files.close(active.id)}
-                    />
-                  </div>
-                )}
-                <EditorBox files={files} />
-              </div>
-            )}
-          </FileTabs>
-        }
-        problems={
-          <ProblemsPanel
-            problems={problems}
-            trouble={build.trouble}
-            onOpen={({ file, range }) => {
-              if (file?.in !== "project") return
-              const { line = 1, column } = range ?? {}
-              files.jumpTo({ path: file.path, line, column })
-            }}
-          />
-        }
-        preview={
-          <>
-            <FrameFollower workbench={workbench} />
-            <PreviewSide
-              compile={compile}
-              engines={engines}
-              target={target}
-              onChooseEngine={chooseEngine}
-              onSettings={showSettings}
-              system={computer?.system}
-              onComputerSettings={app.onComputerSettings}
-              notArrived={notArrived}
-              isOnline={isOnline}
-              onDownload={pdf.download}
-              canDownload={canDownloadPdf}
+              }
+              engine={
+                choice &&
+                target && (
+                  <EnginePicker
+                    engines={engineOptions(engines, choice, text)}
+                    activeId={choice.chosen && keyOf(refOf(choice.chosen))}
+                    choice={remembered && keyOf(remembered)}
+                    target={targetName(target)}
+                    onChoose={chooseEngine}
+                    onSettings={showSettings}
+                    onComputerSettings={app.onComputerSettings}
+                  />
+                )
+              }
+              account={accountMenu}
+              app={app}
+              file={{
+                onHistory: showHistory,
+                onNameVersion: isReadOnly ? undefined : () => naming.show(true),
+                onNewFile,
+                onAddFiles,
+                onDownloadPdf: canDownloadPdf ? pdf.download : null,
+                onDownloadProject: () => void downloadProject(),
+                onSettings: showSettings,
+                onOpenFolder: computer?.onOpenFolder,
+                onAllProjects,
+              }}
             />
-          </>
-        }
-      />
+          }
+          notice={
+            <>
+              {narrow && changes}
+              {saveProblem && (
+                <NotSaved
+                  reason={saveProblem}
+                  onDownload={() => void downloadProject()}
+                  onRetry={() => void session.save()}
+                />
+              )}
+              {notice?.(() => void downloadProject())}
+              {computer?.notice}
+              {pdf.notice}
+              {report && (
+                <ReportBar report={report} onClose={() => setReport(null)} />
+              )}
+              {shellReport && (
+                <ReportBar report={shellReport} onClose={onCloseReport} />
+              )}
+            </>
+          }
+          files={
+            <FilesPanel
+              files={view.files}
+              activeId={open.activeId}
+              mainId={view.main?.id}
+              people={people}
+              expandedFolders={open.expandedFolders}
+              onExpandedFoldersChange={files.setExpandedFolders}
+              onOpen={(id) => {
+                files.open(id as FileId)
+                focusUnlessTouch(files)
+              }}
+              onSelect={fileActions.select}
+              naming={fileActions.naming}
+              actions={actions}
+              onNewFile={onNewFile}
+              onAddFiles={onAddFiles}
+            />
+          }
+          editor={
+            <FileTabs
+              files={open.files}
+              activeId={open.activeId}
+              onActiveChange={(id) => {
+                files.open(id as FileId)
+                focusUnlessTouch(files)
+              }}
+              onClose={(id) => files.close(id as FileId)}
+              empty={
+                view.files.length > 0 ? (
+                  <NoFileOpen />
+                ) : (
+                  <EmptyProject onNewFile={onNewFile} onAddFiles={onAddFiles} />
+                )
+              }
+            >
+              {activeFile?.kind === "binary" ? (
+                <BinaryView
+                  file={activeFile}
+                  blobs={storage.blobs}
+                  sync={workbench.sync}
+                />
+              ) : (
+                <div className="flex h-full flex-col">
+                  {active?.isDeleted && (
+                    <div className="p-2">
+                      <FileDeleted
+                        name={baseName(active.path)}
+                        onAddAgain={
+                          isReadOnly
+                            ? undefined
+                            : () => {
+                                const problem = files.addAgain(active.id)
+                                if (problem) {
+                                  setReport({
+                                    title: text.filesNotAdded,
+                                    detail: describeProblem(problem, text),
+                                  })
+                                }
+                              }
+                        }
+                        onCloseFile={() => files.close(active.id)}
+                      />
+                    </div>
+                  )}
+                  <EditorBox files={files} />
+                </div>
+              )}
+            </FileTabs>
+          }
+          problems={
+            <ProblemsPanel
+              problems={problems}
+              trouble={build.trouble}
+              onOpen={({ file, range }) => {
+                if (file?.in !== "project") return
+                const { line = 1, column } = range ?? {}
+                files.jumpTo({ path: file.path, line, column })
+              }}
+            />
+          }
+          preview={
+            <>
+              <FrameFollower workbench={workbench} pickRef={pickRef} />
+              <PreviewSide
+                compile={compile}
+                engines={engines}
+                target={target}
+                onChooseEngine={chooseEngine}
+                onSettings={showSettings}
+                system={computer?.system}
+                onComputerSettings={app.onComputerSettings}
+                notArrived={notArrived}
+                isOnline={isOnline}
+                onDownload={pdf.download}
+                canDownload={canDownloadPdf}
+              />
+            </>
+          }
+        />
+      </div>
+      {historyOpen && (
+        <div className="absolute inset-0 bg-sidebar">
+          <ProjectHistoryWindow
+            key={historyKey}
+            workbench={workbench}
+            server={server}
+            projectName={name}
+            online={!server || isOnline}
+            access={isReadOnly ? "read" : "edit"}
+            onClose={closeHistory}
+            onOpenFile={(id, line) => {
+              const file = project.file(id)
+              closeHistory()
+              if (!file) return
+              pickRef.current()
+              if (line && file.kind === "text")
+                files.jumpTo({ path: file.path, line, column: 1 })
+              else files.open(id)
+            }}
+          />
+        </div>
+      )}
+      {!isReadOnly && (
+        <NameVersionDialog
+          open={naming.open}
+          isForOthers={!!server}
+          onClose={naming.close}
+          onSave={async (name) => {
+            const problem = await versionAction(
+              () => nameVersion(workbench, server?.client, name, null),
+              text.notDone
+            )
+            if (!problem) naming.close()
+            return problem
+          }}
+        />
+      )}
       {!isReadOnly && dialogs}
       {pdf.dialog}
       <SettingsDialog
@@ -668,8 +767,17 @@ function EditorBox({ files }: { files: OpenFiles }) {
 }
 
 /** Brings what someone asked for into view, also when a panel hides it. */
-function FrameFollower({ workbench }: { workbench: Workbench }) {
+function FrameFollower({
+  workbench,
+  pickRef,
+}: {
+  workbench: Workbench
+  pickRef: { current: () => void }
+}) {
   const frame = useFrame()
+  useEffect(() => {
+    pickRef.current = () => frame?.filePicked()
+  }, [frame, pickRef])
   useEffect(
     () => workbench.onShowPreview(() => frame?.showPreview()),
     [workbench, frame]
@@ -756,4 +864,11 @@ function useProblems({ compile, sync, document: { project } }: Workbench) {
     })
     return [...(reported ?? []), ...missing, ...clashing]
   }, [reported, fileProblems, files, problems, sync, text])
+}
+
+const phone = matchMedia("(max-width: 39.999rem)")
+const isNarrow = () => phone.matches
+function watchWidth(listener: () => void) {
+  phone.addEventListener("change", listener)
+  return () => phone.removeEventListener("change", listener)
 }

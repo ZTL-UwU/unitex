@@ -37,7 +37,7 @@ test("loads editor, engines and viewer only when they are needed", async ({
   await expect(page.getByText("No projects yet")).toBeVisible()
   await page.waitForLoadState("networkidle")
   const start = loaded.filter((name) => /\.(?:js|wasm|ttf|otf)$/.test(name))
-  expect(start.sort()).toEqual(["index.js", "rolldown-runtime.js"])
+  expect(start).toEqual(["index.js"])
 
   await createProject(page, "Paper", "Typst")
   await expect(drawing(page)).toBeVisible({ timeout: 30_000 })

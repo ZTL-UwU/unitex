@@ -361,6 +361,7 @@
         "@unitex/app-ui": "workspace:*",
         "@unitex/compiler-api": "workspace:*",
         "@unitex/editor": "workspace:*",
+        "@unitex/history": "workspace:*",
         "@unitex/language-latex": "workspace:*",
         "@unitex/language-typst": "workspace:*",
         "@unitex/monaco-yjs": "workspace:*",

@@ -189,10 +189,9 @@ function RestoreForm({
     setFound(null)
   }
 
-  const isRead = useRef(false)
+  const [read, setRead] = useState<readonly WrittenMeanwhile[]>([])
   useEffect(() => {
-    isRead.current = false
-    const timer = setTimeout(() => (isRead.current = true), READ_MS)
+    const timer = setTimeout(() => setRead(meanwhile), READ_MS)
     return () => clearTimeout(timer)
   }, [meanwhile])
   const isLosing = meanwhile.some(({ file }) => picked.has(file))
@@ -230,7 +229,7 @@ function RestoreForm({
 
   const restore = async () => {
     if (isBusy || blocked.length > 0) return
-    if (isLosing && !isRead.current) return
+    if (isLosing && read !== meanwhile) return
     const whereNow = begin()
     setBusy(true)
     setProblem(null)
@@ -362,15 +361,19 @@ function RestoreForm({
               )}
             </Warning>
           )}
-          {written.map(({ author, file, path, text: sentence }) => (
+          {written.map(({ author, file, path, kind, text: sentence }) => (
             <Warning
               isBusy={isBusy}
               key={file}
               lead={<Authors authors={[author]} />}
-              title={text.hasWritten(
-                text.capital(names.sayShort([author])),
-                baseName(path)
-              )}
+              title={
+                kind && kind !== "written"
+                  ? text.fileChange(kind, path, sentence)
+                  : text.hasWritten(
+                      text.capital(names.sayShort([author])),
+                      baseName(path)
+                    )
+              }
               action={
                 picked.has(file) && {
                   label: text.leaveFile(baseName(path)),
@@ -381,7 +384,7 @@ function RestoreForm({
                 }
               }
             >
-              {sentence.trim() && (
+              {kind !== "renamed" && sentence.trim() && (
                 <p className="line-clamp-3">{text.quote(sentence.trim())}</p>
               )}
               <p className="text-muted-foreground">
@@ -426,7 +429,12 @@ function RestoreForm({
         </DialogClose>
         <Button
           ref={confirm}
-          disabled={isBusy || picked.size === 0 || blocked.length > 0}
+          disabled={
+            isBusy ||
+            picked.size === 0 ||
+            blocked.length > 0 ||
+            (isLosing && read !== meanwhile)
+          }
           focusableWhenDisabled
           className="aria-disabled:opacity-50"
           onClick={() => void restore()}

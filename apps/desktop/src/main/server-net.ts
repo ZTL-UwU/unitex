@@ -60,7 +60,11 @@ export const askServer: Ask = (server, { method, url, body, ...rest }) =>
     })
 
     const sending = body === undefined ? 0 : Buffer.byteLength(body)
-    const maxAnswer = rest.isFile ? maxBody : MAX_SHORT
+    const maxAnswer = rest.isHistory
+      ? 160 * 1024 * 1024
+      : rest.isFile
+        ? maxBody
+        : MAX_SHORT
     const deadline = setTimeout(
       // How long the answer is, only its end says.
       () => fail("unreachable", "Too slow"),
