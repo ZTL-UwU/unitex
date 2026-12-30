@@ -47,7 +47,7 @@ export function HistoryButton({
         <span
           aria-hidden
           data-dot
-          className="absolute top-1 right-1 size-2 rounded-full ring-2 ring-sidebar"
+          className="absolute top-0.5 right-0.5 size-2 rounded-full ring-2 ring-sidebar"
           style={{ backgroundColor: cursorColor(first.color) }}
         />
       )}
