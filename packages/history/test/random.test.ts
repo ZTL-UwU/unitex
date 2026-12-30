@@ -48,7 +48,7 @@ const words = [
   ..."the tide mixes salt and fresh water in 潮汐 shallow \\emph{estuary}".split(
     " "
   ),
-  ..."é e\u0301 𝛼 a, b. 👩‍👩‍👧 ❤️ 👍🏽".split(" "),
+  ..."é e\u0301 𝛼 a, b. 👩‍👩‍👧 ❤️ 👍🏽 % //".split(" "),
 ]
 /** Typed onto a word, these make another one of it. */
 const endings = ["s", "tide", "\u0301", "\u200d👧"]
@@ -132,7 +132,9 @@ function act(
   } else if (action < 87) {
     const { id, path } = random.pick(files)
     const other = random.pick(files)
-    if (random.chance(0.3) && other.id !== id) {
+    // Nobody takes over a name that a file only has because it gave way.
+    const isOwn = !`${path}${other.path}`.includes("(")
+    if (random.chance(0.3) && other.id !== id && isOwn) {
       // Two files swap their names.
       project.doc.transact(() => {
         project.renameFile(id, "between.tex")
@@ -326,6 +328,111 @@ function hasInOrder(text: string, part: string): boolean {
   return true
 }
 
+/** Where the comment of a line begins, or its end. */
+function commentIn(path: string, line: string): number {
+  const mark = path.endsWith(".typ") ? /(?<!:)\/\// : /(?<!\\)(?:\\\\)*%/
+  const at = path.endsWith(".png") ? -1 : line.search(mark)
+  return at < 0 ? line.length : at
+}
+
+/**
+ * Lines that a revert did not touch stay as they are. Where it did, what stood
+ * in two lines comes into one only if it was in one before, and what stays gets
+ * into no comment or out of one, unless it was like that.
+ */
+function checkLines(
+  path: string,
+  kind: string,
+  then: string,
+  old: string,
+  now: string,
+  typed: readonly { from: string; to: string; at: number }[]
+): void {
+  /** Where each character that stayed is now. */
+  const places: (number | null)[] = []
+  let moved = 0
+  let done = 0
+  for (const { from, to, at } of [...typed, { from: "", to: "", at: -1 }]) {
+    const end = at < 0 ? old.length : at
+    for (; done < end; done++) places.push(done + moved)
+    for (; done < end + from.length; done++) places.push(null)
+    moved += to.length - from.length
+  }
+  const lineOf = (text: string, at: number) => {
+    const start = at > 0 ? text.lastIndexOf("\n", at - 1) + 1 : 0
+    const end = text.indexOf("\n", at)
+    const line = text.slice(start, end < 0 ? text.length : end)
+    return { start, line, isLive: at - start < commentIn(path, line) }
+  }
+  /** The nearest characters with ink that stayed, in the same line. */
+  const beside = (from: number, step: 1 | -1, count: number) => {
+    let found = ""
+    const { start, line } = lineOf(now, places[from]!)
+    for (
+      let i = from;
+      i >= 0 && i < old.length && found.length < count;
+      i += step
+    ) {
+      const place = places[i]
+      if (typeof place !== "number" || !old[i]!.trim()) continue
+      if (place < start || place >= start + line.length) break
+      found = step > 0 ? found + old[i]! : old[i]! + found
+    }
+    return found
+  }
+  const wasLine = (part: string) =>
+    then.split("\n").some((line) => hasInOrder(line, part))
+  let last: { from: number; to: number } | null = null
+  for (const [from, to] of places.entries()) {
+    if (to === null || !old[from]!.trim()) continue
+    const before = lineOf(old, from)
+    const after = lineOf(now, to)
+    const isTouched = typed.some(
+      ({ from: gone, at }) =>
+        at <= before.start + before.line.length &&
+        at + gone.length >= before.start
+    )
+    if (!isTouched) expect(after.line).toBe(before.line)
+    if (last && lineOf(now, last.to).start === after.start) {
+      const wasSame = lineOf(old, last.from).start === before.start
+      // A mark that comes back may only be before what it was before.
+      const isSwallowed =
+        before.isLive && !after.isLive && lineOf(now, last.to).isLive
+      if (!wasSame || isSwallowed) {
+        const put = now.slice(last.to + 1, to)
+        const { from: end } = last
+        // Something else can have changed near them.
+        const parts = [1, 2, 3].map((count) => {
+          const left = wasSame ? "" : beside(end, -1, count)
+          return left + put + beside(from, 1, 4 - count)
+        })
+        expect([parts, parts.some(wasLine)]).toEqual([parts, true])
+        const rest = now.slice(last.to + 1, after.start + after.line.length)
+        if (isSwallowed) expect([rest, wasLine(rest)]).toEqual([rest, true])
+      }
+    }
+    last = { from, to }
+  }
+  // What comes back does so beside what it stood beside. If it is there for
+  // other text, that can be more than what was typed.
+  if (kind !== "removed") return
+  let shift = 0
+  for (const { from, to, at } of typed) {
+    const place = at + shift
+    shift += to.length - from.length
+    const [put = "", ...more] = to.split("\n")
+    const { start, line } = lineOf(now, place)
+    const left = line.slice(0, place - start)
+    if (!put.trim() || !left.trim()) continue
+    const right = more.length > 0 ? "" : now.slice(place + to.length)
+    const isBeside = [
+      left.trimEnd().slice(-1) + put,
+      put + right.split("\n")[0]!.trimStart().slice(0, 1),
+    ].some((part) => part.trim() !== put.trim() && wasLine(part))
+    expect([left, put, isBeside]).toEqual([left, put, true])
+  }
+}
+
 /** Takes one change back, and looks at everything else too. */
 function checkRevert(
   history: ProjectHistory,
@@ -351,7 +458,12 @@ function checkRevert(
       for (const { retain, insert, delete: gone } of event.delta) {
         const from = gone ? old.slice(at, at + gone) : ""
         const to = (insert as string | undefined) ?? ""
-        if (from || to) typed.push({ id, from, to, at, now })
+        const last = typed.at(-1)
+        // One that is deleted here and typed there is one replacement.
+        if (last?.id === id && last.at + last.from.length === at) {
+          last.from += from
+          last.to += to
+        } else if (from || to) typed.push({ id, from, to, at, now })
         at += (retain ?? 0) + (gone ?? 0)
         now += (retain ?? 0) + to.length
       }
@@ -398,6 +510,20 @@ function checkRevert(
         expect.arrayContaining([...wordsIn(now!.content as string)])
       )
     }
+  }
+  for (const { file: id, kind } of own) {
+    if (/file|renamed|picture/.test(kind)) continue
+    const [old, now, past] = [before, after, then].map((files) =>
+      files.get(id)!
+    )
+    checkLines(
+      old!.path,
+      kind,
+      past!.content as string,
+      old!.content as string,
+      now!.content as string,
+      typed.filter((each) => each.id === id)
+    )
   }
   // All that was typed is in the rows of the change.
   for (const { id, from, to, at, now } of typed) {
@@ -487,6 +613,12 @@ function revertAll(
       )
       if (clashing.length === 0) {
         expect(stuck.filter(({ kind }) => kind.endsWith("-file"))).toEqual([])
+      }
+      // When all others are back, one alone can always go back, too.
+      const inTexts = stuck.filter(({ kind }) => !/file|renamed/.test(kind))
+      for (const { file, id } of inTexts) {
+        const isAlone = !inTexts.some((c) => c.file === file && c.id !== id)
+        expect([id, isAlone]).toEqual([id, false])
       }
       // Files that swapped their names are in each other's way, too.
       if (!stuck.every(({ kind }) => kind === "renamed")) stuckSeeds++
@@ -637,6 +769,8 @@ describe.each(Array.from({ length: end - first }, (_, i) => first + i))(
         const { file, added, removed } = change
         // Signs that stayed between two parts are shown with them.
         if (/\p{ExtPict}/u.test(added + removed)) continue
+        // Other line breaks near it can still differ.
+        if (!added && !removed) continue
         const count = (text: string, part: string) =>
           part ? text.replace(/\s+/g, " ").split(part).length : 0
         const now = project.textOf(file)!
@@ -820,8 +954,10 @@ test("much was written beside changes", () => {
   expect(beside).toBeGreaterThan((end - first) / 2)
 })
 
-test("hardly ever a change needs another one to be taken back", () => {
-  expect(stuckSeeds).toBeLessThanOrEqual(1 + (end - first) / 50)
+// Mostly two people who both replaced a line break. Either alone would join two
+// lines that never were one.
+test("seldom a change needs another one to be taken back", () => {
+  expect(stuckSeeds).toBeLessThanOrEqual(1 + (end - first) / 8)
 })
 
 test("compares texts of which nothing is known", () => {

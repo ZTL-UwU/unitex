@@ -7,7 +7,7 @@ import type {
 } from "@unitex/project-model"
 import { pathClashKey } from "@unitex/project-model"
 
-import { blocksOf, chain, follow, type Edit } from "./align.ts"
+import { blocksOf, chain, follow } from "./align.ts"
 import type { TextChange } from "./changes.ts"
 import {
   comparePair,
@@ -42,13 +42,14 @@ import type {
   Wording,
 } from "./types.ts"
 import {
-  joinsWords,
+  joinsOthers,
   Places,
   shortest,
   together,
   undoOne,
   type TextEdit,
   type Today,
+  type Undoing,
 } from "./undo.ts"
 import {
   lastUntil,
@@ -460,12 +461,14 @@ class History implements ProjectHistory {
     const known = new Map<FileId, Today | null>()
     const find = (id: FileId): Today | null => {
       const { pair, edits = [] } = diffs.find((diff) => diff.id === id) ?? {}
-      const now = this.past.filesAt(this.latest).files.get(id)?.text
+      const file = this.past.filesAt(this.latest).files.get(id)
+      const now = file?.text
       const latest = now
         ? sideAt(this.past.weave(now).runs, this.latest)
         : new Side([], [])
       const text = project ? project.textOf(id) : now && latest.text
-      if (!pair || typeof text !== "string") return null
+      const path = project ? project.file(id)?.path : file?.path
+      if (!pair || !path || typeof text !== "string") return null
       const { length } = latest.text
       const later = blocksOf(follow(latest.text, text), length)
       const { a, b } = pair
@@ -477,6 +480,7 @@ class History implements ProjectHistory {
       let before: Places | null = null
       let surelyBefore: Places | null = null
       return {
+        path,
         text,
         after: new Places(follow(b.text, text, after, true)),
         // Often nobody asks. What counts as the same here is what the
@@ -1170,7 +1174,12 @@ function undoText(
     if (own.length === 0) continue
     const file = today(id)
     if (!file || !pair) return { state: "file-gone", edits: all }
-    const edits: (TextEdit & { from: Edit })[] = []
+    const edits: Undoing[] = []
+    if (file.text === pair.a.text) {
+      // All of it is as before, however that came about.
+      states.push("done")
+      continue
+    }
     for (const { kind, edits: stretches } of own) {
       const isHere = change.twin !== null && kind === "moved-here"
       for (const from of stretches) {
@@ -1188,13 +1197,24 @@ function undoText(
       }
     }
     edits.sort((x, y) => x.at - y.at)
-    if (joinsWords(file.text, edits, pair.a.text)) states.push("changed-since")
+    const texts = { before: pair.a.text, after: pair.b.text }
+    if (joinsOthers(edits, texts, file)) states.push("changed-since")
     all.set(
       id,
       edits.map((edit) => shortest(edit, file.text))
     )
   }
-  if (change.twin === null) return { state: together(states), edits: all }
+  if (change.twin === null) {
+    // It can be that only text beside it differs, which is another change.
+    const isNothing = [...all.values()]
+      .flat()
+      .every(({ remove, insert }) => remove === 0 && insert === "")
+    const state = together(states)
+    return {
+      state: state === "possible" && isNothing ? "done" : state,
+      edits: all,
+    }
+  }
 
   // Text that is not where it was moved to any more may be anywhere. Then
   // bringing it back would make a second one, or undo what someone else did.

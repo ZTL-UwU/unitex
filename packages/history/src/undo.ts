@@ -1,4 +1,5 @@
 import type { Edit } from "./align.ts"
+import { isCommented } from "./places.ts"
 import type { Change } from "./types.ts"
 import { countWords, FEW_WORDS, isInsideWord, tokenAt } from "./words.ts"
 
@@ -50,6 +51,8 @@ export class Places {
 
 /** Today's text of a file, and where in it the text of two moments is. */
 export interface Today {
+  /** Which says what begins a comment. */
+  path: string
   text: string
   /** From the text before a change. */
   before: Places
@@ -202,32 +205,168 @@ export function shortest(
   }
 }
 
-/**
- * Whether these edits, in order, make one word of two. `from` is where each of
- * them was in the text before: what was one word there may be one again.
- */
-export function joinsWords(
+/** An edit, and where it was in the texts before and after the change. */
+export interface Undoing extends TextEdit {
+  from: Edit
+}
+
+const startOfLine = (text: string, at: number) =>
+  // From -1 on, it would look at the first character.
+  at > 0 ? text.lastIndexOf("\n", at - 1) + 1 : 0
+function endOfLine(text: string, at: number): number {
+  const end = text.indexOf("\n", at)
+  return end < 0 ? text.length : end
+}
+
+/** The last character with ink before `at` in its line, or null. */
+function inkBefore(text: string, at: number): number | null {
+  const start = startOfLine(text, at)
+  const line = text.slice(start, at).trimEnd()
+  return line ? start + line.length - 1 : null
+}
+
+/** The first one from `at` on. */
+function inkFrom(text: string, at: number): number | null {
+  const line = text.slice(at, endOfLine(text, at))
+  return line.trim() ? at + line.length - line.trimStart().length : null
+}
+
+/** Edits with only a gap between them, in both texts, are one. */
+function withoutGaps(
   text: string,
-  edits: readonly (TextEdit & { from: Edit })[],
+  edits: readonly Undoing[],
   before: string
-): boolean {
-  let result = ""
-  const joints: { at: number; from: Edit }[] = []
-  // Longer than any word, so that the rest of a long text is not copied.
-  const room = 100
-  let done = Math.max(0, (edits[0]?.at ?? 0) - room)
-  for (const { at, remove, insert, from } of edits) {
-    result += text.slice(done, at)
-    joints.push({ at: result.length, from })
-    result += insert
-    joints.push({ at: result.length, from })
-    done = at + remove
+): Undoing[] {
+  const joined: Undoing[] = []
+  for (const edit of edits) {
+    const last = joined.at(-1)
+    const between = last && text.slice(last.at + last.remove, edit.at)
+    const old = last && before.slice(last.from.a1, edit.from.a0)
+    if (!last || between!.trim() || old!.trim()) {
+      joined.push({ ...edit, from: { ...edit.from } })
+      continue
+    }
+    last.insert += between + edit.insert
+    last.remove = edit.at + edit.remove - last.at
+    last.from.a1 = edit.from.a1
+    last.from.b1 = edit.from.b1
   }
-  result += text.slice(done, done + room)
-  return joints.some(({ at, from: { a0, a1 } }) => {
+  return joined
+}
+
+/**
+ * Whether these edits, in order, would bring text together that does not belong
+ * together. At each of their borders, the words, lines and comments that come
+ * out have to be there now or have been there before the change:
+ * - no word is made of two,
+ * - no line is joined to another one, and text only comes back into a line
+ *   beside what it stood beside, or instead of what took its place,
+ * - what stays does not get into a comment or out of one.
+ */
+export function joinsOthers(
+  all: readonly Undoing[],
+  { before, after }: { before: string; after: string },
+  today: Today
+): boolean {
+  if (all.length === 0) return false
+  const { path, text } = today
+  const edits = withoutGaps(text, all, before)
+  // Only the lines with edits in them.
+  let done = startOfLine(text, edits[0]!.at)
+  const last = edits.at(-1)!
+  let result = ""
+  const borders: { start: number; end: number; edit: Undoing }[] = []
+  for (const edit of edits) {
+    result += text.slice(done, edit.at)
+    const start = result.length
+    result += edit.insert
+    borders.push({ start, end: result.length, edit })
+    done = edit.at + edit.remove
+  }
+  result += text.slice(done, endOfLine(text, last.at + last.remove))
+
+  const isNewWord = (at: number, { a0, a1 }: Edit) => {
     if (!isInsideWord(result, at)) return false
     const word = tokenAt(result, at)
     return word !== tokenAt(before, a0) && word !== tokenAt(before, a1)
+  }
+  /** Whether the first character with ink is behind a mark, or is one. */
+  const isInComment = (text: string, at: number) => {
+    const ink = inkFrom(text, at)
+    if (ink === null) return null
+    const start = startOfLine(text, ink)
+    const end = ink + (text.startsWith("//", ink) ? 2 : 1)
+    return isCommented(path, text.slice(start, end), end - start)
+  }
+  /** Whether all from here to the next edit was in this line before. */
+  const isRestSame = (from: number, next: number, { a1 }: Edit) => {
+    const end = endOfLine(before, a1)
+    const old = before.slice(a1, end).trim()
+    if (text.slice(from, next).trim() === old) return true
+    const known = new Set<number | null>()
+    for (let at = a1; at < end; at++) known.add(today.before.of(at))
+    for (let at = from; at < next; at++) {
+      if (text[at]!.trim() && !known.has(at)) return false
+    }
+    return true
+  }
+
+  return borders.some(({ start, end, edit }, i) => {
+    const { at, remove, insert, from } = edit
+    if (isNewWord(start, from) || isNewWord(end, from)) return true
+
+    const removed = text.slice(at, at + remove)
+    const left = inkBefore(text, at)
+    const right = inkFrom(text, at + remove)
+    /**
+     * Whether what is beside it in its line was beside it before. What was
+     * between them can be gone, but then words that are the same by chance do
+     * not count.
+     */
+    const isSame = (
+      ink: number | null,
+      next: (ink: number) => number | null,
+      wanted: number | null
+    ) => {
+      if (ink === null || wanted === null) return false
+      if (today.before.of(ink) === wanted) return true
+      const { surelyBefore } = today
+      let at: number | null = ink
+      while (at !== null && surelyBefore.of(at) === null) at = next(at)
+      return at !== null && surelyBefore.of(at) === wanted
+    }
+    const isLeftSame = () =>
+      isSame(inkBefore(before, from.a0), (at) => inkBefore(before, at), left)
+    const isRightSame = () =>
+      isSame(inkFrom(before, from.a1), (at) => inkFrom(before, at + 1), right)
+
+    const [first = "", ...more] = insert.split("\n")
+    const isOneLine = more.length === 0
+    const removedLines = removed.split("\n")
+    if (left !== null && right !== null && isOneLine) {
+      const isJoined = removedLines.length > 1
+      if (isJoined && !(isLeftSame() && isRightSame())) return true
+    }
+    if (left !== null && first.trim() && !removedLines[0]!.trim()) {
+      if (!isLeftSame() && !(isOneLine && isRightSame())) return true
+    }
+    const final = more.at(-1) ?? first
+    if (right !== null && final.trim() && !removedLines.at(-1)!.trim()) {
+      if (!isRightSame() && !(isOneLine && isLeftSame())) return true
+    }
+    if (right === null) return false
+    const isNow = isInComment(text, right)
+    const willBe = isInComment(result, end)
+    if (isNow === willBe) return false
+    // It may get back into one that it was in, and out of one that came with
+    // the change. Not out of one that someone made later.
+    const line = endOfLine(text, right)
+    const next = edits[i + 1]?.at ?? line
+    return !(
+      isInComment(before, from.a1) === willBe &&
+      (willBe || isInComment(after, from.b1)) &&
+      isRestSame(right, Math.min(line, next), from)
+    )
   })
 }
 

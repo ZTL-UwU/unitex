@@ -295,10 +295,10 @@ test("says that a move is taken back already", () => {
   }
 })
 
-function edit(desk: Desk, old: string, wanted: string) {
+function edit(desk: Desk, old: string, wanted: string, path = "main.tex") {
   desk.do(chi, (project) => {
-    const file = project.fileAt("main.tex")
-    if (file?.kind !== "text") throw new Error("main.tex")
+    const file = project.fileAt(path)
+    if (file?.kind !== "text") throw new Error(path)
     const at = file.text.toString().indexOf(old)
     file.text.delete(at, old.length)
     file.text.insert(at, wanted)
@@ -429,4 +429,101 @@ test("all of a time in which two files had one name can come back", () => {
   expect(plan).toEqual([winner.id])
   expect(history.restore(project, both, new Set(plan)).ok).toBe(true)
   expect(stateOf(project)).toEqual(then)
+})
+
+test("joins no lines that were never one", () => {
+  const desk = deskOf({ "main.tex": "An old note?\nEnd.\n" })
+  desk.wait(DAY)
+  desk.write(ben, "main.tex", "old note?", "new one:\n")
+  desk.write(chi, "main.tex", "one:\n", "one:\nText here")
+  const history = desk.open()
+  const old = history.compare(1, desk.seq)
+  // The line break after the note is Ben's, and the one after the text is old.
+  const [note, text] = changesOf(old)
+  expect([note!.authors, text!.authors]).toEqual([[ben], [chi]])
+  expect(note!.revert).toBe("changed-since")
+  const first = revert(desk, history, old, note!.id)
+  expect(first.result).toEqual(refused)
+  expect(first.after).toEqual(first.before)
+
+  // Without the other one, it can go.
+  expect(revert(desk, history, old, text!.id).result).toEqual({ ok: true })
+  const { result } = revert(desk, history, old, note!.id)
+  expect(result).toEqual({ ok: true })
+  expect(desk.receive(ana).textOf(idOf(desk.at(ana), "main.tex"))).toBe(
+    "An old note?\nEnd.\n"
+  )
+})
+
+test("joins lines again that were one", () => {
+  const desk = deskOf({ "main.tex": "Alpha beta. Gamma.\nEnd.\n" })
+  const { history, old } = seenLater(
+    desk,
+    () => desk.write(ben, "main.tex", " beta. ", "\n"),
+    // Elsewhere in the same line.
+    () => desk.write(chi, "main.tex", "Gamma.", "Gamma. More.")
+  )
+  const { result } = revert(desk, history, old, changesOf(old)[0]!.id)
+  expect(result).toEqual({ ok: true })
+  expect(desk.receive(ana).textOf(idOf(desk.at(ana), "main.tex"))).toBe(
+    "Alpha beta. Gamma. More.\nEnd.\n"
+  )
+})
+
+test.each([
+  ["main.tex", "%"],
+  ["main.typ", "//"],
+])("puts no text into a comment or another line (%s)", (path, mark) => {
+  const start = (text: string) =>
+    deskOf({ "main.tex": "", [path]: `Start.\n${text}\nEnd.\n` })
+
+  // Behind one that is new.
+  const behind = start("Alpha beta.")
+  const gone = seenLater(
+    behind,
+    () => behind.write(ben, path, " beta.", ""),
+    () => edit(behind, "Alpha", `${mark} Gone`, path)
+  )
+  expectRefused(behind, gone, "removed")
+
+  // Or a new text behind one that comes back.
+  const before = start(`Alpha ${mark} note`)
+  const more = seenLater(
+    before,
+    () => before.write(ben, path, ` ${mark} note`, ""),
+    () => before.write(chi, path, "Alpha", "Alpha more")
+  )
+  expectRefused(before, more, "removed")
+
+  // Also if that is at the end of the line.
+  const marked = start(`Alpha ${mark} note`)
+  const longer = seenLater(
+    marked,
+    () => marked.write(ben, path, `${mark} `, ""),
+    () => marked.write(chi, path, "note", "note, and more")
+  )
+  expectRefused(marked, longer, "removed")
+
+  // Nor into a line of which nothing is left.
+  const other = start("Beta gamma.")
+  const replaced = seenLater(
+    other,
+    () => other.write(ben, path, "Beta ", ""),
+    () => edit(other, "gamma.", "Delta!", path)
+  )
+  expectRefused(other, replaced, "removed")
+
+  // Nor out of one, if the line became one later.
+  const joined = start("Alpha.\nBeta.")
+  const later = seenLater(
+    joined,
+    () => joined.write(ben, path, "Alpha.\n", "Alpha. "),
+    () =>
+      joined.do(chi, (project) => {
+        const file = project.fileAt(path)
+        if (file?.kind === "text") file.text.insert(7, `${mark} `)
+      })
+  )
+  const [change] = changesOf(later.old)
+  expect(change!.revert).toBe("changed-since")
 })

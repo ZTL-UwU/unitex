@@ -12,6 +12,7 @@ export interface Heading {
 }
 
 const isLatex = (path: string) => /\.(?:tex|ltx)$/i.test(path)
+const isTexCode = (path: string) => /\.(?:tex|ltx|sty|cls|tikz)$/i.test(path)
 const isTypst = (path: string) => /\.typ$/i.test(path)
 
 export function headingsOf(path: string, text: string): Heading[] {
@@ -119,6 +120,12 @@ function isTexComment(text: string, at: number): boolean {
 /** Not in a URL. */
 const isTypstComment = (text: string, at: number) => text[at - 1] !== ":"
 
+/** Whether this place in a line is behind a mark that begins a comment. */
+export function isCommented(path: string, line: string, at: number): boolean {
+  if (isTypst(path)) return commentsOf(line, "//", isTypstComment)(at)
+  return isTexCode(path) && commentsOf(line, "%", isTexComment)(at)
+}
+
 function withoutTypstBlocks(text: string): string {
   let result = ""
   let done = 0
@@ -191,7 +198,7 @@ export function referencesOf(path: string, text: string): References {
         files.push({ isRead: match[1] !== undefined, names: [name!] })
       }
     }
-  } else if (/\.(?:tex|ltx|sty|cls|tikz)$/i.test(path)) {
+  } else if (isTexCode(path)) {
     const isComment = commentsOf(text, "%", isTexComment)
     for (const match of text.matchAll(texReference)) {
       if (isComment(match.index)) continue
