@@ -45,9 +45,11 @@ async function writeWith(page: Page, language: Language) {
   await expect(page.getByText("of 3", { exact: true })).toBeAttached({
     timeout: 60_000,
   })
-  await isBuilt(page, { timeout: 60_000 })
+  // The pages of the second version, not still those of the first.
   await number.fill("1")
   await number.press("Enter")
+  await expect(sheet(page, 1)).toContainText("fourteen", { timeout: 60_000 })
+  await isBuilt(page, { timeout: 60_000 })
 }
 
 for (const [language, program, main] of [

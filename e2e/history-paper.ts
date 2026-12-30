@@ -160,6 +160,7 @@ export async function lookAtBrokenPages(page: Page, language: Language) {
   await replaceAll(page, paper(language, 1))
   await openHistory(page)
   await version(page, "Broken").click()
+  await page.keyboard.press("2")
   await page.keyboard.press("b")
   await expect(
     page.getByText("These are the pages of “Second draft”")

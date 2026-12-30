@@ -1,6 +1,5 @@
-import { replaceAll } from "../app/app.ts"
-import type { Page } from "@playwright/test"
-import { marks, openHistory, paper, version } from "../history-paper.ts"
+import { fillNewProject, replaceAll, waitForEditor } from "../app/app.ts"
+import { marks, openHistory, version } from "../history-paper.ts"
 import { nameDraft } from "../history.ts"
 import { test, expect } from "./sync.ts"
 
@@ -170,25 +169,30 @@ test("people who only read see the pages of named versions, without who changed 
 }) => {
   test.slow()
   const { page } = ann
-  const id = await ann.create("Paper", paper("LaTeX", 1))
-  await ann.invite(id, ben, "viewer")
+  await page.goto("/")
+  await fillNewProject(page, "Paper", "Typst")
+  await waitForEditor(page)
+  await replaceAll(page, "We measured twelve harbours.")
+  const id = new URL(page.url()).pathname.split("/").at(-1)!
+  await ann.invite(id, ben, "editor")
+  await ben.open(id)
   await nameDraft(page)
-  await replaceAll(page, paper("LaTeX", 2))
+  await replaceAll(ben.page, "We measured fourteen harbours.")
+  await expect(ann.text).toContainText("fourteen")
   await openHistory(page)
   await version(page, "First draft").click()
-  await expect(marks(page, "added", true)).toBeVisible({ timeout: 60_000 })
-  const bars = (page: Page) => page.locator(".preview-people")
-  await expect(bars(page).first()).toBeVisible()
-  await page.getByRole("button", { name: "Back to editor" }).click()
+  await expect(marks(page, "added", true)).toBeVisible({ timeout: 40_000 })
+  await expect(page.locator(".preview-people")).toHaveText("BE")
 
-  await ben.open(id)
-  await expect(ben.text).toContainText("fourteen harbours")
+  await ann.call("PATCH", await ann.memberPath(id, "Ben Example"), {
+    role: "viewer",
+  })
   await openHistory(ben.page)
   await version(ben.page, "First draft").click()
-  await expect(marks(ben.page, "added", true)).toBeVisible({ timeout: 60_000 })
+  await expect(marks(ben.page, "added", true)).toBeVisible({ timeout: 40_000 })
   await ben.page.keyboard.press("b")
   await expect(marks(ben.page, "removed", true)).toBeVisible({
-    timeout: 60_000,
+    timeout: 40_000,
   })
-  await expect(bars(ben.page)).toHaveCount(0)
+  await expect(ben.page.locator(".preview-people")).toHaveCount(0)
 })

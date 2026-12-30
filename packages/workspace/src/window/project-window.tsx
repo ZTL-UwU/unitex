@@ -392,7 +392,11 @@ function OpenProject({
         return
       event.preventDefault()
       event.stopPropagation()
-      if (!document.querySelector('[role="dialog"]')) showHistory()
+      // Monaco's search is one too, and stays in the page when it is closed.
+      const isBusy = document.querySelector(
+        '[role="dialog"]:not(.monaco-editor *)'
+      )
+      if (!isBusy) showHistory()
     }
     addEventListener("keydown", shortcut, true)
     return () => removeEventListener("keydown", shortcut, true)
