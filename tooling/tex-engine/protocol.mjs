@@ -66,15 +66,13 @@ function luaChunks(m, trust) {
       })
     },
     caller(source, line, defined, file, tail) {
-      stack
-        .at(-1)
-        .callers.push({
-          source: string(source),
-          line,
-          defined,
-          file: !!file,
-          tail: !!tail,
-        })
+      stack.at(-1).callers.push({
+        source: string(source),
+        line,
+        defined,
+        file: !!file,
+        tail: !!tail,
+      })
     },
     write(p, n) {
       p >>>= 0
