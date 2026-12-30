@@ -256,7 +256,7 @@ describe("the times", () => {
     const field = page.getByRole("textbox", { name: "Name" })
     await field.fill("Submitted to JGR")
     await press("{Enter}")
-    await expect.element(page.getByText(/already a version/)).toBeVisible()
+    await expect.element(page.getByText(/already a tag/)).toBeVisible()
     await field.fill("Draft")
     await press("{Enter}")
     const row = button(/^Draft/)
