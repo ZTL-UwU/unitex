@@ -1,6 +1,5 @@
 import { replaceAll } from "../app/app.ts"
 import { nameDraft } from "../history.ts"
-import { fromMenu } from "../menus.ts"
 import { test, expect } from "./sync.ts"
 
 test("shows what changed, puts back one passage and warns about new writing", async ({
@@ -56,14 +55,20 @@ test("shows what changed, puts back one passage and warns about new writing", as
   await expect(ben.text).toContainText("Old passage.")
   await button("Back to editor").click()
   await expect(notice).toHaveCount(0)
-  await fromMenu(ben.page, "File", "Project history")
+  await ben.page.getByRole("menuitem", { name: "File", exact: true }).click()
+  await ben.page.getByRole("menuitem", { name: /^Project history/ }).click()
+  const naming = ben.page.getByRole("button", { name: "Name version" })
+  await expect(naming).toBeVisible()
   await ann.call("PATCH", await ann.memberPath(id, "Ben Example"), {
     role: "viewer",
   })
-  await expect(
-    ben.page.getByRole("button", { name: "Name version" })
-  ).toHaveCount(0)
+  await expect(naming).toHaveCount(0)
   await expect(
     ben.page.getByRole("button", { name: /^First draft/ })
   ).toBeVisible()
+  await expect(naming).toHaveCount(0)
+  await expect(ben.page.getByRole("searchbox")).toHaveCount(0)
+  await expect(
+    ben.page.getByRole("button", { name: /Restore project/ })
+  ).toHaveCount(0)
 })

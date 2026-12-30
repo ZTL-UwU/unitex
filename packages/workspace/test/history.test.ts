@@ -125,3 +125,23 @@ test("a failed Before restoring changes nothing", async () => {
   expect(apply).not.toHaveBeenCalled()
   dialog.stop()
 })
+
+test("closing the dialog while naming still protects new writing", async () => {
+  const { project, file } = paper()
+  const dialog = watchRestore(project, () => {})
+  const apply = vi.fn()
+  let finish!: (version: NamedVersion) => void
+  const saving = new Promise<NamedVersion>((resolve) => {
+    finish = resolve
+  })
+  const result = dialog.restore(
+    { moment: 1, files: new Set([file.id]), seen: [] },
+    () => saving,
+    apply
+  )
+  dialog.stop()
+  file.text.insert(0, "Still writing. ")
+  finish({ seq: 2 } as NamedVersion)
+  expect(await result).toEqual({ ok: false, reason: "written-meanwhile" })
+  expect(apply).not.toHaveBeenCalled()
+})

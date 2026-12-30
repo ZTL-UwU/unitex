@@ -159,7 +159,8 @@ export function ProjectHistoryWindow({
         setStatus((previous) => {
           const start = startingRange(history, access) ?? { from: 0, to: null }
           const range = previous.type === "ready" ? previous.range : start
-          return { type: "ready", history, range, shown: null }
+          const shown = previous.type === "ready" ? previous.shown : null
+          return { type: "ready", history, range: { ...range }, shown }
         })
       } catch (error) {
         if (closed) return
@@ -183,6 +184,12 @@ export function ProjectHistoryWindow({
     refresh.current = schedule
     void load()
     const stop = project.onChange(schedule)
+    let unsent = sync?.getState().hasUnsent
+    const stopSync = sync?.subscribe(() => {
+      const next = sync.getState().hasUnsent
+      if (unsent && !next) schedule()
+      unsent = next
+    })
     // Giving a moment a name in another window makes no document edit.
     const check = setInterval(schedule, 10000)
     return () => {
@@ -190,6 +197,7 @@ export function ProjectHistoryWindow({
       clearTimeout(timer)
       clearInterval(check)
       stop()
+      stopSync?.()
       model.current = null
     }
   }, [workbench, client, sync, project, access, online, round])

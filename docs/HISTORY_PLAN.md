@@ -132,4 +132,6 @@ Measured on 2026-12-29 with Node, on a book of 1.53 MB in 40 files that three pe
 
 **H5 is done when** end-to-end tests with two people cover: the notice, comparing, putting a passage back, undoing it, restoring while the other one writes, naming a version, a viewer, and a project on this computer.
 
+In Chromium on the H3 book, opening the model and working out the sittings in batches took 979 ms. The longest measured interval between yields was 83 ms. Comparing all 7,412 changes took 137 ms, the last month 21 ms. These times exclude the network and drawing the screen. Opening in one turn took 652 ms. The apps yield after about 160 parts, always at the end of a window, and gather live edits for half a second before refreshing. While history is open they also check for names from other windows every ten seconds.
+
 **H6 is done when** both states of the sample paper show their pages with marks in the browser and with a compiler of the computer, a time that does not build says so and shows the nearest one that does, and only one older state is built at a time.

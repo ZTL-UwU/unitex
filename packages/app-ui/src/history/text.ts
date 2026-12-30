@@ -397,7 +397,9 @@ export const englishOfHistory = {
   // In the editor
   projectHistory: "Project history",
   nameThisVersionMenu: "Name this version…",
-  historyKeys: "Ctrl+Shift+H",
+  historyKeys: /Mac|iPhone|iPad/.test(navigator.platform)
+    ? "⇧⌘H"
+    : "Ctrl+Shift+H",
   changedSince: (names: readonly string[], since: Date, now: Date) => {
     const days = daysAgo(since, now)
     const time =

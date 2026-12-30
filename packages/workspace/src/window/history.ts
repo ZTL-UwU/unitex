@@ -4,7 +4,7 @@ import type {
   RestoreRequest,
   WrittenMeanwhile,
 } from "@unitex/app-ui"
-import { openHistory, type ProjectHistory } from "@unitex/history"
+import type { ProjectHistory } from "@unitex/history"
 import {
   decodeParts,
   type Project,
@@ -38,6 +38,30 @@ export async function readParts(read: () => Promise<Uint8Array>) {
       if (attempt >= 3 || error instanceof ApiError) throw error
     }
   }
+}
+
+/** Yield between complete windows. Warming the sittings in each batch keeps
+ * the initial render from having to compare the entire year in one turn. */
+export async function openInBatches(
+  parts: HistoryPart[],
+  completeSince: number,
+  closed: () => boolean
+) {
+  const { openHistory } = await import("@unitex/history")
+  if (closed()) return
+  const history = openHistory([], { completeSince })
+  for (let start = 0; start < parts.length;) {
+    let end = Math.min(parts.length, start + 160)
+    while (end < parts.length && parts[end]!.seq === parts[end - 1]!.seq) end++
+    history.add(parts.slice(start, end))
+    history.sittings()
+    start = end
+    if (start < parts.length) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      if (closed()) return
+    }
+  }
+  return history
 }
 
 export function historyReader(
@@ -80,12 +104,21 @@ export function historyReader(
         after = 0
         stored = await storage.documents.loadHistory(project)
       }
+      if (
+        history &&
+        stored.parts.length === 0 &&
+        folded === stored.completeSince &&
+        JSON.stringify(versions) === JSON.stringify(stored.versions)
+      )
+        return
       ;({ parts, versions, completeSince } = stored)
     }
     if (closed()) return
     folded = completeSince
-    if (!history || !after) history = openHistory(parts, { completeSince })
-    else history.add(parts)
+    if (!history || !after) {
+      history = await openInBatches(parts, completeSince, closed)
+      if (!history || closed()) return
+    } else history.add(parts)
     const model = history
     const data: HistoryData = {
       earliest: model.earliest,
