@@ -519,6 +519,32 @@ describe("what cannot be brought back", () => {
     expect(dialog.getByRole("alert").elements()).toHaveLength(0)
   })
 
+  test("the project would have no main file", async () => {
+    open("ready", {
+      onRestore: () => ({
+        ok: false,
+        reason: "refused",
+        problem: { type: "not-found" },
+        inTheWay: "results" as never,
+      }),
+    })
+    await button("Restore project…").click()
+    await confirm("Restore project").click()
+    // It would go, so it is offered to leave it alone.
+    await expect
+      .element(dialog)
+      .toMatchTextContent(/The project needs results\.tex/)
+    await confirm("Leave results.tex as it is").click()
+    await expect.element(confirm("Restore 4 files")).toHaveFocus()
+    // It would not come back, so it is offered to take it too.
+    await confirm("Restore 4 files").click()
+    await expect
+      .element(dialog)
+      .toMatchTextContent(/does not work without results\.tex/)
+    await confirm("Restore results.tex too").click()
+    await expect.element(confirm("Restore project")).toHaveFocus()
+  })
+
   test("a change of now that is mixed with others", async () => {
     open("blocked")
     await expect.poll(active).toContain("Mixed with other changes")

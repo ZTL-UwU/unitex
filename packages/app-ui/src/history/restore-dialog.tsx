@@ -219,8 +219,16 @@ function RestoreForm({
               : picked.size
         onRestored(answer, text.restored(what, name))
       } else if (answer.reason === "refused") {
-        setProblem(describeProblem(answer.problem, common))
-        setFound(answer.inTheWay)
+        const { problem, inTheWay } = answer
+        // Only of a clash do the usual words fit when a file is named.
+        setProblem(
+          inTheWay === null || problem.type === "clash"
+            ? describeProblem(problem, common)
+            : picked.has(inTheWay)
+              ? text.hasToStay(baseName(pathOf(inTheWay)))
+              : text.hasToComeToo(baseName(pathOf(inTheWay)))
+        )
+        setFound(inTheWay)
       } else if (answer.reason === "failed") {
         setProblem(text.restoreFailed)
       }
@@ -349,18 +357,20 @@ function RestoreForm({
           </Fact>
         )}
         <Problem>{problem}</Problem>
-        {found && isInPlan(found) && !picked.has(found) && (
+        {found && isInPlan(found) && (
           <Button
             variant="outline"
             size="sm"
             className="max-w-full self-start"
             onClick={() => {
-              pick([found], true)
+              pick([found], !picked.has(found))
               confirm.current?.focus()
             }}
           >
             <span className="truncate">
-              {text.restoreToo(namesOf([found]))}
+              {picked.has(found)
+                ? text.leaveFiles(namesOf([found]))
+                : text.restoreToo(namesOf([found]))}
             </span>
           </Button>
         )}
