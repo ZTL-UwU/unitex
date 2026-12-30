@@ -1,0 +1,154 @@
+THIRD-PARTY NOTICES OF @unitex/compiler-tex
+
+================================================================================
+Overview
+================================================================================
+
+This package's own code is MIT, like the rest of unitex. What it loads into the
+browser is not. The app works without this package.
+
+  LuaHBTeX from TeX Live 2026    GPL-3.0-or-later   luatex-*.wasm, and its scripts
+                                                    and Lua files, part of
+                                                    tex-worker-*.js
+  MakeIndex 2.18                 MakeIndex notice   makeindex-*.wasm
+
+unitex changed LuaTeX. The complete source of these files, with the changes and
+the scripts that build them:
+https://github.com/ZTL-UwU/unitex/releases/tag/tex-engine-0.1.0
+as tex-engine-0.1.0-source.tar
+Whoever serves the engine has to offer users this link or a copy, and this file.
+
+All notices and licences of what is inside are in the section "@unitex/tex-engine".
+
+The files of TeX Live that a document loads are not part of unitex. Each has its
+own licence, and most use the LaTeX Project Public License. The list is in the
+section "FILES OF TEX LIVE FOR LUALATEX".
+
+MakeIndex 2.18 (TeX Live 2026), makeindex.wasm
+Copyright (C) 1998-2011 by the TeX Live project.
+
+This port uses WASI instead of kpathsea. The source files are unchanged.
+Download the source from
+https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/texlive-20260301-source.tar.xz
+(texk/makeindexk) and the configuration and build script from
+https://github.com/ZTL-UwU/unitex/tree/main/packages/compiler-tex/makeindex
+The following permission notice covers the port, including its configuration.
+The licences of wasi-libc are at the end of this file.
+
+
+			MakeIndex Distribution Notice
+
+				11/11/1989
+
+	Copyright (C) 1989 by Chen & Harrison International Systems, Inc.
+	Copyright (C) 1988 by Olivetti Research Center
+	Copyright (C) 1987 by Regents of the University of California
+
+	Author:
+        Pehong Chen
+        Chen & Harrison International Systems, Inc.
+        Palo Alto, California
+        USA
+
+Permission is hereby granted to make and distribute original copies of
+this program provided that the copyright notice and this permission
+notice are preserved and provided that the recipient is not asked to
+waive or limit his right to redistribute copies as allowed by this
+permission notice and provided that anyone who receives an executable
+form of this program is granted access to a machine-readable form of
+the source code for this program at a cost not greater than reasonable
+reproduction, shipping, and handling costs.  Executable forms of this
+program distributed without the source code must be accompanied by a
+conspicuous copy of this permission notice and a statement that tells
+the recipient how to obtain the source code.
+
+Permission is granted to distribute modified versions of all or part
+of this program under the conditions above with the additional
+requirement that the entire modified work must be covered by a
+permission notice identical to this permission notice.  Anything
+distributed with and usable only in conjunction with something derived
+from this program, whose useful purpose is to extend or adapt or add
+capabilities to this program, is to be considered a modified version
+of this program under the requirement above.  Ports of this program to
+other systems not supported in the distribution are also considered
+modified versions.  All modified versions should be reported back to
+the author.
+
+This program is distributed with no warranty of any sort.  No
+contributor accepts responsibility for the consequences of using this
+program or for whether it serves any particular purpose.
+
+================================================================================
+wasi-libc, in makeindex.wasm
+================================================================================
+
+Around musl. Its licences are:
+
+wasi-libc as a whole is multi-licensed under the
+Apache License v2.0 with LLVM Exceptions, the Apache License v2.0, and
+the MIT License. See the LICENSE-APACHE-LLVM, LICENSE-APACHE and LICENSE-MIT
+files, respectively, for details.
+
+Portions of this software are derived from third-party works covered by
+their own licenses:
+
+dlmalloc/                     - CC0; see the notice in malloc.c for details
+emmalloc/                     - MIT; see the notice in emmalloc.c for details
+libc-bottom-half/cloudlibc/   - BSD-2-Clause; see the LICENSE file for details
+libc-top-half/musl/           - MIT; see the COPYRIGHT file for details
+fts/musl-fts/                 - BSD-3-Clause; see the COPYING file for details
+
+wasi-libc's changes to these files are multi-licensed under the
+Apache License v2.0 with LLVM Exceptions, the Apache License v2.0,
+the MIT License, and the original licenses of the third-party works.
+
+The MIT License of wasi-libc:
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+The licence of cloudlibc:
+
+Copyright (c) 2015-2017 Nuxi (https://nuxi.nl/) and contributors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+SUCH DAMAGE.

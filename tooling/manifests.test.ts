@@ -60,7 +60,7 @@ test("the catalog pins exact versions", () => {
   // A package that we built, in this repository or in a release of it, with its
   // checksum in the lockfile.
   const built =
-    /^(?:file:)?((?:tooling|https:\/\/github\.com\/ZTL-UwU\/unitex\/releases\/download)\/\S+-\d+\.\d+\.\d+-[\w.]+\.tgz)$/
+    /^(?:file:)?((?:tooling|https:\/\/github\.com\/ZTL-UwU\/unitex\/releases\/download)\/\S+-\d+\.\d+\.\d+(?:-[\w.]+)?\.tgz)$/
   const lockfile = read("bun.lock")
   for (const [name, version] of Object.entries(catalog)) {
     const [, file] = built.exec(version) ?? []
@@ -73,55 +73,67 @@ test("the catalog pins exact versions", () => {
   }
 })
 
-test("the driver for LuaLaTeX names the engine that is installed", () => {
-  const folder = "packages/compiler-rtex/"
-  const engine = `${folder}node_modules/@unitex/rtex-engine/`
-  const { version } = JSON.parse(read(`${engine}package.json`)) as {
-    version: string
-  }
-  const host = readFileSync(`${root}${engine}host.wasm`)
-  const pinned = read(`${folder}src/pinned.ts`)
-  expect(pinned).toContain(`engineVersion = "${version}"`)
-  expect(pinned).toContain(createHash("sha256").update(host).digest("hex"))
-  const { catalog } = workspace.workspaces
-  expect(catalog["@unitex/rtex-engine"]).toContain(`-${version}.tgz`)
-  expect(read(`${folder}THIRD_PARTY_NOTICES.txt`)).toContain(
-    `rtex-engine-${version}-source.tar`
-  )
-  const [, bundle] = /texliveVersion =\s*"([0-9a-f]{64})"/.exec(pinned) ?? []
-  expect(read("tooling/licenses/texlive.txt")).toContain(`Bundle ${bundle}\n`)
-})
+/** Both drivers for LuaLaTeX: the package, its engine and the engine's binary. */
+const drivers = [
+  ["compiler-rtex", "rtex-engine", "host.wasm"],
+  ["compiler-tex", "tex-engine", "luatex.wasm"],
+] as const
 
-test("the files that LaTeX loads ahead of time are in the pinned bundle", () => {
-  const folder = "packages/compiler-rtex/"
-  const { texliveVersion, always, names, objects } = JSON.parse(
-    read(`${folder}src/ahead.json`)
-  ) as {
-    texliveVersion: string
-    always: number
-    names: Record<string, string>
-    objects: string[]
+test.each(drivers)(
+  "%s names the engine that is installed",
+  (name, pkg, wasm) => {
+    const folder = `packages/${name}/`
+    const engine = `${folder}node_modules/@unitex/${pkg}/`
+    const { version } = JSON.parse(read(`${engine}package.json`)) as {
+      version: string
+    }
+    const binary = readFileSync(`${root}${engine}${wasm}`)
+    const pinned = read(`${folder}src/pinned.ts`)
+    expect(pinned).toContain(`engineVersion = "${version}"`)
+    expect(pinned).toContain(createHash("sha256").update(binary).digest("hex"))
+    const { catalog } = workspace.workspaces
+    expect(catalog["@unitex/" + pkg]).toContain(`-${version}.tgz`)
+    expect(read(`${folder}THIRD_PARTY_NOTICES.txt`)).toContain(
+      `${pkg}-${version}-source.tar`
+    )
+    const [, bundle] = /texliveVersion =\s*"([0-9a-f]{64})"/.exec(pinned) ?? []
+    expect(read("tooling/licenses/texlive.txt")).toContain(`Bundle ${bundle}\n`)
   }
-  // If this fails after a new bundle, run tooling/texlive/ahead.mjs again.
-  expect(read(`${folder}src/pinned.ts`)).toContain(`"${texliveVersion}"`)
-  const load = (hash: string) =>
-    readFileSync(`${root}${folder}test/texlive/${hash}`)
-  const { index } = JSON.parse(load(texliveVersion).toString()) as {
-    index: string
+)
+
+test.each(drivers)(
+  "%s loads files ahead that are in the pinned bundle",
+  (name) => {
+    const folder = `packages/${name}/`
+    const { texliveVersion, always, names, objects } = JSON.parse(
+      read(`${folder}src/ahead.json`)
+    ) as {
+      texliveVersion: string
+      always: number
+      names: Record<string, string>
+      objects: string[]
+    }
+    // If this fails after a new bundle, run tooling/texlive/ahead.mjs again.
+    expect(read(`${folder}src/pinned.ts`)).toContain(`"${texliveVersion}"`)
+    const load = (hash: string) =>
+      readFileSync(`${root}${folder}test/texlive/${hash}`)
+    const { index } = JSON.parse(load(texliveVersion).toString()) as {
+      index: string
+    }
+    const packs = JSON.parse(gunzipSync(load(index)).toString()) as [string][]
+    expect(objects.slice(0, 2)).toEqual([texliveVersion, index])
+    const known = new Set(packs.map(([hash]) => hash))
+    expect(objects.slice(2).filter((hash) => !known.has(hash))).toEqual([])
+    expect(new Set(objects).size).toBe(objects.length)
+    // Without the ones for everyone, which each document gets anyway.
+    const numbers = Object.values(names).flatMap((list) =>
+      list.split(" ").map(Number)
+    )
+    expect(new Set(numbers).size).toBe(objects.length - always)
+    expect(Math.min(...numbers)).toBe(always)
+    expect(Math.max(...numbers)).toBe(objects.length - 1)
   }
-  const packs = JSON.parse(gunzipSync(load(index)).toString()) as [string][]
-  expect(objects.slice(0, 2)).toEqual([texliveVersion, index])
-  const known = new Set(packs.map(([hash]) => hash))
-  expect(objects.slice(2).filter((hash) => !known.has(hash))).toEqual([])
-  expect(new Set(objects).size).toBe(objects.length)
-  // Without the ones for everyone, which each document gets anyway.
-  const numbers = Object.values(names).flatMap((list) =>
-    list.split(" ").map(Number)
-  )
-  expect(new Set(numbers).size).toBe(objects.length - always)
-  expect(Math.min(...numbers)).toBe(always)
-  expect(Math.max(...numbers)).toBe(objects.length - 1)
-})
+)
 
 test("the container image installs the same packages and versions", () => {
   const dockerfile = read("Dockerfile")

@@ -553,6 +553,87 @@ describe("CheckpointStore", () => {
     store.dispose()
   })
 
+  test("puts byte inputs back that came after a checkpoint or were rewritten", () => {
+    const eng = createFakeEngine(32 * 1024)
+    const fs = eng.m.FS
+    const store = new CheckpointStore(
+      eng.m,
+      eng.api,
+      eng.bindings,
+      eng.sources,
+      { flagStartBlock: FLAG_START, flagEndBlock: FLAG_END }
+    )
+    const write = (path: string, text: string) => {
+      const stream = fs.open(path, "w")
+      fs.write(stream, new TextEncoder().encode(text), 0, text.length, 0)
+      fs.close(stream)
+    }
+    const read = (path: string) => new TextDecoder().decode(fs.readFile(path))
+    const input = (text: string) => ({
+      byteInput: true,
+      bytes: new TextEncoder().encode(text),
+      starts: [],
+    })
+    const [aux, toc] = ["/doc/main.aux", "/doc/main.toc"]
+    const base = store.save({ kind: "base", pageNumber: 0 }).id!
+    write(toc, "half")
+    const later = store.save({ kind: "page", pageNumber: 1 }).id!
+    write(aux, "first")
+    write(toc, "whole")
+    const sources = new Map([
+      [aux, input("last run")],
+      [toc, input("last toc")],
+    ])
+    const keeps = (path: string) => path === toc
+    for (let i = 0; i < 2; i++) {
+      store.restore(later, { sources, keeps })
+      expect([aux, toc].map(read)).toEqual(["last run", "half"])
+      write(aux, "changed")
+      store.restore(base, { sources, keeps: () => false })
+      expect([aux, toc].map(read)).toEqual(["last run", "last toc"])
+    }
+    store.dispose()
+  })
+
+  test("does not bring back an input that was deleted before the last restore", () => {
+    const eng = createFakeEngine(32 * 1024)
+    const fs = eng.m.FS
+    const store = new CheckpointStore(
+      eng.m,
+      eng.api,
+      eng.bindings,
+      eng.sources,
+      { flagStartBlock: FLAG_START, flagEndBlock: FLAG_END }
+    )
+    const path = "/doc/one.aux"
+    const write = (text: string) => {
+      const stream = fs.open(path, "w")
+      fs.write(stream, new TextEncoder().encode(text), 0, text.length, 0)
+      fs.close(stream)
+    }
+    const isThere = () => fs.analyzePath(path).exists
+    const input = {
+      byteInput: true,
+      bytes: new TextEncoder().encode("x"),
+      starts: [],
+    }
+    const options = (sources: Map<string, SourceVersion>) => ({
+      sources,
+      keeps: () => false,
+    })
+    const first = store.save({ kind: "base", pageNumber: 0 }).id!
+    store.restore(first, options(new Map([[path, input]])))
+    const base = store.save({ kind: "page", pageNumber: 1 }).id!
+    write("a run wrote this")
+    for (let i = 0; i < 3; i++) {
+      store.restore(base, options(new Map()))
+      expect(isThere()).toBe(false)
+    }
+    store.restore(base, options(new Map([[path, input]])))
+    expect(isThere()).toBe(true)
+    store.dispose()
+  })
+
   test("preserves original FSNode identity across unlink and forward restore", () => {
     const eng = createFakeEngine(16 * 1024)
     const store = new CheckpointStore(

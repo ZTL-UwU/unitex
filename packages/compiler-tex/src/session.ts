@@ -1,0 +1,563 @@
+import {
+  CompilerError,
+  type CommandInfo,
+  type CompileEvent,
+  type CompileRequest,
+  type Diagnostic,
+  type ExportResult,
+  type PageBox,
+  type PageLocation,
+  type PageRange,
+  type SourceLocation,
+} from "@unitex/compiler-api"
+import type { FileChange, ProjectPath } from "@unitex/project-model"
+
+import {
+  type Build,
+  doubt,
+  type Finished,
+  newBuild,
+  takeOver,
+} from "./build.ts"
+import { commandsIn, packagesIn } from "./commands.ts"
+import { readLog, says } from "./diagnostics.ts"
+import {
+  Engine,
+  type EngineParts,
+  folder,
+  NotLines,
+  RunError,
+  type Exceeded,
+} from "./engine.ts"
+import { awake, type Heart } from "./heartbeat.ts"
+import { Jumps } from "./jumps.ts"
+import { maxRuns, share } from "./limits.ts"
+import type { OpenInput } from "./messages.ts"
+import { batch, Pages } from "./pages.ts"
+import { isDraft, isOver, savesPage, startOf } from "./plan.ts"
+import { ProjectFiles } from "./project-files.ts"
+import type { References } from "./references.ts"
+import type { StepOutcome } from "./runner.ts"
+import type { Texlive } from "./texlive.ts"
+import * as text from "./text.ts"
+import type { SourceVersion } from "./types.ts"
+
+/** How long the engine works in ms before the worker reads its messages. */
+const slice = 20
+/** The pages in view if nobody says which. */
+const firstPages: PageRange = { first: 0, last: 2 }
+/** How long pages out of view wait for others in ms. */
+const patience = 250
+const commandFiles = 400
+
+const isFont = (path: string) => /\.(?:otf|ttf|ttc|pfb|enc|map)$/i.test(path)
+/** The run found a mistake in an auxiliary file, which it wrote itself. */
+const auxError = /^(?:\.\/)?[^\n:]*\.aux:\d+: /m
+/** TeX gave up. Its auxiliary files are not complete then. */
+const fatal =
+  /^!? *==> Fatal error occurred|^!? ?Emergency stop|^\(That makes 100 errors|: Emergency stop|job aborted/m
+
+export interface SessionTools {
+  parts: Omit<EngineParts, "onTick">
+  references: References
+  texlive: Texlive
+  heart: Heart
+  /** The real time in ms. The engine changes `Date.now`. */
+  now(): number
+  /** Lets the worker read its messages. */
+  turn(): Promise<void>
+}
+
+interface Work {
+  /** Null for an export, which shows nothing. */
+  request: CompileRequest | null
+  /** Nothing has changed, so somebody asked for the same once more. */
+  isRepeated: boolean
+  signal: () => boolean
+  startedAt: number
+  emit(event: CompileEvent): void
+  hasPreview: boolean
+  sentAt: number
+}
+
+class Cancelled extends Error {}
+
+/** One project in the engine. */
+export class TexSession {
+  readonly #tools: SessionTools
+  readonly #main: ProjectPath
+  readonly #name: string
+  readonly #timeoutMs: number
+  readonly #project: ProjectFiles
+  readonly #pages: Pages
+  readonly #build = newBuild()
+  #time: number
+  #engine: Engine | null = null
+  /** The engine has not begun yet. */
+  #isNew = false
+  #pending: FileChange[] = []
+  #revision = -1
+  #isCancelled = false
+  #hasFonts = true
+  #sentLog = ""
+  #jumps: Jumps | null = null
+  readonly #packages = new Map<string, Map<string, CommandInfo>>()
+
+  constructor(tools: SessionTools, { files, main, timeoutMs }: OpenInput) {
+    this.#tools = tools
+    this.#main = main
+    this.#name = main
+      .slice(main.lastIndexOf("/") + 1)
+      .replace(/(?<=.)\.[^.]*$/, "")
+    this.#project = new ProjectFiles(
+      this.#name,
+      tools.parts.bindings.source,
+      files
+    )
+    this.#timeoutMs = timeoutMs
+    this.#time = tools.now()
+    const { texlive } = tools
+    this.#pages = new Pages({
+      read: (path) =>
+        path.startsWith("/texmf-dist/")
+          ? texlive.read(path)
+          : (this.#engine?.readFile(
+              path.startsWith("/") ? path : folder + path
+            ) ?? null),
+      search: (name) => texlive.search(name, "/texmf-dist/fonts/"),
+    })
+  }
+
+  // What the page asks for.
+
+  update(changes: FileChange[]) {
+    this.#pending.push(...changes)
+  }
+
+  /** Gets the engine ready before anybody compiles. */
+  prepare() {
+    if (this.#engine || !this.#project.files.has(this.#main)) return
+    try {
+      const engine = this.#start()
+      engine.begin(this.#timeoutMs * share, () => false)
+      engine.step(Infinity, { save: true, savePage: true })
+      this.#isNew = false
+    } catch {
+      // The compile meets the same problem and says so.
+      this.#drop()
+    }
+  }
+
+  async compile(
+    request: CompileRequest,
+    signal: () => boolean,
+    emit: Work["emit"]
+  ): Promise<void> {
+    const { revision } = request
+    this.#isCancelled = false
+    this.#revision = revision
+    const isRepeated = this.#pending.length === 0
+    this.#apply(this.#pending.splice(0))
+    if (request.fullPreview) this.#pages.startAgain()
+    const work: Work = {
+      request,
+      isRepeated,
+      signal,
+      startedAt: awake(),
+      emit,
+      hasPreview: false,
+      sentAt: awake(),
+    }
+    emit({ type: "progress", stage: "running" })
+    try {
+      const items = await this.#settle(this.#build, work)
+      await this.#showRest(work)
+      const { log = "" } = this.#build.last ?? {}
+      if (log !== this.#sentLog && log) emit({ type: "log", text: log })
+      this.#sentLog = log
+      emit({ type: "diagnostics", items })
+      emit({ type: "done", revision, ok: !items.some(isError) })
+    } catch (error) {
+      if (!(error instanceof Cancelled)) throw error
+      emit({ type: "cancelled", revision })
+    } finally {
+      this.#tools.heart.beat("idle")
+    }
+  }
+
+  /**
+   * The document once more from its first line, in one go. It begins with the
+   * auxiliary files of the build, and has more runs only if they change.
+   */
+  async export(signal: () => boolean): Promise<ExportResult> {
+    this.#isCancelled = false
+    const { last, isCurrent, inputs } = this.#build
+    const isSettled = isCurrent && last && !last.failure && !last.isFatal
+    const build = newBuild(isSettled ? inputs : [])
+    const work: Work = {
+      request: null,
+      isRepeated: true,
+      signal,
+      startedAt: awake(),
+      emit: () => {},
+      hasPreview: false,
+      sentAt: 0,
+    }
+    // The checkpoints stay for the next edit, and need the PDF they were made with.
+    const putBack = this.#engine?.takeNewPdf()
+    try {
+      const diagnostics = await this.#settle(build, work)
+      const data = build.last?.failure ? null : (this.#engine?.pdf() ?? null)
+      return { revision: this.#revision, data, diagnostics }
+    } catch (error) {
+      if (!(error instanceof Cancelled)) throw error
+      const detail = "The export was cancelled"
+      throw new CompilerError({ reason: "cancelled", detail })
+    } finally {
+      putBack?.()
+      this.#tools.heart.beat("idle")
+    }
+  }
+
+  cancel() {
+    this.#isCancelled = true
+  }
+
+  sourceToPage = (location: SourceLocation): PageBox[] =>
+    this.#findJumps().sourceToPage(location)
+  pageToSource = (location: PageLocation): SourceLocation | null =>
+    this.#findJumps().pageToSource(location)
+
+  #findJumps(): Jumps {
+    return (this.#jumps ??= new Jumps({
+      pages: this.#pages.all,
+      texts: this.#pages.texts,
+      pathOf: (name) => {
+        const path = name.slice(folder.length) as ProjectPath
+        return name.startsWith(folder) && this.#project.files.has(path)
+          ? path
+          : null
+      },
+      text: (path) => {
+        const content = this.#project.files.get(path)
+        return content?.kind === "text" ? content.text : undefined
+      },
+    }))
+  }
+
+  commands(): CommandInfo[] {
+    const found = new Map<string, CommandInfo>()
+    const log = this.#build.last?.log ?? ""
+    for (const path of packagesIn(log).slice(0, commandFiles)) {
+      let own = this.#packages.get(path)
+      if (!own) {
+        own = new Map()
+        this.#packages.set(path, own)
+        const data = this.#tools.texlive.read(path)
+        commandsIn(new TextDecoder().decode(data ?? undefined), own)
+      }
+      for (const [name, info] of own) found.set(name, info)
+    }
+    for (const content of this.#project.files.values())
+      if (content.kind === "text") commandsIn(content.text, found)
+    return [...found.values()]
+  }
+
+  // Files.
+
+  #apply(changes: FileChange[]) {
+    const { last } = this.#build
+    const changed = this.#project.apply(changes)
+    if (changed.length > 0) doubt(this.#build)
+    if (last?.isFatal && changed.some((path) => !last.read.has(path))) {
+      // Only BibTeX or MakeIndex has read it, and made what stopped the document.
+      this.#build.inputs.clear()
+      this.#build.isCurrent = false
+    }
+    for (const path of changed) {
+      if (isFont(path)) this.#hasFonts = false
+      if (last?.read.has(path)) this.#build.isCurrent = false
+      this.#jumps = null
+    }
+    // A day later, the document has another date.
+    const now = this.#tools.now()
+    if (new Date(now).toDateString() !== new Date(this.#time).toDateString()) {
+      this.#time = now
+      this.#build.isCurrent = false
+      this.#drop()
+    }
+  }
+
+  // Runs.
+
+  #start(build = this.#build): Engine {
+    this.#drop()
+    const { parts, heart } = this.#tools
+    this.#engine = new Engine(
+      { ...parts, onTick: () => heart.beat("works") },
+      { main: this.#main, name: this.#name, time: this.#time },
+      this.#project.inputs(build.inputs)
+    )
+    this.#isNew = true
+    return this.#engine
+  }
+
+  #drop() {
+    this.#engine?.dispose()
+    this.#engine = null
+  }
+
+  async #turn() {
+    this.#tools.heart.beat("works")
+    await this.#tools.turn()
+    if (this.#isCancelled) throw new Cancelled()
+  }
+
+  /**
+   * Runs the document, BibTeX and MakeIndex until no file changes that a run has
+   * read. Returns what there is to say about it.
+   */
+  async #settle(build: Build, work: Work): Promise<Diagnostic[]> {
+    if (!this.#project.files.has(this.#main))
+      return [says("error", text.noMainFile(this.#main))]
+    let hasDropped = false
+    for (let count = 1; ; count++) {
+      await this.#turn()
+      if (!build.isCurrent || !build.last) {
+        build.isCurrent = false
+        build.last = await this.#run(build, work)
+        build.isCurrent = true
+      }
+      const { last } = build
+      const items = this.#diagnose(last)
+      if (last.failure) {
+        // The same again would only take as long, unless the network is back.
+        build.isCurrent = last.failure.exceeded !== "network"
+        return items
+      }
+      if (last.isFatal) return items
+      if (auxError.test(last.log) && !hasDropped && build.inputs.size > 0) {
+        // Another version of the document wrote them, with other packages.
+        hasDropped = true
+        build.inputs.clear()
+        build.isCurrent = false
+        continue
+      }
+
+      this.#tools.heart.beat("loads")
+      const { made, diagnostics } = await this.#tools.references.update(
+        {
+          main: this.#main,
+          name: this.#name,
+          project: this.#project.bytes(),
+          written: last.written,
+          log: last.log,
+        },
+        () => this.#isCancelled,
+        // While someone types, not again with each word.
+        count === 1 && work.isRepeated
+      )
+      await this.#turn()
+      build.isCurrent = !takeOver(build, last, made, this.#project.input)
+      if (build.isCurrent && last.isDraft && this.#pages.needsPdf) {
+        build.isCurrent = false
+        continue
+      }
+      if (build.isCurrent) return [...diagnostics, ...items].slice(0, 500)
+      if (count >= maxRuns) {
+        // The next compile need not go on, or it would do so for ever.
+        build.isCurrent = true
+        const warning = says("warning", text.unsettled)
+        return [warning, ...diagnostics, ...items].slice(0, 500)
+      }
+    }
+  }
+
+  /** From the last checkpoint that is still right to the end of the document. */
+  async #run(build: Build, work: Work): Promise<Finished> {
+    for (;;) {
+      try {
+        return await this.#tryRun(build, work)
+      } catch (error) {
+        if (!(error instanceof NotLines)) throw error
+        if (!this.#project.readWhole(error.path as ProjectPath)) throw error
+      }
+    }
+  }
+
+  async #tryRun(build: Build, work: Work): Promise<Finished> {
+    const isShown = work.request !== null
+    const inputs = this.#project.inputs(build.inputs)
+    if (this.#engine?.isLost) this.#drop()
+    let engine = this.#engine ?? this.#start(build)
+    const { root } = engine.runner
+    const isFirst = build.inputs.size === 0 && !this.#hasEarlierPages
+    const drafts = isShown && isDraft(isFirst, this.#pages.needsPdf)
+    let id = isShown
+      ? startOf(
+          engine.runner,
+          engine.sources(inputs),
+          (id) => drafts || !engine.isDraft(id)
+        )
+      : root !== null &&
+          engine.runner.canStartFrom(root, engine.sources(inputs))
+        ? root
+        : null
+    if (id === null && !this.#isNew) engine = this.#start(build)
+    const left = work.startedAt + this.#timeoutMs * share - awake()
+    if (this.#isNew) {
+      // It was made with the files as they were then.
+      id = null
+      if (!isSameFiles(engine.runner.sources, engine.sources(inputs)))
+        engine = this.#start(build)
+    }
+    this.#isNew = false
+    if (id !== null) engine.restore(id, engine.sources(inputs))
+    engine.begin(Math.max(left, 1000), work.signal, drafts)
+    let failure: Finished["failure"] = null
+    let pages = 0
+    try {
+      if (id !== null) {
+        pages = engine.runner.info(id)!.pageNumber
+        if (isShown) engine.runner.cutTimeline(id)
+      }
+      if (isShown) {
+        this.#pages.begin(pages)
+        this.#jumps = null
+        // The fonts of the project are in the engine's files now.
+        if (!this.#hasFonts) this.#pages.forgetFonts()
+        this.#hasFonts = true
+      }
+      for (;;) {
+        const outcome = engine.step(slice, {
+          save: isShown,
+          savePage: savesPage(pages + 1, isFirst),
+        })
+        for (const page of outcome.pages) {
+          pages = page.number
+          if (isShown) this.#pages.add(page, outcome.pageLines ?? new Map())
+        }
+        if (isOver(outcome)) break
+        if (isShown) await this.#showSome(work, outcome)
+        await this.#turn()
+      }
+    } catch (error) {
+      if (!(error instanceof RunError)) throw error
+      if (error.exceeded === "cancel") throw new Cancelled()
+      failure = { exceeded: error.exceeded }
+      if (error.exceeded === null) engine.output += `\n${error.message}\n`
+    }
+    engine.sweep()
+    const log = this.#readLog(engine)
+    const isFatal = failure !== null || fatal.test(log)
+    if (isShown) {
+      await this.#pages.end(
+        isFatal && this.#pages.count > pages,
+        engine.isDrafting && !isFatal,
+        () => (failure ? null : engine.pdf())
+      )
+    }
+    // Files that only this run itself has read are none for the next one.
+    const { files, inner } = engine.written()
+    for (const path of inner) {
+      files.delete(path)
+      build.inputs.delete(path)
+    }
+    return {
+      written: files,
+      read: engine.read,
+      log,
+      pages,
+      failure,
+      isFatal,
+      isDraft: engine.isDrafting,
+    }
+  }
+
+  /** A run before this one has shown pages, so its end is near. */
+  get #hasEarlierPages() {
+    return this.#build.last !== null
+  }
+
+  #readLog(engine: Engine): string {
+    const data = engine.isBroken
+      ? null
+      : engine.readFile(`${folder}${this.#name}.log`)
+    return data ? new TextDecoder().decode(data) : engine.output
+  }
+
+  #diagnose({ log, failure, written, isFatal }: Finished): Diagnostic[] {
+    const items = readLog(log, this.#project.files.keys())
+    // Also if the project has a .bbl, because that can be old.
+    if (written.has(`${this.#name}.bcf`))
+      items.push(says("warning", text.needsBibliography("Biber")))
+    const why = failure && this.#limit(failure.exceeded)
+    if (why) items.unshift(says("error", why))
+    else if ((failure || isFatal) && !items.some(isError))
+      items.unshift(says("error", text.stopped))
+    return items
+  }
+
+  /** What ended the run, if it was not the document. */
+  #limit(exceeded: Exceeded | null): string | null {
+    switch (exceeded) {
+      case "time":
+        return text.outOfTime(Math.round((this.#timeoutMs * share) / 1000))
+      case "memory":
+        return text.outOfMemory
+      case "storage":
+        return text.outOfStorage
+      case "network":
+        return text.unreachable
+      default:
+        return null
+    }
+  }
+
+  // What the page gets.
+
+  /**
+   * Sends pages during a run. The first preview of a compile says that the pages
+   * in view are done, because the page then stops this one for newer text.
+   */
+  async #showSome(work: Work, { pages }: StepOutcome) {
+    if (pages.length === 0) return
+    const { viewport: view = firstPages, fullPreview } = work.request!
+    const isEmpty = !this.#hasEarlierPages || fullPreview
+    const isPast = this.#pages.reached > view.last
+    if (!work.hasPreview && !isEmpty && !isPast) return
+    const isInView = this.#pages.reached <= view.last + 1
+    const isDue =
+      this.#pages.waiting >= batch || awake() - work.sentAt > patience
+    if (work.hasPreview && !isInView && !isDue) return
+    const output = await this.#pages.next(view, false)
+    if (output) this.#send(work, output)
+    else if (!work.hasPreview && isPast && !isEmpty)
+      this.#send(work, this.#pages.nothingNew(false))
+  }
+
+  async #showRest(work: Work) {
+    const { viewport: view = firstPages } = work.request!
+    for (;;) {
+      const output = await this.#pages.next(view, true)
+      if (!output) break
+      this.#send(work, output)
+      await this.#turn()
+    }
+    if (!work.hasPreview) this.#send(work, this.#pages.nothingNew(true))
+  }
+
+  #send(work: Work, output: ReturnType<Pages["nothingNew"]>) {
+    work.hasPreview = true
+    work.sentAt = awake()
+    const { revision } = work.request!
+    work.emit({ type: "preview", revision, output })
+  }
+}
+
+const isError = ({ severity }: Diagnostic) => severity === "error"
+
+const isSameFiles = (
+  a: ReadonlyMap<string, SourceVersion>,
+  b: ReadonlyMap<string, SourceVersion>
+) => a.size === b.size && [...a].every(([path, file]) => b.get(path) === file)

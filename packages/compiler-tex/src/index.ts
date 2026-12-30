@@ -55,3 +55,4 @@ export type {
   StoreStats,
   WriteEvent,
 } from "./types.ts"
+export { createTexDriver, type TexDriverOptions } from "./driver.ts"

@@ -3,14 +3,24 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
-  "description": "Checkpoint store and runner for the realtime LuaTeX engine",
+  "description": "LuaLaTeX driver for the browser, with our own TeX engine",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./policy": "./src/policy.ts",
     "./storage": "./src/storage.ts"
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts",
     "check": "bun check --no-script"
+  },
+  "dependencies": {
+    "@unitex/bibtex": "workspace:*",
+    "@unitex/compiler-api": "workspace:*",
+    "@unitex/compiler-node": "workspace:*",
+    "@unitex/project-model": "workspace:*",
+    "@unitex/tex-engine": "catalog:",
+    "fflate": "catalog:",
+    "zod": "catalog:"
   }
 }

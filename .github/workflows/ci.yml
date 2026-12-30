@@ -21,6 +21,7 @@ jobs:
       units: ${{ steps.plan.outputs.units }}
       server: ${{ steps.plan.outputs.server }}
       rtex: ${{ steps.plan.outputs.rtex }}
+      tex: ${{ steps.plan.outputs.tex }}
       browsers: ${{ steps.plan.outputs.browsers }}
       multi: ${{ steps.plan.outputs.multi }}
       folder: ${{ steps.plan.outputs.folder }}
@@ -88,6 +89,23 @@ jobs:
       - *node
       - run: bun ci
       - run: bun run test --project @unitex/compiler-rtex --shard=${{ matrix.shard }}/3
+
+  # The same for our own engine.
+  tex:
+    needs: plan
+    if: needs.plan.outputs.tex == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *bun
+      - *node
+      - run: bun ci
+      - run: bun run test --project @unitex/compiler-tex --shard=${{ matrix.shard }}/3
 
   server:
     needs: plan
@@ -179,7 +197,7 @@ jobs:
       - run: test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = false
 
   check:
-    needs: [plan, quality, unit, server, rtex, project-folder, e2e]
+    needs: [plan, quality, unit, server, rtex, tex, project-folder, e2e]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

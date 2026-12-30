@@ -189,6 +189,15 @@
     "packages/compiler-tex": {
       "name": "@unitex/compiler-tex",
       "version": "0.0.0",
+      "dependencies": {
+        "@unitex/bibtex": "workspace:*",
+        "@unitex/compiler-api": "workspace:*",
+        "@unitex/compiler-node": "workspace:*",
+        "@unitex/project-model": "workspace:*",
+        "@unitex/tex-engine": "catalog:",
+        "fflate": "catalog:",
+        "zod": "catalog:",
+      },
     },
     "packages/compiler-texyon": {
       "name": "@unitex/compiler-texyon",
@@ -400,6 +409,7 @@
     "@types/spdx-expression-parse": "4.0.0",
     "@types/ws": "8.18.2",
     "@unitex/rtex-engine": "https://github.com/ZTL-UwU/unitex/releases/download/rtex-engine-0.0.11-unitex.4/rtex-engine-0.0.11-unitex.4.tgz",
+    "@unitex/tex-engine": "https://github.com/ZTL-UwU/unitex/releases/download/tex-engine-0.1.0/tex-engine-0.1.0.tgz",
     "@vitejs/plugin-react": "6.4.0",
     "@vitest/browser-playwright": "5.1.2",
     "app-builder-lib": "26.18.0",
@@ -937,6 +947,8 @@
     "@unitex/server": ["@unitex/server@workspace:apps/server"],
 
     "@unitex/server-api": ["@unitex/server-api@workspace:packages/server-api"],
+
+    "@unitex/tex-engine": ["@unitex/tex-engine@https://github.com/ZTL-UwU/unitex/releases/download/tex-engine-0.1.0/tex-engine-0.1.0.tgz", {}, "sha512-zjGgsnHuPVwM+4guCkLmQTsfaKQoo4r7AvustYFa58IPnp7+qlKIPGqyKnxUWT+RMNJnAmiHxjcYo+ALeEIbNA=="],
 
     "@unitex/ui": ["@unitex/ui@workspace:packages/ui"],
 

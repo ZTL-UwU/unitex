@@ -1,0 +1,9 @@
+#define USE_KPATHSEA 0
+#define HAVE_CTYPE_H 1
+#define HAVE_STRING_H 1
+#define HAVE_STRCHR 1
+#define HAVE_STRRCHR 1
+#define HAVE_STDLIB_H 1
+#define HAVE_UNISTD_H 1
+#define kpse_in_name_ok(path) 1
+#define kpse_out_name_ok(path) 1

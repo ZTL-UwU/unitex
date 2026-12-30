@@ -345,6 +345,8 @@ export interface RestoreOptions {
   readonly sources?: ReadonlyMap<string, SourceVersion>
   /** Force a full restore from base/keyframe instead of incremental diff-restore. */
   readonly full?: boolean
+  /** Files of `sources` that the run itself has changed before the checkpoint. */
+  readonly keeps?: (path: string) => boolean
 }
 
 export interface StoreOptions {

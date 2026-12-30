@@ -61,6 +61,8 @@ export class FsTracker {
   /** Refcount of unique immutable `Uint8Array` chunks retained by live snapshots. */
   private readonly blobRefs = new Map<Uint8Array, number>()
   private totalBlobBytes = 0
+  /** Every path that has been a source. */
+  private readonly installed = new Set<string>()
 
   private readonly origOpen: EmscriptenFS["open"]
   private readonly origWrite: EmscriptenFS["write"]
@@ -580,24 +582,36 @@ export class FsTracker {
   /**
    * Keeps mounted MEMFS bytes consistent with updated registered source
    * versions (for any Lua or non-line reader), preserving the existing FSNode
-   * in place when present.
+   * in place when present. With `keeps`, byte inputs are put back that a run
+   * has changed, or that came after the checkpoint. It names those that the run
+   * has written before the checkpoint, which stay as they were then.
    */
   syncSources(
     sources: Map<string, SourceVersion>,
     nextSources: ReadonlyMap<string, SourceVersion>,
-    recover = false
+    recover = false,
+    keeps?: (path: string) => boolean
   ): void {
-    for (const path of sources.keys()) {
+    // An older checkpoint brings back what was deleted at any time after it.
+    for (const path of sources.keys()) this.installed.add(path)
+    for (const path of [...(keeps ? this.installed : sources.keys())]) {
       if (nextSources.has(path)) continue
-      if (this.fs.analyzePath(path).exists) this.origUnlink.call(this.fs, path)
+      if (!keeps?.(path) && this.fs.analyzePath(path).exists) {
+        if (this.liveFiles.has(path)) this.fs.unlink(path)
+        else this.origUnlink.call(this.fs, path)
+      }
       sources.delete(path)
     }
     for (const [path, next] of nextSources) {
       const prev = sources.get(path)
-      if (!recover && prev === next) continue
       sources.set(path, next)
+      if (keeps?.(path)) continue
       const info = this.fs.analyzePath(path)
-      if (info.exists && this.fs.isFile(info.object.mode)) {
+      // The run could change such a file, or the checkpoint be older than it.
+      const isTracked = this.liveFiles.has(path) || this.originalFiles.has(path)
+      const isThere = info.exists && !(isTracked && next.byteInput)
+      if (!recover && prev === next && (!keeps || isThere)) continue
+      if (!isTracked && info.exists && this.fs.isFile(info.object.mode)) {
         info.object.contents = next.bytes.slice()
         info.object.usedBytes = next.bytes.length
       } else {

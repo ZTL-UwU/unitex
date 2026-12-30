@@ -54,7 +54,7 @@ packages/
   compiler-typst     typst.ts driver
   bibtex             BibTeX as WebAssembly for both browser drivers
   compiler-rtex      driver for realtime-tex and LuaTeX (see Licensing)
-  compiler-tex       checkpoint store and runner for the realtime LuaTeX engine (see Licensing)
+  compiler-tex       driver for our own TeX engine (see Licensing)
   compiler-texyon    Texyon driver (see Licensing)
   compiler-node      runs command-line compilers and language servers; used by desktop and compile-worker
   language-typst     completes and explains Typst, with Tinymist
@@ -916,7 +916,7 @@ Our code is MIT. Five components have other terms.
 |---|---|---|
 | Texyon WASM engine | AGPL 3.0 or later, because it includes MuPDF. The TypeScript in the same npm package is MIT. | Optional engine, downloaded separately |
 | LuaHBTeX and the core of realtime-tex as WebAssembly | GPL 3.0 or later, because of LuaTeX. The core is MIT and BSD. | A package from [a release of ours](../tooling/rtex/README.md), published with its complete source. Loaded when someone turns it on. |
-| Our own TeX engine: LuaHBTeX with checkpoints as WebAssembly | GPL 3.0 or later, because of LuaTeX. The Lua code that lists what a page draws is MIT. | [A recipe](../tooling/tex-engine/README.md) of its own, which needs nothing of realtime-tex. Not released yet, and not in any build. |
+| Our own TeX engine: LuaHBTeX with checkpoints as WebAssembly | GPL 3.0 or later, because of LuaTeX. The Lua code that lists what a page draws is MIT. | [A recipe](../tooling/tex-engine/README.md) of its own, which needs nothing of realtime-tex. Published in a release with its complete source. Not in any build yet. |
 | TexLab | GPL 3.0 | Separate process, downloaded when the person asks for it or already installed. Never in a build. |
 | Tinymist's web build | Apache-2.0, but it contains `typst-ansi-hl` (EUPL-1.2) and `ansi_colours` (LGPL-3.0-or-later) for one command that we never use | We build it without that command and those two. The licence check refuses the released one. |
 
@@ -934,7 +934,7 @@ Rules for Texyon:
 
 The same rules hold for `@unitex/rtex-engine`, which only `compiler-rtex` refers to and only `apps/web/src/load-rtex.ts` loads. Two parts of that package are ours and free of the engine, so others (except `compiler-tex`) may import them: `policy`, and `storage`, which clears up when the app starts. The notices link to the source of the version in use. The desktop app does not have it, and `UNITEX_RTEX=off` leaves it out of the web app. The switches are independent. Both default to `on`.
 
-The same isolation holds for the separate `@unitex/tex-engine` package (GPL), which only `compiler-tex` may refer to and only `apps/web/src/load-tex.ts` may load dynamically. `compiler-tex` and `compiler-rtex` may not import each other or refer to each other's engine. `compiler-tex` is kept out of startup, server, and desktop builds, and will get its own build switch once the web app loads it.
+The same isolation holds for the separate `@unitex/tex-engine` package (GPL), which only `compiler-tex` may refer to and only `apps/web/src/load-tex.ts` may load dynamically. `compiler-tex` and `compiler-rtex` may not import each other or refer to each other's engine. Its `policy` and `storage` are free of the engine too. `compiler-tex` is kept out of startup, server, and desktop builds, and will get its own build switch once the web app loads it.
 
 The service worker caches both engines on use and skips them at installation. The check follows static imports, HTML links and the service worker’s initial list. It requires the dynamic import of the LuaLaTeX driver, its worker and the three matching WebAssembly binaries. It compares the shipped notices to the installed texts and checks the release URL and source archive name against the installed version. See [the hosting guide](SELF_HOSTING.md#licences-and-source-downloads) for the operator’s part.
 

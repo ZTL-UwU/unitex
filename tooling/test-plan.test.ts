@@ -20,6 +20,7 @@ test("docs alone need only common checks", () => {
     folder: false,
     server: false,
     rtex: false,
+    tex: false,
   })
 })
 
@@ -46,6 +47,7 @@ test.each([
       multi: true,
       server: true,
       rtex: false,
+      tex: false,
       folder: false,
     })
     expect(plan.units).not.toContain("packages/compiler-texyon/")
@@ -66,6 +68,7 @@ test("project model changes reach both engines and folder races", () => {
   expect(plan).toMatchObject({
     full: false,
     rtex: true,
+    tex: true,
     folder: true,
     server: true,
     multi: true,
@@ -105,6 +108,7 @@ test.each([
     multi: true,
     folder: true,
     rtex: true,
+    tex: true,
     web: true,
     desktop: true,
   })

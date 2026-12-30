@@ -316,6 +316,65 @@ describe("CheckpointRunner", () => {
   })
 })
 
+test("a run that has no room for checkpoints rarely tries to save one", () => {
+  // Ten milliseconds a line, so a whole run of three seconds.
+  const eng = createScriptedEngine("a\n".repeat(300))
+  const runner = createCheckpointRunner(eng.m, eng.bindings, eng.sources, {
+    args: [],
+    slowPageIntervalMs: 25,
+    slowPageFirstTickMs: 25,
+    now: eng.now,
+    store: {
+      flagStartBlock: FLAG_START,
+      flagEndBlock: FLAG_END,
+      budgetBytes: 1,
+    },
+  })
+  const tries: number[] = []
+  let pages = 0
+  for (;;) {
+    const out = runner.step()
+    if (out.checkpoint) tries.push(eng.now())
+    expect(out.checkpoint?.saved ?? false).toBe(false)
+    pages += out.pages.length
+    if (out.result.reason === "end") break
+  }
+  expect(pages).toBe(60)
+  expect(tries.length).toBeGreaterThan(1)
+  expect(tries.length).toBeLessThan(5)
+  runner.dispose()
+})
+
+test("the checkpoint after the preamble costs all of the preamble", () => {
+  const eng = createScriptedEngine("a\n".repeat(4))
+  const attach = eng.bindings.attach
+  eng.bindings.attach = (m, options) => {
+    const api = attach(m, options)
+    const { step } = api
+    let steps = 0
+    // The document asks for one with its fourth line.
+    api.step = (args) =>
+      ++steps === 4
+        ? { ...step(args), reason: "explicit", reasons: ["explicit"] }
+        : step(args)
+    return api
+  }
+  const runner = createCheckpointRunner(eng.m, eng.bindings, eng.sources, {
+    args: [],
+    slowPageIntervalMs: 5,
+    slowPageFirstTickMs: 5,
+    now: eng.now,
+    store: { flagStartBlock: FLAG_START, flagEndBlock: FLAG_END },
+  })
+  const costs = Array.from({ length: 4 }, () => {
+    const { checkpoint } = runner.step()
+    return runner.info(checkpoint!.id!)!.costMs
+  })
+  // Each line takes 10 ms. Those between can go, but not the last.
+  expect(costs).toEqual([10, 10, 10, 40])
+  runner.dispose()
+})
+
 const main = "/doc/main.tex"
 function fixture(hook?: (options: AttachOptions) => void) {
   const eng = createScriptedEngine("a\n".repeat(30))

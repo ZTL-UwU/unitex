@@ -18,8 +18,9 @@ export default defineConfig({
     projects: [
       "apps/*",
       "packages/*",
-      // Those of its tests that need no browser.
+      // Those of their tests that need no browser.
       "packages/monaco-yjs/vitest.unit.config.ts",
+      "packages/compiler-tex/vitest.unit.config.ts",
       {
         test: {
           name: "tooling",
