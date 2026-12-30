@@ -1,5 +1,4 @@
 import {
-  HistoryButton,
   HistoryScreen,
   startingRange,
   useText,
@@ -10,7 +9,11 @@ import {
 } from "@unitex/app-ui"
 import { colourLines } from "@unitex/editor"
 import type { Moment, ProjectHistory } from "@unitex/history"
-import { TooManyVersionsError, type VersionId } from "@unitex/project-model"
+import {
+  type ProjectId,
+  TooManyVersionsError,
+  type VersionId,
+} from "@unitex/project-model"
 import { ApiError, type ProjectHistory as Summary } from "@unitex/server-api"
 import { useCallback, useEffect, useRef, useState } from "react"
 
@@ -29,44 +32,45 @@ import {
 import { createPagesHub, HistoryPages } from "./history-pages.tsx"
 import { usePeople } from "./server-parts.tsx"
 
-/** Opens the history, and says who changed the project since the last visit. */
-export function OpenHistoryButton({
-  server,
-  workbench,
-  onOpen,
-}: {
-  /** Null if there is nobody to ask who changed something. */
-  server: ServerHome | null
-  workbench: Workbench
-  onOpen: () => void
-}) {
-  const [summary, setSummary] = useState<Summary>()
-  const { id: project } = workbench
+/**
+ * Who else changed the project since the last visit, for `HistoryButton`. It
+ * asks once for each account, and again only if there was no answer.
+ */
+export function useChangesSince(
+  /** Null while nobody can be asked, or nobody wants to know. */
+  server: ServerHome | null,
+  { id: project }: Workbench
+) {
+  const [answer, setAnswer] = useState<{
+    server: ServerHome
+    project: ProjectId
+    summary: Summary
+  }>()
+  const isOwn = answer?.server === server && answer?.project === project
+  const summary = isOwn ? answer.summary : null
+  const isWanted = server !== null && !summary
   useEffect(() => {
-    if (!server) return
+    if (!isWanted) return
     let closed = false
     server.client.getHistory({ params: { project } }).then(
-      (answer) => {
-        if (!closed) setSummary(answer)
+      (summary) => {
+        if (!closed) setAnswer({ server, project, summary })
       },
       () => {}
     )
     return () => {
       closed = true
     }
-  }, [server, project])
-  if (!server || !summary?.lastVisit) return <HistoryButton onOpen={onOpen} />
-  const people = peopleOf(summary).filter(
-    ({ id }) =>
-      id !== server.copies.account.id &&
-      summary.changedBy.some((other) => id === other)
-  )
-  return (
-    <HistoryButton
-      changes={{ people, since: new Date(summary.lastVisit.at) }}
-      onOpen={onOpen}
-    />
-  )
+  }, [isWanted, server, project])
+  if (!server || !summary?.lastVisit) return undefined
+  return {
+    people: peopleOf(summary).filter(
+      ({ id }) =>
+        id !== server.copies.account.id &&
+        summary.changedBy.some((other) => id === other)
+    ),
+    since: new Date(summary.lastVisit.at),
+  }
 }
 
 export async function versionAction(

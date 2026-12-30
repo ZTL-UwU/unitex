@@ -34,12 +34,21 @@ test("shows what changed, puts back one passage and warns about new writing", as
     `update project_member set last_visit_at=now()-interval '1 day',last_visit_seq=${latest} where role='owner'`
   )
   const requests: string[] = []
+  let asked = 0
   page.on("request", (request) => {
     if (request.url().includes("/history/parts/")) requests.push(request.url())
+    if (request.url().endsWith(`/projects/${id}/history`)) asked++
   })
   await ann.open(id)
   const notice = button(/^Project history: .* changed this since/)
   await expect(notice).toBeVisible()
+  // The button is in another place on phones, and keeps what it knows.
+  const size = page.viewportSize()!
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(notice).toBeVisible()
+  await page.setViewportSize(size)
+  await expect(notice).toBeVisible()
+  expect(asked).toBe(1)
   expect(requests).toHaveLength(0)
   await notice.click()
   await expect(button("Put back")).toBeVisible()

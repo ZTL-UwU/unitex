@@ -7,6 +7,7 @@ import {
   EnginePicker,
   FileDeleted,
   FilesPanel,
+  HistoryButton,
   FileTabs,
   MakingPdf,
   NameVersionDialog,
@@ -76,8 +77,8 @@ import {
 } from "./server-parts.tsx"
 import { isDocument, useFileActions, type Report } from "./use-file-actions.tsx"
 import {
-  OpenHistoryButton,
   ProjectHistoryWindow,
+  useChangesSince,
   versionAction,
 } from "./project-history.tsx"
 import { nameVersion } from "./history.ts"
@@ -457,6 +458,10 @@ function OpenProject({
       )
     : []
   const isOnline = useIsOnline(workbench.sync)
+  const changes = useChangesSince(
+    server && isOnline && !changesSeen && !isReadOnly ? server : null,
+    workbench
+  )
   const people = usePeople(workbench)
   const goToPerson = ({ id, file }: Person) => {
     const caret = workbench.people?.caretOf(id)
@@ -497,17 +502,7 @@ function OpenProject({
                 )
               }
               onShare={onShare}
-              history={
-                <OpenHistoryButton
-                  server={
-                    server && isOnline && !changesSeen && !isReadOnly
-                      ? server
-                      : null
-                  }
-                  workbench={workbench}
-                  onOpen={showHistory}
-                />
-              }
+              history={<HistoryButton changes={changes} onOpen={showHistory} />}
               build={
                 <BuildButton
                   stage={build.stage}
