@@ -1,3 +1,4 @@
+import { useHistoryText } from "../history/text.ts"
 import { useText } from "../text.ts"
 import { type FrameView, useFrame } from "./frame-context.ts"
 
@@ -11,6 +12,9 @@ export interface FileCommands {
   /** Null while there is nothing to make it from. */
   onDownloadPdf: (() => void) | null
   onDownloadProject: () => void
+  onNameVersion?: () => void
+  /** Opens the history of the project. */
+  onHistory?: () => void
   onSettings?: () => void
   onAllProjects: () => void
   /** Shows the folder that the project is written to. */
@@ -28,7 +32,13 @@ export interface AppCommands {
 
 /** A command, a switch, or a choice between a few things. */
 export type MenuEntry =
-  | { type: "command"; label: string; onSelect: (() => void) | null }
+  | {
+      type: "command"
+      label: string
+      /** The keys that do the same. */
+      keys?: string
+      onSelect: (() => void) | null
+    }
   | {
       type: "switch"
       label: string
@@ -63,13 +73,18 @@ export function useMenus({
   file?: FileCommands
 }): readonly Menu[] {
   const text = useText()
+  const history = useHistoryText()
   const frame = useFrame()
 
   /** Nothing if there is no way to do it. */
-  const command = (label: string, onSelect?: (() => void) | null) =>
+  const command = (
+    label: string,
+    onSelect?: (() => void) | null,
+    keys?: string
+  ) =>
     onSelect === undefined
       ? []
-      : [{ type: "command", label, onSelect } as const]
+      : [{ type: "command", label, onSelect, keys } as const]
   const { onNewFile } = file ?? {}
   const newFile =
     onNewFile &&
@@ -87,6 +102,14 @@ export function useMenus({
         [
           ...command(text.downloadPdf, file.onDownloadPdf),
           ...command(text.downloadProject, file.onDownloadProject),
+        ],
+        [
+          ...command(history.nameThisVersionMenu, file.onNameVersion),
+          ...command(
+            history.projectHistory,
+            file.onHistory,
+            history.historyKeys
+          ),
         ],
         command(text.openFolder, file.onOpenFolder),
         [

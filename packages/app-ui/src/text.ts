@@ -704,6 +704,7 @@ export const english = {
     "You are offline. Text is saved on this device. Preview starts when you reconnect.",
   switchEngine: (engine: string) => `Use ${engine}`,
   tryAgain: "Try again",
+  notDone: "That did not work. Try again.",
   missingTitle: (items: readonly MissingItem[]) => {
     const [first] = items
     if (!first || items.length > 1) return `${items.length} things are missing`

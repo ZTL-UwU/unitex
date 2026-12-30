@@ -148,3 +148,12 @@ export interface DiffView {
   readonly element: HTMLElement
   dispose(): void
 }
+
+/** A stretch of a line of text that is only shown. */
+export interface ColouredText {
+  text: string
+  /** For CSS. Works in both themes. Null for the colour of ordinary text. */
+  color: string | null
+  isBold: boolean
+  isItalic: boolean
+}

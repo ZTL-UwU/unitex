@@ -35,7 +35,12 @@ export interface Person {
   file: { id: string; path: string } | null
 }
 
-function PersonAvatar({ person }: { person: Person }) {
+/** Someone in the colour of their cursor. Their name has to be beside it. */
+export function PersonAvatar({
+  person,
+}: {
+  person: Pick<Person, "name" | "color">
+}) {
   return (
     <Avatar aria-hidden size="sm" className="after:hidden">
       <AvatarFallback

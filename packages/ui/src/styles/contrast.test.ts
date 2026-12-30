@@ -80,6 +80,33 @@ describe.each(Object.entries(themes))("%s", (type, theme) => {
     }
   })
 
+  test.each(["inserted", "removed"])("text is readable where %s", (name) => {
+    const line = blend([color("background"), color(`${name}-line`)])
+    const word = blend([
+      color("background"),
+      color(`${name}-line`),
+      color(`${name}-word`),
+    ])
+    // The chosen change is a little darker.
+    const chosen = { ...color("foreground"), alpha: 0.04 }
+    for (const back of [
+      line,
+      word,
+      blend([line, chosen]),
+      blend([word, chosen]),
+    ])
+      expect(wcagContrast(color("foreground"), back)).toBeGreaterThanOrEqual(7)
+    expect(
+      wcagContrast(color("muted-foreground"), blend([line, chosen]))
+    ).toBeGreaterThanOrEqual(4.5)
+    // The line below or through the words.
+    expect(wcagContrast(color(name), word)).toBeGreaterThanOrEqual(3)
+  })
+  test("text is readable where something was found", () => {
+    expect(contrast("foreground", "found")).toBeGreaterThanOrEqual(4.5)
+    expect(contrast("muted-foreground", "found")).toBeGreaterThanOrEqual(3)
+  })
+
   // Also on a tile in its own colour.
   test.each(["kind-document", "kind-image", "kind-data"])(
     "the icon in %s is visible",

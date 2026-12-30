@@ -21,6 +21,7 @@ Needs the Bun version from `packageManager` in `package.json` and the Node versi
 | `bun run licences`                          | Check production dependencies and the last shell builds                 |
 | `bun run licences:off`                      | Build and check the web app without either LaTeX engine                 |
 | `bun run --filter @unitex/web dev`          | Web app with live reload                                                |
+| `bun run --filter @unitex/app-ui sample`    | Screens of the history with sample data                                 |
 | `bun run --filter @unitex/desktop dev`      | Desktop app with live reload                                            |
 | `bun run --filter @unitex/desktop start`    | Desktop app from the last `bun run build`                               |
 | `bun run --filter @unitex/server dev`       | Server, with its settings from `apps/server/.env`                       |

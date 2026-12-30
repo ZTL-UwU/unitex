@@ -104,6 +104,10 @@ function TextForm({
       const refusal = await onSubmit(value.trim())
       setRefusal(refusal)
       if (refusal !== null) input.current?.focus()
+    } catch (error) {
+      console.error(error)
+      setRefusal(text.notDone)
+      input.current?.focus()
     } finally {
       setBusy(false)
     }
