@@ -120,10 +120,15 @@ function isTexComment(text: string, at: number): boolean {
 /** Not in a URL. */
 const isTypstComment = (text: string, at: number) => text[at - 1] !== ":"
 
-/** Whether this place in a line is behind a mark that begins a comment. */
-export function isCommented(path: string, line: string, at: number): boolean {
-  if (isTypst(path)) return commentsOf(line, "//", isTypstComment)(at)
-  return isTexCode(path) && commentsOf(line, "%", isTexComment)(at)
+/** Where the mark is that begins a comment in this line, or the line's end. */
+export function commentStart(path: string, line: string): number {
+  const [mark, isMark] = isTypst(path)
+    ? (["//", isTypstComment] as const)
+    : (["%", isTexComment] as const)
+  if (!isTypst(path) && !isTexCode(path)) return line.length
+  let at = line.indexOf(mark)
+  while (at >= 0 && !isMark(line, at)) at = line.indexOf(mark, at + 1)
+  return at < 0 ? line.length : at
 }
 
 function withoutTypstBlocks(text: string): string {

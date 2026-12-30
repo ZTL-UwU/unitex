@@ -527,3 +527,110 @@ test.each([
   const [change] = changesOf(later.old)
   expect(change!.revert).toBe("changed-since")
 })
+
+test.each([
+  ["main.tex", "%"],
+  ["main.typ", "//"],
+])("text comes back as a comment only if it was one (%s)", (path, mark) => {
+  const start = (text: string) => deskOf({ "main.tex": "", [path]: text })
+  const live = start("Alpha beta.\nEnd.\n")
+  const off = seenLater(
+    live,
+    () => live.write(ben, path, " beta.", ""),
+    () => live.write(chi, path, "Alpha", `${mark} Alpha`)
+  )
+  expectRefused(live, off, "removed")
+
+  const comment = start(`${mark} Alpha beta.\nEnd.\n`)
+  const on = seenLater(
+    comment,
+    () => comment.write(ben, path, " beta.", ""),
+    () => comment.write(chi, path, `${mark} `, "")
+  )
+  expectRefused(comment, on, "removed")
+})
+
+test("a backslash that comes back makes no comment of what is new", () => {
+  const desk = deskOf({ "main.tex": String.raw`foo \\% comment` })
+  const later = seenLater(
+    desk,
+    () =>
+      desk.do(ben, (project) => {
+        const file = project.fileAt("main.tex")
+        if (file?.kind === "text") file.text.delete(4, 1)
+      }),
+    () => desk.write(chi, "main.tex", "comment", "comment live")
+  )
+  expectRefused(desk, later, changesOf(later.old)[0]!.kind)
+})
+
+test.each<[string, string, string, string, [string, string], string]>([
+  [
+    "a change in a comment",
+    "% Alpha beta.\nEnd.\n",
+    "beta",
+    "gamma",
+    ["End.", "The end."],
+    "% Alpha beta.\nThe end.\n",
+  ],
+  [
+    "a comment that was deleted",
+    "One.\n% Alpha beta.\nEnd.\n",
+    "% Alpha beta.\n",
+    "",
+    ["One.", "% One."],
+    "% One.\n% Alpha beta.\nEnd.\n",
+  ],
+  [
+    "a comment that was added",
+    "One.\nEnd.\n",
+    "One.\n",
+    "One.\n% Alpha beta.\n",
+    ["End.", "% End."],
+    "One.\n% End.\n",
+  ],
+  [
+    "a mark",
+    "Alpha beta.\nEnd.\n",
+    "Alpha",
+    "% Alpha",
+    ["End.", "% End."],
+    "Alpha beta.\n% End.\n",
+  ],
+  [
+    "a mark that was deleted",
+    "% Alpha beta.\nEnd.\n",
+    "% Alpha",
+    "Alpha",
+    ["End.", "% End."],
+    "% Alpha beta.\n% End.\n",
+  ],
+])("takes back %s", (_, text, old, wanted, [from, to], result) => {
+  const desk = deskOf({ "main.tex": text })
+  const later = seenLater(
+    desk,
+    () => desk.write(ben, "main.tex", old, wanted),
+    () => desk.write(chi, "main.tex", from, to)
+  )
+  const [change] = changesOf(later.old)
+  expect(change!.revert).toBe("possible")
+  expect(revert(desk, later.history, later.old, change!.id).result).toEqual({
+    ok: true,
+  })
+  const project = desk.receive(ana)
+  expect(project.textOf(idOf(project, "main.tex"))).toBe(result)
+})
+
+test("two pieces come back only with the line break between them", () => {
+  const desk = deskOf({ "main.tex": "Alpha one\ntwo beta.\nEnd.\n" })
+  const later = seenLater(
+    desk,
+    () => {
+      desk.write(ben, "main.tex", "one", "")
+      desk.write(ben, "main.tex", "two", "")
+    },
+    () => edit(desk, "\n", "")
+  )
+  expect(changesOf(later.old)).toHaveLength(1)
+  expectRefused(desk, later, changesOf(later.old)[0]!.kind)
+})
