@@ -213,7 +213,7 @@ export function createCompileSession({
 
   function stopLive() {
     detachViewer()
-    if (live) ending = Promise.all([ending, live.close()])
+    if (live) ending = Promise.allSettled([ending, live.close()])
     live = null
   }
 
@@ -437,7 +437,7 @@ export function createCompileSession({
       close() {
         if (loan !== own) return
         loan = null
-        if (lent) ending = Promise.all([ending, lent.close()])
+        if (lent) ending = Promise.allSettled([ending, lent.close()])
         lent = null
         if (!isLent) return
         void ending.then(() => {

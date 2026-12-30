@@ -33,6 +33,14 @@ export function makeMarks(
 ): PageMarks {
   const marks: PageMark[] = []
   const places = new Map<string, PageBox>()
+  const onPages = new Map<number, PageBox[]>()
+  for (const file of lines.values()) {
+    for (const box of [...file.values()].flatMap(({ boxes }) => boxes)) {
+      const own = onPages.get(box.page) ?? []
+      onPages.set(box.page, own)
+      own.push(box)
+    }
+  }
   for (const file of files) {
     const own = lines.get(file.id)
     const changes = new Map(file.changes.map((change) => [change.id, change]))
@@ -62,7 +70,7 @@ export function makeMarks(
             ? "added"
             : "removed",
         boxes: found,
-        bars: barsOf(found, lines),
+        bars: barsOf(found, onPages),
         people: peopleOf(authors),
       })
     }
@@ -211,10 +219,13 @@ function nearest(
 const maxSpace = 40
 
 /** One line in the margin for all that is together. */
-function barsOf(boxes: readonly PageBox[], lines: PageLines): PageMark["bars"] {
+function barsOf(
+  boxes: readonly PageBox[],
+  onPages: ReadonlyMap<number, readonly PageBox[]>
+): PageMark["bars"] {
   const bars: { page: number; x: number; y: number; height: number }[] = []
   for (const box of boxes) {
-    const x = edgeOf(box, lines)
+    const x = edgeOf(box, onPages.get(box.page) ?? [])
     const last = bars.at(-1)
     const isSame =
       last?.page === box.page &&
@@ -228,20 +239,15 @@ function barsOf(boxes: readonly PageBox[], lines: PageLines): PageMark["bars"] {
 }
 
 /** Where the text around a box begins. */
-function edgeOf(box: PageBox, lines: PageLines): number {
+function edgeOf(box: PageBox, others: readonly PageBox[]): number {
   let x = box.x
-  for (const file of lines.values()) {
-    for (const { boxes } of file.values()) {
-      for (const other of boxes) {
-        if (
-          other.page === box.page &&
-          other.x < x &&
-          Math.abs(other.y - box.y) < 1.5 * maxSpace &&
-          other.x + other.width > box.x
-        )
-          x = other.x
-      }
-    }
+  for (const other of others) {
+    if (
+      other.x < x &&
+      Math.abs(other.y - box.y) < 1.5 * maxSpace &&
+      other.x + other.width > box.x
+    )
+      x = other.x
   }
   return x
 }
