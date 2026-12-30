@@ -5,8 +5,17 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { commands, page, userEvent } from "vitest/browser"
 
 import "../sample/sample.css"
+import {
+  type HistoryData,
+  HistoryNotice,
+  type HistoryRange,
+  type HistoryScreenProps,
+  type RestoreAnswer,
+  type SourceLink,
+} from "../src/index.ts"
 import { now } from "../sample/data.ts"
 import { type Scenario, scenarios, Stage } from "../sample/stage.tsx"
+import { people, Weave } from "../sample/weave.ts"
 
 let root: Root
 let box: HTMLElement
@@ -28,11 +37,14 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function open(scenario: Scenario = "ready") {
+function open(
+  scenario: Scenario = "ready",
+  overrides?: Partial<HistoryScreenProps>
+) {
   root.render(
     <StrictMode>
       <TooltipProvider>
-        <Stage scenario={scenario} log={log} />
+        <Stage scenario={scenario} log={log} overrides={overrides} />
       </TooltipProvider>
     </StrictMode>
   )
@@ -49,6 +61,30 @@ const tomWrites = () => find("[data-tom]")!.click()
 const hasFocus = () =>
   document.activeElement !== document.body &&
   box.contains(document.activeElement)
+
+/** An answer that comes when the test wants it. */
+function later<T>() {
+  let give!: (value: T) => void
+  let fail!: (reason: Error) => void
+  const promise = new Promise<T>((resolve, reject) => {
+    give = resolve
+    fail = reject
+  })
+  return { promise, give, fail }
+}
+/** A history that is given and not changed by the sample. */
+function ready(
+  change: Partial<HistoryData>,
+  range: HistoryRange = { from: 48, to: null },
+  weave = new Weave()
+): Partial<HistoryScreenProps> {
+  const history = { ...weave.view(), ...change }
+  const comparison = weave.compare(range.from, range.to ?? weave.latest)
+  const shown = { range, comparison }
+  return { status: { type: "ready", history, range, shown } }
+}
+/** Something that a rejected promise says in the console is wanted here. */
+const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {})
 
 describe("going through the changes", () => {
   test("it opens with what others did since the last visit", async () => {
@@ -207,7 +243,11 @@ describe("the times", () => {
     await expect
       .element(page.getByRole("heading", { name: "This passage" }))
       .toBeVisible()
-    await expect.element(page.getByText(/changed 4 times/)).toBeVisible()
+    await expect.element(page.getByText(/changed 3 times/)).toBeVisible()
+    // Of the first one, all is new, so nothing is marked.
+    const first = button(/^You wrote this, 30 Oct 2025/)
+    await expect.element(first).toBeVisible()
+    expect(first.element().querySelector("ins, del")).toBeNull()
     await button(/^Tom.*12 May/).click()
     await expect.poll(active).toContain("Tom Reyes reworded this 12 May")
   })
@@ -309,6 +349,423 @@ describe("bringing back", () => {
     await expect.element(page.getByText(/4 files are as in/)).toBeVisible()
     const [, , files] = log.mock.calls.findLast(([what]) => what === "restore")!
     expect(files).not.toContain("results")
+  })
+})
+
+describe("what others still have to answer", () => {
+  const field = () => page.getByRole("textbox", { name: "Name" })
+
+  test("a name that cannot be saved", async () => {
+    const error = quiet()
+    open("ready", { onNameVersion: () => Promise.reject(new Error("no")) })
+    await button("Name version").click()
+    await field().fill("Draft")
+    await press("{Enter}")
+    await expect
+      .element(page.getByRole("dialog"))
+      .toMatchTextContent(/That did not work/)
+    expect(document.activeElement).toBe(field().element())
+    error.mockRestore()
+  })
+
+  test("a new name and a deletion that fail", async () => {
+    const error = quiet()
+    open("ready", {
+      onRenameVersion: () => Promise.reject(new Error("no")),
+      onDeleteVersion: () => Promise.reject(new Error("no")),
+    })
+    await button("Actions for Submitted to JGR").click()
+    await page.getByRole("menuitem", { name: "Rename" }).click()
+    await field().fill("Draft")
+    await press("{Enter}")
+    await expect.element(page.getByText(/That did not work/)).toBeVisible()
+    await press("{Escape}")
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument()
+
+    await button("Actions for Submitted to JGR").click()
+    await page.getByRole("menuitem", { name: "Delete" }).click()
+    await button("Delete").click()
+    await expect.element(page.getByText(/That did not work/)).toBeVisible()
+    error.mockRestore()
+  })
+
+  test("a late answer leaves a dialog alone that was opened again", async () => {
+    const answers = [later<string | null>(), later<string | null>()]
+    const onNameVersion = vi.fn(() => answers.shift()!.promise)
+    const [first, second] = answers
+    open("ready", { onNameVersion })
+    for (const name of ["One", "Two"]) {
+      await button("Name version").click()
+      await field().fill(name)
+      await press("{Enter}{Escape}")
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument()
+    }
+    await button("Name version").click()
+    await field().fill("Three")
+    first!.give(null)
+    await expect.element(page.getByText("Saved as One")).toBeInTheDocument()
+    second!.give("Refused.")
+    await expect.element(page.getByText("Refused.")).toBeInTheDocument()
+    await expect.element(field()).toHaveValue("Three")
+  })
+
+  test("the moment that gets a name is that of when it was asked", async () => {
+    const onNameVersion = vi.fn(() => null)
+    const past = { from: 47, to: 48 }
+    open("ready", { ...ready({}, past), onNameVersion })
+    await button("Name version").click()
+    await field().fill("Draft")
+    open("ready", { ...ready({}), onNameVersion })
+    await press("{Enter}")
+    await expect.poll(() => onNameVersion.mock.calls).toEqual([["Draft", 48]])
+  })
+
+  test("a restore that has begun is waited for", async () => {
+    const answer = later<RestoreAnswer>()
+    const onRestoreDialog = vi.fn()
+    open("ready", { onRestore: () => answer.promise, onRestoreDialog })
+    await button("Restore project…").click()
+    const dialog = page.getByRole("dialog")
+    await dialog.getByRole("button", { name: "Restore project" }).click()
+    await expect.element(button("Cancel")).toBeDisabled()
+    await press("{Escape}")
+    await expect.element(dialog).toBeVisible()
+    answer.give({ ok: false, reason: "failed" })
+    await expect.element(dialog).toMatchTextContent(/Nothing was restored/)
+    await button("Cancel").click()
+    await expect.element(dialog).not.toBeInTheDocument()
+    expect(onRestoreDialog.mock.calls).toEqual([[true], [false]])
+  })
+
+  test("going offline ends the dialog, and ignores its answer", async () => {
+    const answer = later<RestoreAnswer>()
+    const calls = {
+      onRestore: () => answer.promise,
+      onRestoreDialog: vi.fn(),
+      onRangeChange: vi.fn(),
+    }
+    open("ready", calls)
+    await button("Restore project…").click()
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Restore project" })
+      .click()
+    open("ready", { ...calls, status: { type: "offline" } })
+    await expect.element(page.getByText(/needs a connection/)).toBeVisible()
+    expect(calls.onRestoreDialog.mock.calls).toEqual([[true], [false]])
+    answer.give({ ok: true, before: 52, undo: () => {} })
+    await answer.promise
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(calls.onRangeChange).not.toHaveBeenCalled()
+  })
+})
+
+describe("while other moments are on their way", () => {
+  /** 48 to now is in view, and 24 to 31 was chosen. */
+  function loading(more: Partial<HistoryScreenProps> = {}) {
+    const props = ready({}, { from: 48, to: null })
+    const status = props.status as Extract<
+      HistoryScreenProps["status"],
+      { type: "ready" }
+    >
+    const next = { ...status, range: { from: 24, to: 31 } }
+    open("ready", { status: next, ...more })
+  }
+
+  test("what is done is done with what is in view", async () => {
+    const onRevert = vi.fn()
+    loading({ onRevert })
+    await expect.poll(active).toContain("Aiko Tanaka added this")
+    await expect
+      .element(page.getByRole("region", { name: "Pages" }))
+      .toMatchTextContent(/48 to now/)
+    find("[data-active] [data-revert]")!.click()
+    expect(onRevert).not.toHaveBeenCalled()
+    await button("More for introduction.tex").click()
+    await page.getByRole("menuitem", { name: "Open in the editor" }).click()
+    expect(log).toHaveBeenCalledWith("open", "intro", 8)
+    await button("More for introduction.tex").click()
+    await page.getByRole("menuitem", { name: "Restore this file…" }).click()
+    await expect
+      .element(page.getByRole("dialog"))
+      .toMatchTextContent(/Restore introduction\.tex to “Your last visit”/)
+  })
+
+  test("a comparison with now starts where the one in view does", async () => {
+    const weave = new Weave()
+    const range = { from: 30, to: 31 }
+    const comparison = weave.compare(30, 31)
+    const files = comparison.files.map((file) => ({
+      ...file,
+      changes: file.changes.map((change) => ({
+        ...change,
+        revert: "changed-since" as const,
+      })),
+    }))
+    const onRangeChange = vi.fn()
+    open("ready", {
+      status: {
+        type: "ready",
+        history: weave.view(),
+        range: { from: 24, to: 31 },
+        shown: { range, comparison: { ...comparison, files } },
+      },
+      onRangeChange,
+    })
+    await button("Compare with now").first().click()
+    expect(onRangeChange).toHaveBeenCalledWith({ from: 30, to: null })
+  })
+})
+
+test("a chosen change that is gone makes room for another", async () => {
+  const weave = new Weave()
+  open("ready", ready({}, undefined, weave))
+  await expect.element(page.getByText("1 of 13")).toBeVisible()
+  const comparison = weave.compare(48, weave.latest)
+  expect(weave.revert(comparison, comparison.files[0]!.changes[0]!.id).ok).toBe(
+    true
+  )
+  open("ready", ready({}, undefined, weave))
+  await expect.element(page.getByText("1 of 12")).toBeVisible()
+  await expect.poll(active).toContain("Tom Reyes")
+})
+
+describe("keys", () => {
+  test("/ goes to the search each time", async () => {
+    open()
+    await expect.poll(active).toContain("added this")
+    for (let i = 0; i < 3; i++) {
+      find("[data-source]")!.focus()
+      await press("/")
+      await expect.poll(() => document.activeElement?.tagName).toBe("INPUT")
+    }
+  })
+
+  test("arrows pass the months of a filtered list", async () => {
+    open()
+    await button("More for results.tex").click()
+    await page
+      .getByRole("menuitem", { name: "Only times with this file" })
+      .click()
+    await expect.element(button(/^November/)).toBeDisabled()
+    const rows = [
+      ...document.querySelectorAll("[data-times] [data-row]:not(:disabled)"),
+    ]
+    await expect.poll(() => document.activeElement).toBe(rows[0])
+    for (const row of rows.slice(1)) {
+      await press("{ArrowDown}")
+      expect(document.activeElement).toBe(row)
+    }
+  })
+
+  test("Esc of an input method closes nothing", async () => {
+    open()
+    await expect.poll(active).toContain("added this")
+    await press("/")
+    await expect.poll(() => document.activeElement?.tagName).toBe("INPUT")
+    await press("tide")
+    const input = document.activeElement as HTMLInputElement
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+        isComposing: true,
+      })
+    )
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(input.value).toBe("tide")
+    expect(log).not.toHaveBeenCalledWith("close")
+  })
+})
+
+describe("whoever may only read", () => {
+  test("sees no sittings, even if the history has them", async () => {
+    open("ready", {
+      ...ready(
+        { completeSince: { moment: 24, at: now } },
+        { from: 31, to: null }
+      ),
+      access: "read",
+    })
+    await expect.poll(current).toContain("After first review")
+    expect(box.textContent).not.toMatch(/Today|Aiko|Complete since|Restore/)
+    await button(/^From:/).click()
+    expect(page.getByRole("menuitem").elements()).toHaveLength(2)
+  })
+
+  test("loses the rest when the role changes", async () => {
+    const undo = vi.fn()
+    const calls = { onRevert: () => ({ ok: true as const, undo }) }
+    open("ready", calls)
+    await button("Take out").first().click()
+    await expect.poll(done).toContain("Taken out.")
+    await button("Restore project…").click()
+    await expect.element(page.getByRole("dialog")).toBeVisible()
+
+    open("ready", { ...calls, access: "read" })
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument()
+    expect(log).toHaveBeenCalledWith("range", { from: 31, to: null })
+    await expect.poll(current).toContain("After first review")
+    expect(find("[data-undo]")).toBeNull()
+    await press("{Control>}z{/Control}")
+    expect(undo).not.toHaveBeenCalled()
+
+    open("ready", calls)
+    await expect.element(button("Restore project…")).toBeVisible()
+    expect(find("[role=dialog]")).toBeNull()
+  })
+})
+
+describe("choosing moments", () => {
+  test("two versions with one name are both there", async () => {
+    const error = quiet()
+    const [first, second] = new Weave().versions
+    open(
+      "ready",
+      ready({ versions: [first!, { ...second!, name: first!.name }] })
+    )
+    await button(/^From:/).click()
+    await expect
+      .poll(() => page.getByRole("menuitem", { name: /^Submitted/ }).elements())
+      .toHaveLength(2)
+    expect(error).not.toHaveBeenCalled()
+    error.mockRestore()
+  })
+
+  test("from one version to another", async () => {
+    open()
+    await button(/^From:/).click()
+    await page.getByRole("menuitem", { name: /^Submitted to JGR/ }).click()
+    expect(log).toHaveBeenLastCalledWith("range", { from: 24, to: null })
+    await button(/^To:/).click()
+    await page.getByRole("menuitem", { name: /^After first review/ }).click()
+    expect(log).toHaveBeenLastCalledWith("range", { from: 24, to: 31 })
+  })
+
+  test("another day, from its start or up to its end", async () => {
+    open()
+    const pick = async (side: string, day: RegExp) => {
+      await button(new RegExp(`^${side}:`)).click()
+      await page.getByRole("menuitem", { name: "Another day…" }).click()
+      await button(day).click()
+    }
+    await pick("From", /December 22/)
+    expect(log).toHaveBeenLastCalledWith("range", { from: 45, to: null })
+    await pick("To", /December 23/)
+    expect(log).toHaveBeenLastCalledWith("range", { from: 45, to: 47 })
+    await expect.poll(hasFocus).toBe(true)
+  })
+
+  test("a day that a wrong clock put into the future", async () => {
+    const weave = new Weave()
+    const { sittings } = weave.view()
+    const start = new Date(2027, 0, 2, 9).getTime()
+    const last = { ...sittings.at(-1)!, start, end: start }
+    open("ready", ready({ sittings: [...sittings.slice(0, -1), last] }))
+    await expect.element(page.getByText("Sat 2 Jan")).toBeVisible()
+    await button("Go to a day").click()
+    await button(/next month/i).click()
+    await expect.element(button(/January 2/)).toBeEnabled()
+  })
+
+  test("a filter by person and one by file of the same name", async () => {
+    const error = quiet()
+    open(
+      "ready",
+      ready({
+        people: people.map((person) =>
+          person.id === "tom" ? { ...person, name: "results.tex" } : person
+        ),
+      })
+    )
+    for (const role of [0, 1]) {
+      await button("Filter").click()
+      const choice = page.getByRole("menuitemradio", { name: "results.tex" })
+      await choice.nth(role).click()
+    }
+    await expect
+      .poll(() => button("Remove the filter results.tex").elements())
+      .toHaveLength(2)
+    expect(error).not.toHaveBeenCalled()
+    error.mockRestore()
+  })
+
+  test("a search shows the word in a line without spaces", async () => {
+    const [passage] = new Weave().deletedPassages()
+    const text = `${"x".repeat(50_000)}needle${"y".repeat(50_000)}`
+    const found = { ...passage!, text }
+    open(
+      "ready",
+      ready({ search: () => ({ deleted: [found], added: [], sittings: [] }) })
+    )
+    await press("/")
+    await expect.poll(() => document.activeElement?.tagName).toBe("INPUT")
+    await press("needle")
+    await expect.poll(textIn("[data-times] mark")).toBe("needle")
+  })
+})
+
+test("the source and the pages scroll together", async () => {
+  open()
+  await expect.poll(active).toContain("added this")
+  const link = log.mock.calls.findLast(
+    ([what]) => what === "source"
+  )![1] as SourceLink
+  const listener = vi.fn()
+  const stop = link.onScroll(listener)
+  const source = find("[data-source]")!
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 150))
+
+  link.scrollTo({ file: "results" as never, line: 18 })
+  await settle()
+  const line = find("[data-file=results] [data-line='18']")!
+  const top = line.getBoundingClientRect().top
+  expect(Math.abs(top - source.getBoundingClientRect().top - 37)).toBeLessThan(
+    2
+  )
+  // It only follows, so it does not lead.
+  expect(listener).not.toHaveBeenCalled()
+
+  source.dispatchEvent(new WheelEvent("wheel", { bubbles: true }))
+  source.scrollTop += 30
+  await expect.poll(() => listener.mock.lastCall?.[0].file).toBe("results")
+  expect(listener.mock.lastCall![0].line).toBeGreaterThanOrEqual(18)
+  stop()
+  listener.mockClear()
+  source.scrollTop += 60
+  await settle()
+  expect(listener).not.toHaveBeenCalled()
+})
+
+describe("the notice in the editor", () => {
+  test("opens the history", async () => {
+    open("notice")
+    await button(/^Tom Reyes and Aiko Tanaka changed this/).click()
+    await expect.poll(current).toContain("Since your last visit")
+  })
+  test("says the names of many, also with spaces around them", async () => {
+    const names = [" Ana Ruiz", "Tom Reyes ", "Ana Weber"]
+    const onOpen = vi.fn()
+    root.render(
+      <HistoryNotice
+        people={names.map((name) => ({ id: name, name, color: 1 }))}
+        since={new Date(now - 60 * 60_000)}
+        onOpen={onOpen}
+      />
+    )
+    const notice = button(
+      "Ana Ruiz, Tom and Ana Weber changed this since 13:20"
+    )
+    await notice.click()
+    expect(onOpen).toHaveBeenCalled()
+  })
+  test("is not there if nobody changed anything", async () => {
+    root.render(
+      <HistoryNotice people={[]} since={new Date(now)} onOpen={() => {}} />
+    )
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(box.childElementCount).toBe(0)
   })
 })
 

@@ -184,8 +184,9 @@ export function TimeList({
               onChange={(event) => onQueryChange(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key !== "ArrowDown") return
-                const row =
-                  body.current?.querySelector<HTMLElement>("[data-row]")
+                const row = body.current?.querySelector<HTMLElement>(
+                  "[data-row]:not(:disabled)"
+                )
                 if (!row) return
                 event.preventDefault()
                 row.focus()
@@ -668,7 +669,12 @@ function Found({ text, query }: { text: string; query: string }) {
   const words = wordsOf(query).map((word) => word.toLowerCase())
   const line = text.replace(/\s+/g, " ").trim()
   const first = words[0] ? line.toLowerCase().indexOf(words[0]) : -1
-  const start = first > 60 ? line.indexOf(" ", first - 40) + 1 : 0
+  let start = 0
+  if (first > 60) {
+    // Behind a space, if there is one before the word.
+    const space = line.indexOf(" ", first - 40)
+    start = space >= 0 && space < first ? space + 1 : first - 40
+  }
   const shown = line.slice(start, start + 220)
   if (words.length === 0) return shown
   const pattern = words
@@ -991,20 +997,27 @@ function FilterChips({
     ...(person
       ? [
           {
+            key: "person",
             name: person.id === me ? text.you : person.name,
             without: { ...filter, person: null },
           },
         ]
       : []),
     ...(file
-      ? [{ name: baseName(file.path), without: { ...filter, file: null } }]
+      ? [
+          {
+            key: "file",
+            name: baseName(file.path),
+            without: { ...filter, file: null },
+          },
+        ]
       : []),
   ]
   return (
     <div className="flex flex-wrap gap-1">
-      {chips.map(({ name, without }) => (
+      {chips.map(({ key, name, without }) => (
         <Button
-          key={name}
+          key={key}
           variant="outline"
           size="xs"
           aria-label={text.removeFilter(name)}

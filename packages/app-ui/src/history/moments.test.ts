@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest"
 
 import {
   groupSittings,
+  isAllowed,
   makeNames,
   makeTimeline,
   orderedRange,
@@ -99,6 +100,32 @@ describe("names of moments", () => {
   })
 })
 
+test("the state at a time is that after the last sitting before it", () => {
+  expect(timeline.before(at(9, 1))).toBe(0)
+  // In the middle of a sitting, it is still the one before.
+  expect(timeline.before(at(10, 1) + 60_000)).toBe(0)
+  expect(timeline.before(at(10, 2))).toBe(10)
+  expect(timeline.before(at(12, 29))).toBe(30)
+})
+
+test("readers may only be at named versions", () => {
+  const { versions } = history
+  expect(isAllowed({ from: 10, to: null }, versions, "read")).toBe(true)
+  expect(isAllowed({ from: 10, to: 20 }, versions, "read")).toBe(true)
+  expect(isAllowed({ from: 0, to: 20 }, versions, "read")).toBe(false)
+  expect(isAllowed({ from: 10, to: 15 }, versions, "read")).toBe(false)
+  expect(isAllowed({ from: 0, to: 15 }, versions, "edit")).toBe(true)
+})
+
+test("a time in the future is not today", () => {
+  const { day, dayGroup, daysAgo } = englishOfHistory
+  const tomorrow = new Date(at(12, 30))
+  expect(day(tomorrow, now)).toBe("Wed 30 Dec")
+  expect(dayGroup(tomorrow, now)).toBe("Wed 30 Dec")
+  expect(daysAgo(tomorrow, now)).toBe("Wed 30 Dec, 12:00")
+  expect(daysAgo(now, now)).toBe("Today, 12:00")
+})
+
 test("sittings are listed by day for two weeks, then by month", () => {
   const groups = groupSittings(history.sittings, now)
   expect(groups.map(({ type, key }) => `${type} ${key}`)).toEqual([
@@ -127,6 +154,11 @@ describe("names of people", () => {
   })
   test("somebody unknown is there too", () => {
     expect(names.sayShort([null, "b"])).toBe("Ana Weber and Someone")
+  })
+  test("each is only there once", () => {
+    expect(names.sayShort(["a", "a"])).toBe("Ana Ruiz")
+    expect(names.sayShort(["a", "a", null])).toBe("Ana Ruiz and Someone")
+    expect(names.say(["c", "c"])).toBe("you")
   })
   test("one person sees no names", () => {
     expect(names.isShown).toBe(true)

@@ -1,4 +1,4 @@
-import type { DiffRow, Piece } from "@unitex/history"
+import type { DiffRow, FileComparison, Piece } from "@unitex/history"
 import { describe, expect, test } from "vitest"
 
 import {
@@ -9,6 +9,7 @@ import {
   rowAt,
   stretches,
   textOf,
+  withoutChanges,
 } from "./rows.ts"
 
 const same = (text: string): Piece => ({ text, state: "same" })
@@ -97,6 +98,73 @@ test("a change is found again after it was reverted", () => {
   expect(rowAt(after, placeOf(before, "a"))).toBe(4)
   expect(rowAt(after, placeOf(before, "r"))).toBe(6)
   expect(rowAt(after, placeOf(rowsFrom("..a"), "a"))).toBe(after.length)
+})
+
+test("a file is as it was once its only change is reverted", () => {
+  const rows: DiffRow[] = [
+    { ...rowsFrom(".")[0]!, pieces: [same("kept")] },
+    {
+      kind: "mixed",
+      line: 2,
+      lineBefore: 2,
+      change: "a",
+      pieces: [
+        same("one "),
+        { text: "old", state: "removed" },
+        { text: "new", state: "added" },
+      ],
+    },
+    {
+      kind: "added",
+      line: 3,
+      lineBefore: null,
+      change: "a",
+      pieces: [{ text: "gone", state: "added" }],
+    },
+    {
+      kind: "removed",
+      line: null,
+      lineBefore: 3,
+      change: "a",
+      pieces: [{ text: "back", state: "removed" }],
+    },
+  ]
+  const file = {
+    status: "changed",
+    path: "new.tex",
+    was: "old.tex",
+    changes: [{}],
+    before: "first",
+    after: "second",
+    rows,
+  } as unknown as FileComparison
+  const result = withoutChanges(file)
+  expect(result).toMatchObject({
+    status: "changed",
+    path: "old.tex",
+    was: null,
+    changes: [],
+    before: "first",
+    after: "first",
+  })
+  expect(
+    result.rows!.map(({ kind, line, lineBefore, change, pieces }) => [
+      kind,
+      line,
+      lineBefore,
+      change,
+      textOf(pieces, "later"),
+    ])
+  ).toEqual([
+    ["same", 1, 1, null, "kept"],
+    ["same", 2, 2, null, "one old"],
+    ["same", 3, 3, null, "back"],
+  ])
+  expect(withoutChanges({ ...file, status: "new" })).toMatchObject({
+    status: "deleted",
+    rows: null,
+  })
+  expect(withoutChanges({ ...file, rows: null }).status).toBe("changed")
 })
 
 describe("the text of a line", () => {

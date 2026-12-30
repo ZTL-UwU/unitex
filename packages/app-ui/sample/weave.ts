@@ -618,7 +618,15 @@ export class Weave {
         spans.flatMap(([from, to]) => (to === Infinity ? [from] : [from, to]))
       )
     )
-    const wordings = [...moments].sort((x, y) => y - x)
+    // Without those that only changed spaces.
+    const wordings = [...moments]
+      .filter((s) =>
+        passage.some(
+          (token) =>
+            isWord(token.text) && visible(token, s - 1) !== visible(token, s)
+        )
+      )
+      .sort((x, y) => y - x)
     return wordings.map((s, index): Wording => {
       const units = passage.flatMap((token): Unit[] => {
         const before = visible(token, s - 1)

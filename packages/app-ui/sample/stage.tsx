@@ -9,6 +9,7 @@ import {
   type HistoryPagesProps,
   type HistoryRange,
   HistoryScreen,
+  type HistoryScreenProps,
   type HistoryStatus,
   Segmented,
   startingRange,
@@ -47,13 +48,14 @@ export type Log = (event: string, ...about: unknown[]) => void
 export function Stage({
   scenario,
   log = () => {},
-  weave: given,
+  overrides,
 }: {
   scenario: Scenario
   log?: Log
-  weave?: Weave
+  /** For the tests, in place of what the sample does. */
+  overrides?: Partial<HistoryScreenProps>
 }) {
-  const [weave] = useState(() => given ?? new Weave(options[scenario]))
+  const [weave] = useState(() => new Weave(options[scenario]))
   const [version, changed] = useReducer((count: number) => count + 1, 0)
   const history = useMemo<HistoryData>(() => {
     void version
@@ -198,8 +200,9 @@ export function Stage({
         renderPages={
           scenario === "noPages"
             ? undefined
-            : (pages) => <SamplePages {...pages} />
+            : (pages) => <SamplePages {...pages} log={log} />
         }
+        {...overrides}
       />
       <Button
         variant="outline"
@@ -232,9 +235,12 @@ function SamplePages({
   onSideChange,
   change,
   source,
-}: HistoryPagesProps) {
+  range,
+  log,
+}: HistoryPagesProps & { log: Log }) {
   const [top, setTop] = useState("")
   const box = useRef<HTMLDivElement>(null)
+  useEffect(() => log("source", source), [log, source])
   useEffect(
     () => source.onScroll(({ file, line }) => setTop(`${file}:${line}`)),
     [source]
@@ -256,7 +262,8 @@ function SamplePages({
         <div className="mx-auto h-full max-w-md bg-background p-8 panel-edge">
           <p>Here will be the pages.</p>
           <p className="text-muted-foreground">
-            {side} · {describe(change)} · {top || "not scrolled"}
+            {side} · {range.from} to {range.to ?? "now"} · {describe(change)} ·{" "}
+            {top || "not scrolled"}
           </p>
         </div>
       </div>

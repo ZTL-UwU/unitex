@@ -25,6 +25,29 @@ export function startingRange(
   return sitting ? { from: sitting.from, to: null } : null
 }
 
+/**
+ * Whether people with this role may see it. Those who only read see named
+ * versions, and can have lost their role while the history was open.
+ */
+export function isAllowed(
+  { from, to }: HistoryRange,
+  versions: HistoryData["versions"],
+  access: "edit" | "read"
+) {
+  const isNamed = (moment: Moment) => versions.some(({ seq }) => seq === moment)
+  return access === "edit" || (isNamed(from) && (to === null || isNamed(to)))
+}
+
+/** What the history has for people who only read, whatever else it knows. */
+export const onlyVersions = (history: HistoryData): HistoryData => ({
+  ...history,
+  sittings: [],
+  deletedPassages: [],
+  people: [],
+  completeSince: null,
+  lastVisit: null,
+})
+
 const newestVersion = (versions: HistoryData["versions"]) =>
   versions.reduce<HistoryData["versions"][number] | null>(
     (best, version) => (!best || version.seq >= best.seq ? version : best),
@@ -140,6 +163,16 @@ export function groupSittings(
 export const monthKey = (date: Date) =>
   `${date.getFullYear()}-${date.getMonth() + 1}`
 
+const first = (name: string) => name.trim().split(/\s+/)[0]!
+/** First names, or whole ones where two people have the same. */
+export function shortNames(people: readonly Pick<HistoryPerson, "name">[]) {
+  const count = new Map<string, number>()
+  for (const { name } of people)
+    count.set(first(name), (count.get(first(name)) ?? 0) + 1)
+  return ({ name }: Pick<HistoryPerson, "name">) =>
+    count.get(first(name)) === 1 ? first(name) : name.trim()
+}
+
 /** Who the authors are, in words. */
 export function makeNames(
   people: readonly HistoryPerson[],
@@ -147,16 +180,10 @@ export function makeNames(
   text: HistoryText
 ) {
   const byId = new Map(people.map((person) => [person.id, person]))
-  const first = (name: string) => name.trim().split(/\s+/)[0]!
-  const count = new Map<string, number>()
-  for (const { name } of people)
-    count.set(first(name), (count.get(first(name)) ?? 0) + 1)
-
-  /** Two people called Ana keep their whole names. */
-  const short = ({ name }: HistoryPerson) =>
-    count.get(first(name)) === 1 ? first(name) : name
+  const short = shortNames(people)
+  /** Each only once. */
   const known = (authors: readonly Author[]) =>
-    authors.flatMap((id) => (id !== null && byId.get(id)) || [])
+    [...new Set(authors)].flatMap((id) => (id !== null && byId.get(id)) || [])
 
   const names = (authors: readonly Author[], isWhole = false): string[] => {
     const persons = known(authors)
@@ -173,7 +200,7 @@ export function makeNames(
     people: known,
     /** One name whole, and several short, oneself last. */
     say: (authors: readonly Author[]) =>
-      text.names(names(authors, authors.length === 1)),
+      text.names(names(authors, new Set(authors).size === 1)),
     sayShort: (authors: readonly Author[]) => text.names(names(authors)),
     names,
   }

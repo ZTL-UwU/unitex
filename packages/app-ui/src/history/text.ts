@@ -27,7 +27,8 @@ const isThisYear = (date: Date, now: Date) =>
 /** Such as "today", "Sun 27 Dec" or "27 Oct 2025". */
 function day(date: Date, now: Date): string {
   const days = daysAgo(date, now)
-  if (days <= 0) return "today"
+  // A wrong clock can say that something was written tomorrow.
+  if (days === 0) return "today"
   if (days === 1) return "yesterday"
   if (days < 60) return `${weekday(date)} ${shortDate(date)}`
   return isThisYear(date, now)
@@ -145,13 +146,14 @@ export const englishOfHistory = {
     (isThisYear(date, now) ? "" : ` ${date.getFullYear()}`),
   dayGroup: (date: Date, now: Date) => {
     const days = daysAgo(date, now)
-    if (days <= 0) return `Today · ${shortDate(date)}`
+    if (days < 0) return `${weekday(date)} ${shortDate(date)}`
+    if (days === 0) return `Today · ${shortDate(date)}`
     if (days === 1) return `Yesterday · ${shortDate(date)}`
     return `${weekday(date)} ${shortDate(date)} · ${days} days ago`
   },
   daysAgo: (date: Date, now: Date) => {
     const days = daysAgo(date, now)
-    if (days <= 0) return `Today, ${clock(date)}`
+    if (days <= 0) return capital(when(date, now))
     return days === 1 ? "Yesterday" : `${days} days ago`
   },
   now: "Now",
@@ -377,11 +379,11 @@ export const englishOfHistory = {
   changedSince: (names: readonly string[], since: Date, now: Date) => {
     const days = daysAgo(since, now)
     const time =
-      days <= 0
+      days === 0
         ? clock(since)
         : days === 1
           ? "yesterday"
-          : days < 7
+          : days > 0 && days < 7
             ? longWeekday(since)
             : day(since, now)
     return `${capital(list(names))} changed this since ${time}`

@@ -1,4 +1,9 @@
-import type { Change, Comparison, FileComparison } from "@unitex/history"
+import type {
+  Change,
+  Comparison,
+  FileComparison,
+  Moment,
+} from "@unitex/history"
 import type { FileId, NamedVersion } from "@unitex/project-model"
 import { Button } from "@unitex/ui/components/button"
 import { cn } from "@unitex/ui/lib/utils"
@@ -19,6 +24,7 @@ import {
   type ReactNode,
   useDeferredValue,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -26,6 +32,7 @@ import {
 } from "react"
 
 import { ConfirmDialog } from "../dialogs/confirm-dialog.tsx"
+import type { Refusal } from "../dialogs/text-dialog.tsx"
 import { useDialog } from "../dialogs/use-dialog.ts"
 import { Page } from "../frame/page.tsx"
 import { useRegionFocus } from "../frame/region-focus.ts"
@@ -39,7 +46,14 @@ import { useText } from "../text.ts"
 import { useNow } from "../use-now.ts"
 import { useFocusNext, useKeepFocus } from "./focus.ts"
 import { type HistoryContextValue, HistoryProvider } from "./history-context.ts"
-import { makeNames, makeTimeline, sameRange } from "./moments.ts"
+import {
+  isAllowed,
+  makeNames,
+  makeTimeline,
+  onlyVersions,
+  sameRange,
+  startingRange,
+} from "./moments.ts"
 import { NameVersionDialog } from "./name-dialog.tsx"
 import { RestoreDialog, type RestoreTarget } from "./restore-dialog.tsx"
 import { firstChange, isOfFile, placeOf } from "./rows.ts"
@@ -218,6 +232,12 @@ function HistoryBar({
   )
 }
 
+/** What gets a name: a version, or a moment. Null is the present. */
+interface Naming {
+  version: NamedVersion | null
+  moment: Moment | null
+}
+
 /** What is chosen in the comparison that is in view. */
 interface Selection {
   change: string | null
@@ -230,6 +250,8 @@ interface Next {
   change?: string | null
   done?: Done
 }
+const firstRow = "[data-times] [data-row]:not(:disabled)"
+
 type Notice =
   { type: "restored"; text: string } | { type: "problem"; text: string }
 
@@ -241,9 +263,9 @@ function OpenHistory({
   access,
   me,
   othersHere = [],
-  history,
+  history: known,
   range,
-  shown,
+  shown: compared,
   onRangeChange,
   onClose,
   onOpenFile,
@@ -263,6 +285,16 @@ function OpenHistory({
   const now = useNow()
   const isPhone = useFrameSize() !== "wide"
   const canEdit = access === "edit"
+  const history = useMemo(
+    () => (canEdit ? known : onlyVersions(known)),
+    [canEdit, known]
+  )
+  const shown =
+    compared && isAllowed(compared.range, history.versions, access)
+      ? compared
+      : null
+  /** What is in view. While something else is on its way, not yet that. */
+  const viewed = shown?.range ?? range
 
   const context = useMemo<HistoryContextValue>(
     () => ({
@@ -282,9 +314,11 @@ function OpenHistory({
   const { timeline, names } = context
 
   // What the parts show
-  const [list, setList] = useState<ListView>({ type: "times" })
+  const [chosenList, setList] = useState<ListView>({ type: "times" })
+  const [chosenFilter, setFilter] = useState(noFilter)
+  const list: ListView = canEdit ? chosenList : { type: "times" }
+  const filter = canEdit ? chosenFilter : noFilter
   const [query, setQuery] = useState("")
-  const [filter, setFilter] = useState(noFilter)
   const [view, setView] = useState<PanelView>("both")
   const [side, setSide] = useState<"before" | "after">("after")
   const [isFull, setFull] = useState(false)
@@ -321,7 +355,10 @@ function OpenHistory({
       ? wanted
       : firstChange(comparison?.files ?? [], filter.file)
   }
-  const { change: active, done } = selection
+  // What was chosen can go away when others write, or come with the next parts.
+  const isThere = changes.some(({ id }) => id === selection.change)
+  const done = canEdit ? selection.done : null
+  const active = isThere || done ? selection.change : choose()
   const index = changes.findIndex(({ id }) => id === active)
   const activeChange = changes[index] ?? null
 
@@ -352,6 +389,15 @@ function OpenHistory({
   }
   const currentRow =
     row && sameRange(row.range, range) ? row.key : computedRow()
+
+  const mayStay = isAllowed(range, history.versions, access)
+  const leave = useEffectEvent(() => {
+    const start = startingRange(history, access)
+    if (start) onRangeChange(start)
+  })
+  useEffect(() => {
+    if (!mayStay) leave()
+  }, [mayStay])
 
   // Going to other moments and changes
   const show = (next: Next) => {
@@ -421,10 +467,11 @@ function OpenHistory({
     }
     // It went into today's text, so that is what is shown.
     show({ range: { from: range.from, to: null }, done })
-    focusNext.current = "[data-undo]"
+    focusNext("[data-undo]")
     say(`${text.reverted(change.kind, done.wasPast)} ${text.nothingElse}`)
   }
   const undo = () => {
+    if (!canEdit) return
     const last = undos.current.pop()
     if (!last) return say(text.nothingToUndo)
     last.undo()
@@ -432,22 +479,81 @@ function OpenHistory({
     // It is only there again in the next comparison.
     if (last.change && shown && sameRange(last.range, shown.range))
       select(last.change)
-    focusNext.current = "[data-active] [data-revert]"
+    focusNext(
+      last.change
+        ? `[data-revert="${CSS.escape(last.change)}"]`
+        : "[data-active] [data-revert]"
+    )
     say(text.undone)
   }
 
   // Names of versions, and restoring
-  const naming = useDialog<{ version: NamedVersion | null }>()
+  const naming = useDialog<Naming>()
+  /** Null once it was closed, even if the answer is still to come. */
+  const askedName = useRef<Naming>(null)
   const deleting = useDialog<NamedVersion>()
   const restoring = useDialog<RestoreTarget>()
-  const target = range.to ?? range.from
-  const openRestore = (file: FileId | null) => {
-    onRestoreDialog?.(true)
-    restoring.show({ moment: target, file })
+  const openNaming = (version: NamedVersion | null) => {
+    const about = { version, moment: range.to }
+    askedName.current = about
+    naming.show(about)
   }
-  const closeRestore = () => {
-    onRestoreDialog?.(false)
-    restoring.close()
+  const closeNaming = () => {
+    askedName.current = null
+    naming.close()
+  }
+  const showProblem = (text: string) => setNotice({ type: "problem", text })
+  const saveName = async (name: string) => {
+    const about = naming.about!
+    const { version, moment } = about
+    let refusal: Refusal
+    try {
+      refusal = await (version
+        ? onRenameVersion(version.id, name)
+        : onNameVersion(name, moment))
+    } catch (error) {
+      console.error(error)
+      refusal = common.notDone
+    }
+    const isOpen = askedName.current === about
+    if (refusal !== null) {
+      if (isOpen) return refusal
+      // Its dialog cannot say so any more.
+      showProblem(refusal)
+      return null
+    }
+    if (isOpen) closeNaming()
+    say(text.savedAs(name))
+    return null
+  }
+  const deleteVersion = async (id: string) => {
+    try {
+      const refusal = await onDeleteVersion(id)
+      if (refusal !== null) showProblem(refusal)
+    } catch (error) {
+      console.error(error)
+      showProblem(common.notDone)
+    }
+  }
+
+  const targetOf = ({ from, to }: HistoryRange) => to ?? from
+  const openRestore = (range: HistoryRange, file: FileId | null) =>
+    restoring.show({ moment: targetOf(range), file })
+  const isRestoring = restoring.open && canEdit
+  const tellRestoring = useEffectEvent((isOpen: boolean) =>
+    onRestoreDialog?.(isOpen)
+  )
+  // Also when all of this goes away, such as without a connection.
+  useEffect(() => {
+    if (!isRestoring) return
+    tellRestoring(true)
+    return () => tellRestoring(false)
+  }, [isRestoring])
+  if (!canEdit) {
+    // They must not come back with the role.
+    if (naming.open) naming.close()
+    if (deleting.open) deleting.close()
+    if (restoring.open) restoring.close()
   }
   const canRestore =
     range.to !== null || !isCurrent || comparison!.files.length > 0
@@ -469,15 +575,16 @@ function OpenHistory({
       )
     }
     setScreen("times")
-    focusNext.current = "[aria-current=true]"
+    focusNext("[aria-current=true]")
   }
   const changeList = (type: "times" | "deleted") => {
-    focusNext.current =
+    focusNext(
       type === "deleted"
-        ? "[data-times] [data-row]"
+        ? firstRow
         : list.type === "deleted"
           ? "[data-deleted-text]"
-          : "[data-times] [aria-current=true], [data-times] [data-row]"
+          : `[data-times] [aria-current=true], ${firstRow}`
+    )
     setList({ type })
     setQuery("")
   }
@@ -487,9 +594,9 @@ function OpenHistory({
     onRevert: revert,
     onUndo: undo,
     onPassage: showPassage,
-    onCompareWithNow: () => show({ range: { from: range.from, to: null } }),
+    onCompareWithNow: () => show({ range: { from: viewed.from, to: null } }),
     onOpenFile: (file) => {
-      const isLinePresent = range.to === null && activeChange?.file === file
+      const isLinePresent = viewed.to === null && activeChange?.file === file
       const row =
         isLinePresent &&
         fileOf(activeChange)?.rows?.find(
@@ -502,11 +609,11 @@ function OpenHistory({
       setList({ type: "times" })
       setQuery("")
       setScreen("times")
-      focusNext.current = "[data-times] [data-row]"
+      focusNext(firstRow)
     },
-    onRestoreFile: openRestore,
+    onRestoreFile: (file) => openRestore(viewed, file),
     canRestoreFile: (file) =>
-      history.restorePlan(target).some((step) => step.file === file),
+      history.restorePlan(targetOf(viewed)).some((step) => step.file === file),
   }
   const actions = useLatest(handlers)
 
@@ -515,6 +622,8 @@ function OpenHistory({
     // React also brings here what happens in menus and dialogs.
     const pressed = event.target as HTMLElement
     if (event.defaultPrevented || !event.currentTarget.contains(pressed)) return
+    // Such as Esc, which takes back what an input method suggests.
+    if (event.nativeEvent.isComposing) return
     regions.handlers.onKeyDown(event)
     const { key, ctrlKey, metaKey, altKey, shiftKey } = event
     const isTyping = pressed.matches("input, textarea")
@@ -548,7 +657,7 @@ function OpenHistory({
         return press(() => {
           setScreen("times")
           if (list.type === "passage") setList({ type: "times" })
-          focusNext.current = "[data-times] input"
+          focusNext("[data-times] input")
         })
       case "b":
         if (renderPages)
@@ -581,7 +690,7 @@ function OpenHistory({
       filter={filter}
       onFilterChange={setFilter}
       goTo={goTo}
-      onRename={(version) => naming.show({ version })}
+      onRename={openNaming}
       onDelete={deleting.show}
       search={search}
     />
@@ -597,7 +706,7 @@ function OpenHistory({
 
   const panel = (
     <>
-      {notice && (
+      {notice && (canEdit || notice.type === "problem") && (
         <div role="status" className="shrink-0 border-b p-2">
           <Message
             layout="bar"
@@ -643,7 +752,7 @@ function OpenHistory({
                 range={shown!.range}
                 active={active}
                 done={done}
-                reveal={selection.reveal}
+                reveal={isThere || done ? selection.reveal : null}
                 isFull={isFull}
                 isBusy={!isCurrent}
                 actions={actions}
@@ -666,7 +775,7 @@ function OpenHistory({
               view: isSourceShown || isPhone ? "both" : "pages",
               side,
               onSideChange: setSide,
-              range,
+              range: viewed,
               change: activeChange,
               onChoose: select,
               source: link.link,
@@ -724,13 +833,13 @@ function OpenHistory({
                   items={[
                     {
                       label: text.nameThisVersionMenu,
-                      onSelect: () => naming.show({ version: null }),
+                      onSelect: () => openNaming(null),
                     },
                     ...(canRestore
                       ? [
                           {
                             label: text.restoreProject,
-                            onSelect: () => openRestore(null),
+                            onSelect: () => openRestore(range, null),
                           },
                         ]
                       : []),
@@ -741,7 +850,7 @@ function OpenHistory({
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => naming.show({ version: null })}
+                    onClick={() => openNaming(null)}
                   >
                     <BookmarkPlusIcon data-icon="inline-start" />
                     {text.nameVersion}
@@ -750,7 +859,7 @@ function OpenHistory({
                     variant="outline"
                     size="sm"
                     disabled={!canRestore}
-                    onClick={() => openRestore(null)}
+                    onClick={() => openRestore(range, null)}
                   >
                     <RotateCcwIcon data-icon="inline-start" />
                     {text.restoreProject}
@@ -852,24 +961,19 @@ function OpenHistory({
       </div>
 
       <NameVersionDialog
-        open={naming.open}
-        moment={range.to === null ? null : timeline.whenWas(range.to)}
+        open={naming.open && canEdit}
+        moment={
+          naming.about?.moment == null
+            ? null
+            : timeline.whenWas(naming.about.moment)
+        }
         isForOthers={names.isShown}
         value={naming.about?.version?.name}
-        onSave={async (name) => {
-          const version = naming.about?.version
-          const refusal = await (version
-            ? onRenameVersion(version.id, name)
-            : onNameVersion(name, range.to))
-          if (refusal !== null) return refusal
-          naming.close()
-          say(text.savedAs(name))
-          return null
-        }}
-        onClose={naming.close}
+        onSave={saveName}
+        onClose={closeNaming}
       />
       <ConfirmDialog
-        open={deleting.open}
+        open={deleting.open && canEdit}
         title={text.deleteVersion(deleting.about?.name ?? "")}
         detail={text.deleteVersionDetail}
         confirm={common.delete}
@@ -878,28 +982,26 @@ function OpenHistory({
         onConfirm={() => {
           const { id } = deleting.about!
           deleting.close()
-          void Promise.resolve(onDeleteVersion(id)).then((refusal) => {
-            if (refusal !== null) setNotice({ type: "problem", text: refusal })
-          })
+          void deleteVersion(id)
         }}
         onClose={deleting.close}
       />
       <RestoreDialog
-        open={restoring.open}
+        open={isRestoring}
         target={restoring.about}
         meanwhile={meanwhile}
         othersHere={othersHere}
         onRestore={onRestore}
         onRestored={({ before, undo }, message) => {
           undos.current.push({ undo, range, change: active })
-          closeRestore()
+          restoring.close()
           setList({ type: "times" })
           setRow(undefined)
           show({ range: { from: before, to: null } })
           setScreen("changes")
           setNotice({ type: "restored", text: message })
         }}
-        onClose={closeRestore}
+        onClose={restoring.close}
         focusAfter={() =>
           root.current?.querySelector<HTMLElement>("[data-undo]") ?? null
         }

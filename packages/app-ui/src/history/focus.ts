@@ -1,4 +1,10 @@
-import { type RefObject, useEffect, useRef } from "react"
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useReducer,
+  useRef,
+} from "react"
 
 /**
  * Keeps the focus inside when what had it goes away, so that the keys go on
@@ -37,6 +43,8 @@ export function useKeepFocus(root: RefObject<HTMLElement | null>) {
  */
 export function useFocusNext(root: RefObject<HTMLElement | null>) {
   const wanted = useRef<string>(null)
+  // The target can be there already, and then nothing else would draw again.
+  const [, drawAgain] = useReducer((count: number) => count + 1, 0)
   useEffect(() => {
     if (!wanted.current) return
     const target = root.current?.querySelector<HTMLElement>(wanted.current)
@@ -54,5 +62,8 @@ export function useFocusNext(root: RefObject<HTMLElement | null>) {
       element?.removeEventListener("pointerdown", forget, true)
     }
   }, [root])
-  return wanted
+  return useCallback((selector: string) => {
+    wanted.current = selector
+    drawAgain()
+  }, [])
 }

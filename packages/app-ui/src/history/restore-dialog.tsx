@@ -68,12 +68,14 @@ export function RestoreDialog({
   focusAfter: () => HTMLElement | null
 }) {
   const isRestored = useRef(false)
+  /** What has begun cannot be stopped, so the dialog waits for the answer. */
+  const [isBusy, setBusy] = useState(false)
   const cancel = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (open) isRestored.current = false
   }, [open])
   return (
-    <Dialog open={open} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={open} onOpenChange={(open) => !open && !isBusy && onClose()}>
       <DialogContent
         showCloseButton={false}
         initialFocus={cancel}
@@ -90,6 +92,8 @@ export function RestoreDialog({
               isRestored.current = true
               onRestored(answer, message)
             }}
+            isBusy={isBusy}
+            onBusyChange={setBusy}
             cancel={cancel}
           />
         )}
@@ -104,6 +108,8 @@ function RestoreForm({
   othersHere,
   onRestore,
   onRestored,
+  isBusy,
+  onBusyChange,
   cancel,
 }: {
   target: RestoreTarget
@@ -111,6 +117,8 @@ function RestoreForm({
   othersHere: readonly string[]
   onRestore: (request: RestoreRequest) => RestoreAnswer | Promise<RestoreAnswer>
   onRestored: (answer: Restored, message: string) => void
+  isBusy: boolean
+  onBusyChange: (isBusy: boolean) => void
   cancel: RefObject<HTMLButtonElement | null>
 }) {
   const common = useText()
@@ -120,7 +128,6 @@ function RestoreForm({
   const [choices, setChoices] = useState<ReadonlyMap<FileId, boolean>>(
     new Map()
   )
-  const [isBusy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const confirm = useRef<HTMLButtonElement>(null)
 
@@ -146,6 +153,15 @@ function RestoreForm({
     setProblem(null)
   }
 
+  /** The history can go away while it waits, such as without a connection. */
+  const isThere = useRef(false)
+  useEffect(() => {
+    isThere.current = true
+    return () => {
+      isThere.current = false
+    }
+  }, [])
+
   const isRead = useRef(false)
   useEffect(() => {
     isRead.current = false
@@ -167,7 +183,7 @@ function RestoreForm({
   const restore = async () => {
     if (isBusy) return
     if (isLosing && !isRead.current) return
-    setBusy(true)
+    onBusyChange(true)
     setProblem(null)
     try {
       const answer = await onRestore({
@@ -175,6 +191,7 @@ function RestoreForm({
         files: picked,
         seen: meanwhile,
       })
+      if (!isThere.current) return
       if (answer.ok) {
         const [only] = picked
         const what =
@@ -192,7 +209,7 @@ function RestoreForm({
     } catch {
       setProblem(text.restoreFailed)
     } finally {
-      setBusy(false)
+      onBusyChange(false)
     }
   }
 
@@ -294,7 +311,11 @@ function RestoreForm({
         <Problem>{problem}</Problem>
       </div>
       <DialogFooter className="max-sm:flex-row max-sm:justify-end">
-        <DialogClose ref={cancel} render={<Button variant="outline" />}>
+        <DialogClose
+          ref={cancel}
+          disabled={isBusy}
+          render={<Button variant="outline" />}
+        >
           {common.cancel}
         </DialogClose>
         <Button

@@ -269,9 +269,10 @@ function MomentMenu({
             <Fragment key={index}>
               {index > 0 && <DropdownMenuSeparator />}
               <DropdownMenuGroup>
-                {group.map((choice) => (
+                {group.map((choice, index) => (
                   <DropdownMenuItem
-                    key={choice.label}
+                    // Two versions can have the same name.
+                    key={index}
                     aria-current={choice === chosen}
                     onClick={() => onChoose(choice.moment)}
                   >

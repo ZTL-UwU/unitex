@@ -26,7 +26,10 @@ export function DayCalendar({
     () => new Set(sittings.map(({ start }) => dayKey(new Date(start)))),
     [sittings]
   )
-  const first = sittings[0] ? new Date(sittings[0].start) : now
+  // By the clocks of several computers, which can be wrong.
+  const times = [now.getTime(), ...sittings.map(({ start }) => start)]
+  const first = new Date(times.reduce((a, b) => Math.min(a, b)))
+  const last = new Date(times.reduce((a, b) => Math.max(a, b)))
   return (
     <Calendar
       mode="single"
@@ -35,7 +38,7 @@ export function DayCalendar({
       selected={selected}
       defaultMonth={selected ?? now}
       startMonth={first}
-      endMonth={now}
+      endMonth={last}
       captionLayout="dropdown"
       disabled={(day) => !days.has(dayKey(day))}
       onSelect={(day) => day && onChoose(day)}

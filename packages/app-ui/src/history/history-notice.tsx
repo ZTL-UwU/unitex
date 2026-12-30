@@ -2,6 +2,7 @@ import { Button } from "@unitex/ui/components/button"
 import { cursorColor } from "@unitex/ui/lib/cursor-colors"
 
 import { useNow } from "../use-now.ts"
+import { shortNames } from "./moments.ts"
 import { useHistoryText } from "./text.ts"
 import type { HistoryPerson } from "./types.ts"
 
@@ -29,9 +30,9 @@ export function HistoryNotice({
   const now = useNow()
   if (people.length === 0) return null
   const sentence = text.changedSince(
-    people.length > 2
-      ? people.map(({ name }) => name.split(/\s+/)[0]!)
-      : people.map(({ name }) => name),
+    people.map(
+      people.length > 2 ? shortNames(people) : ({ name }) => name.trim()
+    ),
     since,
     now
   )
