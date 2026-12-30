@@ -1,5 +1,6 @@
 import {
   gatherParts,
+  openStoredProject,
   type ContentHash,
   type FileId,
   type Project,
@@ -142,7 +143,8 @@ function act(
         project.renameFile(id, other.path)
       })
     } else {
-      const name = `${random.below(1e6)}.tex`
+      const number = random.below(1e6)
+      const name = `${number}.${number % 2 ? "typ" : "tex"}`
       const wantedName = random.chance(0.5) ? random.pick(names) : name
       project.renameFile(wanted ?? id, wantedName)
     }
@@ -442,6 +444,7 @@ function checkLines(
 /** For each character whether it is in a comment, read one after another. */
 function commentsIn(path: string, text: string): boolean[] {
   const isTypst = path.endsWith(".typ")
+  if (!isTypst && !path.endsWith(".tex")) return Array(text.length).fill(false)
   let isIn = false
   let slashes = 0
   return Array.from({ length: text.length }, (_, i) => {
@@ -464,45 +467,45 @@ function commentsIn(path: string, text: string): boolean[] {
 
 /** A text, and what names each of its characters. */
 interface Named {
+  path: string
   text: string
   names: readonly string[]
 }
 
 /**
- * What stays is in a comment if it is in one now, or if it was before the
- * change. What comes back is in one if it was.
+ * What stays is in a comment if it is in one now, unless the change from `then`
+ * to `next` has changed that. What comes back is in one if it was.
  */
-function checkComments(
-  path: string,
-  then: Named,
-  old: Named,
-  now: Named
-): void {
-  if (!/\.(?:tex|typ)$/.test(path)) return
-  const isThen = commentsIn(path, then.text)
+function checkComments(then: Named, next: Named, old: Named, now: Named): void {
+  const isThen = commentsIn(then.path, then.text)
+  const nextComments = commentsIn(next.path, next.text)
+  const isNext = new Map(next.names.map((name, i) => [name, nextComments[i]]))
   const isOld = new Map(
-    commentsIn(path, old.text).map((isIn, i) => [old.names[i], isIn])
+    commentsIn(old.path, old.text).map((isIn, i) => [old.names[i], isIn])
   )
-  const isNow = commentsIn(path, now.text)
+  const isNow = commentsIn(now.path, now.text)
   const placesThen = new Map(then.names.map((name, i) => [name, i]))
   const lines = then.text.split("\n")
-  const starts = lines.map(
-    (_, i) => lines.slice(0, i).join("\n").length + +(i > 0)
-  )
-  /** Text that someone put back has other names, so this looks at its line. */
+  /**
+   * Text that someone put back has other names. So this looks for the same
+   * character with the same one beside it, now or until the change went.
+   */
   const isLike = (at: number) => {
-    const start = at > 0 ? now.text.lastIndexOf("\n", at - 1) + 1 : 0
-    const line = now.text.slice(start).split("\n")[0]!
-    return lines.some((old, i) =>
-      Array.from({ length: old.length }, (_, k) => k).some(
-        (k) =>
-          old[k] === now.text[at] &&
-          isThen[starts[i]! + k] === isNow[at] &&
-          // One beside it is the same, too.
-          (old[k + 1] === line[at - start + 1] ||
-            old[k - 1] === line[at - start - 1])
-      )
-    )
+    const oldAt = old.names.indexOf(now.names[at]!)
+    const beside = [
+      [now.text[at - 1], now.text[at + 1]],
+      [old.text[oldAt - 1], old.text[oldAt + 1]],
+    ]
+    return Array.from(
+      { length: then.text.length },
+      (_, k) =>
+        then.text[k] === now.text[at] &&
+        isThen[k] === isNow[at] &&
+        beside.some(
+          ([left, right]) =>
+            then.text[k - 1] === left || then.text[k + 1] === right
+        )
+    ).some(Boolean)
   }
   for (const [i, name] of now.names.entries()) {
     if (!now.text[i]!.trim()) continue
@@ -511,9 +514,14 @@ function checkComments(
     const place = placesThen.get(name)
     const lineAt = now.text.slice(0, i).split("\n").length - 1
     // Of two equal words, it does not matter which one it is.
-    const isLine = lines.includes(now.text.split("\n")[lineAt]!)
+    const isSameMark = then.path.slice(-4) === now.path.slice(-4)
+    const isLine = isSameMark && lines.includes(now.text.split("\n")[lineAt]!)
+    // Text that is there again under other names is not in `isNext`.
+    const isByChange = isNext.get(name) !== isNow[i]
     const isAsBefore =
-      isLine || (place === undefined ? isLike(i) : isThen[place] === isNow[i])
+      isLine ||
+      (isByChange &&
+        (place === undefined ? isLike(i) : isThen[place] === isNow[i]))
     expect([now.text.slice(i, i + 20), "stays", isAsBefore]).toEqual([
       now.text.slice(i, i + 20),
       "stays",
@@ -549,9 +557,10 @@ function checkComments(
 /** The texts of a project, with the names of their characters. */
 const namedIn = (project: Project) =>
   new Map(
-    project.view.files.map(({ id }): [FileId, Named] => [
+    project.view.files.map(({ id, path }): [FileId, Named] => [
       id,
       {
+        path,
         text: project.textOf(id) ?? "",
         names: charactersIn(project.doc, id),
       },
@@ -560,7 +569,6 @@ const namedIn = (project: Project) =>
 
 /** The same check for all files that a revert may have written into. */
 function checkAllComments(
-  history: ProjectHistory,
   desk: Desk,
   comparison: Comparison,
   id: string,
@@ -571,15 +579,17 @@ function checkAllComments(
   const change = all.find((each) => each.id === id)!
   const twin = all.find((each) => each.id === change.twin)
   const now = namedIn(project)
-  const past = history.projectAt(comparison.from)
   for (const { file, kind } of [change, ...(twin ? [twin] : [])]) {
     if (/file|renamed|picture/.test(kind)) continue
-    const then = {
-      text: past.textOf(file)!,
-      names: charactersOf(desk, comparison.from, file),
+    // Not from the history, whose last window has grown since.
+    const at = (moment: number): Named => {
+      const updates = desk.updates.slice(0, moment)
+      const opened = openStoredProject(updates.map(({ update }) => update))
+      if (!opened.ok) throw new Error(opened.problem.type)
+      return namedIn(opened.project).get(file)!
     }
-    const path = project.file(file)!.path
-    checkComments(path, then, before.get(file)!, now.get(file)!)
+    const [then, next] = [at(comparison.from), at(comparison.to)]
+    checkComments(then, next, before.get(file)!, now.get(file)!)
   }
 }
 
@@ -724,7 +734,7 @@ function revertAll(
       const before = namedIn(project)
       result = history.revert(project, comparison, id)
       if (!result.ok) return
-      checkAllComments(history, desk, comparison, id, before, project)
+      checkAllComments(desk, comparison, id, before, project)
     })
     history.add(desk.parts().filter(({ seq }) => seq > history.latest))
     return result!
@@ -771,9 +781,12 @@ function revertAll(
       for (const { file, id } of inTexts) {
         // What is in the way of a move can be at its other end.
         const twin = inTexts.find((c) => c.twin === id)
-        const isAlone = !inTexts.some(
+        const isAlone = !stuck.some(
           (c) =>
             c.id !== id &&
+            // With a name that is not back, other marks can begin comments.
+            (c.place.type !== "renamed" ||
+              c.place.path.slice(-4) !== c.place.was.slice(-4)) &&
             c !== twin &&
             (c.file === file || c.file === twin?.file)
         )
@@ -902,7 +915,7 @@ describe.each(Array.from({ length: end - first }, (_, i) => first + i))(
         const result = checkRevert(history, project, comparison, change)
         if (!result.ok) continue
         const { id } = change
-        checkAllComments(history, desk, comparison, id, before, project)
+        checkAllComments(desk, comparison, id, before, project)
 
         const update = Y.encodeStateAsUpdate(project.doc, vector)
         const last = { at: desk.now, user: ana, update }

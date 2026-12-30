@@ -120,12 +120,17 @@ function isTexComment(text: string, at: number): boolean {
 /** Not in a URL. */
 const isTypstComment = (text: string, at: number) => text[at - 1] !== ":"
 
+/** What begins a comment in this file. Null if nothing does. */
+export function commentMark(path: string): "//" | "%" | null {
+  if (isTypst(path)) return "//"
+  return isTexCode(path) ? "%" : null
+}
+
 /** Where the mark is that begins a comment in this line, or the line's end. */
 export function commentStart(path: string, line: string): number {
-  const [mark, isMark] = isTypst(path)
-    ? (["//", isTypstComment] as const)
-    : (["%", isTexComment] as const)
-  if (!isTypst(path) && !isTexCode(path)) return line.length
+  const mark = commentMark(path)
+  if (!mark) return line.length
+  const isMark = mark === "%" ? isTexComment : isTypstComment
   let at = line.indexOf(mark)
   while (at >= 0 && !isMark(line, at)) at = line.indexOf(mark, at + 1)
   return at < 0 ? line.length : at

@@ -564,6 +564,33 @@ test("a backslash that comes back makes no comment of what is new", () => {
   expectRefused(desk, later, changesOf(later.old)[0]!.kind)
 })
 
+test.each([
+  ["main.tex", "%"],
+  ["main.typ", "//"],
+])("only its own change takes text out of a comment (%s)", (path, mark) => {
+  const text = `${mark} foo ${mark} bar`
+  const desk = deskOf({ "main.tex": "", [path]: text })
+  const later = seenLater(
+    desk,
+    () => desk.write(ben, path, `foo ${mark} bar`, "foo bar"),
+    () => desk.write(chi, path, `${mark} `, "")
+  )
+  expectRefused(desk, later, changesOf(later.old)[0]!.kind)
+})
+
+test("a file with another name can have other comments", () => {
+  const desk = deskOf({ "main.tex": "", "note.tex": "// Alpha beta.\n" })
+  const later = seenLater(
+    desk,
+    () => desk.write(ben, "note.tex", " beta.", ""),
+    () =>
+      desk.do(chi, (project) =>
+        project.renameFile(idOf(project, "note.tex"), "note.typ")
+      )
+  )
+  expectRefused(desk, later, "removed")
+})
+
 test.each<[string, string, string, string, [string, string], string]>([
   [
     "a change in a comment",

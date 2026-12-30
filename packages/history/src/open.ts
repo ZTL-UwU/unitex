@@ -1167,13 +1167,15 @@ function undoText(
   let isWhole = true
   const all = new Map<FileId, TextEdit[]>()
   const isMoveGone = isGoneWhereMoved(diffs, change, today)
-  for (const { id, pair, changes } of diffs) {
+  for (const { id, then, now, pair, changes } of diffs) {
     const own = changes.filter(
       (each) => each === change || each.id === change.twin
     )
     if (own.length === 0) continue
     const file = today(id)
-    if (!file || !pair) return { state: "file-gone", edits: all }
+    if (!file || !pair || !then || !now) {
+      return { state: "file-gone", edits: all }
+    }
     const edits: Undoing[] = []
     if (file.text === pair.a.text) {
       // All of it is as before, however that came about.
@@ -1197,8 +1199,11 @@ function undoText(
       }
     }
     edits.sort((x, y) => x.at - y.at)
-    const texts = { before: pair.a.text, after: pair.b.text }
-    if (joinsOthers(edits, texts, file)) states.push("changed-since")
+    const sides = {
+      before: { path: then.path, text: pair.a.text },
+      after: { path: now.path, text: pair.b.text },
+    }
+    if (joinsOthers(edits, sides, file)) states.push("changed-since")
     all.set(
       id,
       edits.map((edit) => shortest(edit, file.text))

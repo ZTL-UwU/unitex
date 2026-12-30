@@ -1,5 +1,5 @@
 import type { Edit } from "./align.ts"
-import { commentStart } from "./places.ts"
+import { commentMark, commentStart } from "./places.ts"
 import type { Change } from "./types.ts"
 import { countWords, FEW_WORDS, isInsideWord, tokenAt } from "./words.ts"
 
@@ -61,6 +61,12 @@ export class Places {
     }
     return found
   }
+}
+
+/** A file before a change and after it. Its path says what is a comment. */
+export interface Sides {
+  before: { path: string; text: string }
+  after: { path: string; text: string }
 }
 
 /** Today's text of a file, and where in it the text of two moments is. */
@@ -289,11 +295,11 @@ function withoutGaps(
  */
 export function joinsOthers(
   all: readonly Undoing[],
-  texts: { before: string; after: string },
+  sides: Sides,
   today: Today
 ): boolean {
   if (all.length === 0) return false
-  const { before } = texts
+  const before = sides.before.text
   const { text } = today
   const edits = withoutGaps(text, all, before)
   if (!edits) return true
@@ -316,7 +322,7 @@ export function joinsOthers(
     const word = tokenAt(result, at)
     return word !== tokenAt(before, a0) && word !== tokenAt(before, a1)
   }
-  if (changesComments(all, texts, today, result)) return true
+  if (changesComments(all, sides, today, result)) return true
 
   return borders.some(({ start, end, edit }) => {
     const { at, remove, insert, from } = edit
@@ -388,34 +394,36 @@ function commentsOf(path: string, text: string): (at: number) => number {
  * nothing to do with. Asks each character of their lines:
  * - what comes back has to be in a comment if it was in one before the change,
  *   and only then,
- * - what stays has to stay in a comment or outside, unless that was the other
- *   way before the change. Out of one it only gets if the change brought it in,
- *   and not if someone did that later.
+ * - what stays has to stay in a comment or outside, unless the change itself
+ *   brought it there: it was the other way before, and no more after it. If
+ *   someone did that later, it stays.
  * `result` are the lines with the edits, as they would be.
  */
 function changesComments(
   edits: readonly Undoing[],
-  { before, after }: { before: string; after: string },
+  sides: Sides,
   today: Today,
   result: string
 ): boolean {
   const { path, text } = today
+  const before = sides.before.text
   // Then all of it is as it was.
   const { from: first } = edits[0]!
   const { from: last, at, remove } = edits.at(-1)!
   const start = startOfLine(before, first.a0)
-  if (result === before.slice(start, endOfLine(before, last.a1))) return false
+  const isSameMark = commentMark(path) === commentMark(sides.before.path)
+  const lines = before.slice(start, endOfLine(before, last.a1))
+  if (isSameMark && result === lines) return false
 
   const markIn = commentsOf(path, text)
   const markInResult = commentsOf(path, result)
-  const markBefore = commentsOf(path, before)
-  const markAfter = commentsOf(path, after)
+  const markBefore = commentsOf(sides.before.path, before)
+  const markAfter = commentsOf(sides.after.path, sides.after.text)
   const isAsBefore = (at: number, willBe: boolean) => {
     const old = today.before.from(at)
     if (old === null || old >= markBefore(old) !== willBe) return false
-    if (willBe) return true
     const then = today.after.from(at)
-    return then !== null && then >= markAfter(then)
+    return then !== null && then >= markAfter(then) !== willBe
   }
 
   let now = startOfLine(text, edits[0]!.at)
