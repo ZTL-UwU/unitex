@@ -23,11 +23,13 @@ export function headingsOf(path: string, text: string): Heading[] {
   }
   if (!isLatex(path)) return []
   const headings: Heading[] = []
+  const isComment = commentsOf(text, "%", isTexComment)
+  const lineOf = linesOf(text)
   const pattern =
     /\\(?:(?:part|chapter|(?:sub)*section|(?:sub)?paragraph)\*?\s*(?=[[{])|(begin|end)\s*\{abstract\})/g
   for (const match of text.matchAll(pattern)) {
-    const at = text.lastIndexOf("\n", match.index) + 1
-    if (isTexComment(text, match.index)) continue
+    if (isComment(match.index)) continue
+    const at = lineOf(match.index)
     const after = match.index + match[0].length
     const title = match[1]
       ? match[1] === "begin"
@@ -43,8 +45,8 @@ export function headingsOf(path: string, text: string): Heading[] {
 function texArgument(text: string, at: number): string {
   const end = Math.min(text.length, at + 1000)
   if (text[at] === "[") {
-    at = text.indexOf("]", at) + 1
-    if (at === 0) return ""
+    while (at < end && text[at] !== "]") at++
+    at++
   }
   while (at < end && /\s/.test(text[at]!)) at++
   if (text[at] !== "{") return ""
@@ -67,9 +69,62 @@ const plainTitle = (source: string) =>
       .replace(/[{}$]/g, "")
   )
 
+/** Says where the line of a place begins. Has to be asked in order. */
+function linesOf(text: string): (at: number) => number {
+  let start = 0
+  let end = text.indexOf("\n")
+  return (at) => {
+    while (end >= 0 && end < at) {
+      start = end + 1
+      end = text.indexOf("\n", start)
+    }
+    return start
+  }
+}
+
+/**
+ * Says whether a place is in a comment, which goes on until the end of the
+ * line. Has to be asked in order. So a long line is only read once.
+ */
+function commentsOf(
+  text: string,
+  mark: string,
+  isMark: (text: string, at: number) => boolean
+): (at: number) => boolean {
+  let next = text.indexOf(mark)
+  return (at) => {
+    while (next >= 0 && next < at) {
+      let from = next + 1
+      if (isMark(text, next)) {
+        from = text.indexOf("\n", next)
+        if (from < 0 || from >= at) return true
+      }
+      next = text.indexOf(mark, from)
+    }
+    return false
+  }
+}
+
+/** Not after a backslash, unless that belongs to another one before it. */
 function isTexComment(text: string, at: number): boolean {
-  const line = text.slice(text.lastIndexOf("\n", at - 1) + 1, at)
-  return /(?:^|[^\\])(?:\\\\)*%/.test(line)
+  let start = at
+  while (text[start - 1] === "\\") start--
+  return (at - start) % 2 === 0
+}
+
+/** Not in a URL. */
+const isTypstComment = (text: string, at: number) => text[at - 1] !== ":"
+
+function withoutTypstBlocks(text: string): string {
+  let result = ""
+  let done = 0
+  for (;;) {
+    const start = text.indexOf("/*", done)
+    const end = start < 0 ? -1 : text.indexOf("*/", start + 2)
+    if (end < 0) return result + text.slice(done)
+    result += text.slice(done, start)
+    done = end + 2
+  }
 }
 
 /** Another file that a text asks for. */
@@ -111,7 +166,8 @@ const texCommands: Record<
 }
 const texReference = new RegExp(
   `\\\\(?:(${Object.keys(texCommands).join("|")}|graphicspath)\\*?` +
-    String.raw`\s*(?:\[[^\]]*\]\s*)?\{((?:[^{}]|\{[^{}]*\})*)\}|(input)[ \t]+([^\s{}\\%]+))`,
+    // Limited, because one that is never closed would be read to the end.
+    String.raw`\s*(?:\[[^\]]{0,1000}\]\s*)?\{((?:[^{}]|\{[^{}]{0,1000}\}){0,4000})\}|(input)[ \t]+([^\s{}\\%]+))`,
   "g"
 )
 const typstReference =
@@ -121,13 +177,10 @@ export function referencesOf(path: string, text: string): References {
   const files: Reference[] = []
   const folders: string[] = []
   if (isTypst(path)) {
-    const source = text.replace(/\/\*[^]*?\*\//g, "")
+    const source = withoutTypstBlocks(text)
+    const isComment = commentsOf(source, "//", isTypstComment)
     for (const match of source.matchAll(typstReference)) {
-      const line = source.slice(
-        source.lastIndexOf("\n", match.index) + 1,
-        match.index
-      )
-      if (/(?:^|[^:])\/\//.test(line)) continue
+      if (isComment(match.index)) continue
       for (const [, name] of (match[2] ?? match[3]!).matchAll(/"([^"]+)"/g)) {
         // `@preview/...` is a package.
         if (name!.startsWith("@")) continue
@@ -135,8 +188,9 @@ export function referencesOf(path: string, text: string): References {
       }
     }
   } else if (/\.(?:tex|ltx|sty|cls|tikz)$/i.test(path)) {
+    const isComment = commentsOf(text, "%", isTexComment)
     for (const match of text.matchAll(texReference)) {
-      if (isTexComment(text, match.index)) continue
+      if (isComment(match.index)) continue
       const command = match[1] ?? match[3]!
       const argument = match[2] ?? match[4]!
       if (command === "graphicspath") {

@@ -26,6 +26,8 @@ export interface FileDiff {
   edits: Edit[]
   changes: TextChange[]
   rows: DiffRow[] | null
+  /** The later text, if the file did not have text before. */
+  text: string | null
 }
 
 export interface OwnChange {
@@ -70,6 +72,7 @@ export function diffProject(
       edits: [],
       changes: [],
       rows: null,
+      text: null,
     }
     let lines: RowsOfFile = { rows: [] }
     if (then?.text && now?.text) {
@@ -81,14 +84,16 @@ export function diffProject(
       const rows = rowsOf(pair.a.text, pair.b.text, edits, withRows)
       Object.assign(diff, { pair, edits, rows: rows.all })
       lines = { rows: rows.changed }
-    } else if (withRows && !(then && now)) {
-      // Text that became a binary file has no lines to show.
+    } else if (withRows && then && now) {
+      // Text that became a binary file, or the reverse, has no lines to show.
+      if (now.text) diff.text = past.textAt(now.text, b)
+    } else if (withRows) {
       const text = now?.text ?? then?.text
       const change = own[0]!.id
       if (text) {
-        diff.rows = now
-          ? wholeFile(past.textAt(text, b), "added", change)
-          : wholeFile(past.textAt(text, a), "removed", change)
+        const all = past.textAt(text, now ? b : a)
+        diff.rows = wholeFile(all, now ? "added" : "removed", change)
+        if (now) diff.text = all
       }
     }
     if (lines.rows.length > 0 || own.length > 0) found.push({ diff, lines })

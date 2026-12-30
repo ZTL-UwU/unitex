@@ -1,6 +1,12 @@
 import type { Edit } from "./align.ts"
 import type { Change } from "./types.ts"
-import { isInsideToken } from "./words.ts"
+import {
+  countWords,
+  FEW_WORDS,
+  hasWord,
+  isInsideToken,
+  wordAt,
+} from "./words.ts"
 
 /** An edit in today's text. */
 export interface TextEdit {
@@ -53,12 +59,15 @@ export interface Today {
   text: string
   /** From the text before a change. */
   before: Places
+  /** The same, without words that may be the same by chance. */
+  surelyBefore: Places
   /** From the one after it. */
   after: Places
 }
 
 type Undo =
-  | { state: "possible"; edit: TextEdit }
+  /** `isWhole` if all is still there that has to go. */
+  | { state: "possible"; edit: TextEdit; isWhole: boolean }
   | { state: Exclude<Change["revert"], "possible"> }
 
 /**
@@ -74,26 +83,32 @@ export function undoOne(
   const old = before.slice(a0, a1)
   const { text } = today
 
-  const kept = today.after.within(b0, b1)
-  if (kept) {
-    const { at, end, count } = kept
-    // If only some of it is left, there is no saying what should replace it.
-    const isWhole = count === b1 - b0
-    const isCut =
-      !isWhole && (isInsideToken(text, at) || isInsideToken(text, end))
-    if (end - at !== count || (old && !isWhole) || isCut) {
-      return { state: "changed-since" }
-    }
-    return { state: "possible", edit: { at, remove: count, insert: old } }
-  }
-
-  // It was between the nearest characters that are still there.
+  // Between the nearest characters around it that are still there.
   let left = b0 - 1
   while (left >= 0 && today.after.of(left) === null) left--
   let right = b1
   while (right < after.length && today.after.of(right) === null) right++
   const start = left < 0 ? 0 : today.after.of(left)! + 1
   const end = right < after.length ? today.after.of(right)! : text.length
+
+  const kept = today.after.within(b0, b1)
+  if (kept) {
+    const { at, count } = kept
+    // If only some of it is left, there is no saying what should replace it.
+    const isWhole = count === b1 - b0
+    const isCut = isInsideToken(text, at) || isInsideToken(text, kept.end)
+    // Other text beside what is left stands for what is not.
+    const isReplaced = kept.at !== start || kept.end !== end
+    // The words are gone. What is around them now belongs to others too.
+    if (!isWhole && !isReplaced && !text.slice(at, kept.end).trim()) {
+      return { state: "gone" }
+    }
+    if (kept.end - at !== count || (!isWhole && (old || isCut || isReplaced))) {
+      return { state: "changed-since" }
+    }
+    const edit = { at, remove: count, insert: old }
+    return { state: "possible", edit, isWhole }
+  }
 
   const back = today.before.within(a0, a1)
   const isBack =
@@ -102,27 +117,53 @@ export function undoOne(
     back.end - back.at === back.count &&
     back.at >= start &&
     back.end <= end
-  if (isBack) return { state: "done" }
+  if (isBack || isBetween(old, a0, a1)) return { state: "done" }
   if (b1 > b0) return { state: old ? "changed-since" : "gone" }
 
   // Other text there can be from before too. Then the order was another one.
   // Unless both neighbours of that time are beside each other again.
   const previous = a0 === 0 ? -1 : today.before.of(a0 - 1)
   const next = a1 === before.length ? text.length : today.before.of(a1)
+  // Whole lines do not go into the middle of another one.
+  const isLines =
+    (old.endsWith("\n") && (a0 === 0 || before[a0 - 1] === "\n")) ||
+    (old.startsWith("\n") && (before[a1] ?? "\n") === "\n")
+  const isAllowed = (at: number) =>
+    !isLines || !/[^\n]{2}/.test(text.slice(Math.max(0, at - 1), at + 1))
   const isInside = (at: number | null) =>
-    at !== null && ((start <= at && at <= end) || last === next)
+    at !== null &&
+    (last === next || (start <= at && at <= end && isAllowed(at)))
   const last = previous === null ? null : previous + 1
-  const at = isInside(last)
-    ? last
-    : isInside(next)
-      ? next
-      : left === b0 - 1
-        ? start
-        : right === b1
-          ? end
-          : null
-  if (at === null) return { state: "changed-since" }
-  return { state: "possible", edit: { at, remove: 0, insert: old } }
+  /**
+   * Text that someone put back can look like other text beside it, so that its
+   * characters are not all found. Then it is enough that it stands between what
+   * was around it, with nothing in it that the change left.
+   */
+  function isBetween(old: string, a0: number, a1: number): boolean {
+    if (countWords(old) < FEW_WORDS) return false
+    let i = a0 - 1
+    while (i >= 0 && today.before.of(i) === null) i--
+    let k = a1
+    while (k < before.length && today.before.of(k) === null) k++
+    const from = i < 0 ? 0 : today.before.of(i)! + 1
+    const to = k < before.length ? today.before.of(k)! : text.length
+    return text
+      .slice(Math.max(start, from), Math.min(end, to))
+      .includes(old.trim())
+  }
+
+  // A neighbour that was put back is found by its text, which can also be
+  // somewhere by chance. One that is known for sure is better.
+  const isLastSure = a0 === 0 || today.surelyBefore.of(a0 - 1) !== null
+  const isNextSure = a1 === before.length || today.surelyBefore.of(a1) !== null
+  const places = isNextSure && !isLastSure ? [next, last] : [last, next]
+  const at =
+    places.find(isInside) ??
+    (left === b0 - 1 ? start : right === b1 ? end : null)
+  if (at === null || (at !== last && at !== next && !isAllowed(at)))
+    return { state: "changed-since" }
+  const edit = { at, remove: 0, insert: old }
+  return { state: "possible", edit, isWhole: true }
 }
 
 /** Leaves alone what both have at the start and the end. */
@@ -146,6 +187,34 @@ export function shortest(
     remove: old.length - start - end,
     insert: insert.slice(start, insert.length - end),
   }
+}
+
+/**
+ * Whether the words where these edits begin and end were there before, now or
+ * at the time to go back to. If not, two words became one or one was cut.
+ */
+export function keepsWords(
+  text: string,
+  edits: readonly TextEdit[],
+  before: string
+): boolean {
+  let result = ""
+  const joints: number[] = []
+  // Longer than any word, so that the rest of a long text is not copied.
+  const room = 100
+  let done = Math.max(0, (edits[0]?.at ?? 0) - room)
+  for (const { at, remove, insert } of edits) {
+    result += text.slice(done, at)
+    joints.push(result.length)
+    result += insert
+    joints.push(result.length)
+    done = at + remove
+  }
+  result += text.slice(done, done + room)
+  return joints.every((at) => {
+    const word = wordAt(result, at)
+    return !word || hasWord(before, word) || hasWord(text, word)
+  })
 }
 
 /** One answer for all stretches of a change. */

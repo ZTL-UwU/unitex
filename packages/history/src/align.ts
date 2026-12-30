@@ -3,6 +3,7 @@ import {
   FEW_WORDS,
   hasSameWords,
   hasWords,
+  isInsidePair,
   isInsideToken,
   isSpace,
   tokensOf,
@@ -120,6 +121,15 @@ function comparePlaces(a: string, b: string): Edit[] {
     while (a0 < a1 && b0 < b1 && a[a1 - 1] === b[b1 - 1]) {
       a1--
       b1--
+    }
+    // Half a surrogate pair is no character.
+    if (a0 > edit.a0 && isInsidePair(a, a0)) {
+      a0--
+      b0--
+    }
+    if (a1 < edit.a1 && isInsidePair(a, a1)) {
+      a1++
+      b1++
     }
     return { a0, a1, b0, b1 }
   })

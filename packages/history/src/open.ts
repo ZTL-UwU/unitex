@@ -1,9 +1,11 @@
 import type {
   FileId,
   HistoryPart,
+  OperationResult,
   Project,
   ProjectPath,
 } from "@unitex/project-model"
+import { pathClashKey } from "@unitex/project-model"
 
 import { blocksOf, chain, follow } from "./align.ts"
 import type { TextChange } from "./changes.ts"
@@ -40,6 +42,7 @@ import type {
   Wording,
 } from "./types.ts"
 import {
+  keepsWords,
   Places,
   shortest,
   together,
@@ -300,7 +303,13 @@ class History implements ProjectHistory {
       authors: authors.length > 0 ? authors.map(([author]) => author) : users,
       files,
       title: places[0]
-        ? { place: places[0].place, others: places.length - 1 }
+        ? {
+            place: places[0].place,
+            others: places.length - 1,
+            onlyDeleted: changes.every(
+              ({ kind }) => kind === "removed" || kind === "deleted-file"
+            ),
+          }
         : null,
     }
     return { sitting, changes }
@@ -377,9 +386,7 @@ class History implements ProjectHistory {
     diffs.sort((x, y) => numbers.get(x.id)! - numbers.get(y.id)!)
 
     const today = this.todayOf(diffs)
-    const files = diffs.map((diff) =>
-      this.present(diffs, diff, today, to === this.latest)
-    )
+    const files = diffs.map((diff) => this.present(diffs, diff, today))
     const comparison: Comparison = { from, to, files }
     this.details.set(comparison, diffs)
     this.comparisons.unshift(comparison)
@@ -393,11 +400,10 @@ class History implements ProjectHistory {
   private present(
     diffs: readonly FileDiff[],
     diff: FileDiff,
-    today: (id: FileId) => Today | null,
-    isLatest: boolean
+    today: (id: FileId) => Today | null
   ): FileComparison {
     const { id, then, now, rows } = diff
-    const { files } = this.past.filesAt(this.latest)
+    const { files, main } = this.past.filesAt(this.latest)
     const own = diff.own.map((change): Change => ({
       ...change,
       file: id,
@@ -405,7 +411,10 @@ class History implements ProjectHistory {
       removed: "",
       twin: null,
       was: change.kind === "renamed" ? then!.path : null,
-      revert: stateOfOwn(change.kind, diff, files.get(id), files.values()),
+      revert: stateOfOwn(change.kind, diff, [...files.values()], main, () => {
+        const { text } = files.get(id)!
+        return text && this.past.textAt(text, this.latest)
+      }),
     }))
     const inText = diff.changes.map((change): Change => {
       const { kind, authors, start, end, place, added, removed, twin } = change
@@ -422,9 +431,10 @@ class History implements ProjectHistory {
         twin,
         was: null,
       }
-      return withLater(shown, "revert", () =>
-        // Nothing can have come after the latest change.
-        isLatest ? "possible" : undoText(diffs, change, today).state
+      return withLater(
+        shown,
+        "revert",
+        () => undoText(diffs, change, today).state
       )
     })
     return {
@@ -460,15 +470,22 @@ class History implements ProjectHistory {
       const later = blocksOf(follow(latest.text, text), length)
       const { a, b } = pair
       const after = chain(sharedBlocks(b, latest), later)
+      const placesFrom = (isSure: boolean) => {
+        const blocks = chain(blocksOf(edits, a.text.length), after)
+        return new Places(follow(a.text, text, blocks, isSure))
+      }
       let before: Places | null = null
+      let surelyBefore: Places | null = null
       return {
         text,
         after: new Places(follow(b.text, text, after, true)),
         // Often nobody asks. What counts as the same here is what the
         // comparison says, which can be another line break than the first one.
         get before() {
-          const blocks = chain(blocksOf(edits, a.text.length), after)
-          return (before ??= new Places(follow(a.text, text, blocks)))
+          return (before ??= placesFrom(false))
+        },
+        get surelyBefore() {
+          return (surelyBefore ??= placesFrom(true))
         },
       }
     }
@@ -603,6 +620,7 @@ class History implements ProjectHistory {
           change: change.id,
           at: change.end,
           authors: change.authors,
+          file: change.file,
           path: change.path,
           text,
         })
@@ -748,18 +766,20 @@ class History implements ProjectHistory {
     diff: FileDiff,
     kind: OwnChange["kind"]
   ): RevertResult {
-    const { files } = project.view
-    const today = files.find(({ id }) => id === diff.id)
-    const state = stateOfOwn(kind, diff, today, files)
+    const { files, main } = project.view
+    const state = stateOfOwn(kind, diff, files, main, () =>
+      project.textOf(diff.id)
+    )
     if (state !== "possible") return { ok: false, reason: state }
-    if (kind === "new-file") project.deleteFile(diff.id)
-    else if (kind === "renamed") {
-      const { ok } = project.renameFile(diff.id, diff.then!.path)
-      if (!ok) return { ok: false, reason: "changed-since" }
-    } else if (kind === "picture" && diff.then!.blob && diff.now!.blob) {
-      project.replaceContent(diff.id, diff.then!.blob)
-    } else this.bringBack(project, from, new Set([diff.id]), false)
-    return { ok: true }
+    const { ok } =
+      kind === "new-file"
+        ? project.deleteFile(diff.id)
+        : kind === "renamed"
+          ? project.renameFile(diff.id, diff.then!.path)
+          : kind === "picture" && diff.then!.blob && diff.now!.blob
+            ? project.replaceContent(diff.id, diff.then!.blob)
+            : this.bringBack(project, from, new Set([diff.id]), false)
+    return ok ? { ok } : { ok, reason: "changed-since" }
   }
 
   private revertText(
@@ -785,6 +805,7 @@ class History implements ProjectHistory {
   }
 
   restorePlan(moment: Moment): RestoreStep[] {
+    const filesNow = [...this.past.filesAt(this.latest).files.values()]
     return this.compare(moment, this.latest).files.map((file) => {
       const { id, path, was, status, changes } = file
       const then = this.past.filesAt(this.past.momentAt(moment)).files.get(id)
@@ -803,6 +824,10 @@ class History implements ProjectHistory {
               ? "comes-back"
               : "changes",
         willBe: was,
+        inTheWay:
+          then && then.path !== now?.path
+            ? clashesAt(then.path, id, filesNow)
+            : [],
         picture: status === "changed" && file.before?.hash !== file.after?.hash,
         wordsBack:
           status === "deleted" ? wordsIn(then, moment) : sum("removed"),
@@ -893,7 +918,12 @@ class History implements ProjectHistory {
     files: ReadonlySet<FileId>
   ): RestoreResult {
     const isAll = this.restorePlan(moment).every(({ file }) => files.has(file))
-    return this.bringBack(project, moment, files, isAll)
+    const result = this.bringBack(project, moment, files, isAll)
+    if (result.ok) return result
+    const { problem } = result
+    const inTheWay =
+      problem.type === "clash" ? project.fileAt(problem.existing) : null
+    return { ...result, inTheWay: inTheWay?.id ?? null }
   }
 
   private bringBack(
@@ -901,7 +931,7 @@ class History implements ProjectHistory {
     moment: Moment,
     files: ReadonlySet<FileId>,
     settings: boolean
-  ): RestoreResult {
+  ): OperationResult {
     const then = this.projectAt(moment)
     const result = project.restoreFrom(then, { files, settings })
     then.close()
@@ -995,25 +1025,58 @@ type AnyFile = Pick<FileThen, "id" | "path" | "kind"> & {
   blob?: FileThen["blob"]
 }
 
+/** The files that cannot be there together with this one at this path. */
+function clashesAt(
+  path: ProjectPath,
+  id: FileId,
+  files: readonly AnyFile[]
+): FileId[] {
+  const key = pathClashKey(path)
+  return files.flatMap((file) => {
+    const other = pathClashKey(file.path)
+    const isClash =
+      other === key ||
+      other.startsWith(`${key}/`) ||
+      key.startsWith(`${other}/`)
+    return isClash && file.id !== id ? [file.id] : []
+  })
+}
+
 /** Whether what happened to a file as a whole can be taken back today. */
 function stateOfOwn(
   kind: OwnChange["kind"],
-  { then, now }: FileDiff,
-  today: AnyFile | undefined,
-  files: Iterable<AnyFile>
+  { id, then, now, text }: FileDiff,
+  files: readonly AnyFile[],
+  main: AnyFile | null,
+  textToday: () => string | null
 ): Change["revert"] {
-  if (kind === "new-file") return today ? "possible" : "gone"
-  if (kind === "deleted-file") return today ? "done" : "possible"
-  if (!today) return "file-gone"
+  const today = files.find((file) => file.id === id)
+  const isFree = () => clashesAt(then!.path, id, files).length === 0
+  if (kind === "deleted-file") {
+    return today ? "done" : isFree() ? "possible" : "changed-since"
+  }
+  if (!today) return kind === "new-file" ? "gone" : "file-gone"
   if (kind === "renamed") {
     if (today.path === then!.path) return "done"
-    const isTaken = [...files].some(({ path }) => path === then!.path)
-    return today.path === now!.path && !isTaken ? "possible" : "changed-since"
+    return today.path === now!.path && isFree() ? "possible" : "changed-since"
   }
   const isLike = (file: FileThen) =>
     today.kind === file.kind && today.blob?.hash === file.blob?.hash
-  if (isLike(then!)) return "done"
-  return isLike(now!) ? "possible" : "changed-since"
+  if (kind === "picture" && isLike(then!)) return "done"
+  if (!isLike(now!) || (text !== null && text !== textToday())) {
+    return "changed-since"
+  }
+  // Without its main file a project builds nothing. Someone has to choose
+  // another one first.
+  if (kind === "new-file" && main?.id === id) return "changed-since"
+  // Other than a new picture, this takes the whole file back, with its name.
+  const path =
+    kind === "new-file"
+      ? now!.path
+      : then!.kind === now!.kind
+        ? today.path
+        : then!.path
+  return today.path === path ? "possible" : "changed-since"
 }
 
 /** Whether a move is known, and no text of it is where it went. */
@@ -1036,9 +1099,6 @@ function isGoneWhereMoved(
   return false
 }
 
-const countOf = (text: string, part: string) =>
-  part ? text.split(part).length - 1 : 0
-
 /** What takes back a change and its twin, as edits in today's texts. */
 function undoText(
   diffs: readonly FileDiff[],
@@ -1046,6 +1106,9 @@ function undoText(
   today: (id: FileId) => Today | null
 ): { state: Change["revert"]; edits: Map<FileId, TextEdit[]> } {
   const states: Change["revert"][] = []
+  /** For the end of a move where the text is now. */
+  const statesHere: Change["revert"][] = []
+  let isWhole = true
   const all = new Map<FileId, TextEdit[]>()
   const isMoveGone = isGoneWhereMoved(diffs, change, today)
   for (const { id, pair, changes } of diffs) {
@@ -1054,29 +1117,44 @@ function undoText(
     )
     if (own.length === 0) continue
     const file = today(id)
-    if (!file || !pair) {
-      states.push("file-gone")
-      continue
-    }
+    if (!file || !pair) return { state: "file-gone", edits: all }
     const edits: TextEdit[] = []
-    for (const edit of own.flatMap(({ edits }) => edits)) {
-      const undo = undoOne(edit, pair.a.text, pair.b.text, file)
-      if (undo.state === "possible" && undo.edit.insert && isMoveGone) {
-        // Whoever took it back from the other end put it here.
-        const text = undo.edit.insert.trim()
-        const isBack = countOf(file.text, text) > countOf(pair.b.text, text)
-        if (isBack) {
-          states.push("done")
-          continue
+    for (const { kind, edits: stretches } of own) {
+      const isHere = change.twin !== null && kind === "moved-here"
+      for (const edit of stretches) {
+        const undo = undoOne(edit, pair.a.text, pair.b.text, file)
+        let { state } = undo
+        if (undo.state === "possible") {
+          // Whoever took a move back from its other end put the text here.
+          const { at, insert } = undo.edit
+          const start = Math.max(0, at - insert.length - 1)
+          const near = file.text.slice(start, at + insert.length + 1)
+          const wanted = insert.trim()
+          const isBack = isMoveGone && wanted && near.includes(wanted)
+          if (isBack) state = "done"
+          else edits.push(shortest(undo.edit, file.text))
+          if (isHere) isWhole &&= undo.isWhole
         }
+        ;(isHere ? statesHere : states).push(state)
       }
-      states.push(undo.state)
-      if (undo.state === "possible") edits.push(shortest(undo.edit, file.text))
     }
-    all.set(
-      id,
-      edits.sort((x, y) => x.at - y.at)
-    )
+    edits.sort((x, y) => x.at - y.at)
+    if (!keepsWords(file.text, edits, pair.a.text)) states.push("changed-since")
+    all.set(id, edits)
   }
-  return { state: together(states), edits: all }
+  if (change.twin === null) return { state: together(states), edits: all }
+
+  // Text that is not where it was moved to any more may be anywhere. Then
+  // bringing it back would make a second one, or undo what someone else did.
+  const isThere = (state: Change["revert"]) =>
+    state === "possible" || state === "done"
+  const isGone = (state: Change["revert"]) =>
+    state === "gone" || state === "done"
+  const state =
+    isWhole && states.every(isThere) && statesHere.every(isThere) && !isMoveGone
+      ? "possible"
+      : isMoveGone && states.every(isGone) && statesHere.every(isGone)
+        ? "done"
+        : "changed-since"
+  return { state, edits: all }
 }

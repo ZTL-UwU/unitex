@@ -59,13 +59,19 @@ export class Desk {
     Y.applyUpdate(this.doc, update)
   }
 
+  /** For someone who has the project as it is, and never sends anything. */
+  copy(): Project {
+    const opened = openStoredProject([Y.encodeStateAsUpdate(this.doc)])
+    if (!opened.ok) throw new Error(opened.problem.type)
+    opened.project.doc.clientID = 9
+    return opened.project
+  }
+
   /** The project as this person has it, which can be behind. */
   at(user: string): Project {
     let project = this.people.get(user)
     if (!project) {
-      const opened = openStoredProject([Y.encodeStateAsUpdate(this.doc)])
-      if (!opened.ok) throw new Error(opened.problem.type)
-      project = opened.project
+      project = this.copy()
       // Yjs orders what happens at once by these, so a test can be repeated.
       project.doc.clientID = 2 + this.people.size
       this.people.set(user, project)

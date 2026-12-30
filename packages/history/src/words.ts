@@ -30,15 +30,52 @@ function findKind(character: string): number {
 export const isSpace = (text: string, at: number) =>
   kindOf(text.charCodeAt(at)) === SPACE
 
+/** Whether both halves of one character are around `at`. */
+export const isInsidePair = (text: string, at: number) =>
+  /[\ud800-\udbff]/.test(text[at - 1] ?? "") &&
+  /[\udc00-\udfff]/.test(text[at] ?? "")
+
+const isHalf = (code: number) => (code & 0xf800) === 0xd800
+
+/** The kind of what is here, also of a letter that has two halves. */
+function kindAt(text: string, at: number): number {
+  const code = text.charCodeAt(at)
+  if (!isHalf(code)) return kindOf(code)
+  const start = isInsidePair(text, at) ? at - 1 : at
+  const character = text.slice(start, start + 2)
+  if (/^\p{sc=Han}/u.test(character)) return IDEOGRAPH
+  return /^[\p{L}\p{N}]/u.test(character) ? WORD : OTHER
+}
+
+/** The letters and digits that `at` is inside or at the edge of. */
+export function wordAt(text: string, at: number): string {
+  let start = at
+  let end = at
+  while (start > 0 && kindAt(text, start - 1) === WORD) start--
+  while (end < text.length && kindAt(text, end) === WORD) end++
+  return text.slice(start, end)
+}
+
+export function hasWord(text: string, word: string): boolean {
+  let at = text.indexOf(word)
+  while (at >= 0) {
+    if (wordAt(text, at) === word) return true
+    at = text.indexOf(word, at + 1)
+  }
+  return false
+}
+
 /** Whether the characters before and at `at` are in one token. */
 export function isInsideToken(text: string, at: number): boolean {
   if (at <= 0 || at >= text.length) return false
   const left = text.charCodeAt(at - 1)
   const right = text.charCodeAt(at)
-  if ((left & 0xfc00) === 0xd800) return (right & 0xfc00) === 0xdc00
-  const kind = kindOf(right)
+  // Nearly all characters have only one half, and this is asked for each.
+  const hasHalves = isHalf(left) || isHalf(right)
+  if (hasHalves && isInsidePair(text, at)) return true
+  const kind = hasHalves ? kindAt(text, at) : kindOf(right)
   if (kind === WORD) {
-    const before = kindOf(left)
+    const before = hasHalves ? kindAt(text, at - 1) : kindOf(left)
     return before === WORD || before === BACKSLASH
   }
   return kind === SPACE && kindOf(left) === SPACE

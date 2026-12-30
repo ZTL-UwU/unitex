@@ -5,15 +5,26 @@ import {
   type Project,
 } from "@unitex/project-model"
 import { describe, expect, test, vi } from "vitest"
+import * as Y from "yjs"
 
-import { compareTexts } from "../src/align.ts"
+import { compareTexts, follow } from "../src/align.ts"
 import {
   openHistory,
+  type Change,
   type Comparison,
   type ProjectHistory,
   type RevertResult,
 } from "../src/index.ts"
-import { ana, ben, changesOf, chi, Desk, MINUTE, stateOf } from "./helpers.ts"
+import {
+  ana,
+  ben,
+  changesOf,
+  chi,
+  DAY,
+  Desk,
+  MINUTE,
+  stateOf,
+} from "./helpers.ts"
 
 type State = ReturnType<typeof stateOf>
 
@@ -219,6 +230,121 @@ function check(comparison: Comparison, a: State | null, b: State): void {
   }
 }
 
+const filesOf = (project: Project) =>
+  new Map(
+    Object.entries(stateOf(project).files).map(([path, { id, content }]) => [
+      id,
+      { path, content },
+    ])
+  )
+
+/** A file that had to give way may get its own name when the other one goes. */
+function expectSamePath(id: FileId, before?: string, after?: string): void {
+  if (before !== after) expect(before).toContain(`(${id.slice(0, 8)}`)
+}
+
+/** Chinese has no spaces between words. */
+const wordsIn = (text: string) =>
+  new Set(text.match(/(?:(?!\p{sc=Han})[\p{L}\p{N}\p{M}])+/gu) ?? [])
+
+/** Whether these characters are there in this order. */
+function hasInOrder(text: string, part: string): boolean {
+  let at = 0
+  for (const character of part.replace(/\s/g, "")) {
+    at = text.indexOf(character, at) + character.length
+    if (at < character.length) return false
+  }
+  return true
+}
+
+/** Takes one change back, and looks at everything else too. */
+function checkRevert(
+  history: ProjectHistory,
+  project: Project,
+  comparison: Comparison,
+  change: Change
+): RevertResult {
+  const all = changesOf(comparison)
+  const twin = all.find(({ id }) => id === change.twin)
+  const own = [change, ...(twin ? [twin] : [])]
+  const then = filesOf(history.projectAt(comparison.from))
+  const before = filesOf(project)
+  const problems = project.view.problems.length
+  const typed: { id: FileId; from: string; to: string }[] = []
+  const watch = (events: Y.YEvent<never>[]) => {
+    for (const event of events) {
+      if (!(event instanceof Y.YTextEvent)) continue
+      const id = event.path[0] as FileId
+      let at = 0
+      const old = before.get(id)!.content as string
+      for (const { retain, insert, delete: gone } of event.delta) {
+        const from = gone ? old.slice(at, at + gone) : ""
+        typed.push({ id, from, to: (insert as string) ?? "" })
+        at += (retain ?? 0) + (gone ?? 0)
+      }
+    }
+  }
+  const files = project.doc.getMap("files")
+  files.observeDeep(watch as never)
+  const result = history.revert(project, comparison, change.id)
+  files.unobserveDeep(watch as never)
+  const after = filesOf(project)
+  if (!result.ok) {
+    expect(after).toEqual(before)
+    return result
+  }
+  expect(project.view.problems.length).toBeLessThanOrEqual(problems)
+
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const [old, now] = [before.get(id), after.get(id)]
+    const mine = own.find(({ file }) => file === id)
+    if (!mine) {
+      expect(now?.content).toEqual(old?.content)
+      expectSamePath(id, old?.path, now?.path)
+      continue
+    }
+    const { kind } = mine
+    if (kind === "new-file") {
+      // Nobody did anything to it since.
+      const file = comparison.files.find((file) => file.id === id)!
+      expect(old!.path).toBe(file.path)
+      expect(now).toBeUndefined()
+    } else if (kind === "deleted-file") expect(now).toEqual(then.get(id))
+    else if (kind === "renamed") {
+      expect(now).toEqual({ ...old, path: then.get(id)!.path })
+    } else if (kind === "picture") {
+      expect(now).toEqual({ ...old, content: then.get(id)!.content })
+    } else {
+      expect(now!.path).toBe(old!.path)
+      const words = [
+        ...wordsIn(old!.content as string),
+        ...wordsIn(then.get(id)!.content as string),
+      ]
+      expect(words).toEqual(
+        expect.arrayContaining([...wordsIn(now!.content as string)])
+      )
+    }
+  }
+  // All that was typed is in the rows of the change.
+  for (const { id, from, to } of typed) {
+    const rows = comparison.files
+      .find((file) => file.id === id)!
+      .rows!.filter(({ change }) => own.some(({ id }) => id === change))
+    const textWithout = (state: string) =>
+      rows
+        .flatMap(({ pieces }) => pieces)
+        .filter((piece) => piece.state !== state)
+        .map(({ text }) => text)
+        .join("")
+    expect(hasInOrder(textWithout("removed"), from)).toBe(true)
+    if (rows.some(({ kind }) => kind === "reflowed")) continue
+    expect(hasInOrder(textWithout("added"), to)).toBe(true)
+  }
+  return result
+}
+
+let stuckSeeds = 0
+
 /** Takes back all changes, in an order in which names are free. */
 function revertAll(
   history: ProjectHistory,
@@ -240,10 +366,42 @@ function revertAll(
       return !result.ok && result.reason !== "done"
     })
     if (failed.length === 0) return
+    // A main file does not go while it is that.
+    const main = desk.receive(ana).view.main?.id
+    if (main && failed.includes(`${main}:new-file`)) {
+      desk.do(ana, (project) => project.doc.getMap("meta").delete("main"))
+      left = failed
+      continue
+    }
+    // One that gave way to another has its own name now that the other is gone.
+    const renamed = desk.receive(ana).view.files.find((file) => {
+      const { path } = comparison.files.find(({ id }) => id === file.id) ?? {}
+      const isNew = failed.includes(`${file.id}:new-file`)
+      return isNew && path !== file.path && path?.includes(file.id.slice(0, 8))
+    })
+    if (renamed) {
+      desk.do(ana, (project) => project.deleteFile(renamed.id))
+      left = failed.filter((id) => id !== `${renamed.id}:new-file`)
+      continue
+    }
     if (failed.length === left.length) {
-      const change = changesOf(comparison).find(({ id }) => id === failed[0])
-      const { reason } = revert(failed[0]!) as { reason: string }
-      throw new Error(`${reason}: ${JSON.stringify(change)}`)
+      const stuck = changesOf(comparison).filter(({ id }) =>
+        failed.includes(id)
+      )
+      // Two changes in one word can only be taken back together.
+      // So can two files that had one name, of which one had to give way.
+      const clashing = comparison.files.flatMap(({ id, path, was }) =>
+        `${path} ${was}`.includes(`(${id.slice(0, 8)}`) ? [id] : []
+      )
+      if (clashing.length === 0) {
+        expect(stuck.filter(({ kind }) => kind.endsWith("-file"))).toEqual([])
+      }
+      stuckSeeds++
+      const files = new Set([...clashing, ...stuck.map(({ file }) => file)])
+      desk.do(ana, (project) => {
+        expect(history.restore(project, comparison.from, files).ok).toBe(true)
+      })
+      return
     }
     left = failed
   }
@@ -329,6 +487,148 @@ describe.each(Array.from({ length: end - first }, (_, i) => first + i))(
       }
     })
 
+    test("taking one change back does that and nothing else", () => {
+      for (let i = 0; i < 12; i++) {
+        // Short times too, in which not much else happened.
+        const end = random.below(moments.length)
+        const start = random.chance(0.5)
+          ? end - 2
+          : random.below(moments.length)
+        const [from, to] = [moments[Math.max(0, start)]!, moments[end]!].sort(
+          (x, y) => x - y
+        )
+        const comparison = history.compare(from!, to!)
+        const changes = changesOf(comparison)
+        if (changes.length === 0) continue
+        const change = random.pick(changes)
+        const project = desk.copy()
+        const vector = Y.encodeStateVector(project.doc)
+        // Someone goes on, and the history does not know it yet.
+        const more = random.below(4)
+        for (let k = more; k > 0; k--) {
+          act(random, project, () => history.projectAt(random.pick(moments)))
+        }
+        const textBefore = project.textOf(change.file) ?? ""
+        const result = checkRevert(history, project, comparison, change)
+        if (!result.ok) continue
+
+        const update = Y.encodeStateAsUpdate(project.doc, vector)
+        const last = { at: desk.now, user: ana, update }
+        const later = openHistory(
+          gatherParts([...desk.updates, { seq: desk.seq + 1, ...last }])
+        )
+        const rest = changesOf(later.compare(from!, later.latest))
+        const left = rest.find(
+          ({ id, kind, added, removed }) =>
+            id === change.id &&
+            kind === change.kind &&
+            added === change.added &&
+            removed === change.removed
+        )
+        const isAlone = changes.every(
+          ({ id, file }) =>
+            file !== change.file || id === change.id || id === change.twin
+        )
+        if (to === history.latest && more === 0 && isAlone) {
+          // Nothing else happened to this file, so nothing is left.
+          expect(rest.filter(({ file }) => file === change.file)).toEqual([])
+        }
+        if (!left) continue
+        // When most words around it changed too, the comparison takes the few
+        // that are the same for chance. But the text has to be back.
+        const { file, added, removed } = change
+        const count = (text: string, part: string) =>
+          part ? text.replace(/\s+/g, " ").split(part).length : 0
+        const now = project.textOf(file)!
+        expect([
+          count(now, removed) > count(textBefore, removed),
+          count(now, added) < count(textBefore, added),
+        ]).toContain(true)
+      }
+    })
+
+    test("changes keep their names while people write elsewhere", () => {
+      // The last window can still grow, and then it ends at another moment.
+      const from = random.pick([0, ...moments.slice(0, -1)])
+      const known = history.compare(from, history.latest)
+      const project = desk.copy()
+      const texts = project.view.files.filter(({ kind }) => kind === "text")
+      if (texts.length === 0) return
+      const file = random.pick(texts)
+      if (file.kind !== "text") return
+      const updates = desk.updates.slice()
+      project.doc.on("update", (update: Uint8Array) => {
+        // Later than the last window. That one can still show other authors:
+        // who reconnects repeats what others have deleted.
+        const at = desk.now + DAY
+        updates.push({ seq: updates.length + 1, at, user: ana, update })
+      })
+      file.text.insert(file.text.length, "\nelsewhere")
+      file.text.delete(file.text.length - 1, 1)
+      const later = openHistory(gatherParts(updates))
+      const now = later.compare(from, later.latest)
+      // The other end of a move is not elsewhere.
+      const near = new Set([file.id])
+      for (const comparison of [known, now]) {
+        const all = changesOf(comparison)
+        for (const { twin, file: id } of all) {
+          const other = all.find((change) => change.id === twin)
+          if (other?.file === file.id) near.add(id)
+        }
+      }
+      const namesIn = ({ files }: Comparison) =>
+        files
+          .filter(({ id }) => !near.has(id))
+          .map(({ id, changes }) => [id, changes.map(({ id }) => id)])
+      expect(namesIn(now)).toEqual(namesIn(known))
+    })
+
+    test("restoring some files does that and nothing else", () => {
+      for (let i = 0; i < 8; i++) {
+        const moment = random.pick(moments)
+        const project = desk.copy()
+        for (let k = random.below(3); k > 0; k--) {
+          act(random, project, () => history.projectAt(random.pick(moments)))
+        }
+        const plan = history.restorePlan(moment)
+        const files = new Set(
+          plan.filter(() => random.chance(0.4)).map(({ file }) => file)
+        )
+        if (files.size === plan.length) continue
+        const before = filesOf(project)
+        const problems = project.view.problems.length
+        const result = history.restore(project, moment, files)
+        const after = filesOf(project)
+        if (!result.ok) {
+          expect(after).toEqual(before)
+          expect(result.problem.type).toBe("clash")
+          expect(files).not.toContain(result.inTheWay)
+          expect(before.has(result.inTheWay!)).toBe(true)
+          continue
+        }
+        const then = filesOf(history.projectAt(moment))
+        // Whoever takes only the main file away has to choose another one.
+        const mainThen = history.projectAt(moment).view.main
+        const isMainLost =
+          !project.view.main && !(mainThen && after.has(mainThen.id))
+        // Two files that were in a clash then can both go back to it.
+        const clashes = project.view.problems.filter(
+          (problem) =>
+            problem.type === "clash" &&
+            files.has(problem.file) &&
+            files.has(problem.gaveWayTo)
+        )
+        expect(project.view.problems.length).toBeLessThanOrEqual(
+          problems + Number(isMainLost) + clashes.length
+        )
+        for (const id of new Set([...before.keys(), ...after.keys()])) {
+          const wanted = (files.has(id) ? then : before).get(id)
+          expect(after.get(id)?.content).toEqual(wanted?.content)
+          expectSamePath(id, wanted?.path, after.get(id)?.path)
+        }
+      }
+    })
+
     test("after taking all changes back there are none", () => {
       const moment = random.pick(moments)
       const comparison = history.compare(moment, history.latest)
@@ -338,6 +638,26 @@ describe.each(Array.from({ length: end - first }, (_, i) => first + i))(
     })
   }
 )
+
+test("cuts no character in two", () => {
+  for (const [a, b] of [
+    ["😀", "😁"],
+    ["𝛼😀", "𝛽😀"],
+    ["x 😀 y", "x 😁 y"],
+    // Those share their second half.
+    ["\u{1f600}", "\u{1fa00}"],
+  ] as const) {
+    for (const { a0, a1, b0, b1 } of follow(a, b)) {
+      for (const text of [a.slice(a0, a1), b.slice(b0, b1)]) {
+        expect(text).not.toMatch(/^[\udc00-\udfff]|[\ud800-\udbff]$/)
+      }
+    }
+  }
+})
+
+test("hardly ever a change needs another one to be taken back", () => {
+  expect(stuckSeeds).toBeLessThanOrEqual(1 + (end - first) / 50)
+})
 
 test("compares texts of which nothing is known", () => {
   const random = randomFrom(1)

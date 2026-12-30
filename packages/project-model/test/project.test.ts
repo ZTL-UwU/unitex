@@ -710,6 +710,38 @@ describe("restoring from another copy", () => {
     expect(a.view.target).toEqual(target)
   })
 
+  test("limited to some files, it clashes with none of the others", () => {
+    const a = projectWith("intro.tex", "other.tex")
+    const [intro, other] = ["intro.tex", "other.tex"].map((path) =>
+      idOf(a, path)
+    )
+    const old = copyOf(a)
+    a.renameFile(intro!, "start.tex")
+    a.renameFile(other!, "intro.tex")
+    const now = plainView(a)
+    const some = { files: new Set([intro!]), settings: false }
+    expect(a.restoreFrom(old, some)).toEqual({
+      ok: false,
+      problem: { type: "clash", path: "intro.tex", existing: "intro.tex" },
+    })
+    expect(plainView(a)).toEqual(now)
+    const both = { files: new Set([intro!, other!]), settings: false }
+    expect(a.restoreFrom(old, both)).toEqual(ok)
+    expect(plainView(a)).toEqual(plainView(old))
+  })
+
+  test("without its main file it takes that of the other copy", () => {
+    const a = projectWith("old.tex", "new.tex")
+    const added = idOf(a, "new.tex")
+    a.setMain(idOf(a, "old.tex"))
+    const old = copyOf(a)
+    old.deleteFile(added)
+    a.setMain(added)
+    const some = { files: new Set([added]), settings: false }
+    expect(a.restoreFrom(old, some)).toEqual(ok)
+    expect(a.view.main?.path).toBe("old.tex")
+  })
+
   test("does not double files if two people do it", () => {
     const a = projectWith("x.tex")
     const saved = plainView(a)

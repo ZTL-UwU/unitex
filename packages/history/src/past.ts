@@ -195,6 +195,10 @@ export class Past {
       window = { first, seq, start, end, users: [] }
       this.windowList.push(window)
       this.firstSources.push(this.sources.length)
+    } else {
+      window.first = Math.min(window.first, first)
+      window.start = Math.min(window.start, start)
+      window.end = Math.max(window.end, end)
     }
     for (const { user } of parts) {
       if (!window.users.includes(user)) window.users.push(user)

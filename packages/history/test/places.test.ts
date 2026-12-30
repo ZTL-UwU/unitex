@@ -81,6 +81,24 @@ test("looks where each language looks", () => {
   expect(pathsOf(outside!, "a.typ", "", [])).toEqual([])
 })
 
+test("reads a long line only once", () => {
+  const texts: [string, string][] = [
+    ["a.tex", String.raw`\input{a} `.repeat(20_000)],
+    ["a.tex", String.raw`\section{a} \% `.repeat(20_000)],
+    ["a.tex", String.raw`\input[`.repeat(20_000)],
+    ["a.tex", `${"\\".repeat(100_000)}%\\input{a}`],
+    ["a.typ", '#include "a.typ" '.repeat(20_000)],
+    ["a.typ", "/*".repeat(100_000)],
+  ]
+  for (const [path, text] of texts) {
+    const start = performance.now()
+    headingsOf(path, text)
+    referencesOf(path, text)
+    // It takes some 20 ms, and took seconds.
+    expect(performance.now() - start, text.slice(0, 20)).toBeLessThan(500)
+  }
+})
+
 test("orders files as one reads them", () => {
   const texts: Record<string, string> = {
     "a.tex": "",
@@ -102,3 +120,6 @@ test("orders files as one reads them", () => {
   ])
   expect(readingOrder(files, null, read)[0]).toBe("a.tex")
 })
+
+// Vitest runs in Node.
+declare const performance: { now(): number }

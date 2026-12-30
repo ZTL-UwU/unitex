@@ -304,6 +304,64 @@ test("divides time into sittings and names them", () => {
   ])
 })
 
+test("says if a sitting only deleted something", () => {
+  const desk = paper()
+  desk.wait(DAY)
+  desk.write(ben, "intro.tex", "This has been known for a long time.\n", "")
+  desk.do(ben, (project) => project.deleteFile(idOf(project, "a.sty")))
+  desk.wait(DAY)
+  desk.write(ben, "main.tex", "over one", "over two")
+  desk.write(ben, "methods.tex", moved, "")
+  const titles = desk
+    .open()
+    .sittings()
+    .map(({ title }) => title)
+  expect(titles).toMatchObject([
+    { onlyDeleted: false },
+    { onlyDeleted: true },
+    { onlyDeleted: false },
+  ])
+})
+
+test("keeps the names of changes while people write elsewhere", () => {
+  const desk = paper()
+  desk.wait(DAY)
+  desk.write(ben, "main.tex", "over one", "over two")
+  desk.write(chi, "intro.tex", "fresh water", "lighter water")
+  desk.write(chi, "intro.tex", "This has been known for a long time.\n", "")
+  desk.do(ben, (project) => project.deleteFile(idOf(project, "a.sty")))
+  const history = desk.open()
+  const known = changesOf(history.compare(1, history.latest))
+  expect(known).toHaveLength(4)
+  const update = () => {
+    // The last window grows, or there is a new one.
+    history.add(desk.parts().filter(({ seq }) => seq >= history.latest))
+    const now = changesOf(history.compare(1, history.latest))
+    for (const { id, kind, added, removed } of known) {
+      expect(now).toContainEqual(
+        expect.objectContaining({ id, kind, added, removed })
+      )
+    }
+  }
+  // Letter by letter, in the same files and in another one.
+  for (const [path, before] of [
+    ["intro.tex", "\\section{Introduction}"],
+    ["methods.tex", "stations."],
+    ["main.tex", "\\end{document}"],
+  ] as const) {
+    let text = before
+    for (const letter of " New text.") {
+      desk.wait(MINUTE)
+      desk.write(ana, path, text, text + letter)
+      text += letter
+      update()
+    }
+  }
+  desk.wait(DAY)
+  desk.do(ana, (project) => project.addFiles([{ path: "b.tex", text: "B" }]))
+  update()
+})
+
 test("lists the wordings of a passage", () => {
   const desk = paper()
   desk.wait(DAY)
@@ -425,6 +483,30 @@ test("divides time also where nobody is named", () => {
     { from: 0, to: 1, authors: [null] },
     { from: 1, to: 2, authors: [null] },
   ])
+})
+
+test("a window that others join lasts until the last of them", () => {
+  const desk = paper()
+  const { now } = desk
+  desk.wait(DAY)
+  for (let i = 0; i < 3; i++) {
+    desk.wait(10 * MINUTE)
+    desk.write(ben, "methods.tex", "five", `${i} five`)
+  }
+  const [first] = desk.parts([1])
+  // Two people in one window, of which the part that is known tells less.
+  const [, ...rest] = desk.parts([1])
+  const early = { ...rest[0]!, first: 2, end: now + DAY + 10 * MINUTE }
+  const history = openHistory([first!, early])
+  const parts = [
+    { ...early, first: 3, start: now + DAY + 20 * MINUTE },
+    { ...rest[0]!, first: 3, user: chi, start: now + DAY + 20 * MINUTE },
+  ].map((part, i) => ({ ...part, end: now + DAY + (20 + i * 10) * MINUTE }))
+  history.add(parts)
+  expect(history.sittings().at(-1)).toMatchObject({
+    start: now + DAY + 10 * MINUTE,
+    end: now + DAY + 30 * MINUTE,
+  })
 })
 
 test("reads a folded history and one without times", () => {
