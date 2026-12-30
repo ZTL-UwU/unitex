@@ -35,6 +35,15 @@ for (const trustLua of [
   const j = job(
     tex`\directlua name {@generator.lua}{
     assert(load("return 1", "@generator.lua"))()
+    assert(load("assert(load('return 10'))()", "@generator.lua"))()
+    local fn = assert(load("assert(load('return 11'))()", "@generator.lua"))
+    assert(load(string.dump(fn)))()
+    local function wrapper(v) return load(v) end
+    local function generate() assert(wrapper("return 12"))() end
+    generate()
+    local function tail() return wrapper("return 13") end
+    assert(tail())()
+    assert(pcall(load, "return 14"))
     assert((loadstring or load)("return 2"))()
     assert(load(string.dump(function() return 3 end)))()
     local i=0
@@ -75,7 +84,16 @@ for (const trustLua of [
     "direct"
   )
   assert.equal(find("return 1").kind, "string")
-  assert.equal(find("return 1").caller.file, false)
+  assert.equal(find("return 1").callers[0].file, false)
+  for (const id of [10, 11]) {
+    const [frame] = find("return " + id).callers
+    assert.equal(frame.source, "@generator.lua")
+    assert.equal(frame.file, false)
+  }
+  assert.equal(find("return 12").callers.length, 2)
+  assert.equal(find("return 13").callers.length, 1)
+  assert.ok(find("return 13").callers[0].tail)
+  assert.deepEqual(find("return 14").callers, [])
   assert.equal(find("return 2").kind, "string")
   assert.ok(
     chunks.some((c) => c.kind === "string" && c.binary && c.bytes.includes(0))
@@ -85,7 +103,7 @@ for (const trustLua of [
   assert.equal(find("return +").kind, "string")
   assert.equal(find("return 6").kind, "file")
   assert.equal(find("return 8").kind, "file")
-  const caller = find("return 7").caller
+  const caller = find("return 7").callers[0]
   assert.match(caller.source, /generator\.lua$/)
   assert.deepEqual([caller.file, caller.line, caller.defined], [true, 2, 1])
   assert.equal(
@@ -93,6 +111,33 @@ for (const trustLua of [
     2
   )
   assert.equal(find("late=9").kind, "late")
+}
+
+// A virtual font can carry a string command, and a late Lua node can
+// contain a registry string instead of a TeX token list.
+for (const [kind, setup] of [
+  [
+    "virtual",
+    `local f=font.define{
+    name="v", type="virtual", fonts={{id=0}},
+    characters={[65]={width=65536,height=65536,commands={{"lua","ran=1"}}}}}
+    local g=node.new("glyph") g.font=f g.char=65 tex.box[0].list=g`,
+  ],
+  [
+    "late",
+    `local n=node.new("whatsit","late_lua")
+    n.data="ran=1" tex.box[0].list=n`,
+  ],
+]) {
+  const j = job(
+    tex`\setbox0=\hbox{}\directlua{${setup}}
+    \shipout\hbox{\box0\vrule width 2pt}\directlua{assert(ran==1)}`,
+    {},
+    { trustLua: (c) => c.kind !== kind || text(c) !== "ran=1" }
+  )
+  j.step("page")
+  assert.ok(j.records[0].risks & refused, kind)
+  assert.ok(finish(j) & refused)
 }
 
 // Refusal follows the heap through replay. A refused chunk still executes.

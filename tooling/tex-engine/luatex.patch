@@ -8,14 +8,15 @@
  */
  
  #define lapi_c
-@@ -991,14 +992,59 @@
+@@ -991,14 +992,67 @@
  
  LUA_API int lua_load (lua_State *L, lua_Reader reader, void *data,
                        const char *chunkname, const char *mode) {
 +  return lua_loadkind(L, reader, data, chunkname, mode, LUA_OTHER);
 +}
 +
-+extern void host_begin_chunk(int, const char *, const char *, int, int, int);
++extern void host_begin_chunk(int, const char *);
++extern void host_chunk_caller(const char *, int, int, int, int);
 +extern void host_chunk_bytes(const char *, size_t);
 +extern int host_end_chunk(void);
 +extern void record_refusal(void);
@@ -53,13 +54,20 @@
    lua_lock(L);
    if (!chunkname) chunkname = "?";
 -  luaZ_init(L, &z, reader, data);
-+  if ((kind == LUA_STRING || kind == LUA_READER) &&
-+      lua_getstack(L, 1, &caller) && isLua(caller.i_ci) &&
-+      lua_getinfo(L, "Sl", &caller))
-+    host_begin_chunk(kind, chunkname, caller.source, caller.currentline,
-+                     caller.linedefined, clLvalue(caller.i_ci->func)->p->file_source);
-+  else
-+    host_begin_chunk(kind, chunkname, NULL, 0, 0, 0);
++  host_begin_chunk(kind, chunkname);
++  if (kind == LUA_STRING || kind == LUA_READER) {
++    /* The first frame can be a generic load wrapper. Never skip a C
++       frame or follow a tail call across its missing caller. */
++    int level;
++    for (level = 1; level <= 2; level++) {
++      if (!lua_getstack(L, level, &caller) || !isLua(caller.i_ci) ||
++          !lua_getinfo(L, "Slt", &caller)) break;
++      host_chunk_caller(caller.source, caller.currentline, caller.linedefined,
++                        clLvalue(caller.i_ci->func)->p->file_source,
++                        caller.istailcall);
++      if (caller.istailcall) break;
++    }
++  }
 +  luaZ_init(L, &z, host_read, &in);
    status = luaD_protectedparser(L, &z, chunkname, mode);
 +  if (!host_end_chunk()) record_refusal();

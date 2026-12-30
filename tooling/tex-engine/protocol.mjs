@@ -32,7 +32,12 @@ export function cacheLua(trust) {
     )
       return trust(chunk)
     const key =
-      kind + ":" + name.length + ":" + name + String.fromCharCode(...bytes)
+      kind +
+      ":" +
+      name.length +
+      ":" +
+      name +
+      String.fromCharCode.apply(null, bytes)
     if (accepted.has(key)) return true
     if (trust(chunk) !== true) return false
     if (accepted.size === 4096) accepted.clear()
@@ -51,16 +56,25 @@ function luaChunks(m, trust) {
     return text.decode(heap.subarray(p, heap.indexOf(0, p)))
   }
   return {
-    begin(id, name, source, line, defined, file) {
+    begin(id, name) {
       stack.push({
         kind: origins[id],
         name: string(name),
-        caller: source
-          ? { source: string(source), line, defined, file: !!file }
-          : null,
+        callers: [],
         bytes: new Uint8Array(0),
         length: 0,
       })
+    },
+    caller(source, line, defined, file, tail) {
+      stack
+        .at(-1)
+        .callers.push({
+          source: string(source),
+          line,
+          defined,
+          file: !!file,
+          tail: !!tail,
+        })
     },
     write(p, n) {
       p >>>= 0
@@ -81,14 +95,14 @@ function luaChunks(m, trust) {
       chunk.length = size
     },
     end() {
-      const { kind, name, caller, bytes, length } = stack.pop()
+      const { kind, name, callers, bytes, length } = stack.pop()
       if (!kind || !bytes) return false
       try {
         return (
           trust({
             kind,
             name,
-            caller,
+            callers,
             bytes: bytes.subarray(0, length),
             binary: bytes[0] === 27,
           }) === true
@@ -450,6 +464,7 @@ export function attach(
       }
     },
     restore(state) {
+      m.luaChunks = trustLua && luaChunks(m, trustLua)
       bindings = []
       auxLines = structuredClone(state.auxLines)
       m.stackRestore(state.stack)

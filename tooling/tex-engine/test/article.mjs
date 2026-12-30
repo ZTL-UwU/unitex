@@ -62,7 +62,7 @@ Fifth.
   const masks = []
   const api = attach(m, {
     trustLua(c) {
-      const key = JSON.stringify([c.kind, c.name, sha(c.bytes), c.caller])
+      const key = JSON.stringify([c.kind, c.name, sha(c.bytes), c.callers])
       if (learn) known.add(key)
       return (
         known.has(key) ||

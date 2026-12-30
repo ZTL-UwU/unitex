@@ -11,8 +11,11 @@ EM_JS(void, host_event, (int kind, const void *p, int n, int a, int b, int c, in
     Module["event"]?.(kind, p, n, a, b, c, d);
 })
 
-EM_JS(void, host_begin_chunk, (int kind, const char *name, const char *source, int line, int defined, int file), {
-    Module["luaChunks"]?.begin(kind, name, source, line, defined, file);
+EM_JS(void, host_begin_chunk, (int kind, const char *name), {
+    Module["luaChunks"]?.begin(kind, name);
+})
+EM_JS(void, host_chunk_caller, (const char *source, int line, int defined, int file, int tail), {
+    Module["luaChunks"]?.caller(source, line, defined, file, tail);
 })
 EM_JS(void, host_chunk_bytes, (const char *p, size_t n), {
     Module["luaChunks"]?.write(p, n);
