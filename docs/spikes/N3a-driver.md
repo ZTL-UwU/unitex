@@ -25,7 +25,7 @@ HoTT.
 **The thesis takes 1.5 times as long to settle.** It needs four full runs
 of about 30 s each. Three of them make the PDF, because 43 pages have images.
 The article takes 4.4 s instead of 3.0 s, also in several full runs. Both are
-work for N3b and N4: stop a run where nothing differs any more, and draw
+work for N3b and N5: stop a run where nothing differs any more, and draw
 images without the PDF.
 
 ## Design
@@ -39,6 +39,7 @@ MakeIndex and files loaded ahead of time.
 | `driver.ts` | `createTexDriver`, and the proxy with its time limits |
 | `tex-worker.ts` | Loads the engine, the format and TeX Live, answers the proxy |
 | `session.ts` | One project: builds until settled, exports, sends pages |
+| `build.ts` | What a run leaves for the next one |
 | `project-files.ts` | The user's files as the engine takes them |
 | `plan.ts` | Where a run starts, what it saves, when it stops. **N3b replaces it.** |
 | `engine.ts` | One LuaTeX with its files, limits and checkpoints |
@@ -54,6 +55,16 @@ MakeIndex and files loaded ahead of time.
 - **A build** runs the document, then BibTeX and MakeIndex, and again until no
   file changes that a run has read before writing it. Failed lookups count as
   reads. After six runs it gives a warning instead.
+- **Old auxiliary files.** Those from before a change stay for the first run after
+  it. What neither that run nor BibTeX or MakeIndex writes again is then removed,
+  and another run follows if TeX has read it or looked for it. A run that was
+  cancelled or stopped removes nothing. So after `\includeonly`, references
+  to chapters that are left out show `??`, the contents lack them, and the numbers
+  of the others change, as in a clean run. An ordinary
+  LaTeX folder would keep them. `filecontents` without `overwrite` writes only a
+  missing file, so each change of such a document takes two more runs.
+- **After a fatal error,** a change in a file that TeX has not read, such as a
+  database, starts without auxiliary files, because one of them may be the cause.
 - **No PDF until one is needed.** The viewer draws from page lists. A list has
   neither images nor TikZ's own PDF code, so pages with those come from the
   PDF. The first run never makes a PDF, and later runs only if such a page
@@ -70,7 +81,8 @@ MakeIndex and files loaded ahead of time.
   the date changes, the next compile takes a new one and starts afresh.
 - **An export** is a clean run with a PDF and without checkpoints or reuse. It
   starts with the auxiliary files of the build if that has settled, and runs
-  again only if they change.
+  again only if they change. Its PDF is apart from that of the checkpoints, which
+  stay for the next edit.
 - **Reading by lines.** A `.tex` file is given to TeX line by line, so an edit
   keeps the checkpoints before it. If the document opens such a file in another
   way, for example in Lua or for writing, it counts as a whole from then on.
@@ -103,9 +115,10 @@ of them take 7 ms there, 0.1 ms in a normal window, and 1 ms in Firefox. A slow
 file gets at most 256 MiB. This is a guess, and a wrong one only costs time or
 memory.
 
-Where a browser gives no file at all, only memory is left. A save that finds no room is tried again after 20
-times as long as it took. Before that rule the thesis did not get past page 40
-without a file. Now it takes as long as with one.
+Where a browser gives no file, or it cannot be written, only memory is left. A
+save that finds no room is tried again after 20 times as long as it took. Before
+that rule the thesis did not get past page 40 without a file. Now it takes as
+long as with one.
 
 ## What was taken over
 
@@ -126,6 +139,8 @@ N2's runner and store changed where a real session needed it:
   Before that it was dropped among many cheap ones.
 - Going back to an older checkpoint brings back files that were installed or
   overwritten after it.
+- Files that were deleted since an older checkpoint stay deleted after going back
+  to it, not only the first time.
 - Failed lookups are reported to the runner, so that a new file counts as a
   change.
 
@@ -135,7 +150,9 @@ N2's runner and store changed where a real session needed it:
 session with runs of the engine from the first line, without checkpoints, reuse
 or draft mode, repeated until settled. It compares the page lists, links and
 destinations byte by byte, and the exported PDF with that of the clean run.
-There were no differences.
+It fails if the clean
+run has no pages or the session reports errors, except in documents that are
+meant to. There were no differences.
 
 | Document | Pages | Clean runs | Shown from the PDF |
 | --- | ---: | ---: | ---: |
@@ -219,11 +236,11 @@ edits made meanwhile. `prove-driver.ts` is the check to keep passing.
 
 N3b also has to deal with the pages from the PDF. A run that stops early leaves
 no complete PDF at all, so an edit on such a page would never show. Until lists
-have images (N4), it can keep the page of the last PDF and draw the new text
+have images (N5), it can keep the page of the last PDF and draw the new text
 over it. `drawn-pages` has `covered`, `hidden` and `parts` for that.
 compiler-rtex does it line by line, and our lists have no lines yet. It then needs a full run with a PDF when nobody types.
 
-**N4, page lists.** Lines, and what images and TikZ draw, are what the viewer
+**N5, page lists.** Lines, and what images and TikZ draw, are what the viewer
 still needs of the engine. Then no page has to wait for the PDF.
 
 **N6, the app.** It needs:
