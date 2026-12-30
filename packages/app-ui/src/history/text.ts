@@ -126,6 +126,8 @@ export const englishOfHistory = {
   failed: "The history could not be loaded",
   failedDetail: "Nothing is lost. Check your connection and try again.",
   offline: "The history needs a connection",
+  changesOffline:
+    "Offline. You can compare versions, but changes need a connection.",
   offlineDetail: "It opens as soon as there is one.",
   empty: "No history yet",
   emptyDetail:
@@ -375,10 +377,22 @@ export const englishOfHistory = {
     `${list(names)} ${names.length === 1 ? "has" : "have"} the project open. If something changes before you confirm, you see it first.`,
   hasWritten: (who: string, file: string) =>
     `${who} has just written in ${file}`,
+  fileChange: (
+    kind: "renamed" | "deleted" | "replaced" | "removed" | "added",
+    path: string,
+    previous: string
+  ) =>
+    ({
+      renamed: `Someone renamed ${previous} to ${path}`,
+      deleted: `Someone deleted ${path}`,
+      replaced: `Someone replaced ${path}`,
+      removed: `Someone deleted text from ${path}`,
+      added: `Someone added ${path}`,
+    })[kind],
   quote: (text: string) => `“${text}”`,
   notRestoredYet: "Nothing is restored yet.",
   goesToo: "If you go on, this goes too.",
-  staysThere: "That file stays as it is, with this text.",
+  staysThere: "That file stays as it is.",
   leaveFile: (file: string) => `Leave ${file} as it is`,
   restoreAll: "Restore project",
   restoreSome: (count: number) => `Restore ${plural(count, "file")}`,

@@ -262,7 +262,9 @@ function OpenHistory({
   projectName,
   access,
   me,
-  othersHere = [],
+  present = [],
+  offline = false,
+  othersHere = present.map((person) => person.id),
   history: known,
   range,
   shown: compared,
@@ -302,14 +304,25 @@ function OpenHistory({
       now,
       history,
       timeline: makeTimeline(history, text, now),
-      names: makeNames(canEdit ? history.people : [], me, text),
+      names: makeNames(
+        canEdit
+          ? [
+              ...history.people,
+              ...present.filter(
+                (p) => !history.people.some((author) => author.id === p.id)
+              ),
+            ]
+          : [],
+        me,
+        text
+      ),
       canEdit,
       me,
       files: new Map(history.files.map((file) => [file.id, file])),
       colourLines,
       renderPicture,
     }),
-    [text, now, history, canEdit, me, colourLines, renderPicture]
+    [text, now, history, canEdit, me, colourLines, renderPicture, present]
   )
   const { timeline, names } = context
 
@@ -451,6 +464,7 @@ function OpenHistory({
     }[]
   >([])
   const revert = (change: Change) => {
+    if (offline) return say(text.changesOffline)
     const file = fileOf(change)
     // What is in view can still be of other moments.
     if (!comparison || !file || !isCurrent) return
@@ -479,6 +493,7 @@ function OpenHistory({
   }
   const undo = () => {
     if (!canEdit) return
+    if (offline) return say(text.changesOffline)
     const last = undos.current.pop()
     if (!last) return say(text.nothingToUndo)
     last.undo()
@@ -517,9 +532,11 @@ function OpenHistory({
     const { version, moment } = about
     let refusal: Refusal
     try {
-      refusal = await (version
-        ? onRenameVersion(version.id, name)
-        : onNameVersion(name, moment))
+      refusal = offline
+        ? text.changesOffline
+        : await (version
+            ? onRenameVersion(version.id, name)
+            : onNameVersion(name, moment))
     } catch (error) {
       console.error(error)
       refusal = common.notDone
@@ -537,7 +554,7 @@ function OpenHistory({
   }
   const deleteVersion = async (id: string) => {
     try {
-      const refusal = await onDeleteVersion(id)
+      const refusal = offline ? text.changesOffline : await onDeleteVersion(id)
       if (refusal !== null) showProblem(refusal)
     } catch (error) {
       console.error(error)
@@ -911,6 +928,14 @@ function OpenHistory({
               </div>
             )}
           </HistoryBar>
+          {offline && (
+            <div
+              role="status"
+              className="px-3 pb-2 text-sm text-muted-foreground"
+            >
+              {canEdit ? text.changesOffline : common.offline}
+            </div>
+          )}
         </div>
         {isPhone ? (
           <main className="flex min-h-0 flex-1 flex-col border-t bg-background">

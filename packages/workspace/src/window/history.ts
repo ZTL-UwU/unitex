@@ -8,6 +8,7 @@ import type { ProjectHistory } from "@unitex/history"
 import {
   decodeParts,
   type Project,
+  type ProjectFile,
   type VersionId,
   type NamedVersion,
   type HistoryPart,
@@ -29,15 +30,54 @@ export const peopleOf = (summary: Summary) =>
     color: cursorColors[i % cursorColors.length]!,
   }))
 
-/** A fold during a streamed answer can cut it off, including inside a part. */
-export async function readParts(read: () => Promise<Uint8Array>) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return decodeParts(await read())
-    } catch (error) {
-      if (attempt >= 3 || error instanceof ApiError) throw error
-    }
+export class AccessChanged extends Error {}
+
+/** A fold can cut off a response or finish between the two requests. */
+export async function readParts(
+  client: Client,
+  project: Workbench["id"],
+  readOnly: boolean,
+  previous:
+    | { latest: number; folded: number; versions: readonly NamedVersion[] }
+    | undefined,
+  closed: () => boolean
+) {
+  async function describe() {
+    const summary = await client.getHistory({ params: { project } })
+    if ((summary.completeSince === null) !== readOnly) throw new AccessChanged()
+    return summary
   }
+  for (let attempt = 1; attempt <= 3 && !closed(); attempt++) {
+    const summary = await describe()
+    if (closed()) return
+    const folded = summary.completeSince?.seq ?? 0
+    const unchanged = previous?.folded === folded
+    if (
+      unchanged &&
+      previous.latest === summary.latest &&
+      JSON.stringify(previous.versions) === JSON.stringify(summary.versions)
+    )
+      return
+    const after = unchanged && !readOnly ? previous.latest : 0
+    let parts: HistoryPart[]
+    try {
+      parts = decodeParts(
+        await client.getHistoryParts({ params: { project, after } })
+      )
+    } catch (error) {
+      if (error instanceof ApiError || attempt === 3) throw error
+      continue
+    }
+    if (closed()) return
+    const checked = await describe()
+    if (
+      checked.completeSince?.seq === summary.completeSince?.seq &&
+      JSON.stringify(checked.versions) === JSON.stringify(summary.versions)
+    )
+      return { parts, summary: checked, after }
+  }
+  if (!closed()) throw new Error("History changed during loading")
+  return undefined
 }
 
 /** Yield between complete windows. Warming the sittings in each batch keeps
@@ -65,7 +105,7 @@ export async function openInBatches(
 }
 
 export function historyReader(
-  { id: project, storage, document, sync }: Workbench,
+  { id: project, storage, document }: Workbench,
   client: Client | undefined,
   readOnly: boolean
 ) {
@@ -78,24 +118,16 @@ export function historyReader(
     let completeSince: number
     let after = history?.latest ?? 0
     if (client) {
-      summary = await client.getHistory({ params: { project } })
-      if (closed()) return
-      if ((summary.completeSince === null) !== readOnly) {
-        await sync?.refresh()
-        throw new Error("Access changed")
-      }
+      const result = await readParts(
+        client,
+        project,
+        readOnly,
+        history && { latest: history.latest, folded, versions },
+        closed
+      )
+      if (!result || closed()) return
+      ;({ parts, summary, after } = result)
       completeSince = summary.completeSince?.seq ?? 0
-      if (
-        history &&
-        folded === completeSince &&
-        after === summary.latest &&
-        JSON.stringify(versions) === JSON.stringify(summary.versions)
-      )
-        return
-      if (folded !== completeSince || readOnly) after = 0
-      parts = await readParts(() =>
-        client.getHistoryParts({ params: { project, after } })
-      )
       versions = summary.versions
     } else {
       if (!(await document.save())) throw new Error("Not saved")
@@ -221,38 +253,65 @@ export function watchRestore(
   show: (all: WrittenMeanwhile[]) => void
 ) {
   let written: WrittenMeanwhile[] = []
+  const snapshot = (file: ProjectFile) => ({
+    path: file.path,
+    text: project.textOf(file.id) ?? "",
+    hash: file.kind === "binary" ? file.blob.hash : null,
+  })
   const before = new Map(
-    project.view.files.map((file) => [file.id, project.textOf(file.id)])
+    project.view.files.map((file) => [file.id, snapshot(file)])
   )
   let pending = 0
   let closed = false
   const unwatch = project.onChange(({ texts, view }) => {
-    const changed = new Set(texts)
-    if (view)
-      for (const file of project.view.files)
-        if (!before.has(file.id)) changed.add(file.id)
+    const changed = view
+      ? new Set([
+          ...before.keys(),
+          ...project.view.files.map((file) => file.id),
+        ])
+      : texts
     for (const file of changed) {
+      const old = before.get(file)
       const current = project.file(file)
-      if (!current) continue
-      const was = before.get(file) ?? ""
-      const now = project.textOf(file) ?? ""
-      before.set(file, now)
-      let start = 0
-      while (start < now.length && was[start] === now[start]) start++
-      let end = 0
-      while (
-        end < Math.min(was.length, now.length) - start &&
-        was[was.length - end - 1] === now[now.length - end - 1]
-      )
-        end++
-      const last = written.at(-1)
-      const continued = last?.file === file
-      const text =
-        (continued ? last.text : "") + now.slice(start, now.length - end)
-      written = [
-        ...(continued ? written.slice(0, -1) : written),
-        { author: null, file, path: current.path, text },
-      ]
+      const next = current && snapshot(current)
+      if (next) before.set(file, next)
+      else before.delete(file)
+      const path = next?.path ?? old?.path
+      if (!path) continue
+      const note = (kind: WrittenMeanwhile["kind"], text = "") => {
+        const last = written.at(-1)
+        const continued =
+          kind === "written" && last?.file === file && last.kind === kind
+        written = [
+          ...(continued ? written.slice(0, -1) : written),
+          {
+            author: null,
+            file,
+            path,
+            kind,
+            text: continued ? last.text + text : text,
+          },
+        ]
+      }
+      if (!next) note("deleted")
+      else if (!old) note("added", next.text)
+      else if (old.path !== next.path) note("renamed", old.path)
+      else if (old.hash !== next.hash) note("replaced")
+      else if (old.text !== next.text) {
+        const was = old.text,
+          now = next.text
+        let start = 0
+        while (start < now.length && was[start] === now[start]) start++
+        let end = 0
+        while (
+          end < Math.min(was.length, now.length) - start &&
+          was[was.length - end - 1] === now[now.length - end - 1]
+        )
+          end++
+        const inserted = now.slice(start, now.length - end)
+        if (inserted) note("written", inserted)
+        else note("removed", was.slice(start, was.length - end))
+      }
     }
     if (!closed) show(written)
   })

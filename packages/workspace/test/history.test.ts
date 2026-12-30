@@ -2,6 +2,7 @@ import {
   createProject,
   encodeParts,
   type HistoryPart,
+  type ContentHash,
   type NamedVersion,
   type ProjectId,
 } from "@unitex/project-model"
@@ -41,10 +42,22 @@ function paper() {
 test("a cut off answer is retried, at most twice", async () => {
   const bytes = encodeParts([paper().part(1)])
   const read = vi.fn(async () => bytes.slice(0, -1))
-  await expect(readParts(read)).rejects.toThrow()
+  const client = {
+    getHistoryParts: read,
+    getHistory: async () => ({ completeSince: { seq: 0 }, versions: [] }),
+  } as unknown as Client
+  const load = () =>
+    readParts(
+      client,
+      crypto.randomUUID() as ProjectId,
+      false,
+      undefined,
+      () => false
+    )
+  await expect(load()).rejects.toThrow()
   expect(read).toHaveBeenCalledTimes(3)
   read.mockResolvedValueOnce(bytes.slice(0, 2)).mockResolvedValueOnce(bytes)
-  expect(await readParts(read)).toHaveLength(1)
+  expect((await load())?.parts).toHaveLength(1)
 })
 
 test("a growing window replaces its previous parts", async () => {
@@ -145,3 +158,96 @@ test("closing the dialog while naming still protects new writing", async () => {
   expect(await result).toEqual({ ok: false, reason: "written-meanwhile" })
   expect(apply).not.toHaveBeenCalled()
 })
+
+test.each([true, false])(
+  "a fold during loading refreshes both answers (cut off: %s)",
+  async (cutOff) => {
+    const { part } = paper()
+    let folded = 0
+    const getHistoryParts = vi.fn(async () => {
+      const bytes = encodeParts([part(2)])
+      if (folded === 0) {
+        folded = 1
+        if (cutOff) return bytes.slice(0, -1)
+      }
+      return bytes
+    })
+    const client = {
+      getHistoryParts,
+      getHistory: async () => ({
+        latest: 2,
+        completeSince: { seq: folded },
+        versions: folded ? [{ name: "New" }] : [],
+      }),
+    } as unknown as Client
+    const project = crypto.randomUUID() as ProjectId
+    const result = await readParts(
+      client,
+      project,
+      false,
+      { latest: 1, folded: 0, versions: [] },
+      () => false
+    )
+    expect(getHistoryParts).toHaveBeenCalledTimes(2)
+    expect(getHistoryParts).toHaveBeenLastCalledWith({
+      params: { project, after: 0 },
+    })
+    expect(result?.summary).toMatchObject({
+      completeSince: { seq: 1 },
+      versions: [{ name: "New" }],
+    })
+  }
+)
+
+for (const duringSave of [false, true]) {
+  test.each(["rename", "move", "delete", "replace", "remove text"])(
+    "%s while " + (duringSave ? "saving" : "choosing") + " needs confirmation",
+    async (kind) => {
+      const { project, file } = paper()
+      const blob = (digit: string) => ({
+        hash: digit.repeat(64) as ContentHash,
+        size: 1,
+      })
+      project.addFiles([{ path: "plot.png", blob: blob("1") }])
+      const picture = project.fileAt("plot.png")!
+      const show = vi.fn()
+      const dialog = watchRestore(project, show)
+      const apply = vi.fn()
+      const change = () => {
+        switch (kind) {
+          case "rename":
+            return project.renameFile(file.id, "draft.typ")
+          case "move":
+            return project.renameFile(file.id, "paper/main.typ")
+          case "delete":
+            return project.deleteFile(file.id)
+          case "replace":
+            return project.replaceContent(picture.id, blob("2"))
+          default:
+            return file.text.delete(0, 3)
+        }
+      }
+      if (!duringSave) change()
+      const answer = await dialog.restore(
+        { moment: 1, files: new Set([file.id, picture.id]), seen: [] },
+        async () => {
+          if (duringSave) change()
+          return { seq: 2 } as NamedVersion
+        },
+        apply
+      )
+      expect(answer).toEqual({ ok: false, reason: "written-meanwhile" })
+      expect(apply).not.toHaveBeenCalled()
+      const expected =
+        kind === "remove text"
+          ? { kind: "removed", text: "Fir" }
+          : kind === "delete"
+            ? { kind: "deleted" }
+            : kind === "replace"
+              ? { kind: "replaced" }
+              : { kind: "renamed", text: "main.typ" }
+      expect(show).toHaveBeenLastCalledWith([expect.objectContaining(expected)])
+      dialog.stop()
+    }
+  )
+}

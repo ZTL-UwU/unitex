@@ -6,6 +6,7 @@ test("shows what changed, puts back one passage and warns about new writing", as
   ann,
   ben,
   server,
+  gate,
 }) => {
   const { page } = ann
   const button = (name: RegExp | string) =>
@@ -43,6 +44,20 @@ test("shows what changed, puts back one passage and warns about new writing", as
   await expect(button("Put back")).toBeVisible()
   await button("Put back").click()
   await expect(ben.text).toContainText("Old passage.")
+  const range = button(/^From:/)
+  const before = await range.innerText()
+  gate.shut(true)
+  const offline = page
+    .locator("div[role=status]")
+    .filter({ hasText: /^Offline. You can compare/ })
+  await expect(offline).toBeVisible()
+  await expect(range).toHaveText(before)
+  await button("Undo").click()
+  await expect(button("Undo")).toBeVisible()
+  gate.shut(false)
+  await page.evaluate(() => window.dispatchEvent(new Event("online")))
+  await expect(offline).toBeHidden()
+  await expect(range).toHaveText(before)
   await button("Undo").click()
   await expect(ben.text).not.toContainText("Old passage.")
   await button(/^First draft/).click()
@@ -55,6 +70,8 @@ test("shows what changed, puts back one passage and warns about new writing", as
   await expect(ben.text).toContainText("Old passage.")
   await button("Back to editor").click()
   await expect(notice).toHaveCount(0)
+  await replaceAll(page, "Another line.")
+  await expect(ben.text).not.toContainText("Old passage.")
   await ben.page.getByRole("menuitem", { name: "File", exact: true }).click()
   await ben.page.getByRole("menuitem", { name: /^Project history/ }).click()
   const naming = ben.page.getByRole("button", { name: "Name version" })
@@ -63,12 +80,84 @@ test("shows what changed, puts back one passage and warns about new writing", as
     role: "viewer",
   })
   await expect(naming).toHaveCount(0)
+  await ben.page.getByRole("button", { name: /^First draft/ }).click()
   await expect(
-    ben.page.getByRole("button", { name: /^First draft/ })
+    ben.page.getByRole("button", { name: "From: First draft" })
   ).toBeVisible()
-  await expect(naming).toHaveCount(0)
+  await expect(ben.page.getByRole("button", { name: "To: Now" })).toBeVisible()
+  const source = ben.page.locator("[data-source]")
+  await expect(source).toContainText("Old passage.")
+  await expect(source).not.toContainText(/Example|Today|Yesterday|\d\d:\d\d/i)
+  await expect(ben.page.locator("[data-times]")).not.toContainText(
+    /Example|Since your last visit|Deleted text|Today ·/
+  )
+  await expect(ben.page.getByRole("button", { name: "Put back" })).toHaveCount(
+    0
+  )
   await expect(ben.page.getByRole("searchbox")).toHaveCount(0)
   await expect(
     ben.page.getByRole("button", { name: /Restore project/ })
   ).toHaveCount(0)
+})
+
+test("initial failure waits for retry and background failure keeps the open dialog", async ({
+  ann,
+  ben,
+}) => {
+  const { page } = ann
+  const id = await ann.create("Draft")
+  await ann.invite(id, ben, "editor")
+  await ben.open(id)
+  await nameDraft(page)
+  await ann.type("Later. ")
+  await expect(ben.text).toContainText("Later.")
+  const path = "**/projects/" + id + "/history"
+  let fail = 500
+  let attempts = 0
+  await page.route(path, (route) => {
+    attempts++
+    return fail
+      ? route.fulfill({
+          status: fail,
+          json: { code: "failed", message: "Failed" },
+        })
+      : route.continue()
+  })
+  await page.clock.install()
+  await page.keyboard.press("ControlOrMeta+Shift+h")
+  const retry = page.getByRole("button", { name: "Try again" })
+  await expect(retry).toBeVisible()
+  const count = attempts
+  await page.clock.fastForward(12000)
+  await expect(retry).toBeVisible()
+  expect(attempts).toBe(count)
+  fail = 0
+  await retry.click()
+  await page.getByRole("button", { name: /^First draft/ }).click()
+  await page.getByRole("button", { name: "Restore project…" }).click()
+  await expect(page.getByRole("dialog")).toContainText(
+    "Ben has the project open"
+  )
+  await page.getByRole("button", { name: "Cancel" }).click()
+  await page.getByRole("button", { name: "Name version" }).click()
+  const field = page.getByRole("dialog").getByRole("textbox")
+  await field.fill("Keep this")
+  fail = 500
+  const failed = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/history") && response.status() === 500
+  )
+  await ben.type("More. ")
+  await failed
+  fail = 0
+  const recovered = page.waitForResponse(
+    (response) => response.url().endsWith("/history") && response.ok()
+  )
+  await ben.type("Again. ")
+  await recovered
+  await expect(field).toHaveValue("Keep this")
+  fail = 403
+  await ben.type("Last. ")
+  await expect(retry).toBeVisible()
+  await expect(field).toHaveCount(0)
 })

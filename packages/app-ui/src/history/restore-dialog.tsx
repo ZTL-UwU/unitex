@@ -361,15 +361,19 @@ function RestoreForm({
               )}
             </Warning>
           )}
-          {written.map(({ author, file, path, text: sentence }) => (
+          {written.map(({ author, file, path, kind, text: sentence }) => (
             <Warning
               isBusy={isBusy}
               key={file}
               lead={<Authors authors={[author]} />}
-              title={text.hasWritten(
-                text.capital(names.sayShort([author])),
-                baseName(path)
-              )}
+              title={
+                kind && kind !== "written"
+                  ? text.fileChange(kind, path, sentence)
+                  : text.hasWritten(
+                      text.capital(names.sayShort([author])),
+                      baseName(path)
+                    )
+              }
               action={
                 picked.has(file) && {
                   label: text.leaveFile(baseName(path)),
@@ -380,7 +384,7 @@ function RestoreForm({
                 }
               }
             >
-              {sentence.trim() && (
+              {kind !== "renamed" && sentence.trim() && (
                 <p className="line-clamp-3">{text.quote(sentence.trim())}</p>
               )}
               <p className="text-muted-foreground">

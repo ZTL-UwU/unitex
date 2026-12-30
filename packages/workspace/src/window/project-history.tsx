@@ -18,6 +18,7 @@ import type { Workbench } from "../workbench.ts"
 import type { ServerHome } from "../server/server-document.ts"
 import { BinaryView } from "./binary-view.tsx"
 import {
+  AccessChanged,
   historyEdits,
   historyReader,
   nameVersion,
@@ -122,30 +123,37 @@ export function ProjectHistoryWindow({
     (!sync || sync.getState().connection === "connected")
 
   useEffect(() => {
-    const actions = historyEdits(project, () => !workbench.isReadOnly())
+    const actions = historyEdits(
+      project,
+      () =>
+        !workbench.isReadOnly() &&
+        (!sync || sync.getState().connection === "connected")
+    )
     edits.current = actions
     return () => {
       edits.current = null
       actions.close()
       watching.current?.stop()
     }
-  }, [project, workbench])
+  }, [project, workbench, sync])
 
   useEffect(() => {
-    if (!online) return
+    const connected = () => !sync || sync.getState().connection === "connected"
+    let failed = false
     let closed = false
     let busy = false
     let pending = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const read = historyReader(workbench, client, access === "read")
     const schedule = () => {
-      if (closed || timer) return
+      if (closed || failed || timer || !connected()) return
       timer = setTimeout(() => {
         timer = undefined
         void load()
       }, 500)
     }
     async function load() {
+      if (failed || !connected()) return
       if (busy) {
         pending = true
         return
@@ -164,8 +172,15 @@ export function ProjectHistoryWindow({
         })
       } catch (error) {
         if (closed) return
-        if (error instanceof ApiError && [401, 403, 404].includes(error.status))
-          void sync?.refresh().catch(console.warn)
+        const denied =
+          error instanceof AccessChanged ||
+          (error instanceof ApiError && [401, 403, 404].includes(error.status))
+        if (denied) void sync?.refresh().catch(console.warn)
+        else if (model.current || !connected()) return
+        failed = true
+        model.current = null
+        clearInterval(check)
+        clearTimeout(timer)
         setStatus({
           type: "failed",
           onRetry: () => {
@@ -182,16 +197,18 @@ export function ProjectHistoryWindow({
       }
     }
     refresh.current = schedule
-    void load()
     const stop = project.onChange(schedule)
+    let wasOnline = connected()
     let unsent = sync?.getState().hasUnsent
     const stopSync = sync?.subscribe(() => {
       const next = sync.getState().hasUnsent
-      if (unsent && !next) schedule()
+      if ((!wasOnline && connected()) || (unsent && !next)) schedule()
+      wasOnline = connected()
       unsent = next
     })
     // Giving a moment a name in another window makes no document edit.
     const check = setInterval(schedule, 10000)
+    void load()
     return () => {
       closed = true
       clearTimeout(timer)
@@ -200,7 +217,7 @@ export function ProjectHistoryWindow({
       stopSync?.()
       model.current = null
     }
-  }, [workbench, client, sync, project, access, online, round])
+  }, [workbench, client, sync, project, access, round])
 
   useEffect(() => {
     if (status.type !== "ready" || status.shown?.range === status.range) return
@@ -232,12 +249,18 @@ export function ProjectHistoryWindow({
   return (
     <HistoryScreen
       projectName={projectName}
-      status={online ? status : { type: "offline" }}
+      offline={!online}
+      status={online || status.type === "ready" ? status : { type: "offline" }}
       access={access}
       me={server?.copies.account.id ?? null}
-      othersHere={people
-        .filter((person) => !person.isReader)
-        .map((person) => person.id)}
+      present={
+        access === "edit"
+          ? people.filter(
+              (person) =>
+                !person.isReader && person.id !== server?.copies.account.id
+            )
+          : []
+      }
       onClose={onClose}
       onOpenFile={onOpenFile}
       onRangeChange={changeRange}

@@ -257,6 +257,7 @@ function ServerProject({
     <>
       <OpenProject
         {...props}
+        historyKey={state.end === "signed-out" ? "signed-out" : role}
         isReadOnly={state.isReadOnly}
         connection={<SyncStatus workbench={workbench} sync={sync} />}
         onShare={
@@ -311,6 +312,7 @@ function OpenProject({
   onCloseReport,
   onSaveProblem,
   computer,
+  historyKey,
   isReadOnly = false,
   connection,
   onShare,
@@ -319,6 +321,7 @@ function OpenProject({
   workbench: Workbench
   /** Then nothing here offers a change. */
   isReadOnly?: boolean
+  historyKey?: string
   connection?: ReactNode
   onShare?: () => void
   notice?: (download: () => void) => ReactNode
@@ -662,7 +665,7 @@ function OpenProject({
       {historyOpen && (
         <div className="absolute inset-0 bg-sidebar">
           <ProjectHistoryWindow
-            key={String(isReadOnly) + String(isOnline)}
+            key={historyKey}
             workbench={workbench}
             server={server}
             projectName={name}
