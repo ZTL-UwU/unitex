@@ -1,4 +1,4 @@
-import type { FrameLayout, HistoryView } from "@unitex/app-ui"
+import type { FrameLayout } from "@unitex/app-ui"
 import type { EngineRef } from "@unitex/compiler-api/choose-engine"
 import type { FileId, ProjectId } from "@unitex/project-model"
 import { z } from "zod"
@@ -68,17 +68,6 @@ function write(key: string, value: object | null): void {
 
 export const readLayout = () => layoutSchema.parse(read(LAYOUT_KEY))
 export const writeLayout = (layout: FrameLayout) => write(LAYOUT_KEY, layout)
-
-const HISTORY_KEY = "unitex-history"
-const historyViewSchema = z
-  .object({ view: z.enum(["source", "both", "pages"]) })
-  .partial()
-  .catch({})
-/** What the history showed last time. */
-export const readHistoryView = () =>
-  historyViewSchema.parse(read(HISTORY_KEY)).view
-export const writeHistoryView = (view: HistoryView) =>
-  write(HISTORY_KEY, { view })
 
 export const forgetProjectState = (id: ProjectId) => write(projectKey(id), null)
 

@@ -44,7 +44,6 @@ export const onlyVersions = (history: HistoryData): HistoryData => ({
   sittings: [],
   deletedPassages: [],
   people: [],
-  completeSince: null,
   lastVisit: null,
 })
 

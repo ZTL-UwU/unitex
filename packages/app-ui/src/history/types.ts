@@ -10,7 +10,6 @@ import type {
   RestoreResult,
   RestoreStep,
   RevertResult,
-  SearchResult,
   Sitting,
   Wording,
 } from "@unitex/history"
@@ -41,7 +40,6 @@ export interface HistoryRange {
 export interface HistoryData {
   latest: Moment
   earliest: Moment
-  completeSince: { moment: Moment; at: number } | null
   /** Oldest first. None for those who may only see named versions. */
   sittings: readonly Sitting[]
   versions: readonly NamedVersion[]
@@ -52,7 +50,6 @@ export interface HistoryData {
   /** `changedBy` are the others who changed something since. */
   lastVisit: { seq: Moment; at: number; changedBy: readonly string[] } | null
 
-  search(query: string): SearchResult
   wordings(comparison: Comparison, change: string): readonly Wording[]
   restorePlan(moment: Moment): readonly RestoreStep[]
   missingAfter(
@@ -97,7 +94,7 @@ export interface RestoreRequest {
 }
 
 export type RestoreAnswer =
-  /** `before` is the version "Before restoring". */
+  /** `before` is the tag "Before restoring". */
   | { ok: true; before: Moment; undo: () => void }
   /** Someone wrote more than `seen`. The dialog stays open. */
   | { ok: false; reason: "written-meanwhile" }
@@ -128,9 +125,6 @@ export interface SourceLink {
   scrollTo(place: SourcePlace): void
 }
 
-/** Which of the three is in view on wide screens. */
-export type HistoryView = "source" | "both" | "pages"
-
 export interface PersonOnPage {
   initials: string
   color: CursorColor
@@ -138,8 +132,6 @@ export interface PersonOnPage {
 
 /** What the pages beside the source get. They fill their parent. */
 export interface HistoryPagesProps {
-  /** `both`: the source is beside it. `pages`: they have all the room. */
-  view: "both" | "pages"
   /** Which state they show. Also changed with the B key. */
   side: "before" | "after"
   onSideChange: (side: "before" | "after") => void
@@ -210,9 +202,6 @@ export interface HistoryScreenProps {
   ) => Promise<readonly (readonly ColouredPiece[])[] | null>
   /** The content of a binary file in one of the two states. */
   renderPicture: (file: FileComparison, side: "before" | "after") => ReactNode
-  /** What was in view last time. Otherwise it is both. */
-  defaultView?: HistoryView
-  onViewChange?: (view: HistoryView) => void
-  /** Without it there is only the source, and nothing to switch. */
+  /** Without it there is only the source. */
   renderPages?: (props: HistoryPagesProps) => ReactNode
 }

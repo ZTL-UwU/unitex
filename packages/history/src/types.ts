@@ -165,21 +165,6 @@ export interface Wording {
   isFirst: boolean
 }
 
-export interface SearchResult {
-  deleted: DeletedPassage[]
-  added: {
-    sitting: Moment
-    change: string
-    at: number
-    authors: Author[]
-    file: FileId
-    path: ProjectPath
-    text: string
-  }[]
-  /** By their titles. */
-  sittings: Moment[]
-}
-
 /** What going back to a moment does to one file. */
 export interface RestoreStep {
   file: FileId
@@ -243,12 +228,6 @@ export interface ProjectHistory {
   readonly earliest: Moment
 
   /**
-   * If the history was too large and its beginning was folded: the moment from
-   * which on it is complete, and when that was.
-   */
-  readonly completeSince: { moment: Moment; at: number } | null
-
-  /**
    * Adds later parts. A part whose numbers overlap known windows replaces them,
    * because the last window grows until the server closes it.
    */
@@ -262,7 +241,6 @@ export interface ProjectHistory {
   wordings(comparison: Comparison, change: string): Wording[]
   /** The same for the paragraph at a place in today's text. */
   wordingsAt(file: FileId, offset: number): Wording[]
-  search(query: string): SearchResult
   /** In reading order, and then those that are gone. */
   files(): readonly KnownFile[]
 

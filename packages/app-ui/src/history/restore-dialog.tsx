@@ -11,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@unitex/ui/components/dialog"
-import { BookmarkIcon, TriangleAlertIcon } from "lucide-react"
+import { TagIcon, TriangleAlertIcon } from "lucide-react"
 import {
   type ReactNode,
   type RefObject,
@@ -395,9 +395,7 @@ function RestoreForm({
           ))}
         </div>
         {plan.length > 0 && (
-          <Fact lead={<BookmarkIcon className="size-4" />}>
-            {text.keptAsBefore}
-          </Fact>
+          <Fact lead={<TagIcon className="size-4" />}>{text.keptAsBefore}</Fact>
         )}
         {plan.length > 0 && othersHere.length > 0 && written.length === 0 && (
           <Fact lead={<Authors authors={othersHere} />}>

@@ -10,6 +10,7 @@ import {
   PagesLackSomething,
   PreviewPanel,
   Segmented,
+  type SourcePlace,
   SomethingMissing,
   useHistoryText,
 } from "@unitex/app-ui"
@@ -71,9 +72,9 @@ type Props = HistoryPagesProps & {
   compare: (from: Moment, to: Moment) => Comparison | null
 }
 
-/** The pages beside or in place of the source. */
+/** The pages beside the source, or on phones in its place. */
 export function HistoryPages(props: Props) {
-  const { builds, hub, view, side, range, comparison, source } = props
+  const { builds, hub, side, range, comparison, source } = props
   const { from, to } = comparison
   const isNow = range.to === null
   const state = useStore(builds)
@@ -82,19 +83,16 @@ export function HistoryPages(props: Props) {
   useEffect(
     () =>
       builds.want(
-        side === "before" && view === "both" ? [from, to] : [to, from],
+        side === "before" ? [from, to] : [to, from],
         isNow ? to : null
       ),
-    [builds, view, side, from, to, isNow]
+    [builds, side, from, to, isNow]
   )
   useEffect(() => () => builds.want([], null), [builds])
 
   const before = usePane(props, state, "before")
   const after = usePane(props, state, "after")
-  const isDouble = view === "pages"
-  const shown = isDouble
-    ? [before, after]
-    : [side === "before" ? before : after]
+  const pane = side === "before" ? before : after
 
   // The other state begins at the same text, wherever that is on its pages.
   const lastSide = useRef(side)
@@ -104,7 +102,7 @@ export function HistoryPages(props: Props) {
     if (lastSide.current === side) return
     lastSide.current = side
     const [old, next] = side === "before" ? [after, before] : [before, after]
-    if (isDouble || !old.preview || !next.preview) return
+    if (!old.preview || !next.preview) return
     next.preview.setZoom(old.preview.getState().zoom)
     const top = old.preview.position()
     const place = old.lineAt(top)
@@ -118,40 +116,20 @@ export function HistoryPages(props: Props) {
     if (revealed.current?.key !== key)
       revealed.current = { key, sides: new Set() }
     // When only the pages are new, the reader stays where they are.
-    for (const { side, preview, marks } of shown) {
-      if (!preview || !marks || revealed.current.sides.has(side)) continue
-      revealed.current.sides.add(side)
-      const place = marks.places.get(active)
-      if (place) preview.reveal(place)
-    }
-    const { sides } = revealed.current
-    for (const pane of shown) {
-      const other = shown.find(({ side }) => side !== pane.side)
-      if (!pane.instead || sides.has(pane.side) || !other?.preview) continue
-      if (!sides.has(other.side)) continue
-      sides.add(pane.side)
-      pane.preview?.scrollTo(other.preview.position())
-    }
+    const { preview, marks } = pane
+    if (!preview || !marks || revealed.current.sides.has(side)) return
+    revealed.current.sides.add(side)
+    const place = marks.places.get(active)
+    if (place) preview.reveal(place)
   })
 
-  /** Follows what someone scrolls, in the lines of the later state. */
-  const follow = (
-    leader: Pane | null,
-    place: ReturnType<ScrollMap["lineAt"]>
-  ) => {
-    if (!place) return
-    if (leader && !isDouble) source.scrollTo(place)
-    for (const pane of shown) if (pane !== leader) pane.scrollTo(place)
-  }
+  // Source and pages follow each other, in the lines of the later state.
   const onPagesScroll = useEffectEvent((moment: Moment, top: PageLocation) => {
-    const pane = shown.find((pane) => pane.own?.moment === moment)
-    if (pane) follow(pane, pane.lineAt(top))
-    // Of these no lines are known, but they are mostly alike.
-    for (const other of shown)
-      if (other !== pane && other.instead) other.preview?.scrollTo(top)
+    const place = pane.own?.moment === moment && pane.lineAt(top)
+    if (place) source.scrollTo(place)
   })
-  const onSourceScroll = useEffectEvent((place: Parameters<typeof follow>[1]) =>
-    follow(null, place)
+  const onSourceScroll = useEffectEvent((place: SourcePlace) =>
+    pane.scrollTo(place)
   )
   const onChoose = useEffectEvent((change: string) => props.onChoose(change))
   useEffect(() => {
@@ -166,56 +144,16 @@ export function HistoryPages(props: Props) {
     }
   }, [hub, source])
 
-  const names: Record<Side, string> = {
-    before: props.nameOf(range.from),
-    after: props.nameOf(range.to),
-  }
   const zoom = (by: 1 | -1) => {
-    for (const { preview } of shown) {
-      if (by > 0) preview?.zoomIn()
-      else preview?.zoomOut()
-    }
+    if (by > 0) pane.preview?.zoomIn()
+    else pane.preview?.zoomOut()
   }
-  if (isDouble) {
-    return (
-      <div className="flex size-full">
-        {[before, after].map((pane) => (
-          <div
-            key={pane.side}
-            role="group"
-            aria-label={names[pane.side]}
-            className="min-w-0 flex-1 not-first:border-l"
-          >
-            <PaneView
-              {...props}
-              pane={pane}
-              state={state}
-              name={names[pane.side]}
-              bar={
-                <PagesBar
-                  preview={pane.preview}
-                  hidden={pane.preview === null}
-                  title={
-                    <span className="truncate px-2.5 text-sm font-medium">
-                      {names[pane.side]}
-                    </span>
-                  }
-                  onZoom={pane === after ? zoom : undefined}
-                />
-              }
-            />
-          </div>
-        ))}
-      </div>
-    )
-  }
-  const [pane] = shown as [Pane]
   return (
     <PaneView
       {...props}
       pane={pane}
       state={state}
-      name={names[side]}
+      name={props.nameOf(side === "before" ? range.from : range.to)}
       bar={
         <PagesBar
           preview={pane.preview}

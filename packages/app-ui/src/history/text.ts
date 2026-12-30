@@ -108,13 +108,11 @@ export const englishOfHistory = {
   // The frame
   backToEditor: "Back to editor",
   history: "History",
-  nameVersion: "Name version",
+  addTag: "Add tag",
   restoreProject: "Restore project…",
   more: "More",
   times: "Times",
   tools: "Comparison",
-  source: "Source",
-  both: "Both",
   pages: "Pages",
   changes: "Changes",
   show: "Show",
@@ -127,14 +125,14 @@ export const englishOfHistory = {
   failedDetail: "Nothing is lost. Check your connection and try again.",
   offline: "The history needs a connection",
   changesOffline:
-    "Offline. You can compare versions, but changes need a connection.",
+    "Offline. You can still compare, but changes need a connection.",
   offlineDetail: "It opens as soon as there is one.",
   empty: "No history yet",
   emptyDetail:
     "From now on, everything that is written or deleted here can be found again. You don’t have to save anything.",
-  noVersions: "No named versions yet",
-  noVersionsDetail:
-    "Whoever edits this project can name a version. You can then compare it here.",
+  noTags: "No tags yet",
+  noTagsDetail:
+    "Whoever edits this project can tag a moment. You can then compare it here.",
   noChanges: "No changes",
   noChangesDetail: "The project is the same at both times.",
 
@@ -148,10 +146,9 @@ export const englishOfHistory = {
     (isThisYear(date, now) ? "" : ` ${date.getFullYear()}`),
   dayGroup: (date: Date, now: Date) => {
     const days = daysAgo(date, now)
-    if (days < 0) return `${weekday(date)} ${shortDate(date)}`
-    if (days === 0) return `Today · ${shortDate(date)}`
-    if (days === 1) return `Yesterday · ${shortDate(date)}`
-    return `${weekday(date)} ${shortDate(date)} · ${days} days ago`
+    if (days === 0) return "Today"
+    if (days === 1) return "Yesterday"
+    return `${weekday(date)} ${shortDate(date)}`
   },
   daysAgo: (date: Date, now: Date) => {
     const days = daysAgo(date, now)
@@ -178,9 +175,8 @@ export const englishOfHistory = {
   sinceLastVisit: "Since your last visit",
   nobodyElse: "Nobody else",
   deletedText: "Deleted text",
-  passages: (count: number) => plural(count, "passage"),
-  namedVersions: "Named versions",
-  versionActions: (name: string) => `Actions for ${name}`,
+  tags: "Tags",
+  tagActions: (name: string) => `Actions for ${name}`,
   noneFit: "Nothing was changed here.",
   sittingTitle: ({
     place,
@@ -195,12 +191,8 @@ export const englishOfHistory = {
       ? `Text deleted in ${placeName(place)}`
       : placeName(place)) + (others > 0 ? ` and ${others} more` : ""),
   nothingLeft: "No changes left",
-  completeSince: (date: Date, now: Date) =>
-    `Complete since ${day(date, now)}. What was before that is only kept as it was in the named versions.`,
 
-  // Searching
-  searchHistory: "Search history",
-  searchDeleted: "Search deleted text",
+  // Filters and deleted text
   filter: "Filter",
   allFiles: "All files",
   people: "People",
@@ -208,24 +200,13 @@ export const englishOfHistory = {
   you: "You",
   fileGone: "deleted",
   removeFilter: (name: string) => `Remove the filter ${name}`,
-  addedText: "Added text",
-  nothingFound: (query: string) => `Nothing was found for “${query}”.`,
   noDeletedFits: "No deleted text fits this.",
   noDeleted: "Nothing was deleted that is still missing.",
   backToTimes: "Back to all times",
-  showMore: (count: number) => `Show ${count} more`,
-  deletedAt: (at: Date, now: Date, isReplaced: boolean) =>
-    `${isReplaced ? "Reworded" : "Deleted"} ${day(at, now)}`,
-  addedAt: (at: Date, now: Date) => `Added ${day(at, now)}`,
+  deletedAt: (at: Date, now: Date) => `Deleted ${day(at, now)}`,
 
   // One passage
   thisPassage: "This passage",
-  changedTimes: (count: number) =>
-    count === 0
-      ? "never changed"
-      : count === 1
-        ? "changed once"
-        : `changed ${count} times`,
   wroteThis: "wrote this",
 
   // People
@@ -335,19 +316,19 @@ export const englishOfHistory = {
   announce: (path: string, sentence: string, when: string) =>
     [`${baseName(path)}: ${sentence}`, when].filter(Boolean).join(", "),
 
-  // Names of versions
-  nameThisVersion: "Name this version",
+  // Tags
+  addATag: "Add a tag",
   nameNow: "Keeps the text and the pictures as they are now.",
-  nameThen: (moment: string) => `Names the project as it was ${moment}.`,
-  everyoneSees: "Everyone in the project sees the name.",
+  nameThen: (moment: string) => `Tags the project as it was ${moment}.`,
+  everyoneSees: "Everyone in the project sees the tag.",
   name: "Name",
   nameHint: "Such as “Sent to the editor”",
   nameMissing: "Enter a name.",
   nameTooLong: "This is too long.",
-  renameVersion: "Rename this version",
-  deleteVersion: (name: string) => `Delete “${name}”?`,
-  deleteVersionDetail:
-    "Only the name goes. What was written then stays in the history.",
+  renameTag: "Rename this tag",
+  deleteTag: (name: string) => `Delete “${name}”?`,
+  deleteTagDetail:
+    "Only the tag goes. What was written then stays in the history.",
   savedAs: (name: string) => `Saved as ${name}`,
 
   // Restoring
@@ -405,7 +386,7 @@ export const englishOfHistory = {
     `Leave ${list(names)} as ${names.length === 1 ? "it is" : "they are"}`,
   restoreToo: (names: readonly string[]) => `Restore ${list(names)} too`,
   keptAsBefore:
-    "The project as it is now is kept as the version “Before restoring”.",
+    "The project as it is now is kept with the tag “Before restoring”.",
   othersHere: (names: readonly string[]) =>
     `${list(names)} ${names.length === 1 ? "has" : "have"} the project open. If something changes before you confirm, you see it first.`,
   hasWritten: (who: string, file: string) =>
@@ -443,7 +424,7 @@ export const englishOfHistory = {
 
   // In the editor
   projectHistory: "Project history",
-  nameThisVersionMenu: "Name this version…",
+  addTagMenu: "Add tag…",
   historyKeys: /Mac|iPhone|iPad/.test(navigator.platform)
     ? "⇧⌘H"
     : "Ctrl+Shift+H",

@@ -37,7 +37,6 @@ import type {
   RestoreResult,
   RestoreStep,
   RevertResult,
-  SearchResult,
   Sitting,
   Wording,
 } from "./types.ts"
@@ -60,14 +59,7 @@ import {
   type Weave,
 } from "./weave.ts"
 import { passageOf, wordingOf, type Passage } from "./wordings.ts"
-import {
-  countWords,
-  FEW_WORDS,
-  hasWords,
-  onOneLine,
-  ownCopy,
-  wordsOf,
-} from "./words.ts"
+import { countWords, FEW_WORDS, hasWords, ownCopy, wordsOf } from "./words.ts"
 
 /** Without an edit by anyone for this long, a sitting is over. */
 const BREAK_MS = 30 * 60_000
@@ -107,16 +99,13 @@ interface Span {
 /** What is kept of a sitting. Its texts would take too much memory. */
 interface Happened {
   sitting: Sitting
-  changes: SmallChange[]
+  losses: Loss[]
 }
-interface SmallChange {
+/** What a change took away. */
+interface Loss {
   file: FileId
-  path: ProjectPath
-  id: string
-  kind: Change["kind"]
   authors: Author[]
   end: number
-  added: string
   gone: Gone[]
 }
 
@@ -155,12 +144,6 @@ class History implements ProjectHistory {
 
   get earliest(): Moment {
     return this.past.windows[0]?.seq ?? 0
-  }
-
-  get completeSince(): { moment: Moment; at: number } | null {
-    const { seq, end } =
-      this.past.windows.findLast(({ seq }) => seq <= this.foldedUntil) ?? {}
-    return seq && end ? { moment: seq, at: end } : null
   }
 
   add(parts: readonly HistoryPart[]): void {
@@ -209,11 +192,11 @@ class History implements ProjectHistory {
         let happened = this.happened.get(key)
         if (!happened) this.happened.set(key, (happened = this.look(span)))
         // Files can have changed places since it was worked out.
-        const { sitting, changes } = happened
+        const { sitting, losses } = happened
         const files = sitting.files.toSorted(
           (x, y) => (order.get(x) ?? 0) - (order.get(y) ?? 0)
         )
-        return { sitting: { ...sitting, files }, changes }
+        return { sitting: { ...sitting, files }, losses }
       })
     })
   }
@@ -260,14 +243,15 @@ class History implements ProjectHistory {
       }
     }
     const files: FileId[] = []
-    const changes: SmallChange[] = []
+    const losses: Loss[] = []
+    let onlyDeleted = true
     for (const diff of diffProject(this.past, from, to, this.sittingOf, {
       only,
     })) {
-      const { path, text } = (diff.now ?? diff.then)!
+      const { text } = (diff.now ?? diff.then)!
       const file = diff.id
       files.push(file)
-      for (const { id, kind, authors, place, end } of diff.own) {
+      for (const { kind, authors, place } of diff.own) {
         let size: number = ownSizes[kind]
         if (kind === "new-file") {
           size += text
@@ -275,23 +259,15 @@ class History implements ProjectHistory {
             : ownSizes.picture
         }
         count(place, authors, size)
-        const gone: Gone[] = []
-        changes.push({ file, path, id, kind, authors, end, added: "", gone })
+        onlyDeleted &&= kind === "deleted-file"
       }
       for (const change of diff.changes) {
-        const { id, kind, authors, place, added, removed, end } = change
+        const { kind, authors, place, added, removed, end } = change
         const size = countWords(added) + countWords(removed) + 1
         count(place, authors, kind === "reflowed" ? 1 : size)
-        changes.push({
-          file,
-          path,
-          id,
-          kind,
-          authors,
-          end,
-          added: ownCopy(added),
-          gone: goneIn(diff.pair!.a.text, change),
-        })
+        onlyDeleted &&= kind === "removed"
+        const gone = goneIn(diff.pair!.a.text, change)
+        if (gone.length > 0) losses.push({ file, authors, end, gone })
       }
     }
     const authors = [...byAuthor].sort(([, x], [, y]) => y - x)
@@ -307,13 +283,11 @@ class History implements ProjectHistory {
         ? {
             place: places[0].place,
             others: places.length - 1,
-            onlyDeleted: changes.every(
-              ({ kind }) => kind === "removed" || kind === "deleted-file"
-            ),
+            onlyDeleted,
           }
         : null,
     }
-    return { sitting, changes }
+    return { sitting, losses }
   }
 
   // ---- The order of reading ----
@@ -529,8 +503,8 @@ class History implements ProjectHistory {
         const best = sizes.indexOf(Math.max(0, ...sizes))
         return changes[best]?.id ?? ""
       }
-      for (const { sitting, changes } of this.everything().toReversed()) {
-        for (const [i, { file, authors, end, gone }] of changes.entries()) {
+      for (const { sitting, losses } of this.everything().toReversed()) {
+        for (const [i, { file, authors, end, gone }] of losses.entries()) {
           const path = files.get(file)?.path
           // All text of a file that is gone comes back with it.
           if (path === undefined) continue
@@ -601,50 +575,6 @@ class History implements ProjectHistory {
       const wanted = ` ${words.join(" ")} `
       return texts.some((text) => text.includes(wanted))
     }
-  }
-
-  search(query: string): SearchResult {
-    const wanted = onOneLine(query).toLowerCase()
-    const result: SearchResult = { deleted: [], added: [], sittings: [] }
-    if (!wanted) return result
-    const has = (text: string) => onOneLine(text).toLowerCase().includes(wanted)
-    result.deleted = this.deletedPassages().filter(({ text }) => has(text))
-    for (const { sitting, changes } of this.everything().toReversed()) {
-      if (sitting.title && has(nameOf(sitting.title.place))) {
-        result.sittings.push(sitting.to)
-      }
-      for (const change of changes) {
-        const text =
-          change.kind === "new-file"
-            ? this.lineIn(change.file, sitting.to, has)
-            : has(change.added) && change.added
-        if (!text) continue
-        result.added.push({
-          sitting: sitting.to,
-          change: change.id,
-          at: change.end,
-          authors: change.authors,
-          file: change.file,
-          path: change.path,
-          text,
-        })
-      }
-    }
-    return result
-  }
-
-  /** The first line that fits, or the paragraph if it goes over several. */
-  private lineIn(
-    id: FileId,
-    moment: Moment,
-    fits: (text: string) => boolean
-  ): string | null {
-    const { text } = this.past.filesAt(moment).files.get(id) ?? {}
-    if (!text) return null
-    const all = this.past.textAt(text, moment)
-    if (!fits(all)) return null
-    const paragraph = all.split(/\n\s*\n/).find(fits) ?? all
-    return onOneLine(paragraph.split("\n").find(fits) ?? paragraph)
   }
 
   // ---- Wordings ----
@@ -997,9 +927,6 @@ function withLater<T extends object, K extends string, V>(
     get: () => (found ??= { value: find() }).value,
   }) as T & Record<K, V>
 }
-
-const nameOf = (place: Place) =>
-  place.type === "heading" ? place.text : place.path
 
 /** What was folded is a sitting for each of its windows. */
 function findSpans(windows: readonly Window[], foldedUntil: Moment): Span[] {

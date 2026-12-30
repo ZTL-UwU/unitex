@@ -10,7 +10,7 @@ import { Button } from "@unitex/ui/components/button"
 import { cn } from "@unitex/ui/lib/utils"
 import {
   ArrowLeftIcon,
-  BookmarkPlusIcon,
+  TagIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
@@ -24,7 +24,6 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useCallback,
-  useDeferredValue,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -83,7 +82,6 @@ import { ToolBar } from "./tool-bar.tsx"
 import type {
   HistoryRange,
   HistoryScreenProps,
-  HistoryView,
   HistoryStatus,
 } from "./types.ts"
 
@@ -118,8 +116,8 @@ export function HistoryScreen(props: HistoryScreenProps) {
       access === "read"
         ? {
             icon: <HistoryIcon />,
-            title: text.noVersions,
-            detail: text.noVersionsDetail,
+            title: text.noTags,
+            detail: text.noTagsDetail,
           }
         : {
             icon: <HistoryIcon />,
@@ -285,8 +283,6 @@ function OpenHistory({
   colourLines,
   renderPicture,
   renderPages,
-  defaultView = "both",
-  onViewChange,
 }: HistoryScreenProps & Ready) {
   const text = useHistoryText()
   const common = useText()
@@ -346,13 +342,7 @@ function OpenHistory({
   const [chosenFilter, setFilter] = useState(noFilter)
   const list: ListView = canEdit ? chosenList : { type: "times" }
   const filter = canEdit ? chosenFilter : noFilter
-  const [query, setQuery] = useState("")
-  const [view, setViewHere] = useState(defaultView)
   const [side, setSide] = useState<"before" | "after">("after")
-  const setView = (view: HistoryView) => {
-    setViewHere(view)
-    onViewChange?.(view)
-  }
   const [isFull, setFull] = useState(false)
   /** Only on phones, where each has the whole screen. */
   const [screen, setScreen] = useState<"times" | "changes" | "pages">("changes")
@@ -395,7 +385,6 @@ function OpenHistory({
   const activeChange = changes[index] ?? null
 
   const root = useRef<HTMLDivElement>(null)
-  const search = useRef<HTMLInputElement>(null)
   const [link] = useState(makeSourceLink)
   useKeepFocus(root)
   const focusNext = useFocusNext(root)
@@ -530,7 +519,7 @@ function OpenHistory({
     )
   }
 
-  // Names of versions, and restoring
+  // Tags, and restoring
   const naming = useDialog<Naming>()
   /** Null once it was closed, even if the answer is still to come. */
   const askedName = useRef<Naming>(null)
@@ -611,10 +600,8 @@ function OpenHistory({
     if (!comparison) return
     const wordings = history.wordings(comparison, change.id)
     const newest = wordings[0]
-    const path = fileOf(change)?.path
-    if (!newest || !path) return
-    setList({ type: "passage", path, wordings })
-    setQuery("")
+    if (!newest) return
+    setList({ type: "passage", wordings })
     const sitting = timeline.sittingAt(newest.sitting)
     if (sitting) {
       const to = sitting.to >= history.latest ? null : sitting.to
@@ -635,7 +622,6 @@ function OpenHistory({
           : `[data-times] [aria-current=true], ${firstRow}`
     )
     setList({ type })
-    setQuery("")
   }
 
   const handlers: SourceActions = {
@@ -656,7 +642,6 @@ function OpenHistory({
     onOnlyFile: (file) => {
       setFilter({ ...filter, file })
       setList({ type: "times" })
-      setQuery("")
       setScreen("times")
       focusNext(firstRow)
     },
@@ -683,10 +668,7 @@ function OpenHistory({
     if (key === "F7") return press(() => step(shiftKey ? -1 : 1))
     if (key === "Escape") {
       return press(() => {
-        if (query) {
-          setQuery("")
-          search.current?.focus()
-        } else if (list.type !== "times") changeList("times")
+        if (list.type !== "times") changeList("times")
         else if (isPhone && screen === "times") setScreen("changes")
         else onClose()
       })
@@ -701,59 +683,32 @@ function OpenHistory({
         return press(() => step(1))
       case "k":
         return press(() => step(-1))
-      case "/":
-        if (!canEdit) return
-        return press(() => {
-          setScreen("times")
-          if (list.type === "passage") setList({ type: "times" })
-          focusNext("[data-times] input")
-        })
       case "b":
         if (renderPages)
           press(() => setSide(side === "before" ? "after" : "before"))
-        return
-      case "1":
-      case "2":
-      case "3":
-        if (renderPages && !isPhone) {
-          const views = ["source", "both", "pages"] as const
-          press(() => setView(views[Number(key) - 1]!))
-        }
     }
   }
 
-  const deferredQuery = useDeferredValue(query)
-  const result = useMemo(
-    () => (deferredQuery.trim() ? history.search(deferredQuery) : null),
-    [history, deferredQuery]
-  )
   const times = (
     <TimeList
       isPhone={isPhone}
       view={list}
       onViewChange={changeList}
       current={currentRow}
-      query={query}
-      onQueryChange={setQuery}
-      result={query.trim() ? result : null}
       filter={filter}
       onFilterChange={setFilter}
       goTo={goTo}
       onRename={openNaming}
       onDelete={deleting.show}
-      search={search}
     />
   )
 
   const isEmpty = comparison?.files.length === 0 && !done
   const hasPages = renderPages !== undefined && !isEmpty
-  const isSourceShown = isPhone
-    ? screen !== "pages" || !hasPages
-    : view !== "pages" || !hasPages
+  // On phones each has the whole screen.
+  const isSourceShown = !isPhone || screen !== "pages" || !hasPages
   const arePagesShown =
-    comparison !== null &&
-    hasPages &&
-    (isPhone ? screen === "pages" : view !== "source")
+    comparison !== null && hasPages && (!isPhone || screen === "pages")
 
   const noticeBar = notice && (canEdit || notice.type === "problem") && (
     <div role="status" className="shrink-0 border-b p-2">
@@ -822,7 +777,6 @@ function OpenHistory({
             )}
           >
             {renderPages({
-              view: isSourceShown || isPhone ? "both" : "pages",
               side,
               onSideChange: setSide,
               range: viewed,
@@ -885,7 +839,7 @@ function OpenHistory({
                   label={text.more}
                   items={[
                     {
-                      label: text.nameThisVersionMenu,
+                      label: text.addTagMenu,
                       onSelect: () => openNaming(null),
                     },
                     ...(canRestore
@@ -905,8 +859,8 @@ function OpenHistory({
                     size="sm"
                     onClick={() => openNaming(null)}
                   >
-                    <BookmarkPlusIcon data-icon="inline-start" />
-                    {text.nameVersion}
+                    <TagIcon data-icon="inline-start" />
+                    {text.addTag}
                   </Button>
                   <Button
                     variant="outline"
@@ -1002,7 +956,6 @@ function OpenHistory({
                 index={index}
                 onStep={step}
                 onChooseFile={(id) => {
-                  if (view === "pages") setView("both")
                   const file = comparison?.files.find((file) => file.id === id)
                   const first = file?.changes[0]?.id
                   if (first) select(first, { type: "file", file: id })
@@ -1012,8 +965,6 @@ function OpenHistory({
                   setFull(isFull)
                   setSelection({ ...selection, reveal: { type: "change" } })
                 }}
-                view={hasPages ? view : null}
-                onViewChange={setView}
               />
               {panel}
             </main>
@@ -1038,8 +989,8 @@ function OpenHistory({
       />
       <ConfirmDialog
         open={deleting.open && canEdit}
-        title={text.deleteVersion(deleting.about?.name ?? "")}
-        detail={text.deleteVersionDetail}
+        title={text.deleteTag(deleting.about?.name ?? "")}
+        detail={text.deleteTagDetail}
         confirm={common.delete}
         destructive
         focusAfter={root}

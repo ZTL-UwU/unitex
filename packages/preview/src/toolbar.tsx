@@ -178,16 +178,13 @@ export function PreviewControls({
 export function PagesBar({
   preview,
   hidden = false,
-  title,
   onZoom,
   children,
 }: {
   preview: PreviewController | null
   /** Something else is in the place of the pages. */
   hidden?: boolean
-  title?: ReactNode
-  /** Without it, there are no buttons to zoom. */
-  onZoom?: (by: 1 | -1) => void
+  onZoom: (by: 1 | -1) => void
   children?: ReactNode
 }) {
   const text = usePreviewText()
@@ -199,30 +196,26 @@ export function PagesBar({
       className="flex h-[calc(2.25rem+1px)] shrink-0 items-center gap-0.5 border-b px-1"
     >
       <div className="flex min-w-0 flex-1 items-center">
-        {title ?? (!isEmpty && <PageInView preview={preview} />)}
+        {!isEmpty && <PageInView preview={preview} />}
       </div>
       {children}
       <div className="flex flex-1 justify-end">
-        {onZoom && (
-          <>
-            <IconButton
-              label={text.zoomOut}
-              className={control}
-              disabled={isEmpty}
-              onClick={() => onZoom(-1)}
-            >
-              <MinusIcon />
-            </IconButton>
-            <IconButton
-              label={text.zoomIn}
-              className={control}
-              disabled={isEmpty}
-              onClick={() => onZoom(1)}
-            >
-              <PlusIcon />
-            </IconButton>
-          </>
-        )}
+        <IconButton
+          label={text.zoomOut}
+          className={control}
+          disabled={isEmpty}
+          onClick={() => onZoom(-1)}
+        >
+          <MinusIcon />
+        </IconButton>
+        <IconButton
+          label={text.zoomIn}
+          className={control}
+          disabled={isEmpty}
+          onClick={() => onZoom(1)}
+        >
+          <PlusIcon />
+        </IconButton>
       </div>
     </div>
   )

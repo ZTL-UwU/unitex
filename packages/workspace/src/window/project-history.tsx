@@ -16,7 +16,6 @@ import { useCallback, useEffect, useRef, useState } from "react"
 
 import { openLink, type Workbench } from "../workbench.ts"
 import type { ServerHome } from "../server/server-document.ts"
-import { readHistoryView, writeHistoryView } from "../device-state.ts"
 import { createPastBuilds, type PastBuilds } from "../past/builds.ts"
 import { BinaryView } from "./binary-view.tsx"
 import {
@@ -84,7 +83,7 @@ export async function versionAction(
   } catch (error) {
     return error instanceof TooManyVersionsError ||
       (error instanceof ApiError && error.code === "too-large")
-      ? "There is no room for another version."
+      ? "There is no room for another tag."
       : failure
   }
 }
@@ -115,7 +114,6 @@ export function ProjectHistoryWindow({
   const client = server?.client
   const text = useText()
   const people = usePeople(workbench)
-  const [defaultView] = useState(readHistoryView)
   const [status, setStatus] = useState<HistoryStatus>({ type: "loading" })
   const [round, retry] = useState(0)
   const [meanwhile, setMeanwhile] = useState<WrittenMeanwhile[]>([])
@@ -325,8 +323,6 @@ export function ProjectHistoryWindow({
           )
         )
       }}
-      defaultView={defaultView}
-      onViewChange={writeHistoryView}
       renderPages={(pages) =>
         builds && <HistoryPages {...pages} {...{ builds, hub, compare }} />
       }
