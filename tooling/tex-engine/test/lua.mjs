@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { cacheLua } from "../protocol.mjs"
+import { cacheLua, insert } from "../protocol.mjs"
 import { job, page, pause } from "./job.mjs"
 
 const tex = String.raw
@@ -44,7 +44,7 @@ for (const trustLua of [
     local function tail() return wrapper("return 13") end
     assert(tail())()
     assert(pcall(load, "return 14"))
-    assert((loadstring or load)("return 2"))()
+    assert(loadstring("return 2"))()
     assert(load(string.dump(function() return 3 end)))()
     local i=0
     assert(load(function()
@@ -142,12 +142,11 @@ for (const [kind, setup] of [
 
 // Refusal follows the heap through replay. A refused chunk still executes.
 {
-  let allow = false
   const j = job(
-    tex`${pause}\directlua{v=123}${page}\directlua{assert(v==123)}${page}`,
+    tex`\def\value{123}${pause}\directlua{v=\value}${page}\directlua{assert(v==\value)}${page}`,
     {},
     {
-      trustLua: (c) => allow || text(c) !== "v=123",
+      trustLua: (c) => text(c) !== "v=123",
     }
   )
   j.step("explicit")
@@ -158,7 +157,7 @@ for (const [kind, setup] of [
   for (const record of j.records) assert.ok(record.risks & refused)
   j.m.HEAPU8.set(heap)
   j.api.restore(saved)
-  allow = true
+  insert(j.m, tex`\def\value{456}\relax`)
   j.step("page")
   assert.equal(j.records.at(-1).risks & refused, 0)
   assert.equal(finish(j) & refused, 0)
