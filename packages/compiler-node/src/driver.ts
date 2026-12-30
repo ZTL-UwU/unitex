@@ -91,6 +91,11 @@ export interface ToolchainDriverOptions {
    * is not in the project's folder, and no other project uses it.
    */
   outputFolder: string
+  /**
+   * The output folder of other builds of the same project. If the person has no
+   * index of fonts, a copy of theirs saves making one. Nothing else is read.
+   */
+  fontsFrom?: string
   /** More folders to look for programs in, before those of `PATH`. */
   programFolders?: string[]
   /** Other folders with files of a project. No program is started from them. */
@@ -354,6 +359,7 @@ const shortHash = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 12)
 
 interface SessionSetup extends Tools {
+  fontsFrom?: string
   manifest: ToolchainManifest
   folder: ProjectFolder
   limits: BuildLimits
@@ -556,7 +562,7 @@ class LocalSession implements ToolchainSession {
     await output.prepare(isLatex ? foldersOf(files.keys()) : [])
     if (texSettings) {
       const caches = texSettings.TEXMFCACHE?.split(delimiter) ?? []
-      await output.prepareFonts(caches)
+      await output.prepareFonts(caches, this.#setup.fontsFrom)
     }
     let env = buildEnvironment({
       language: manifest.language,

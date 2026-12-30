@@ -6,7 +6,7 @@ import {
   readdirSync,
   readFileSync,
 } from "node:fs"
-import { mkdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, rm, utimes, writeFile } from "node:fs/promises"
 import { delimiter, join } from "node:path"
 
 import type {
@@ -359,6 +359,47 @@ test("an older state has a folder of its own, which goes with it", async () => {
   expect(readdirSync(join(folder, id, "past"))).toEqual([])
   expect(read("files")).toBe("Now")
 })
+
+test.skipIf(!isInstalled)(
+  "an older state gets the font index that the present one made",
+  async () => {
+    vi.stubEnv("TEXMFVAR", join(folder, "no-fonts"))
+    vi.stubEnv("TEXMFCACHE", join(folder, "no-fonts"))
+    try {
+      const { host, driverOf, compilers } = connect([latexmk])
+      const id = newId()
+      const paper = latex({
+        "main.tex":
+          "\\documentclass{article}\\begin{document}Hi\\end{document}",
+      })
+      const present = await driverOf(id, compilers[0]!).open(paper, options)
+      await build(present)
+      await present.close()
+      const pathsIn = (part: string, end: string) =>
+        readdirSync(join(folder, id, part), {
+          recursive: true,
+          encoding: "utf8",
+        }).filter((path) => path.endsWith(end))
+      const [fonts] = pathsIn("output", "fonts")
+      const names = join("luatex-cache", "generic", "names")
+      const index = join(folder, id, "output", fonts!, names)
+      await mkdir(index, { recursive: true })
+      const file = join(index, "names.luc.gz")
+      await writeFile(file, "an index")
+      const minuteAgo = new Date(Date.now() - 60_000)
+      await utimes(file, minuteAgo, minuteAgo)
+
+      const past = driverOf(id, compilers[0]!, true)
+      await build(await past.open(paper, options))
+      expect(pathsIn("past", "names.luc.gz")).toHaveLength(1)
+      await host.stop()
+      expect(readFileSync(file, "utf8")).toBe("an index")
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  },
+  30_000
+)
 
 test("deletes what a crash left of older states", async () => {
   const { host, driverOf, compilers } = connect()

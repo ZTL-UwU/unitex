@@ -77,6 +77,7 @@ export function createCompilerHost({
     return {
       files,
       output: join(own, "output"),
+      fontsFrom: join(folder, project, "output"),
       async remove() {
         await files.close()
         await rm(own, { recursive: true, force: true, maxRetries: 5 })
@@ -89,9 +90,9 @@ export function createCompilerHost({
     output: join(folder, project, "output"),
     remove: async () => {},
   })
-  type Place = ReturnType<typeof presentPlace>
+  type Place = ReturnType<typeof presentPlace> & { fontsFrom?: string }
 
-  async function driverOf(id: string, { files, output }: Place) {
+  async function driverOf(id: string, { files, output, fontsFrom }: Place) {
     const manifest = (await manifests).find((manifest) => manifest.id === id)
     if (!manifest) {
       throw new CompilerError({ reason: "usage", detail: "No such compiler" })
@@ -104,6 +105,7 @@ export function createCompilerHost({
           : manifest,
       folder: files,
       outputFolder: output,
+      ...(fontsFrom && { fontsFrom }),
       forbiddenFolders,
     })
   }
