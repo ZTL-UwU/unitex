@@ -326,32 +326,61 @@ export class Project {
    * Makes this project the same as another copy of it, as an edit on top of
    * what is there. Files that are in both keep their identity, and text changes
    * only where it differs. Files the other copy does not have are deleted.
+   *
+   * `only` limits it to some files, and says whether the target and the main
+   * file change too. Then it fails if one of them would clash with a file that
+   * stays as it is: `existing` is where that one is now. If the main file goes
+   * away, that of the other copy takes over if it is there.
    */
-  restoreFrom(other: Project): OperationResult {
+  restoreFrom(
+    other: Project,
+    only?: { files: ReadonlySet<FileId>; settings: boolean }
+  ): OperationResult {
     this.refresh()
     other.refresh()
     const problem = this.refusal()
     if (problem) return failed(problem)
 
-    const keys = new Set([...this.entries.keys(), ...other.entries.keys()])
+    const keys =
+      only?.files ?? new Set([...this.entries.keys(), ...other.entries.keys()])
+    const paths = this.storedPaths()
+    const pathsThen = other.storedPaths()
+    for (const key of keys as ReadonlySet<FileId>) {
+      const theirs = other.placed.get(key)
+      if (!theirs) paths.delete(key)
+      else {
+        // One that gave way to a file that stays as it is needs a name of its
+        // own, or the clash would come back.
+        const { path, gaveWayTo } = theirs
+        const isAlone = gaveWayTo !== null && !keys.has(gaveWayTo)
+        paths.set(key, isAlone ? path : pathsThen.get(key)!)
+      }
+    }
+    const clash = this.findRestoredClash(other, keys, paths)
+    if (clash) return failed(clash)
+
     this.write(keys, () => {
       // A copy that has no valid one leaves ours.
       const { target, main } = other.current
-      if (target) this.setMeta("target", target)
-      if (main) this.setMeta("main", main.id)
+      const settings = only?.settings ?? true
+      const ours = this.current.main
+      const isMainGone = ours !== null && !paths.has(ours.id)
+      if (settings && target) this.setMeta("target", target)
+      // Someone may have deleted it since.
+      if ((settings || isMainGone) && main && paths.has(main.id))
+        this.setMeta("main", main.id)
       for (const key of keys) {
         const theirs = other.entries.get(key)
         const ours = this.entries.get(key)
-        if (!theirs || theirs.kind === "bad") {
+        const path = paths.get(key as FileId)
+        if (!theirs || theirs.kind === "bad" || path === undefined) {
           this.files.delete(key)
         } else if (ours?.kind !== theirs.kind) {
           const content =
             theirs.kind === "text" ? new Y.Text(theirs.content) : theirs.blob
-          this.writeEntry(key, theirs.path, content)
+          this.writeEntry(key, path, content)
         } else {
-          if (ours.path !== theirs.path) {
-            this.entryMap(key).set("path", theirs.path)
-          }
+          if (ours.path !== path) this.entryMap(key).set("path", path)
           if (ours.kind === "text" && theirs.kind === "text") {
             replaceText(ours.text, theirs.content)
           } else if (ours.kind === "binary" && theirs.kind === "binary") {
@@ -450,6 +479,36 @@ export class Project {
       const before = this.placed.get(id)!.path
       const cause = path !== before && index.findClash(before)
       if (cause) return { type: "clash", path: cause, existing: before }
+    }
+    return null
+  }
+
+  /**
+   * What would be shown at another place than it was: restored files than in the
+   * other copy, all others than now. A clash that both files were in may stay
+   * or come back.
+   */
+  private findRestoredClash(
+    other: Project,
+    restored: ReadonlySet<string>,
+    paths: ReadonlyMap<FileId, ProjectPath>
+  ): OperationProblem | null {
+    const after = settlePaths(paths)
+    for (const [id, { path, gaveWayTo }] of after) {
+      if (gaveWayTo === null) continue
+      const isRestored = restored.has(id)
+      const before = (isRestored ? other : this).placed.get(id)!.path
+      if (path === before && (!isRestored || restored.has(gaveWayTo))) continue
+      const winner = after.get(gaveWayTo)!.path
+      return isRestored
+        ? {
+            type: "clash",
+            path: paths.get(id)!,
+            existing: restored.has(gaveWayTo)
+              ? winner
+              : this.placed.get(gaveWayTo)!.path,
+          }
+        : { type: "clash", path: winner, existing: before }
     }
     return null
   }

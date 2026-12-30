@@ -126,6 +126,8 @@ Each is one pull request by Opus at medium effort. Neon reviews. The approved pr
 
 **H3 is done when** random edits by several authors, including moved, deleted, returned and renamed files, give the right text for every window; comparing, reverting everything and comparing again finds nothing; and a book-sized project with a year of history opens within two seconds and compares within 200 ms, measured and written down here.
 
+Measured on 2026-12-29 with Node, on a book of 1.53 MB in 40 files that three people wrote in a year (13,854 updates in 2,808 parts): opening it with all sittings takes 0.7 to 0.9 s. Comparing the whole year, with its 7,412 changes, takes 160 to 190 ms, half a year 105 ms, the last month 30 ms and two older moments 110 ms. Finding everything that was ever deleted takes 150 ms, a search 25 ms and a new part 10 ms. To repeat it, run `UNITEX_HISTORY_SPEED=1 bun run test --project @unitex/history speed --silent=false`. `UNITEX_HISTORY_SEEDS=100-200` runs the random edits with other seeds. Some changes can only be taken back together, by restoring the file: two files that swapped their names, two people's changes in one word, and two line breaks for one that was there before. Taking a change back never joins two lines that were not one before, and never brings text into a comment that it was not in.
+
 **H4 is done when** the states of the prototype can be shown from sample data in both themes and at phone width, everything works with the keyboard, and the accessibility checks pass.
 
 **H5 is done when** end-to-end tests with two people cover: the notice, comparing, putting a passage back, undoing it, restoring while the other one writes, naming a version, a viewer, and a project on this computer.

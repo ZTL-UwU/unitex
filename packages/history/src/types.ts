@@ -28,8 +28,11 @@ export interface Sitting {
   authors: Author[]
   /** In reading order. */
   files: FileId[]
-  /** Where most of it happened, and in how many other places. */
-  title: { place: Place; others: number } | null
+  /**
+   * Where most of it happened, and in how many other places. `onlyDeleted` if
+   * nothing was written or added in any of them. Null if nothing is left of it.
+   */
+  title: { place: Place; others: number; onlyDeleted: boolean } | null
 }
 
 /** What names a sitting or stands above a change. */
@@ -76,7 +79,12 @@ export type ChangeKind =
   | "picture"
 
 export interface Change {
-  /** Stays the same while the same two moments are compared. */
+  /**
+   * Stays the same while the same two moments are compared, and also while the
+   * later one is the present and people go on writing elsewhere. In text that
+   * was put back or written anew, so that only its words are the same, they can
+   * be matched in another way then.
+   */
   id: string
   file: FileId
   kind: ChangeKind
@@ -164,6 +172,7 @@ export interface SearchResult {
     change: string
     at: number
     authors: Author[]
+    file: FileId
     path: ProjectPath
     text: string
   }[]
@@ -178,6 +187,11 @@ export interface RestoreStep {
   effect: "comes-back" | "goes-away" | "changes"
   /** If its path changes. */
   willBe: ProjectPath | null
+  /**
+   * Files that are now where this one goes back to. `restore` refuses to bring
+   * it back without them.
+   */
+  inTheWay: FileId[]
   /** Whether a binary file gets other content. */
   picture: boolean
   wordsBack: number
@@ -197,8 +211,17 @@ export interface MissingFile {
 
 export type RevertResult =
   { ok: true } | { ok: false; reason: Exclude<Change["revert"], "possible"> }
+/**
+ * `inTheWay` is the file of today that the problem is about, if any. `no-main`:
+ * that is the main file. It would go away, and no other one would take over.
+ */
 export type RestoreResult =
-  { ok: true } | { ok: false; problem: OperationProblem }
+  | { ok: true }
+  | {
+      ok: false
+      problem: OperationProblem | { type: "no-main" }
+      inTheWay: FileId | null
+    }
 
 /** A file that exists or once did. */
 export interface KnownFile {
@@ -249,7 +272,10 @@ export interface ProjectHistory {
    */
   projectAt(moment: Moment): Project
 
-  /** Takes one change back, and its twin, wherever its text is now. */
+  /**
+   * Takes one change back, and its twin, wherever its text is now. It does all
+   * of that and nothing else, or it changes nothing and says why.
+   */
   revert(project: Project, comparison: Comparison, change: string): RevertResult
 
   restorePlan(moment: Moment): RestoreStep[]
@@ -257,7 +283,8 @@ export interface ProjectHistory {
   missingAfter(moment: Moment, files: ReadonlySet<FileId>): MissingFile[]
   /**
    * Makes these files as they were. With all of the plan, also the main file
-   * and the target of that time.
+   * and the target of that time. It does all of it or, if a file that stays as
+   * it is would be in the way, nothing.
    */
   restore(
     project: Project,
