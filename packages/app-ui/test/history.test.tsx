@@ -242,7 +242,6 @@ describe("the times", () => {
     await expect
       .element(page.getByRole("heading", { name: "This passage" }))
       .toBeVisible()
-    await expect.element(page.getByText(/changed 3 times/)).toBeVisible()
     // Of the first one, all is new, so nothing is marked.
     const first = button(/^You wrote this, 30 Oct 2025/)
     await expect.element(first).toBeVisible()

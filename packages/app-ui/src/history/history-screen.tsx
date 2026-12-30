@@ -600,9 +600,8 @@ function OpenHistory({
     if (!comparison) return
     const wordings = history.wordings(comparison, change.id)
     const newest = wordings[0]
-    const path = fileOf(change)?.path
-    if (!newest || !path) return
-    setList({ type: "passage", path, wordings })
+    if (!newest) return
+    setList({ type: "passage", wordings })
     const sitting = timeline.sittingAt(newest.sitting)
     if (sitting) {
       const to = sitting.to >= history.latest ? null : sitting.to

@@ -1,5 +1,5 @@
 import type { DeletedPassage, Moment, Sitting, Wording } from "@unitex/history"
-import type { FileId, NamedVersion, ProjectPath } from "@unitex/project-model"
+import type { FileId, NamedVersion } from "@unitex/project-model"
 import { Button } from "@unitex/ui/components/button"
 import {
   DropdownMenu,
@@ -47,7 +47,7 @@ import type { HistoryRange } from "./types.ts"
 export type ListView =
   | { type: "times" }
   | { type: "deleted" }
-  | { type: "passage"; path: ProjectPath; wordings: readonly Wording[] }
+  | { type: "passage"; wordings: readonly Wording[] }
 
 export interface TimeFilter {
   person: string | null
@@ -160,12 +160,7 @@ export function TimeList({
         }}
       >
         {view.type === "passage" ? (
-          <Passage
-            path={view.path}
-            wordings={view.wordings}
-            current={current}
-            goTo={goTo}
-          />
+          <Passage wordings={view.wordings} current={current} goTo={goTo} />
         ) : view.type === "deleted" ? (
           <Deleted filter={filter} current={current} goTo={goTo} />
         ) : (
@@ -572,12 +567,10 @@ function DeletedRow({
 
 /** How one passage was worded over time. */
 function Passage({
-  path,
   wordings,
   current,
   goTo,
 }: {
-  path: ProjectPath
   wordings: readonly Wording[]
   current: RowKey | null
   goTo: GoTo
@@ -585,13 +578,11 @@ function Passage({
   const { text, now, names, timeline, history } = useHistory()
   return (
     <>
-      <p className="px-2 pb-1 text-xs text-muted-foreground">
-        {baseName(path)} · {text.changedTimes(Math.max(0, wordings.length - 1))}
-      </p>
       {wordings.map(({ sitting: moment, change, at, authors, ...wording }) => {
         const key = wordingRow(moment)
         const sitting = timeline.sittingAt(moment)
-        const when = text.day(new Date(at), now)
+        const day = text.day(new Date(at), now)
+        const when = wording.isFirst ? `${text.wroteThis}, ${day}` : day
         return (
           <button
             key={key}
@@ -613,8 +604,7 @@ function Passage({
                   </span>
                 )}
                 <span className="text-xs text-muted-foreground">
-                  {wording.isFirst && `${text.wroteThis}, `}
-                  {when}
+                  {names.isShown ? when : text.capital(when)}
                 </span>
               </span>
             </span>

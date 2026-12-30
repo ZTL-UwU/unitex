@@ -207,12 +207,6 @@ export const englishOfHistory = {
 
   // One passage
   thisPassage: "This passage",
-  changedTimes: (count: number) =>
-    count === 0
-      ? "never changed"
-      : count === 1
-        ? "changed once"
-        : `changed ${count} times`,
   wroteThis: "wrote this",
 
   // People
