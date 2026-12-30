@@ -223,10 +223,13 @@ describe("marks", () => {
       people: people(),
       bars: [{ page: 0, x: 70, y: 112, height: 22 }],
     })
-    expect(marks[0]!.boxes).toEqual([
-      { page: 0, x: 70 + 75, y: 112, width: 25, height: 10 },
-      { page: 0, x: 70, y: 124, width: 25, height: 10 },
-    ])
+    const [first, second] = marks[0]!.boxes
+    expect(first).toMatchObject({ page: 0, y: 112, height: 10 })
+    // How wide letters are is a guess.
+    expect(Math.abs(first!.x - 145)).toBeLessThan(2)
+    expect(first!.x + first!.width).toBeCloseTo(170)
+    expect(second).toMatchObject({ page: 0, x: 70, y: 124, height: 10 })
+    expect(Math.abs(second!.width - 25)).toBeLessThan(3)
     // What this side does not have leads to what is before it.
     expect(places.get("b")).toMatchObject({ y: 124 })
     expect(places.get("c")).toMatchObject({ y: 124 })
@@ -244,9 +247,10 @@ describe("marks", () => {
       ["a", "removed"],
       ["b", "removed"],
     ])
-    expect(old.marks[0]!.boxes).toEqual([
-      { page: 0, x: 145, y: 112, width: 25, height: 10 },
-    ])
+    const [box, ...others] = old.marks[0]!.boxes
+    expect(others).toEqual([])
+    expect(Math.abs(box!.x - 145)).toBeLessThan(3)
+    expect(Math.abs(box!.width - 25)).toBeLessThan(3)
     expect(old.marks[0]!.people).toEqual([])
   })
 

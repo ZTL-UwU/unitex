@@ -2,10 +2,12 @@ import { expect, type Page } from "@playwright/test"
 import { fillNewProject, lines, replaceAll, waitForEditor } from "./app/app.ts"
 import { fromMenu } from "./menus.ts"
 
-export async function nameDraft(page: Page) {
+export const nameDraft = (page: Page) => nameVersion(page, "First draft")
+
+export async function nameVersion(page: Page, name: string) {
   await fromMenu(page, "File", "Name this version…")
   const dialog = page.getByRole("dialog")
-  await dialog.getByRole("textbox").fill("First draft")
+  await dialog.getByRole("textbox").fill(name)
   await dialog.getByRole("button", { name: "Save" }).click()
   await expect(dialog).toBeHidden()
 }

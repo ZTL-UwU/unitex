@@ -466,7 +466,12 @@ function Instead(props: PartProps) {
 }
 
 const errorsOf = (why: NoPages): PageError[] =>
-  why.type === "errors" ? why.errors.map(inShort) : []
+  why.type === "errors"
+    ? why.errors
+        // How TeX says that there are no pages, which people see anyway.
+        .filter(({ message }) => !message.startsWith("==>"))
+        .map(inShort)
+    : []
 
 /** Compilers say more in the lines below the first. */
 const inShort = ({ file, range, message }: Diagnostic): PageError => ({

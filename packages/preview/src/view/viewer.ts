@@ -239,6 +239,8 @@ class Viewer implements PreviewController {
     return () => {
       this.resizes.disconnect()
       this.scroller.remove()
+      // The browser forgets the place. The next mount brings it back.
+      this.isHidden = true
     }
   }
 

@@ -293,4 +293,21 @@ describe("marks", () => {
     send(2)
     await expect.poll(() => preview.position().page).toBe(1)
   })
+
+  test("keeps its place when it moves to another part of the page", async () => {
+    preview.dispose()
+    preview = createPreview({ onNeedFull: () => {} })
+    const stop = preview.mount(box)
+    await pause(50)
+    send(2)
+    await expect.poll(() => preview.getState().pageCount).toBe(3)
+    preview.scrollTo({ page: 1, x: 0, y: 30 })
+    const scroller = box.querySelector<HTMLElement>("[role=group]")!
+    const { scrollTop } = scroller
+    expect(scrollTop).toBeGreaterThan(0)
+    stop()
+    preview.mount(box)
+    await expect.poll(() => scroller.scrollTop).toBe(scrollTop)
+    expect(preview.position().page).toBe(1)
+  })
 })

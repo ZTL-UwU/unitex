@@ -62,19 +62,39 @@ export function tokensOf(source: string, language: Language): Token[] {
     )
 }
 
+/** How wide letters are in most text fonts, in thousandths of their size. */
+const widths = new Map(
+  Object.entries({
+    " .,ijltI:;'|!()[]-/": 280,
+    frsJ: 370,
+    acezy: 450,
+    "mwMW\u2014": 780,
+    "ABCDEFGHKLNOPQRSTUVXYZ&%": 670,
+  }).flatMap(([letters, width]) =>
+    Array.from(letters, (letter) => [letter, width] as const)
+  )
+)
+const widthOf = (text: string) => {
+  let width = 0
+  for (const letter of text)
+    width += widths.get(letter) ?? (letter > "\u2e80" ? 1000 : 500)
+  return width
+}
+
 /** The words on the pages, in the order of the text. */
 export function wordsOf(texts: readonly PageText[]): Word[] {
   const words: Word[] = []
   /** The word at the end of the last piece is not over, there is a hyphen. */
   let isOpen = false
   for (const { text, page, x, y, width, height } of texts) {
+    // The fonts are not known here, and this is near enough.
+    const scale = width / widthOf(text)
     for (const match of text.matchAll(pattern)) {
-      // As if all letters were equally wide, which is near enough.
       const box = {
         page,
-        x: x + (width * match.index) / text.length,
+        x: x + scale * widthOf(text.slice(0, match.index)),
         y,
-        width: (width * match[0].length) / text.length,
+        width: scale * widthOf(match[0]),
         height,
       }
       const last = words.at(-1)

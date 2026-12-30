@@ -1,4 +1,6 @@
 import { replaceAll } from "../app/app.ts"
+import type { Page } from "@playwright/test"
+import { marks, openHistory, paper, version } from "../history-paper.ts"
 import { nameDraft } from "../history.ts"
 import { test, expect } from "./sync.ts"
 
@@ -160,4 +162,33 @@ test("initial failure waits for retry and background failure keeps the open dial
   await ben.type("Last. ")
   await expect(retry).toBeVisible()
   await expect(field).toHaveCount(0)
+})
+
+test("people who only read see the pages of named versions, without who changed what", async ({
+  ann,
+  ben,
+}) => {
+  test.slow()
+  const { page } = ann
+  const id = await ann.create("Paper", paper("LaTeX", 1))
+  await ann.invite(id, ben, "viewer")
+  await nameDraft(page)
+  await replaceAll(page, paper("LaTeX", 2))
+  await openHistory(page)
+  await version(page, "First draft").click()
+  await expect(marks(page, "added", true)).toBeVisible({ timeout: 60_000 })
+  const bars = (page: Page) => page.locator(".preview-people")
+  await expect(bars(page).first()).toBeVisible()
+  await page.getByRole("button", { name: "Back to editor" }).click()
+
+  await ben.open(id)
+  await expect(ben.text).toContainText("fourteen harbours")
+  await openHistory(ben.page)
+  await version(ben.page, "First draft").click()
+  await expect(marks(ben.page, "added", true)).toBeVisible({ timeout: 60_000 })
+  await ben.page.keyboard.press("b")
+  await expect(marks(ben.page, "removed", true)).toBeVisible({
+    timeout: 60_000,
+  })
+  await expect(bars(ben.page)).toHaveCount(0)
 })
