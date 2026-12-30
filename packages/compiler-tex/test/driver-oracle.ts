@@ -149,10 +149,21 @@ export class Viewer {
   }
 }
 
-/** Pages, links, destinations and the PDF, if a page shows it. */
-export function differences(viewer: Viewer, clean: Clean): string[] {
+/**
+ * Pages, links, destinations and the PDF, if a page shows it. Two results without
+ * pages are not equal, but wrong, unless `hasPages` is false.
+ */
+export function differences(
+  viewer: Viewer,
+  clean: Clean,
+  { hasErrors = false, hasPages = true } = {}
+): string[] {
   const found: string[] = []
   const { pages } = clean
+  if (hasPages !== pages.length > 0)
+    found.push(`a clean run with ${pages.length} pages`)
+  if (hasErrors !== viewer.errors.length > 0)
+    found.push(`errors: ${viewer.errors.slice(0, 3).join(" ") || "none"}`)
   if (viewer.count !== pages.length || viewer.pages.size !== pages.length)
     found.push(`${viewer.count} pages for ${pages.length}`)
   for (const { number, bytes, links, destinations } of pages) {

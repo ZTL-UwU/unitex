@@ -61,6 +61,8 @@ export class FsTracker {
   /** Refcount of unique immutable `Uint8Array` chunks retained by live snapshots. */
   private readonly blobRefs = new Map<Uint8Array, number>()
   private totalBlobBytes = 0
+  /** Every path that has been a source. */
+  private readonly installed = new Set<string>()
 
   private readonly origOpen: EmscriptenFS["open"]
   private readonly origWrite: EmscriptenFS["write"]
@@ -590,7 +592,9 @@ export class FsTracker {
     recover = false,
     keeps?: (path: string) => boolean
   ): void {
-    for (const path of sources.keys()) {
+    // An older checkpoint brings back what was deleted at any time after it.
+    for (const path of sources.keys()) this.installed.add(path)
+    for (const path of [...(keeps ? this.installed : sources.keys())]) {
       if (nextSources.has(path)) continue
       if (!keeps?.(path) && this.fs.analyzePath(path).exists) {
         if (this.liveFiles.has(path)) this.fs.unlink(path)

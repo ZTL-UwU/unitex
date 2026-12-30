@@ -10,7 +10,6 @@ import { move, source } from "@unitex/tex-engine/sources.mjs"
 
 import { loadObjects, type LoadRequest } from "./ahead-load.ts"
 import { Heart } from "./heartbeat.ts"
-import { checkpointFileInMemory } from "./limits.ts"
 import type { Calls, CallName, Request, Response, Setup } from "./messages.ts"
 import { formatHash } from "./pinned.ts"
 import { runProgram, started, type Program, type Result } from "./program.ts"
@@ -19,10 +18,10 @@ import { TexSession } from "./session.ts"
 import { sha256 } from "./sha256.ts"
 import startLua from "./start.lua?raw"
 import { isStopped } from "./stop-signal.ts"
-import { isInMemory, withCheckpointFile } from "./storage.ts"
+import { openCheckpointFile } from "./storage.ts"
 import { fetchFrom, Texlive, TexliveError } from "./texlive.ts"
 import * as text from "./text.ts"
-import type { EngineBindings, StoreOptions } from "./types.ts"
+import type { EngineBindings } from "./types.ts"
 
 const engineLua = import.meta.glob<string>(
   "../node_modules/@unitex/tex-engine/tex/*.lua",
@@ -71,25 +70,6 @@ async function loadFormat(url: string): Promise<Uint8Array> {
   throw new TexliveError(detail)
 }
 
-/** The file for checkpoints. It stays open for as long as the worker lives. */
-async function openScratch(): Promise<{
-  file: StoreOptions["file"]
-  room: number
-}> {
-  const nothing: StorageEstimate = {}
-  const estimate = navigator.storage?.estimate().catch(() => nothing)
-  const { quota = 0, usage = 0 } = (await estimate) ?? nothing
-  // The projects keep some space too.
-  const room = Math.max(0, quota - usage) / 2
-  return new Promise((resolve) => {
-    void withCheckpointFile((file) => {
-      const most = file && isInMemory(file) ? checkpointFileInMemory : Infinity
-      resolve({ file, room: Math.min(room, most) })
-      return new Promise<never>(() => {})
-    })
-  })
-}
-
 async function openTexlive({ ahead, texlive }: Setup, heart: Heart) {
   const stage = (name: string) =>
     new Promise<void>((resolve) =>
@@ -126,7 +106,7 @@ async function openSession(setup: Setup, input: Calls["open"]["input"]) {
   const [wasm, format, scratch, texlive] = await Promise.all([
     load(setup.urls.engine),
     loadFormat(setup.format),
-    openScratch(),
+    openCheckpointFile(),
     openTexlive(setup, heart),
   ])
   const encoder = new TextEncoder()

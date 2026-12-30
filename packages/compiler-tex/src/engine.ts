@@ -380,6 +380,8 @@ export class Engine {
     this.#written = this.#files = 0
     if (this.#isInText) return
     this.#isDraft = isDraft
+    // A document can write to this file and to the Lua files beside it. That only
+    // harms its own pages, and going back to a checkpoint also undoes it.
     this.#module.FS.writeFile(draftFile, isDraft ? "1" : "0")
   }
 
@@ -501,6 +503,13 @@ export class Engine {
     if (!exists || !FS.isFile(object.mode)) return null
     return FS.readFile(path).slice() as Uint8Array<ArrayBuffer>
   }
+
+  /**
+   * What the runs write from now on is apart from the PDF of the checkpoints. That
+   * is all of a run that the runner does not bring back with a checkpoint, besides
+   * what `restore` sets. Returns what puts it back, before the next `restore`.
+   */
+  takeNewPdf = () => this.#pdf.takeNew()
 
   /** Null after a draft. */
   pdf = () => (this.#isDraft ? null : this.#pdf.read())

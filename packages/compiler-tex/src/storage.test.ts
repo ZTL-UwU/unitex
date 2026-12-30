@@ -2,6 +2,7 @@ import { expect, test, vi } from "vitest"
 import {
   cleanCheckpointFiles,
   isInMemory,
+  openCheckpointFile,
   withCheckpointFile,
 } from "./storage.ts"
 
@@ -84,4 +85,42 @@ test("tells a file in memory by how long each read takes", () => {
   expect(isSlow(() => 0.01)).toBe(false)
   // The computer was busy most of the time.
   expect(isSlow((count) => (count < 400 ? 0.2 : 0.002))).toBe(false)
+})
+
+test("goes on without a file that cannot be used", async () => {
+  const full = () => {
+    throw new DOMException("No room", "QuotaExceededError")
+  }
+  const works = { read: () => 1, write: () => 1, truncate() {}, close() {} }
+  const openWith = async (createSyncAccessHandle: () => object) => {
+    const dir = {
+      keys: () => [],
+      async removeEntry() {},
+      getFileHandle: async () => ({
+        createSyncAccessHandle: async () => createSyncAccessHandle(),
+      }),
+    }
+    vi.stubGlobal("navigator", {
+      storage: {
+        estimate: async () => ({ quota: 1000, usage: 200 }),
+        getDirectory: async () => ({ getDirectoryHandle: async () => dir }),
+      },
+      locks: {
+        request: async (_: string, run: (lock: object) => unknown) => run({}),
+      },
+    })
+    try {
+      return await openCheckpointFile()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  }
+  const none = { file: undefined, room: 0 }
+  expect(await openWith(() => works)).toEqual({ file: works, room: 400 })
+  expect(await openWith(() => ({ ...works, write: full }))).toEqual(none)
+  expect(await openWith(() => ({ ...works, read: full }))).toEqual(none)
+  // It fails also when it is closed.
+  const broken = { ...works, truncate: full, close: full }
+  expect(await openWith(() => broken)).toEqual(none)
+  expect((await openWith(full)).file).toBeUndefined()
 })

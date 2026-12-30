@@ -5,162 +5,23 @@
 //   node prove-driver.ts ENGINE TEXLIVE edit FIXTURES BOOK [updates] [seed]
 //
 // ENGINE has the format, and TEXLIVE the bundle as the server has it.
-import {
-  closeSync,
-  ftruncateSync,
-  mkdtempSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  readSync,
-  rmSync,
-  writeSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import type {
-  ContentHash,
-  FileContent,
-  ProjectPath,
-} from "@unitex/project-model"
-import create from "@unitex/tex-engine/luatex.mjs"
-import { attach, marks } from "@unitex/tex-engine/protocol.mjs"
-import { move, source } from "@unitex/tex-engine/sources.mjs"
 
-import { runProgram } from "../src/program.ts"
-import { References } from "../src/references.ts"
-import { TexSession } from "../src/session.ts"
-import { Texlive } from "../src/texlive.ts"
-import type { EngineBindings } from "../src/types.ts"
-import {
-  compareText,
-  differences,
-  type Files,
-  runClean,
-  Viewer,
-} from "./driver-oracle.ts"
-import { documents } from "./prove-documents.ts"
+import { compareText, differences, type Files } from "./driver-oracle.ts"
+import { Bench, loadTools } from "./node-session.ts"
+import { documents, mistakes } from "./prove-documents.ts"
 
 const [engineDir, texliveDir, mode, ...rest] = process.argv.slice(2)
 if (!engineDir || !texliveDir || !mode) {
   console.log("SKIP prove-driver: supply the engine, TeX Live and what to do")
   process.exit(0)
 }
-
-const read = (path: string) => new Uint8Array(readFileSync(path))
-const own = import.meta.dirname
-const installed = join(own, "../node_modules/@unitex/tex-engine")
-const compiled = (path: string) => new WebAssembly.Module(read(path))
-const programs = {
-  BibTeX: compiled(join(own, "../../bibtex/assets/bibtex.wasm")),
-  MakeIndex: compiled(join(own, "../makeindex/makeindex.wasm")),
-}
-const texlive = new Texlive(
+const tools = loadTools(
+  texliveDir,
   readFileSync(join(texliveDir, "version"), "utf8").trim(),
-  (hash) => read(join(texliveDir, hash))
+  join(engineDir, "lualatex.fmt")
 )
-const lua = new Map([["start.lua", read(join(own, "../src/start.lua"))]])
-for (const name of readdirSync(join(installed, "tex")))
-  lua.set(name, read(join(installed, "tex", name)))
-
-// Checkpoints go into a file, as they do in the browser.
-const place = mkdtempSync(join(tmpdir(), "unitex-prove-"))
-const scratch = openSync(join(place, "checkpoints"), "w+")
-process.on("exit", () => {
-  closeSync(scratch)
-  rmSync(place, { recursive: true })
-})
-const parts = {
-  create,
-  bindings: { attach, marks, source, move } as EngineBindings,
-  wasm: compiled(join(installed, "luatex.wasm")),
-  format: read(join(engineDir, "lualatex.fmt")),
-  lua,
-  texlive,
-}
-const makeReferences = () =>
-  new References(texlive, (job) => runProgram(programs[job.name], job))
-
-/** The time of all runs, also of the clean ones. */
-const time = Date.UTC(2026, 11, 29, 12)
-let revisions = 0
-
-const contentOf = (path: string, content: string | Uint8Array<ArrayBuffer>) =>
-  (typeof content === "string"
-    ? { kind: "text", text: content }
-    : {
-        kind: "binary",
-        bytes: content,
-        hash: path as ContentHash,
-      }) satisfies FileContent
-
-class Bench {
-  readonly viewer = new Viewer()
-  readonly session: TexSession
-  readonly files: Files
-  readonly main: string
-
-  constructor(files: Files, main: string) {
-    this.files = files
-    this.main = main
-    this.session = new TexSession(
-      {
-        parts: {
-          ...parts,
-          scratch: {
-            file: {
-              read: (data, { at }) =>
-                readSync(scratch, data, 0, data.length, at),
-              write: (data, { at }) =>
-                writeSync(scratch, data, 0, data.length, at),
-              truncate: (length) => ftruncateSync(scratch, length),
-            },
-            room: 4e9,
-          },
-        },
-        references: makeReferences(),
-        texlive,
-        heart: { beat() {} } as never,
-        now: () => time,
-        turn: () => new Promise((resolve) => setImmediate(resolve)),
-      },
-      {
-        files: new Map(
-          Array.from(files, ([path, content]) => [
-            path as ProjectPath,
-            contentOf(path, content),
-          ])
-        ),
-        main: main as ProjectPath,
-        timeoutMs: 900_000,
-      }
-    )
-  }
-
-  /** Stops after so many ms, if it is not done by then. */
-  async compile(stopAfter?: number) {
-    const timer =
-      stopAfter && setTimeout(() => this.session.cancel(), stopAfter)
-    await this.session.compile(
-      { revision: revisions++ },
-      () => false,
-      (event) => this.viewer.take(event)
-    )
-    if (timer) clearTimeout(timer)
-  }
-
-  update(paths: Iterable<string>) {
-    this.session.update(
-      Array.from(paths, (path) => ({
-        type: "write",
-        path: path as ProjectPath,
-        content: contentOf(path, this.files.get(path)!),
-      }))
-    )
-  }
-
-  clean = () => runClean(parts, makeReferences(), this.files, this.main, time)
-}
 
 /** Fails the script if anything differs. */
 function check(name: string, found: readonly string[]) {
@@ -170,13 +31,17 @@ function check(name: string, found: readonly string[]) {
 
 /** Opens a project, exports it, and compares both with a clean run. */
 async function open(name: string, files: Files, main: string) {
-  const bench = new Bench(files, main)
+  const bench = new Bench(tools, files, main)
   const startedAt = performance.now()
   await bench.compile()
   const seconds = ((performance.now() - startedAt) / 1000).toFixed(1)
   const { data } = await bench.session.export(() => false)
   const clean = await bench.clean()
-  const found = differences(bench.viewer, clean)
+  const mistake = mistakes[name]
+  const found = differences(bench.viewer, clean, {
+    hasErrors: mistake !== undefined,
+    ...mistake,
+  })
   if (Buffer.compare(data ?? Buffer.of(), clean.pdf ?? Buffer.of()) !== 0)
     found.push("the exported PDF")
   const pages = `${clean.pages.length} pages in ${seconds} s,`
@@ -189,7 +54,7 @@ function loadBook(fixtures: string, name: string) {
   const { files, main } = JSON.parse(
     readFileSync(join(fixtures, `${name}.json`), "utf8")
   ) as { files: [string, number][]; main: string }
-  const data = read(join(fixtures, `${name}.bin`))
+  const data = new Uint8Array(readFileSync(join(fixtures, `${name}.bin`)))
   const stem = main.replace(/\.tex$/, "")
   const found: Files = new Map()
   let at = 0
@@ -237,7 +102,7 @@ async function edit(
     readFileSync(join(fixtures, `${name}-edits.json`), "utf8")
   ) as Edit[]
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
-  const bench = new Bench(files, main)
+  const bench = new Bench(tools, files, main)
   await bench.compile()
   const ends: Record<string, number> = {}
   let next = 0

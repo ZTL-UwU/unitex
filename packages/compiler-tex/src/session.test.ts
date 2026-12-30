@@ -1,0 +1,142 @@
+// What a session shows after changes, against clean runs of the same files.
+import { join } from "node:path"
+import { afterAll, afterEach, beforeAll, expect, test } from "vitest"
+
+import { differences } from "../test/driver-oracle.ts"
+import { Bench, loadTools, type Tools } from "../test/node-session.ts"
+import { formatHash, texliveVersion } from "./pinned.ts"
+
+const article = (body: string, preamble = "") =>
+  `\\documentclass{article}\n${preamble}\n\\begin{document}\n${body}\n\\end{document}\n`
+
+// The engine fixes the time of the whole thread.
+const { now } = Date
+let tools: Tools
+beforeAll(() => {
+  const folder = join(import.meta.dirname, "../test/texlive")
+  tools = loadTools(folder, texliveVersion, join(folder, formatHash))
+})
+const benches: Bench[] = []
+afterEach(() => {
+  for (const bench of benches.splice(0)) bench.close()
+})
+afterAll(() => {
+  Date.now = now
+})
+
+function open(files: Record<string, string>) {
+  const bench = new Bench(tools, new Map(Object.entries(files)), "main.tex")
+  benches.push(bench)
+  return bench
+}
+
+/** Changes files, compiles, and expects what a clean run gives. */
+async function follow(bench: Bench, files: Record<string, string | null> = {}) {
+  bench.change(files)
+  await bench.compile()
+  expect(bench.viewer.end).toBe("done")
+  const clean = await bench.clean()
+  expect(differences(bench.viewer, clean)).toEqual([])
+  return clean
+}
+
+test("an export that is cancelled leaves the PDF of the checkpoints", async () => {
+  // The first page is only in the PDF, and too long for the engine's buffer.
+  const long =
+    "\\pdfextension literal page{\\directlua{tex.sprint(string.rep('0 0 m 1 1 l n ', 9000))}}"
+  const main = (last: string) =>
+    article(
+      `See \\ref{end} on page \\pageref{end}.${long}\\newpage\nTwo.${long}\\newpage\n` +
+        `Three.\\newpage\n\n\\section{End}\\label{end}${last}`,
+      "\\pdfvariable compresslevel=0 "
+    )
+  const bench = open({ "main.tex": main("One") })
+  await follow(bench)
+  expect(bench.viewer.pdf).not.toBeNull()
+  let stopped = 0
+  for (const turn of [3, 6, 12, 25, 50]) {
+    bench.change({ "main.tex": main(`Edit ${turn}`) })
+    bench.cancelAt(0)
+    await bench.compile()
+    expect(bench.viewer.end).toBe("cancelled")
+    // It starts without auxiliary files, so its PDF is another one.
+    bench.cancelAt(turn)
+    await bench.session.export(() => false).catch(() => stopped++)
+    bench.onTurn = () => {}
+    await follow(bench)
+  }
+  expect(stopped).toBeGreaterThan(2)
+}, 180_000)
+
+test("files that nothing writes any more are gone", async () => {
+  const asks = "\\IfFileExists{extra.dat}{Yes}{No}"
+  const writes =
+    "\\newwrite\\extra\\immediate\\openout\\extra=extra.dat \\immediate\\write\\extra{x}\\immediate\\closeout\\extra"
+  const bench = open({ "main.tex": article(`${asks} ${writes}`) })
+  await follow(bench)
+  await follow(bench, { "main.tex": article(asks) })
+}, 180_000)
+
+test("chapters that are taken out leave nothing", async () => {
+  const main = (only: string, both = "\\include{one}\\include{two}") =>
+    article(`\\tableofcontents See \\ref{one}, \\ref{two}.${both}`, only)
+  const bench = open({
+    "main.tex": main(""),
+    "one.tex": "\\section{One}\\label{one}Text.",
+    "two.tex": "\\section{Two}\\label{two}Text.",
+  })
+  await follow(bench)
+  await follow(bench, { "main.tex": main("\\includeonly{two}") })
+  await follow(bench, { "main.tex": main("") })
+  await follow(bench, { "main.tex": main("", "\\include{two}") })
+}, 180_000)
+
+test("filecontents writes again, with its present text", async () => {
+  const main = (text: string, more = "") =>
+    `\\begin{filecontents}{data.tex}\n${text}\n\\end{filecontents}\n` +
+    article(`\\input{data}${more}`)
+  const bench = open({ "main.tex": main("First") })
+  await follow(bench)
+  await follow(bench, { "main.tex": main("First", "More") })
+  await follow(bench, { "main.tex": main("Second", "More") })
+  // A run that does not end says nothing about what the document writes.
+  bench.change({ "main.tex": main("Third", "\\input{nowhere}") })
+  await bench.compile()
+  expect(bench.viewer.errors).not.toEqual([])
+  bench.change({ "main.tex": main("Third", "More and more") })
+  bench.cancelAt(4)
+  await bench.compile()
+  await follow(bench)
+}, 180_000)
+
+test("a database is read again after its error stopped the document", async () => {
+  const refs = (title: string) =>
+    `@book{key,author={Author},title={${title}},publisher={Press},year=2026}\n`
+  const bench = open({
+    "main.tex": article(
+      "A \\cite{key}.\\bibliographystyle{plain}\\bibliography{refs}"
+    ),
+    "refs.bib": refs("{\\input{nowhere}}"),
+  })
+  await bench.compile()
+  expect(bench.viewer.errors).not.toEqual([])
+  await follow(bench, { "refs.bib": refs("Repaired") })
+}, 180_000)
+
+test("a document that breaks our own files can be corrected", async () => {
+  const breaks = ["start.lua", "draft", "pages.lua", "page-list.lua"].map(
+    (name) =>
+      `local f = io.open("/unitex/${name}", "w") if f then f:write("error()") f:close() end `
+  )
+  const bench = open({ "main.tex": article("One") })
+  await follow(bench)
+  const lua = `\\directlua{${breaks.join("")}}`
+  bench.change({ "main.tex": article("Two", lua) })
+  await bench.compile()
+  expect(bench.viewer.errors).not.toEqual([])
+  await follow(bench, { "main.tex": article("Three") })
+  // Now after the checkpoint behind the preamble, too.
+  bench.change({ "main.tex": article(`Four\\newpage ${lua} Five`) })
+  await bench.compile()
+  await follow(bench, { "main.tex": article("Four\\newpage Six", "") })
+}, 180_000)

@@ -1,5 +1,7 @@
 // Per-worker scratch space. No compiler imports, so a shell can also sweep
 // abandoned files before loading the engine.
+import { checkpointFileInMemory } from "./limits.ts"
+
 const folder = "unitex-tex-checkpoints"
 const lockName = (name: string) => folder + "/" + name
 
@@ -90,4 +92,26 @@ export async function withCheckpointFile<T>(
     if (entered) throw error
     return run()
   }
+}
+
+/**
+ * The file for the checkpoints of this worker, and how large it can be. It stays
+ * open for as long as the worker lives. None if anything goes wrong with it.
+ */
+export async function openCheckpointFile(): Promise<{
+  file: ScratchFile | undefined
+  room: number
+}> {
+  const nothing: StorageEstimate = {}
+  const estimate = navigator.storage?.estimate().catch(() => nothing)
+  const { quota = 0, usage = 0 } = (await estimate) ?? nothing
+  // The projects keep some space too.
+  const room = Math.max(0, quota - usage) / 2
+  return new Promise((resolve) => {
+    withCheckpointFile((file) => {
+      const most = file && isInMemory(file) ? checkpointFileInMemory : Infinity
+      resolve({ file, room: Math.min(room, most) })
+      return new Promise<never>(() => {})
+    }).catch(() => resolve({ file: undefined, room: 0 }))
+  })
 }

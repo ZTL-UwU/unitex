@@ -9,9 +9,10 @@ interface DeviceFs {
 /**
  * The PDF of a run. The engine adds to its end, and only goes back to put in the
  * length of a stream, which it does in the command that wrote the stream. All
- * checkpoints that are kept are on one line. So going back to one means cutting the file there, and
- * a checkpoint only has to know its length. As an ordinary file, each PDF would
- * take the place of checkpoints.
+ * checkpoints that are kept are on one line. So going back to one means cutting
+ * the file there, and a checkpoint only has to know its length. A run beside that
+ * line needs `takeNew`. As an ordinary file, each PDF would take the place of
+ * checkpoints.
  */
 export class PdfFile {
   #data = new Uint8Array(2 ** 16)
@@ -49,6 +50,17 @@ export class PdfFile {
       },
     })
     fs.mkdev(path, 0o666, device)
+  }
+
+  /** Starts another PDF. Returns what brings back the present one. */
+  takeNew(): () => void {
+    const [data, length] = [this.#data, this.length]
+    this.#data = new Uint8Array(2 ** 16)
+    this.length = 0
+    return () => {
+      this.#data = data
+      this.length = length
+    }
   }
 
   /** Null if there is none, as after a fatal error. */

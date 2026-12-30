@@ -12,6 +12,7 @@ import {
 } from "@unitex/compiler-api"
 import type { FileChange, ProjectPath } from "@unitex/project-model"
 
+import { type Build, type Finished, newBuild, takeOver } from "./build.ts"
 import { commandsIn, packagesIn } from "./commands.ts"
 import { readLog, says } from "./diagnostics.ts"
 import {
@@ -28,7 +29,7 @@ import { maxRuns, share } from "./limits.ts"
 import type { OpenInput } from "./messages.ts"
 import { batch, Pages } from "./pages.ts"
 import { isDraft, isOver, savesPage, startOf } from "./plan.ts"
-import { ProjectFiles, wholeFile } from "./project-files.ts"
+import { ProjectFiles } from "./project-files.ts"
 import type { References } from "./references.ts"
 import type { StepOutcome } from "./runner.ts"
 import type { Texlive } from "./texlive.ts"
@@ -61,30 +62,6 @@ export interface SessionTools {
   turn(): Promise<void>
 }
 
-/** A run that ended, and what it left. */
-interface Finished {
-  /** What it wrote, by the path in the project's folder. */
-  written: Map<string, Uint8Array>
-  /** What it needed of the files that were there before it. */
-  read: ReadonlySet<string>
-  log: string
-  pages: number
-  /** It did not get to the end of the document, for this reason. */
-  failure: { exceeded: Exceeded | null } | null
-  isFatal: boolean
-  /** It made no PDF. */
-  isDraft: boolean
-}
-
-/** A document on its way to the point where nothing changes any more. */
-interface Build {
-  /** Auxiliary files for the next run, by their path in the project's folder. */
-  inputs: Map<string, SourceVersion>
-  last: Finished | null
-  /** Nothing that `last` has read is different now. */
-  isCurrent: boolean
-}
-
 interface Work {
   /** Null for an export, which shows nothing. */
   request: CompileRequest | null
@@ -107,7 +84,7 @@ export class TexSession {
   readonly #timeoutMs: number
   readonly #project: ProjectFiles
   readonly #pages: Pages
-  readonly #build: Build = { inputs: new Map(), last: null, isCurrent: false }
+  readonly #build = newBuild()
   #time: number
   #engine: Engine | null = null
   /** The engine has not begun yet. */
@@ -210,11 +187,7 @@ export class TexSession {
     this.#isCancelled = false
     const { last, isCurrent, inputs } = this.#build
     const isSettled = isCurrent && last && !last.failure && !last.isFatal
-    const build: Build = {
-      inputs: new Map(isSettled ? inputs : []),
-      last: null,
-      isCurrent: false,
-    }
+    const build = newBuild(isSettled ? inputs : [])
     const work: Work = {
       request: null,
       isRepeated: true,
@@ -224,6 +197,8 @@ export class TexSession {
       hasPreview: false,
       sentAt: 0,
     }
+    // The checkpoints stay for the next edit, and need the PDF they were made with.
+    const putBack = this.#engine?.takeNewPdf()
     try {
       const diagnostics = await this.#settle(build, work)
       const data = build.last?.failure ? null : (this.#engine?.pdf() ?? null)
@@ -233,6 +208,7 @@ export class TexSession {
       const detail = "The export was cancelled"
       throw new CompilerError({ reason: "cancelled", detail })
     } finally {
+      putBack?.()
       this.#tools.heart.beat("idle")
     }
   }
@@ -284,9 +260,18 @@ export class TexSession {
   // Files.
 
   #apply(changes: FileChange[]) {
-    for (const path of this.#project.apply(changes)) {
+    const { last } = this.#build
+    const changed = this.#project.apply(changes)
+    if (changed.length > 0)
+      this.#build.before = new Set(this.#build.inputs.keys())
+    if (last?.isFatal && changed.some((path) => !last.read.has(path))) {
+      // Only BibTeX or MakeIndex has read it, and made what stopped the document.
+      this.#build.inputs.clear()
+      this.#build.isCurrent = false
+    }
+    for (const path of changed) {
       if (isFont(path)) this.#hasFonts = false
-      if (this.#build.last?.read.has(path)) this.#build.isCurrent = false
+      if (last?.read.has(path)) this.#build.isCurrent = false
       this.#jumps = null
     }
     // A day later, the document has another date.
@@ -368,7 +353,7 @@ export class TexSession {
         count === 1 && work.isRepeated
       )
       await this.#turn()
-      build.isCurrent = !this.#takeOver(build, last, made)
+      build.isCurrent = !takeOver(build, last, made, this.#project.input)
       if (build.isCurrent && last.isDraft && this.#pages.needsPdf) {
         build.isCurrent = false
         continue
@@ -381,29 +366,6 @@ export class TexSession {
         return [warning, ...diagnostics, ...items].slice(0, 500)
       }
     }
-  }
-
-  /** Puts what a run wrote before the next one. True if that will differ. */
-  #takeOver(
-    { inputs }: Build,
-    { written, read }: Finished,
-    made: ReadonlyMap<string, Uint8Array | null>
-  ): boolean {
-    const next = new Map<string, Uint8Array | null>([...written, ...made])
-    let isDifferent = false
-    for (const [path, data] of next) {
-      const old = inputs.get(path)
-      const now = old ?? this.#project.input(path)
-      if (data === null) {
-        if (!old) continue
-        inputs.delete(path)
-      } else {
-        if (now && isEqual(now.bytes, data)) continue
-        inputs.set(path, wholeFile(data))
-      }
-      if (read.has(path)) isDifferent = true
-    }
-    return isDifferent
   }
 
   /** From the last checkpoint that is still right to the end of the document. */
@@ -589,9 +551,6 @@ export class TexSession {
 }
 
 const isError = ({ severity }: Diagnostic) => severity === "error"
-
-const isEqual = (a: Uint8Array, b: Uint8Array) =>
-  a.length === b.length && a.every((byte, i) => byte === b[i])
 
 const isSameFiles = (
   a: ReadonlyMap<string, SourceVersion>,

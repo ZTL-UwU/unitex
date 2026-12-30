@@ -11,6 +11,11 @@ const para = (n: number) =>
     (_, i) => `Paragraph ${i + 1}. ` + lorem.repeat(4)
   ).join("\n\n")
 const beamer = String.raw`\documentclass{beamer}\usetheme{Madrid}\title{Talk}\author{A. Author}\begin{document}\frame{\titlepage}\section{One}\begin{frame}{First}\begin{itemize}\item<1-> One \item<2-> Two\end{itemize}\end{frame}\section{Two}\begin{frame}{Second}\begin{block}{Block}$e^{i\pi}+1=0$\end{block}\end{frame}\end{document}`
+/** Documents with a mistake, and whether they have pages all the same. */
+export const mistakes: Record<string, { hasPages: boolean }> = {
+  errors: { hasPages: true },
+  missing: { hasPages: false },
+}
 export const documents: Record<string, Record<string, string>> = {
   line: { "main.tex": article("Hello.") },
   article: {
