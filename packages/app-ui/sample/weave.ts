@@ -102,8 +102,16 @@ export interface WeaveOptions {
   isAlone?: boolean
   /** With a file of thousands of lines. */
   isLong?: boolean
+  /** A new file has the old name of another, and a change cannot be undone. */
+  isBlocked?: boolean
   /** The history has a gap before this moment. */
   completeSince?: Moment
+}
+
+const newIntro: data.SampleFile = {
+  id: "new-intro",
+  names: [[51, "intro.tex"]],
+  text: "«51T»% Ideas for the introduction\n",
 }
 
 function longFile(): data.SampleFile {
@@ -154,6 +162,7 @@ export class Weave {
     this.files = order
       .split(" ")
       .map((id) => files.find((file) => file.id === id)!)
+    if (options.isBlocked) this.files.push(this.read(newIntro))
     if (options.isLong) this.files.push(this.read(longFile()))
   }
   private authorOf = (initial: string) =>
@@ -430,6 +439,8 @@ export class Weave {
   ): Change["revert"] {
     const s = this.latest
     if (!exists(file, s)) return "file-gone"
+    if (this.options.isBlocked && b === s && file.id === "intro")
+      return "changed-since"
     if (tokens.every((token) => visible(token, a) === visible(token, s)))
       return tokens.some((token) => visible(token, a)) ? "done" : "gone"
     const isOverwritten = tokens.some(
@@ -660,9 +671,21 @@ export class Weave {
           changes
             .filter(({ kind }) => kind !== "reflowed")
             .reduce((sum, change) => sum + countWords(change[side]), 0)
+        const target = was ?? path
         return {
           file: id,
           path,
+          inTheWay:
+            status === "new"
+              ? []
+              : this.files
+                  .filter(
+                    (other) =>
+                      other !== this.find(id) &&
+                      exists(other, this.latest) &&
+                      pathAt(other, this.latest) === target
+                  )
+                  .map(({ id }) => id),
           effect:
             status === "new"
               ? "goes-away"

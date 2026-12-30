@@ -25,6 +25,7 @@ export const scenarios = {
   viewer: "Commenter or viewer",
   gap: "Complete only since a date",
   long: "Thousands of changed lines",
+  blocked: "Something is in the way",
   slow: "Comparing takes two seconds",
   noPages: "Without pages",
   notice: "The notice in the editor",
@@ -39,6 +40,7 @@ export type Scenario = keyof typeof scenarios
 const options: Partial<Record<Scenario, WeaveOptions>> = {
   alone: { isAlone: true },
   long: { isLong: true },
+  blocked: { isBlocked: true },
   gap: { completeSince: 25 },
 }
 

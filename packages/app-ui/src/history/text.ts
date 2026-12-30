@@ -283,9 +283,16 @@ export const englishOfHistory = {
   undone: "Undone",
   nothingToUndo: "There is nothing to undo",
   compareWithNow: "Compare with now",
-  whyNot: (kind: ChangeKind, reason: Exclude<Change["revert"], "possible">) => {
+  whyNot: (
+    kind: ChangeKind,
+    reason: Exclude<Change["revert"], "possible">,
+    isPresent: boolean
+  ) => {
     if (reason === "file-gone") return "This file is gone now"
-    if (reason === "changed-since") return "Changed again since"
+    if (reason === "changed-since") {
+      // Nothing came later. It is only not clear what is whose.
+      return isPresent ? "Mixed with other changes" : "Changed again since"
+    }
     if (kind === "new-file") return "Deleted since"
     if (reason === "gone") return "Not in the text any more"
     return kind === "removed" ? "Back in the text already" : "Back already"
@@ -346,6 +353,14 @@ export const englishOfHistory = {
   wouldNotBuild: "The document would not build",
   missing: (by: string, path: string, now: string | null) =>
     `${by} asks for ${path}, which ${now ? `would be called ${now}` : "would not be there"}.`,
+  isInTheWay: "Another file is in the way",
+  /** `path` is where a file goes back to, and `other` is there now. */
+  inTheWay: (path: string, other: string) =>
+    path === other
+      ? `There is another ${path} now, and only one can have this name.`
+      : `${path} cannot be there together with ${other}.`,
+  leaveFiles: (names: readonly string[]) =>
+    `Leave ${list(names)} as ${names.length === 1 ? "it is" : "they are"}`,
   restoreToo: (names: readonly string[]) => `Restore ${list(names)} too`,
   keptAsBefore:
     "The project as it is now is kept as the version “Before restoring”.",

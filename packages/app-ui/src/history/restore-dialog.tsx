@@ -129,6 +129,8 @@ function RestoreForm({
     new Map()
   )
   const [problem, setProblem] = useState<string | null>(null)
+  /** What was in the way when someone tried, which the plan did not know. */
+  const [found, setFound] = useState<FileId | null>(null)
   const confirm = useRef<HTMLButtonElement>(null)
 
   const picked = useMemo(
@@ -151,6 +153,7 @@ function RestoreForm({
       new Map([...choices, ...files.map((id) => [id, isPicked] as const)])
     )
     setProblem(null)
+    setFound(null)
   }
 
   /** The history can go away while it waits, such as without a connection. */
@@ -178,13 +181,27 @@ function RestoreForm({
   const whenWas = timeline.whenWas(moment)
   const pathOf = (id: FileId) =>
     plan.find((step) => step.file === id)?.path ?? files.get(id)?.path ?? ""
+  const blocked = plan.flatMap(({ file, path, willBe, inTheWay }) => {
+    if (!picked.has(file)) return []
+    return inTheWay
+      .filter((other) => !picked.has(other))
+      .map((other) => ({ file, path: willBe ?? path, other }))
+  })
+  const isInPlan = (id: FileId) => plan.some((step) => step.file === id)
+  const blockers = [...new Set(blocked.map(({ other }) => other))]
+  /** All of them can go too, or else what they block has to stay. */
+  const canGoToo = blockers.every(isInPlan)
+  const toLeave = [...new Set(blocked.map(({ file }) => file))]
+  const namesOf = (ids: readonly FileId[]) =>
+    ids.map((id) => baseName(pathOf(id)))
   const fixes = [...new Set(missing.flatMap(({ fix }) => fix))]
 
   const restore = async () => {
-    if (isBusy) return
+    if (isBusy || blocked.length > 0) return
     if (isLosing && !isRead.current) return
     onBusyChange(true)
     setProblem(null)
+    setFound(null)
     try {
       const answer = await onRestore({
         moment,
@@ -203,6 +220,7 @@ function RestoreForm({
         onRestored(answer, text.restored(what, name))
       } else if (answer.reason === "refused") {
         setProblem(describeProblem(answer.problem, common))
+        setFound(answer.inTheWay)
       } else if (answer.reason === "failed") {
         setProblem(text.restoreFailed)
       }
@@ -246,15 +264,37 @@ function RestoreForm({
       </ul>
       <div className="flex flex-col gap-2.5">
         <div role="status" className="flex flex-col gap-2.5 empty:hidden">
+          {blocked.length > 0 && (
+            <Warning
+              lead={<TriangleAlertIcon className="size-4 text-warning" />}
+              title={text.isInTheWay}
+              action={{
+                label: canGoToo
+                  ? text.restoreToo(namesOf(blockers))
+                  : text.leaveFiles(namesOf(toLeave)),
+                onClick: () => {
+                  pick(canGoToo ? blockers : toLeave, canGoToo)
+                  confirm.current?.focus()
+                },
+              }}
+            >
+              {blocked.slice(0, 2).map(({ file, path, other }) => (
+                <p key={`${file} ${other}`}>
+                  {text.inTheWay(path, pathOf(other))}
+                </p>
+              ))}
+              {blocked.length > 2 && (
+                <p>{common.andMore(blocked.length - 2)}</p>
+              )}
+            </Warning>
+          )}
           {missing.length > 0 && (
             <Warning
               lead={<TriangleAlertIcon className="size-4 text-warning" />}
               title={text.wouldNotBuild}
               action={
                 fixes.length > 0 && {
-                  label: text.restoreToo(
-                    fixes.map((id) => baseName(pathOf(id)))
-                  ),
+                  label: text.restoreToo(namesOf(fixes)),
                   onClick: () => {
                     pick(fixes, true)
                     confirm.current?.focus()
@@ -309,6 +349,21 @@ function RestoreForm({
           </Fact>
         )}
         <Problem>{problem}</Problem>
+        {found && isInPlan(found) && !picked.has(found) && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="max-w-full self-start"
+            onClick={() => {
+              pick([found], true)
+              confirm.current?.focus()
+            }}
+          >
+            <span className="truncate">
+              {text.restoreToo(namesOf([found]))}
+            </span>
+          </Button>
+        )}
       </div>
       <DialogFooter className="max-sm:flex-row max-sm:justify-end">
         <DialogClose
@@ -320,8 +375,9 @@ function RestoreForm({
         </DialogClose>
         <Button
           ref={confirm}
-          disabled={isBusy || picked.size === 0}
-          focusableWhenDisabled={isBusy}
+          disabled={isBusy || picked.size === 0 || blocked.length > 0}
+          focusableWhenDisabled
+          className="aria-disabled:opacity-50"
           onClick={() => void restore()}
         >
           {isLosing

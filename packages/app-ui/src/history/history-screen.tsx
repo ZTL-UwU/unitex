@@ -452,7 +452,7 @@ function OpenHistory({
     if (!comparison || !file || !isCurrent) return
     const answer = onRevert(comparison, change.id)
     if (!answer.ok) {
-      const why = text.whyNot(change.kind, answer.reason)
+      const why = text.whyNot(change.kind, answer.reason, range.to === null)
       setNotice({ type: "problem", text: why })
       return say(why)
     }

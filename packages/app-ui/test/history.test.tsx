@@ -62,6 +62,10 @@ const hasFocus = () =>
   document.activeElement !== document.body &&
   box.contains(document.activeElement)
 
+/** Menus and calendars fade out, and are still there while they do. */
+const popupsGone = () =>
+  expect.poll(() => find("[role=menu], [role=dialog]")).toBeNull()
+
 /** An answer that comes when the test wants it. */
 function later<T>() {
   let give!: (value: T) => void
@@ -460,6 +464,68 @@ describe("what others still have to answer", () => {
   })
 })
 
+describe("what cannot be brought back", () => {
+  const dialog = page.getByRole("dialog")
+  const confirm = (name: string) => dialog.getByRole("button", { name })
+
+  test("another file is in the way, and can go too", async () => {
+    open("blocked")
+    await button(/^Submitted to JGR/).click()
+    await button("Restore project…").click()
+    await expect.element(confirm("Restore project")).toBeEnabled()
+    await dialog.getByRole("checkbox", { name: "intro.tex" }).click()
+    await expect
+      .element(dialog)
+      .toMatchTextContent(/There is another intro\.tex now/)
+    await expect.element(confirm("Restore 10 files")).toBeDisabled()
+    await confirm("Restore intro.tex too").click()
+    await expect.element(dialog).not.toMatchTextContent(/in the way/)
+    await expect.element(confirm("Restore project")).toHaveFocus()
+    await press("{Enter}")
+    await expect.element(page.getByText(/is as in “Submitted/)).toBeVisible()
+  })
+
+  test("a file that is not in the plan can only be left alone", async () => {
+    const weave = new Weave({ isBlocked: true })
+    const restorePlan = (moment: number) =>
+      weave.restorePlan(moment).filter(({ path }) => path !== "intro.tex")
+    open("ready", ready({ restorePlan }, { from: 24, to: null }, weave))
+    await button("Restore project…").click()
+    await expect.element(dialog).toMatchTextContent(/in the way/)
+    await confirm("Leave introduction.tex as it is").click()
+    await expect.element(dialog).not.toMatchTextContent(/in the way/)
+    await expect.element(confirm("Restore 9 files")).toBeEnabled()
+  })
+
+  test("what was only found when restoring", async () => {
+    open("ready", {
+      onRestore: () => ({
+        ok: false,
+        reason: "refused",
+        problem: {
+          type: "clash",
+          path: "main.tex" as never,
+          existing: "main.tex" as never,
+        },
+        inTheWay: "results" as never,
+      }),
+    })
+    await button("Restore project…").click()
+    await dialog.getByRole("checkbox", { name: "chapters/results.tex" }).click()
+    await confirm("Restore 4 files").click()
+    await expect.element(dialog.getByRole("alert")).toBeVisible()
+    await confirm("Restore results.tex too").click()
+    await expect.element(confirm("Restore project")).toHaveFocus()
+    expect(dialog.getByRole("alert").elements()).toHaveLength(0)
+  })
+
+  test("a change of now that is mixed with others", async () => {
+    open("blocked")
+    await expect.poll(active).toContain("Mixed with other changes")
+    expect(active()).not.toContain("Compare with now")
+  })
+})
+
 describe("while other moments are on their way", () => {
   /** 48 to now is in view, and 24 to 31 was chosen. */
   function loading(more: Partial<HistoryScreenProps> = {}) {
@@ -638,6 +704,7 @@ describe("choosing moments", () => {
     await button(/^From:/).click()
     await page.getByRole("menuitem", { name: /^Submitted to JGR/ }).click()
     expect(log).toHaveBeenLastCalledWith("range", { from: 24, to: null })
+    await popupsGone()
     await button(/^To:/).click()
     await page.getByRole("menuitem", { name: /^After first review/ }).click()
     expect(log).toHaveBeenLastCalledWith("range", { from: 24, to: 31 })
@@ -649,6 +716,7 @@ describe("choosing moments", () => {
       await button(new RegExp(`^${side}:`)).click()
       await page.getByRole("menuitem", { name: "Another day…" }).click()
       await button(day).click()
+      await popupsGone()
     }
     await pick("From", /December 22/)
     expect(log).toHaveBeenLastCalledWith("range", { from: 45, to: null })
@@ -666,7 +734,7 @@ describe("choosing moments", () => {
     await expect.element(page.getByText("Sat 2 Jan")).toBeVisible()
     await button("Go to a day").click()
     await button(/next month/i).click()
-    await expect.element(button(/January 2/)).toBeEnabled()
+    await expect.element(button(/January 2nd/)).toBeEnabled()
   })
 
   test("a filter by person and one by file of the same name", async () => {

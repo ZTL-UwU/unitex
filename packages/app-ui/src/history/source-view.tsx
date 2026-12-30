@@ -249,6 +249,7 @@ const FileSection = memo(function FileSection({
       change={change}
       isActive={change.id === active}
       isAtTop={isAtTop}
+      isPresent={isPresent}
       otherFile={(change.twin && twins.get(change.twin)) ?? null}
       actions={actions}
     />
@@ -401,12 +402,15 @@ function ChangeBar({
   change,
   isActive,
   isAtTop,
+  isPresent,
   otherFile,
   actions,
 }: {
   change: Change
   isActive: boolean
   isAtTop: boolean
+  /** Whether it is compared with today's text. */
+  isPresent: boolean
   /** Of the other end of a move. */
   otherFile: string | null
   actions: SourceActions
@@ -471,9 +475,9 @@ function ChangeBar({
         ) : (
           <>
             <span className="text-xs text-muted-foreground">
-              {text.whyNot(kind, revert)}
+              {text.whyNot(kind, revert, isPresent)}
             </span>
-            {revert === "changed-since" && (
+            {revert === "changed-since" && !isPresent && (
               <Button
                 data-revert={change.id}
                 variant="outline"

@@ -103,7 +103,13 @@ export type RestoreAnswer =
   | { ok: true; before: Moment; undo: () => void }
   /** Someone wrote more than `seen`. The dialog stays open. */
   | { ok: false; reason: "written-meanwhile" }
-  | { ok: false; reason: "refused"; problem: OperationProblem }
+  /** As in `RestoreResult`. */
+  | {
+      ok: false
+      reason: "refused"
+      problem: OperationProblem
+      inTheWay: FileId | null
+    }
   /** Such as without a connection. Nothing was changed. */
   | { ok: false; reason: "failed" }
 
