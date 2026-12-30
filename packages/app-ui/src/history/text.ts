@@ -113,8 +113,6 @@ export const englishOfHistory = {
   more: "More",
   times: "Times",
   tools: "Comparison",
-  source: "Source",
-  both: "Both",
   pages: "Pages",
   changes: "Changes",
   show: "Show",
@@ -148,10 +146,9 @@ export const englishOfHistory = {
     (isThisYear(date, now) ? "" : ` ${date.getFullYear()}`),
   dayGroup: (date: Date, now: Date) => {
     const days = daysAgo(date, now)
-    if (days < 0) return `${weekday(date)} ${shortDate(date)}`
-    if (days === 0) return `Today · ${shortDate(date)}`
-    if (days === 1) return `Yesterday · ${shortDate(date)}`
-    return `${weekday(date)} ${shortDate(date)} · ${days} days ago`
+    if (days === 0) return "Today"
+    if (days === 1) return "Yesterday"
+    return `${weekday(date)} ${shortDate(date)}`
   },
   daysAgo: (date: Date, now: Date) => {
     const days = daysAgo(date, now)
@@ -178,7 +175,6 @@ export const englishOfHistory = {
   sinceLastVisit: "Since your last visit",
   nobodyElse: "Nobody else",
   deletedText: "Deleted text",
-  passages: (count: number) => plural(count, "passage"),
   namedVersions: "Named versions",
   versionActions: (name: string) => `Actions for ${name}`,
   noneFit: "Nothing was changed here.",
@@ -195,12 +191,8 @@ export const englishOfHistory = {
       ? `Text deleted in ${placeName(place)}`
       : placeName(place)) + (others > 0 ? ` and ${others} more` : ""),
   nothingLeft: "No changes left",
-  completeSince: (date: Date, now: Date) =>
-    `Complete since ${day(date, now)}. What was before that is only kept as it was in the named versions.`,
 
-  // Searching
-  searchHistory: "Search history",
-  searchDeleted: "Search deleted text",
+  // Filters and deleted text
   filter: "Filter",
   allFiles: "All files",
   people: "People",
@@ -208,15 +200,10 @@ export const englishOfHistory = {
   you: "You",
   fileGone: "deleted",
   removeFilter: (name: string) => `Remove the filter ${name}`,
-  addedText: "Added text",
-  nothingFound: (query: string) => `Nothing was found for “${query}”.`,
   noDeletedFits: "No deleted text fits this.",
   noDeleted: "Nothing was deleted that is still missing.",
   backToTimes: "Back to all times",
-  showMore: (count: number) => `Show ${count} more`,
-  deletedAt: (at: Date, now: Date, isReplaced: boolean) =>
-    `${isReplaced ? "Reworded" : "Deleted"} ${day(at, now)}`,
-  addedAt: (at: Date, now: Date) => `Added ${day(at, now)}`,
+  deletedAt: (at: Date, now: Date) => `Deleted ${day(at, now)}`,
 
   // One passage
   thisPassage: "This passage",

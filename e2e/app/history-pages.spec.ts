@@ -88,21 +88,11 @@ test("ends with the pages of the version that was chosen last", async ({
   await expect(sheet(page, 1)).toContainText("in Alpha harbours")
 })
 
-test("remembers the view, and has one side at a time on a phone", async ({
-  page,
-}) => {
+test("has one thing at a time on a phone", async ({ page }) => {
   await writePaper(page, "Typst")
   await openHistory(page)
   await version(page, "First draft").click()
   const view = (name: string) => page.getByRole("button", { name, exact: true })
-  await expect(view("Both")).toHaveAttribute("aria-pressed", "true")
-  await page.keyboard.press("1")
-  await expect(sheet(page, 1)).toHaveCount(0)
-  await back(page)
-  await openHistory(page)
-  await version(page, "First draft").click()
-  await expect(view("Source")).toHaveAttribute("aria-pressed", "true")
-
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" })
   await view("Pages").click()

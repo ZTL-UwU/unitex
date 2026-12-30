@@ -850,7 +850,6 @@ describe.each(Array.from({ length: end - first }, (_, i) => first + i))(
           }
         }
       }
-      history.search("tide")
       history.missingAfter(random.pick(moments), new Set())
     })
 

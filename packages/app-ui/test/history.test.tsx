@@ -134,27 +134,19 @@ describe("going through the changes", () => {
       .toBeInTheDocument()
   })
 
-  test("1, 2 and 3 choose the view, and B the state of the pages", async () => {
+  test("the pages are beside the source, and B chooses their state", async () => {
     open()
     const pages = page.getByRole("region", { name: "Pages" })
     await expect.element(pages).toBeVisible()
-    await press("1")
-    await expect.element(pages).not.toBeInTheDocument()
-    await press("3")
-    await expect.element(pages).toBeVisible()
-    expect(find("[data-source]")).toBeNull()
-    expect(hasFocus()).toBe(true)
-    await press("2b")
-    await expect.element(pages).toMatchTextContent(/before/)
     expect(find("[data-source]")).not.toBeNull()
+    await press("b")
+    await expect.element(pages).toMatchTextContent(/before/)
   })
 
-  test("without pages there is nothing to switch", async () => {
+  test("without pages there is only the source", async () => {
     open("noPages")
     await expect.poll(active).toContain("added this")
-    expect(find("[aria-label=Show]")).toBeNull()
-    await press("3")
-    expect(find("[data-source]")).not.toBeNull()
+    expect(page.getByRole("region", { name: "Pages" }).query()).toBeNull()
   })
 
   test("F6 goes through the parts of the window", async () => {
@@ -181,13 +173,12 @@ describe("going through the changes", () => {
   test("Esc goes back one step at a time", async () => {
     open()
     await expect.poll(active).toContain("added this")
-    await press("/")
-    await expect.poll(() => document.activeElement?.tagName).toBe("INPUT")
-    await press("tide")
+    await button("Deleted text").click()
+    const heading = (name: string) => page.getByRole("heading", { name })
+    await expect.element(heading("Deleted text")).toBeVisible()
+    await expect.poll(hasFocus).toBe(true)
     await press("{Escape}")
-    await expect
-      .poll(() => (document.activeElement as HTMLInputElement).value)
-      .toBe("")
+    await expect.element(heading("History")).toBeVisible()
     expect(log).not.toHaveBeenCalledWith("close")
     await press("{Escape}")
     expect(log).toHaveBeenCalledWith("close")
@@ -794,16 +785,6 @@ test("a chosen change that is gone makes room for another", async () => {
 })
 
 describe("keys", () => {
-  test("/ goes to the search each time", async () => {
-    open()
-    await expect.poll(active).toContain("added this")
-    for (let i = 0; i < 3; i++) {
-      find("[data-source]")!.focus()
-      await press("/")
-      await expect.poll(() => document.activeElement?.tagName).toBe("INPUT")
-    }
-  })
-
   test("arrows pass the months of a filtered list", async () => {
     open()
     await button("More for results.tex").click()
@@ -820,39 +801,16 @@ describe("keys", () => {
       expect(document.activeElement).toBe(row)
     }
   })
-
-  test("Esc of an input method closes nothing", async () => {
-    open()
-    await expect.poll(active).toContain("added this")
-    await press("/")
-    await expect.poll(() => document.activeElement?.tagName).toBe("INPUT")
-    await press("tide")
-    const input = document.activeElement as HTMLInputElement
-    input.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "Escape",
-        bubbles: true,
-        cancelable: true,
-        isComposing: true,
-      })
-    )
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(input.value).toBe("tide")
-    expect(log).not.toHaveBeenCalledWith("close")
-  })
 })
 
 describe("whoever may only read", () => {
   test("sees no sittings, even if the history has them", async () => {
     open("ready", {
-      ...ready(
-        { completeSince: { moment: 24, at: now } },
-        { from: 31, to: null }
-      ),
+      ...ready({}, { from: 31, to: null }),
       access: "read",
     })
     await expect.poll(current).toContain("After first review")
-    expect(box.textContent).not.toMatch(/Today|Aiko|Complete since|Restore/)
+    expect(box.textContent).not.toMatch(/Today|Aiko|Restore/)
     await button(/^From:/).click()
     expect(page.getByRole("menuitem").elements()).toHaveLength(2)
   })
@@ -954,20 +912,6 @@ describe("choosing moments", () => {
       .toHaveLength(2)
     expect(error).not.toHaveBeenCalled()
     error.mockRestore()
-  })
-
-  test("a search shows the word in a line without spaces", async () => {
-    const [passage] = new Weave().deletedPassages()
-    const text = `${"x".repeat(50_000)}needle${"y".repeat(50_000)}`
-    const found = { ...passage!, text }
-    open(
-      "ready",
-      ready({ search: () => ({ deleted: [found], added: [], sittings: [] }) })
-    )
-    await press("/")
-    await expect.poll(() => document.activeElement?.tagName).toBe("INPUT")
-    await press("needle")
-    await expect.poll(textIn("[data-times] mark")).toBe("needle")
   })
 })
 
@@ -1237,12 +1181,4 @@ describe("pages that do not build", () => {
       .toBeVisible()
     await expect.element(page.getByText("and 2 more errors")).toBeVisible()
   })
-})
-
-test("the view is told, for the next time", async () => {
-  const onViewChange = vi.fn()
-  open("ready", { defaultView: "source", onViewChange })
-  await expect.element(button("Source")).toHaveAttribute("aria-pressed", "true")
-  await press("2")
-  expect(onViewChange).toHaveBeenCalledWith("both")
 })

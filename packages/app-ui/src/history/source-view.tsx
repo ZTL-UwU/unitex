@@ -276,11 +276,6 @@ const FileSection = memo(function FileSection({
         >
           {file.path}
         </h3>
-        {changes.length > 1 && (
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {text.changeCount(changes.length)}
-          </span>
-        )}
         {canEdit && <FileMenu file={file} actions={actions} />}
       </header>
       {ofFile.map((change) => bar(change, true))}

@@ -392,23 +392,6 @@ test("lists the wordings of a passage", () => {
   expect(changesOf(history.compare(from, sitting))[0]!.id).toBe(old)
 })
 
-test("searches for text that came or went", () => {
-  const desk = paper()
-  desk.wait(DAY)
-  desk.write(ben, "intro.tex", "This has been known for a long time.\n", "")
-  desk.write(ben, "methods.tex", "five stations", "six deep stations")
-  const history = desk.open()
-  expect(history.search("KNOWN  for").deleted).toHaveLength(1)
-  expect(history.search("deep").added).toMatchObject([
-    { authors: [ben], path: "methods.tex" },
-  ])
-  expect(history.search("mix decides").added).toMatchObject([
-    { sitting: 1, path: "intro.tex" },
-  ])
-  expect(history.search("introduction").sittings).toEqual([history.latest])
-  expect(history.search(" ").sittings).toEqual([])
-})
-
 test("plans, warns about missing files, and restores", () => {
   const desk = paper()
   const before = stateOf(desk.at(ana))
@@ -543,7 +526,6 @@ test("an empty history has nothing to show", () => {
   expect(history.latest).toBe(0)
   expect(history.compare(0, 0).files).toEqual([])
   expect(history.sittings()).toEqual([])
-  expect(history.search("a").added).toEqual([])
 })
 
 test("text that was typed again as it was is no change", () => {

@@ -102,10 +102,6 @@ describe.each(Object.entries(themes))("%s", (type, theme) => {
     // The line below or through the words.
     expect(wcagContrast(color(name), word)).toBeGreaterThanOrEqual(3)
   })
-  test("text is readable where something was found", () => {
-    expect(contrast("foreground", "found")).toBeGreaterThanOrEqual(4.5)
-    expect(contrast("muted-foreground", "found")).toBeGreaterThanOrEqual(3)
-  })
 
   // Also on a tile in its own colour.
   test.each(["kind-document", "kind-image", "kind-data"])(

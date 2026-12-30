@@ -11,7 +11,6 @@ import type {
   Piece,
   Place,
   RestoreStep,
-  SearchResult,
   Sitting,
   Wording,
 } from "@unitex/history"
@@ -104,8 +103,6 @@ export interface WeaveOptions {
   isLong?: boolean
   /** A new file has the old name of another, and a change cannot be undone. */
   isBlocked?: boolean
-  /** The history has a gap before this moment. */
-  completeSince?: Moment
 }
 
 const newIntro: data.SampleFile = {
@@ -571,39 +568,6 @@ export class Weave {
       return found.sort((x, y) => y.at - x.at)
     })
 
-  search = (query: string): SearchResult =>
-    this.remember(`search ${query}`, () => {
-      const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-      const isFound = (text: string) =>
-        words.every((word) => text.toLowerCase().includes(word))
-      const added: SearchResult["added"] = []
-      const sittings: Moment[] = []
-      for (const sitting of this.listSittings().toReversed()) {
-        const { place } = sitting.title ?? {}
-        if (place?.type === "heading" && isFound(place.text))
-          sittings.push(sitting.to)
-        for (const { id, path, changes } of this.compare(
-          sitting.from,
-          sitting.to
-        ).files) {
-          for (const change of changes) {
-            if (!change.added || !isFound(change.added)) continue
-            added.push({
-              sitting: sitting.to,
-              change: change.id,
-              at: sitting.start,
-              authors: change.authors,
-              file: id,
-              path,
-              text: change.added,
-            })
-          }
-        }
-      }
-      const deleted = this.deletedPassages().filter(({ text }) => isFound(text))
-      return { deleted, added, sittings }
-    })
-
   wordings = (comparison: Comparison, change: string): Wording[] => {
     const { from, to } = comparison
     const file = comparison.files.find(({ changes }) =>
@@ -898,13 +862,6 @@ export class Weave {
   view = (): HistoryData => ({
     latest: this.latest,
     earliest: 0,
-    completeSince:
-      this.options.completeSince === undefined
-        ? null
-        : {
-            moment: this.options.completeSince,
-            at: this.startOf(this.options.completeSince),
-          },
     sittings: this.listSittings(),
     versions: this.versions,
     deletedPassages: this.deletedPassages(),
@@ -921,7 +878,6 @@ export class Weave {
       at: this.endOf(data.lastVisit),
       changedBy: this.options.isAlone ? [] : ["aiko", "tom"],
     },
-    search: this.search,
     wordings: this.wordings,
     restorePlan: this.restorePlan,
     missingAfter: this.missingAfter,

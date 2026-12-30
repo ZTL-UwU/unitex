@@ -134,17 +134,6 @@ export async function lookAtPages(page: Page) {
     }).toPass({ intervals: [300] })
     expect(last[0]).toBeCloseTo(start + 300, -1)
   })
-
-  await test.step("the pages of both are side by side", async () => {
-    await page.keyboard.press("3")
-    for (const name of ["First draft", "Now"]) {
-      const half = page.getByRole("group", { name, exact: true })
-      await expect(scrollerOf(half)).toBeVisible()
-      await expect(
-        half.getByRole("group", { name: /^Page / }).first()
-      ).toBeInViewport()
-    }
-  })
 }
 
 /** Names a state that does not build, and shows it. */
@@ -160,7 +149,6 @@ export async function lookAtBrokenPages(page: Page, language: Language) {
   await replaceAll(page, paper(language, 1))
   await openHistory(page)
   await version(page, "Broken").click()
-  await page.keyboard.press("2")
   await page.keyboard.press("b")
   await expect(
     page.getByText("These are the pages of “Second draft”")
@@ -174,16 +162,4 @@ export async function lookAtBrokenPages(page: Page, language: Language) {
   ).toBeVisible()
   // They are of another state, so they have no marks.
   await expect(page.locator(".preview-changes [data-kind]")).toHaveCount(0)
-
-  // They go along with the pages of the other side.
-  await page.keyboard.press("3")
-  const [old, now] = ["Broken", "Now"].map((name) =>
-    scrollerOf(page.getByRole("group", { name, exact: true }))
-  )
-  await now!.hover()
-  await page.mouse.wheel(0, 700)
-  await expect.poll(() => topOf(now!)).toBeGreaterThan(400)
-  await expect
-    .poll(async () => Math.abs((await topOf(old!)) - (await topOf(now!))))
-    .toBeLessThan(20)
 }

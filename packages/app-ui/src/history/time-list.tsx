@@ -1,10 +1,4 @@
-import type {
-  DeletedPassage,
-  Moment,
-  SearchResult,
-  Sitting,
-  Wording,
-} from "@unitex/history"
+import type { DeletedPassage, Moment, Sitting, Wording } from "@unitex/history"
 import type { FileId, NamedVersion, ProjectPath } from "@unitex/project-model"
 import { Button } from "@unitex/ui/components/button"
 import {
@@ -17,11 +11,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@unitex/ui/components/dropdown-menu"
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@unitex/ui/components/input-group"
 import { cn } from "@unitex/ui/lib/utils"
 import {
   BookmarkIcon,
@@ -30,14 +19,12 @@ import {
   ChevronRightIcon,
   HistoryIcon,
   ListFilterIcon,
-  SearchIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react"
 import {
   type ComponentProps,
   type ReactNode,
-  type RefObject,
   useEffect,
   useMemo,
   useRef,
@@ -80,46 +67,33 @@ export type GoTo = (
   from: { row: RowKey; change?: string | null }
 ) => void
 
-/** Results of one kind before someone asks for all. */
-const FEW = 8
-
 /** The left side: all the moments there are, and what was deleted. */
 export function TimeList({
   isPhone,
   view,
   onViewChange,
   current,
-  query,
-  onQueryChange,
-  result,
   filter,
   onFilterChange,
   goTo,
   onRename,
   onDelete,
-  search,
 }: {
   isPhone: boolean
   view: ListView
   onViewChange: (view: "times" | "deleted") => void
   current: RowKey | null
-  query: string
-  onQueryChange: (query: string) => void
-  /** Null without a query. */
-  result: SearchResult | null
   filter: TimeFilter
   onFilterChange: (filter: TimeFilter) => void
   goTo: GoTo
   onRename: (version: NamedVersion) => void
   onDelete: (version: NamedVersion) => void
-  search: RefObject<HTMLInputElement | null>
 }) {
   const { text, history, canEdit, now } = useHistory()
   /** Months that someone opened. */
   const [months, setMonths] = useState<ReadonlySet<string>>(new Set())
   const body = useRef<HTMLDivElement>(null)
   const isTimes = view.type === "times"
-  const isSearching = query.trim() !== ""
 
   useEffect(() => {
     body.current
@@ -132,7 +106,6 @@ export function TimeList({
       ({ start }) => daysAgo(new Date(start), day) >= 0
     )
     if (!sitting) return
-    onQueryChange("")
     onFilterChange(noFilter)
     setMonths(new Set([...months, monthKey(new Date(sitting.start))]))
     goTo(rangeOf(sitting, history.latest), { row: sittingRow(sitting.to) })
@@ -142,7 +115,6 @@ export function TimeList({
     deleted: text.deletedText,
     passage: text.thisPassage,
   }[view.type]
-  const searchLabel = isTimes ? text.searchHistory : text.searchDeleted
 
   return (
     <div className="flex size-full min-h-0 flex-col">
@@ -159,6 +131,9 @@ export function TimeList({
           </IconButton>
         )}
         <h2 className="mr-auto truncate px-1 text-sm font-medium">{title}</h2>
+        {canEdit && view.type !== "passage" && (
+          <FilterMenu filter={filter} onChange={onFilterChange} />
+        )}
         {isTimes && canEdit && (
           <DayButton
             selected={
@@ -172,35 +147,7 @@ export function TimeList({
       </div>
 
       {canEdit && view.type !== "passage" && (
-        <div className="flex shrink-0 flex-col gap-1.5 px-2 pt-0.5 pb-2">
-          <InputGroup className="bg-muted in-data-phone:h-10">
-            <InputGroupInput
-              ref={search}
-              type="text"
-              inputMode="search"
-              aria-label={searchLabel}
-              placeholder={searchLabel}
-              value={query}
-              onChange={(event) => onQueryChange(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "ArrowDown") return
-                const row = body.current?.querySelector<HTMLElement>(
-                  "[data-row]:not(:disabled)"
-                )
-                if (!row) return
-                event.preventDefault()
-                row.focus()
-              }}
-            />
-            <InputGroupAddon>
-              <SearchIcon />
-            </InputGroupAddon>
-            <InputGroupAddon align="inline-end">
-              <FilterMenu filter={filter} onChange={onFilterChange} />
-            </InputGroupAddon>
-          </InputGroup>
-          <FilterChips filter={filter} onChange={onFilterChange} />
-        </div>
+        <FilterChips filter={filter} onChange={onFilterChange} />
       )}
 
       <div
@@ -220,24 +167,7 @@ export function TimeList({
             goTo={goTo}
           />
         ) : view.type === "deleted" ? (
-          <Deleted
-            passages={result ? result.deleted : history.deletedPassages}
-            query={query}
-            filter={filter}
-            current={current}
-            goTo={goTo}
-          />
-        ) : isSearching ? (
-          result && (
-            <Results
-              key={query}
-              result={result}
-              query={query}
-              filter={filter}
-              current={current}
-              goTo={goTo}
-            />
-          )
+          <Deleted filter={filter} current={current} goTo={goTo} />
         ) : (
           <Times
             filter={filter}
@@ -342,7 +272,7 @@ function Times({
 }) {
   const common = useText()
   const { text, history, canEdit, names, timeline } = useHistory()
-  const { lastVisit, versions, completeSince } = history
+  const { lastVisit, versions } = history
   const isFiltered = filter.person !== null || filter.file !== null
   const groups = useMemo(
     () =>
@@ -352,7 +282,6 @@ function Times({
       ),
     [history.sittings, filter, now]
   )
-  const lost = history.deletedPassages.filter(({ replaced }) => !replaced)
   const newestFirst = useMemo(
     () => versions.toSorted((a, b) => b.seq - a.seq),
     [versions]
@@ -386,7 +315,6 @@ function Times({
             data-deleted-text
             lead={<Trash2Icon />}
             title={text.deletedText}
-            detail={text.passages(lost.length)}
             onClick={onDeleted}
           />
         </>
@@ -490,11 +418,6 @@ function Times({
           </section>
         )
       })}
-      {completeSince && !isFiltered && (
-        <p className="px-2 pt-4 text-xs text-muted-foreground">
-          {text.completeSince(new Date(completeSince.at), now)}
-        </p>
-      )}
     </>
   )
 }
@@ -580,60 +503,45 @@ function TextRow({
 }
 
 function Deleted({
-  passages,
-  query,
   filter,
   current,
   goTo,
 }: {
-  passages: readonly DeletedPassage[]
-  query: string
   filter: TimeFilter
   current: RowKey | null
   goTo: GoTo
 }) {
-  const { text } = useHistory()
-  const isSearching = query.trim() !== ""
-  const fitting = passages.filter((passage) =>
-    isPassageFitting(passage, isSearching, filter)
+  const { text, history } = useHistory()
+  // What was only reworded is not lost.
+  const fitting = history.deletedPassages.filter(
+    ({ replaced, author, file }) =>
+      !replaced && isFitting({ authors: [author], files: [file] }, filter)
   )
   if (fitting.length === 0) {
-    const isAll = !isSearching && filter.person === null && filter.file === null
+    const isAll = filter.person === null && filter.file === null
     return <Quiet>{isAll ? text.noDeleted : text.noDeletedFits}</Quiet>
   }
   return fitting.map((passage) => (
     <DeletedRow
       key={passage.id}
       passage={passage}
-      query={query}
       isCurrent={current === `deleted:${passage.id}`}
       goTo={goTo}
     />
   ))
 }
 
-/** What was only reworded is not lost, but a search finds it. */
-const isPassageFitting = (
-  { replaced, author, file }: DeletedPassage,
-  isSearching: boolean,
-  filter: TimeFilter
-) =>
-  (isSearching || !replaced) &&
-  isFitting({ authors: [author], files: [file] }, filter)
-
 function DeletedRow({
   passage,
-  query,
   isCurrent,
   goTo,
 }: {
   passage: DeletedPassage
-  query: string
   isCurrent: boolean
   goTo: GoTo
 }) {
   const { text, now, timeline, history } = useHistory()
-  const { at, author, path, replaced, wholeFile } = passage
+  const { at, author, path, wholeFile } = passage
   return (
     <TextRow
       isCurrent={isCurrent}
@@ -641,7 +549,7 @@ function DeletedRow({
         <>
           <Authors authors={[author]} isNamed />
           <span className="truncate">
-            {text.deletedAt(new Date(at), now, replaced)}
+            {text.deletedAt(new Date(at), now)}
             {!wholeFile && ` · ${baseName(path)}`}
           </span>
         </>
@@ -657,177 +565,9 @@ function DeletedRow({
       }}
     >
       {wholeFile && <span className="font-medium">{baseName(path)} </span>}
-      <Found text={passage.text} query={query} />
+      {passage.text.trim().slice(0, 220)}
     </TextRow>
   )
-}
-
-const wordsOf = (query: string) => query.trim().split(/\s+/).filter(Boolean)
-
-/** A part of a text around the first word that was searched, with marks. */
-function Found({ text, query }: { text: string; query: string }) {
-  const words = wordsOf(query).map((word) => word.toLowerCase())
-  const line = text.replace(/\s+/g, " ").trim()
-  const first = words[0] ? line.toLowerCase().indexOf(words[0]) : -1
-  let start = 0
-  if (first > 60) {
-    // Behind a space, if there is one before the word.
-    const space = line.indexOf(" ", first - 40)
-    start = space >= 0 && space < first ? space + 1 : first - 40
-  }
-  const shown = line.slice(start, start + 220)
-  if (words.length === 0) return shown
-  const pattern = words
-    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("|")
-  return (
-    <>
-      {start > 0 && "… "}
-      {shown.split(new RegExp(`(${pattern})`, "gi")).map((part, index) =>
-        index % 2 === 0 ? (
-          part
-        ) : (
-          <mark key={index} className="rounded-xs bg-found text-inherit">
-            {part}
-          </mark>
-        )
-      )}
-    </>
-  )
-}
-
-function Results({
-  result,
-  query,
-  filter,
-  current,
-  goTo,
-}: {
-  result: SearchResult
-  query: string
-  filter: TimeFilter
-  current: RowKey | null
-  goTo: GoTo
-}) {
-  const { text, history, now, timeline } = useHistory()
-  const [all, setAll] = useState<ReadonlySet<string>>(new Set())
-  const isFiltered = filter.person !== null || filter.file !== null
-  const words = wordsOf(query).map((word) => word.toLowerCase())
-
-  const deleted = result.deleted
-    .filter((passage) => isPassageFitting(passage, true, filter))
-    .map((passage) => (
-      <DeletedRow
-        key={passage.id}
-        passage={passage}
-        query={query}
-        isCurrent={current === `deleted:${passage.id}`}
-        goTo={goTo}
-      />
-    ))
-  const added = result.added
-    .filter(({ authors, file }) =>
-      isFitting({ authors, files: [file] }, filter)
-    )
-    .map((found) => {
-      const key = `added:${found.sitting}:${found.change}`
-      const sitting = timeline.sittingAt(found.sitting)
-      return (
-        <TextRow
-          key={key}
-          isCurrent={current === key}
-          detail={
-            <>
-              <Authors authors={found.authors} isNamed />
-              <span className="truncate">
-                {text.addedAt(new Date(found.at), now)} · {baseName(found.path)}
-              </span>
-            </>
-          }
-          onClick={() =>
-            sitting &&
-            goTo(rangeOf(sitting, history.latest), {
-              row: key,
-              change: found.change,
-            })
-          }
-        >
-          <Found text={found.text} query={query} />
-        </TextRow>
-      )
-    })
-  const versions = isFiltered
-    ? []
-    : history.versions
-        .filter(({ name }) =>
-          words.every((word) => name.toLowerCase().includes(word))
-        )
-        .toReversed()
-        .map((version) => (
-          <TimeRow
-            key={version.id}
-            lead={<BookmarkIcon />}
-            title={<Found text={version.name} query={query} />}
-            detail={text.capital(
-              text.day(dateOfVersion(version, timeline), now)
-            )}
-            isCurrent={current === versionRow(version.id)}
-            onClick={() =>
-              goTo(
-                { from: version.seq, to: null },
-                { row: versionRow(version.id) }
-              )
-            }
-          />
-        ))
-  const sittings = result.sittings.flatMap((moment) => {
-    const sitting = timeline.sittingAt(moment)
-    if (!sitting || !isFitting(sitting, filter)) return []
-    return (
-      <SittingRow
-        key={moment}
-        sitting={sitting}
-        isDayShown
-        isCurrent={current === sittingRow(sitting.to)}
-        goTo={goTo}
-      />
-    )
-  })
-
-  const parts = [
-    { name: text.deletedText, rows: deleted },
-    { name: text.addedText, rows: added },
-    { name: text.times, rows: [...versions, ...sittings] },
-  ].filter(({ rows }) => rows.length > 0)
-  if (parts.length === 0)
-    return <Quiet>{text.nothingFound(query.trim())}</Quiet>
-  return parts.map(({ name, rows }) => (
-    <section key={name} className="contents">
-      <GroupLabel>{name}</GroupLabel>
-      {all.has(name) ? rows : rows.slice(0, FEW)}
-      {rows.length > FEW && !all.has(name) && (
-        <button
-          type="button"
-          data-row
-          className={cn(rowStyle, "min-h-8 text-xs text-muted-foreground")}
-          onClick={(event) => {
-            // The next row takes its place, and the focus.
-            const { parentElement: section } = event.currentTarget
-            const list = section!.parentElement!
-            const index = [...list.querySelectorAll("[data-row]")].indexOf(
-              event.currentTarget
-            )
-            setAll(new Set([...all, name]))
-            requestAnimationFrame(() =>
-              list.querySelectorAll<HTMLElement>("[data-row]")[index]?.focus()
-            )
-          }}
-        >
-          {text.showMore(rows.length - FEW)}
-        </button>
-      )}
-    </section>
-  ))
 }
 
 /** How one passage was worded over time. */
@@ -913,8 +653,8 @@ function FilterMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <IconButton label={text.filter} size="icon-xs">
-            <ListFilterIcon className="size-4!" />
+          <IconButton label={text.filter}>
+            <ListFilterIcon />
           </IconButton>
         }
       />
@@ -1014,7 +754,7 @@ function FilterChips({
       : []),
   ]
   return (
-    <div className="flex flex-wrap gap-1">
+    <div className="flex shrink-0 flex-wrap gap-1 px-2 pt-0.5 pb-2">
       {chips.map(({ key, name, without }) => (
         <Button
           key={key}

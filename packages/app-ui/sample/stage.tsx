@@ -23,7 +23,6 @@ export const scenarios = {
   ready: "A project of three people",
   alone: "One person",
   viewer: "Commenter or viewer",
-  gap: "Complete only since a date",
   long: "Thousands of changed lines",
   blocked: "Something is in the way",
   slow: "Comparing takes two seconds",
@@ -41,7 +40,6 @@ const options: Partial<Record<Scenario, WeaveOptions>> = {
   alone: { isAlone: true },
   long: { isLong: true },
   blocked: { isBlocked: true },
-  gap: { completeSince: 25 },
 }
 
 /** Called with what happened, for the tests. */
@@ -67,11 +65,6 @@ export function Stage({
       ...view,
       ...(isEmpty && { sittings: [], versions: [], lastVisit: null }),
       ...(scenario === "viewer" && { sittings: [], deletedPassages: [] }),
-      ...(scenario === "gap" && {
-        earliest: 24,
-        sittings: view.sittings.filter(({ from }) => from >= 24),
-        versions: view.versions.filter(({ seq }) => seq >= 24),
-      }),
     }
   }, [weave, version, scenario])
   const access =

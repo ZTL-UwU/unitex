@@ -165,21 +165,6 @@ export interface Wording {
   isFirst: boolean
 }
 
-export interface SearchResult {
-  deleted: DeletedPassage[]
-  added: {
-    sitting: Moment
-    change: string
-    at: number
-    authors: Author[]
-    file: FileId
-    path: ProjectPath
-    text: string
-  }[]
-  /** By their titles. */
-  sittings: Moment[]
-}
-
 /** What going back to a moment does to one file. */
 export interface RestoreStep {
   file: FileId
@@ -262,7 +247,6 @@ export interface ProjectHistory {
   wordings(comparison: Comparison, change: string): Wording[]
   /** The same for the paragraph at a place in today's text. */
   wordingsAt(file: FileId, offset: number): Wording[]
-  search(query: string): SearchResult
   /** In reading order, and then those that are gone. */
   files(): readonly KnownFile[]
 

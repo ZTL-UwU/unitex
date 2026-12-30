@@ -90,8 +90,11 @@ test("shows what changed, puts back one passage and warns about new writing", as
   await expect(source).toContainText("Old passage.")
   await expect(source).not.toContainText(/Example|Today|Yesterday|\d\d:\d\d/i)
   await expect(ben.page.locator("[data-times]")).not.toContainText(
-    /Example|Since your last visit|Deleted text|Today ·/
+    /Example|Since your last visit|Deleted text/
   )
+  await expect(
+    ben.page.getByRole("heading", { name: "Today", exact: true })
+  ).toHaveCount(0)
   await expect(ben.page.getByRole("button", { name: "Put back" })).toHaveCount(
     0
   )

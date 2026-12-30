@@ -155,7 +155,6 @@ export function historyReader(
     const data: HistoryData = {
       earliest: model.earliest,
       latest: model.latest,
-      completeSince: model.completeSince,
       versions,
       people: summary ? peopleOf(summary) : [],
       lastVisit: summary?.lastVisit
@@ -166,7 +165,6 @@ export function historyReader(
       get deletedPassages() {
         return readOnly ? [] : model.deletedPassages()
       },
-      search: (q) => model.search(q),
       wordings: (comparison, id) => model.wordings(comparison, id),
       restorePlan: (moment) => model.restorePlan(moment),
       missingAfter: (moment, files) => model.missingAfter(moment, files),

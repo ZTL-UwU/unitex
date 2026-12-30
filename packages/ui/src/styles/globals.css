@@ -65,7 +65,6 @@
   --color-inserted-line: var(--inserted-line);
   --color-removed: var(--removed);
   --color-removed-line: var(--removed-line);
-  --color-found: var(--found);
 }
 
 /*
@@ -75,8 +74,7 @@
  *
  * Text that came or went has --inserted-line or --removed-line behind the line,
  * --inserted-word or --removed-word behind the words in it, and a line in
- * --inserted or --removed below or through them. --found is behind what someone
- * searched for.
+ * --inserted or --removed below or through them.
  *
  * Cursors have no utility classes: use lib/cursor-colors.ts, which turns a
  * number into a colour. --cursor-foreground is the text of a name label.
@@ -134,7 +132,6 @@
   --removed: #dd000e;
   --removed-line: #ff64670d;
   --removed-word: #ff64672e;
-  --found: #ffd978;
 
   --cursor-foreground: oklch(1 0 0);
   --cursor-1: oklch(0.4 0.16 260);
@@ -193,7 +190,6 @@
   --removed: #ff6467;
   --removed-line: #ff64671a;
   --removed-word: #ff646740;
-  --found: #5f3f00;
 
   --cursor-foreground: oklch(0.145 0 0);
   --cursor-1: oklch(0.78 0.1 265);

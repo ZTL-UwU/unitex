@@ -43,7 +43,6 @@ test(
     measure("everything that was deleted", 1000, () =>
       history.deletedPassages()
     )
-    measure("search", 200, () => history.search("river push"))
     measure("a new window", 200, () => {
       history.add(parts.filter(({ seq }) => seq === latest))
       history.sittings()

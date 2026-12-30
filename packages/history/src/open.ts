@@ -37,7 +37,6 @@ import type {
   RestoreResult,
   RestoreStep,
   RevertResult,
-  SearchResult,
   Sitting,
   Wording,
 } from "./types.ts"
@@ -60,14 +59,7 @@ import {
   type Weave,
 } from "./weave.ts"
 import { passageOf, wordingOf, type Passage } from "./wordings.ts"
-import {
-  countWords,
-  FEW_WORDS,
-  hasWords,
-  onOneLine,
-  ownCopy,
-  wordsOf,
-} from "./words.ts"
+import { countWords, FEW_WORDS, hasWords, ownCopy, wordsOf } from "./words.ts"
 
 /** Without an edit by anyone for this long, a sitting is over. */
 const BREAK_MS = 30 * 60_000
@@ -603,50 +595,6 @@ class History implements ProjectHistory {
     }
   }
 
-  search(query: string): SearchResult {
-    const wanted = onOneLine(query).toLowerCase()
-    const result: SearchResult = { deleted: [], added: [], sittings: [] }
-    if (!wanted) return result
-    const has = (text: string) => onOneLine(text).toLowerCase().includes(wanted)
-    result.deleted = this.deletedPassages().filter(({ text }) => has(text))
-    for (const { sitting, changes } of this.everything().toReversed()) {
-      if (sitting.title && has(nameOf(sitting.title.place))) {
-        result.sittings.push(sitting.to)
-      }
-      for (const change of changes) {
-        const text =
-          change.kind === "new-file"
-            ? this.lineIn(change.file, sitting.to, has)
-            : has(change.added) && change.added
-        if (!text) continue
-        result.added.push({
-          sitting: sitting.to,
-          change: change.id,
-          at: change.end,
-          authors: change.authors,
-          file: change.file,
-          path: change.path,
-          text,
-        })
-      }
-    }
-    return result
-  }
-
-  /** The first line that fits, or the paragraph if it goes over several. */
-  private lineIn(
-    id: FileId,
-    moment: Moment,
-    fits: (text: string) => boolean
-  ): string | null {
-    const { text } = this.past.filesAt(moment).files.get(id) ?? {}
-    if (!text) return null
-    const all = this.past.textAt(text, moment)
-    if (!fits(all)) return null
-    const paragraph = all.split(/\n\s*\n/).find(fits) ?? all
-    return onOneLine(paragraph.split("\n").find(fits) ?? paragraph)
-  }
-
   // ---- Wordings ----
 
   wordings(comparison: Comparison, change: string): Wording[] {
@@ -997,9 +945,6 @@ function withLater<T extends object, K extends string, V>(
     get: () => (found ??= { value: find() }).value,
   }) as T & Record<K, V>
 }
-
-const nameOf = (place: Place) =>
-  place.type === "heading" ? place.text : place.path
 
 /** What was folded is a sitting for each of its windows. */
 function findSpans(windows: readonly Window[], foldedUntil: Moment): Span[] {

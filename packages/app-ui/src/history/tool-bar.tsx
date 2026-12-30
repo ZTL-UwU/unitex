@@ -20,11 +20,10 @@ import {
 import { Fragment, useRef, useState } from "react"
 
 import { IconButton } from "../icon-button.tsx"
-import { Segmented } from "../segmented.tsx"
 import { DayPopover } from "./day-picker.tsx"
 import { useHistory } from "./history-context.ts"
 import { orderedRange } from "./moments.ts"
-import type { HistoryRange, HistoryView } from "./types.ts"
+import type { HistoryRange } from "./types.ts"
 
 /** Above the comparison: from when to when, which files, and which change. */
 export function ToolBar({
@@ -36,8 +35,6 @@ export function ToolBar({
   onChooseFile,
   isFull,
   onFullChange,
-  view,
-  onViewChange,
 }: {
   range: HistoryRange
   onRangeChange: (range: HistoryRange) => void
@@ -48,9 +45,6 @@ export function ToolBar({
   onChooseFile: (file: FileId) => void
   isFull: boolean
   onFullChange: (isFull: boolean) => void
-  /** Null if there are no pages to switch to. */
-  view: HistoryView | null
-  onViewChange: (view: HistoryView) => void
 }) {
   const { text, history } = useHistory()
   const files = comparison?.files ?? []
@@ -152,19 +146,6 @@ export function ToolBar({
               <ChevronDownIcon />
             </IconButton>
           </>
-        )}
-        {view && (
-          <Segmented
-            aria-label={text.show}
-            segments={[
-              { value: "source", label: text.source },
-              { value: "both", label: text.both },
-              { value: "pages", label: text.pages },
-            ]}
-            value={view}
-            onChange={onViewChange}
-            className="ml-1.5 h-7"
-          />
         )}
       </span>
     </div>

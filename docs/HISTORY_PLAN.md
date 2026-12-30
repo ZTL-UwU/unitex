@@ -8,17 +8,17 @@ People can see what changed in a project between any two moments, by whom and wh
 
 The history has a window of its own in place of the editor, opened from a notice in the top bar ("Ana changed this since Sunday"), from File > Project history, or with Ctrl+Shift+H.
 
-- **On the left** the list of times: Since your last visit, Deleted text, Named versions, and the sittings by day for two weeks and by month before that. A sitting is named after the section where most of it happened. A search finds deleted and added text and times. Filters are a person, a file and a day.
-- **One bar** says from when to when, has the files with changes, steps through the changes, and switches between Source, Both and Pages.
+- **On the left** the list of times: Since your last visit, Deleted text, Named versions, and the sittings by day for two weeks and by month before that. A sitting is named after the section where most of it happened. Filters are a person, a file and a day.
+- **One bar** says from when to when, has the files with changes, and steps through the changes.
 - **The source** is one scroll through all changed files, in the order in which the document includes them. Removed text stands inside the later text. Unchanged lines are folded. The text is read-only, and each file can be opened in the editor.
-- **The pages** beside the source are those of the later moment, or of the earlier one with Before, with marks on the words that changed. They scroll together with the source. Pages alone shows both moments side by side, or one at a time on a phone. The app opens the view that was used last on this device, and Both the first time.
+- **The pages** beside the source are those of the later moment, or of the earlier one with Before, with marks on the words that changed. They scroll together with the source. A phone shows one of the two at a time.
 - **Each change** has Put back, Take out, Use the old wording, Move back, Use the old name or Use the old picture, and the history of its passage. This always changes today's text, and nothing else in it.
 - **Restore project** lists what happens to each file, lets people leave files out, and warns if a file would then be missing. It keeps the present state as the version "Before restoring", and it can be undone.
 
 | | Owner, editor | Commenter, viewer |
 |---|---|---|
 | Times and authors | All | None |
-| Deleted text, search, filters | Yes | No |
+| Deleted text, filters | Yes | No |
 | Named versions | See, add, rename, delete | See their names and dates |
 | Compare | Any two moments | Named versions and now, without who and when |
 | Put back, restore | Yes | No |
@@ -39,7 +39,7 @@ A Yjs document drops deleted text, and merging its updates drops who wrote them.
 
 The author comes from the connection that sent an edit, or from the request that gave a new project its content, and the time is when the server got it. Edits made offline count from when they arrive.
 
-**Computed in the client.** The app loads the parts when someone opens the history, applies them to a document that forgets nothing, and works out everything else there: sittings, comparisons, deleted passages, search and restoring. The server only stores, checks permissions and folds. For commenters and viewers it folds at each named version and at the present moment, and sets all times to 0. So the parts hold no more than those versions, except the lengths of text and the IDs of files that came and went.
+**Computed in the client.** The app loads the parts when someone opens the history, applies them to a document that forgets nothing, and works out everything else there: sittings, comparisons, deleted passages and restoring. The server only stores, checks permissions and folds. For commenters and viewers it folds at each named version and at the present moment, and sets all times to 0. So the parts hold no more than those versions, except the lengths of text and the IDs of files that came and went.
 
 **Restoring is an ordinary edit.** Text that was put back is new to Yjs, so comparisons look at the text too: something removed and inserted again in the same place counts as unchanged.
 
@@ -115,7 +115,7 @@ Each is one pull request at medium effort, by Astra for H5 and Opus for the rest
 | H0. Remove the old saved versions | all | |
 | H1. Server: record, routes, visits, folding | `server`, `server-api` | H0 |
 | H2. This computer: the same in memory, IndexedDB and SQLite | `project-model`, `workspace` storage, `desktop` | H0 |
-| H3. Logic: comparisons, sittings, search, reverting | `history` | |
+| H3. Logic: comparisons, sittings, reverting | `history` | |
 | H4. Screens with sample data | `app-ui`, `ui`, highlighting in `editor` | |
 | H5. All of it in the apps, with the source only | `workspace`, `web`, `desktop`, `e2e` | H1 to H4 |
 | H6. Pages: old builds, marks, scrolling together | `preview`, `workspace`, `app-ui` | H5 |
@@ -126,7 +126,7 @@ Each is one pull request at medium effort, by Astra for H5 and Opus for the rest
 
 **H3 is done when** random edits by several authors, including moved, deleted, returned and renamed files, give the right text for every window; comparing, reverting everything and comparing again finds nothing; and a book-sized project with a year of history opens within two seconds and compares within 200 ms, measured and written down here.
 
-Measured on 2026-12-29 with Node, on a book of 1.53 MB in 40 files that three people wrote in a year (13,854 updates in 2,808 parts): opening it with all sittings takes 0.7 to 0.9 s. Comparing the whole year, with its 7,412 changes, takes 160 to 190 ms, half a year 105 ms, the last month 30 ms and two older moments 110 ms. Finding everything that was ever deleted takes 150 ms, a search 25 ms and a new part 10 ms. To repeat it, run `UNITEX_HISTORY_SPEED=1 bun run test --project @unitex/history speed --silent=false`. `UNITEX_HISTORY_SEEDS=100-200` runs the random edits with other seeds. Some changes can only be taken back together, by restoring the file: two files that swapped their names, two people's changes in one word, and two line breaks for one that was there before. Taking a change back never joins two lines that were not one before, and never brings text into a comment that it was not in.
+Measured on 2026-12-29 with Node, on a book of 1.53 MB in 40 files that three people wrote in a year (13,854 updates in 2,808 parts): opening it with all sittings takes 0.7 to 0.9 s. Comparing the whole year, with its 7,412 changes, takes 160 to 190 ms, half a year 105 ms, the last month 30 ms and two older moments 110 ms. Finding everything that was ever deleted takes 150 ms and a new part 10 ms. To repeat it, run `UNITEX_HISTORY_SPEED=1 bun run test --project @unitex/history speed --silent=false`. `UNITEX_HISTORY_SEEDS=100-200` runs the random edits with other seeds. Some changes can only be taken back together, by restoring the file: two files that swapped their names, two people's changes in one word, and two line breaks for one that was there before. Taking a change back never joins two lines that were not one before, and never brings text into a comment that it was not in.
 
 **H4 is done when** the states of the prototype can be shown from sample data in both themes and at phone width, everything works with the keyboard, and the accessibility checks pass.
 
