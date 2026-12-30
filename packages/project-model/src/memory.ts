@@ -1,8 +1,10 @@
 import { hashContent, type Bytes, type ContentHash } from "./bytes.ts"
 import {
   foldParts,
+  isFoldingWorth,
   MAX_HISTORY_BYTES,
   MAX_NAMED_VERSIONS,
+  sizeOfParts,
   type HistoryPart,
   type NamedVersion,
 } from "./history.ts"
@@ -66,6 +68,8 @@ interface MemoryDocument {
   parts: HistoryPart[]
   versions: Map<VersionId, NamedVersion>
   completeSince: number
+  /** The size of the history when folding it was not worth it. */
+  triedAt: number
 }
 
 export class MemoryDocumentStore implements DocumentStore {
@@ -87,6 +91,7 @@ export class MemoryDocumentStore implements DocumentStore {
         parts: [],
         versions: new Map(),
         completeSince: 0,
+        triedAt: 0,
       }
       this.documents.set(project, document)
     }
@@ -121,6 +126,7 @@ export class MemoryDocumentStore implements DocumentStore {
       document.parts = []
       document.versions.clear()
       document.completeSince = 0
+      document.triedAt = 0
       document.changedAt = updates.at(-1)?.at ?? document.changedAt
     } else if (updates.length > 0) {
       this.record(document, updates)
@@ -149,17 +155,22 @@ export class MemoryDocumentStore implements DocumentStore {
     const cut = whereToFold(
       document.parts.map(({ seq, update }) => ({ seq, size: update.length })),
       document.completeSince,
-      this.maxHistoryBytes
+      this.maxHistoryBytes,
+      document.triedAt
     )
     if (cut === null) return
+    const old = document.parts.filter(({ seq }) => seq <= cut)
+    const folded = foldParts(old, [...moments, cut])
+    if (!isFoldingWorth(old, folded, document.completeSince)) {
+      document.triedAt = sizeOfParts(document.parts)
+      return
+    }
     document.parts = [
-      ...foldParts(
-        document.parts.filter(({ seq }) => seq <= cut),
-        [...moments, cut]
-      ),
+      ...folded,
       ...document.parts.filter(({ seq }) => seq > cut),
     ]
     document.completeSince = cut
+    document.triedAt = 0
   }
 
   async loadHistory(project: ProjectId, after = 0): Promise<StoredHistory> {

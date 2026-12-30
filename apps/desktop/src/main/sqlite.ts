@@ -5,6 +5,7 @@ import {
   contentHashSchema,
   encodeParts,
   foldPartsInTurns,
+  isFoldingWorth,
   MAX_HISTORY_BYTES,
   MAX_NAMED_VERSIONS,
   momentAt,
@@ -257,6 +258,7 @@ export function sqlite(
       void sql.run`DELETE FROM versions WHERE project=${project}`
       changedAt = updates.at(-1)?.at ?? changedAt
       completeSince = 0
+      triedAt.delete(project)
     } else if (updates.length > 0) {
       const lastSeq = Number(
         sql.get`SELECT max(seq) AS seq FROM parts WHERE project=${project}`!.seq
@@ -279,6 +281,8 @@ export function sqlite(
 
   let isClosed = false
   const folding = new Set<ProjectId>()
+  /** How large a history was when folding it was not worth it. */
+  const triedAt = new Map<ProjectId, number>()
   const completeSinceOf = (project: ProjectId) =>
     Number(
       sql.get`SELECT completeSince FROM documents WHERE project=${project}`
@@ -292,7 +296,12 @@ export function sqlite(
   async function fold(project: ProjectId) {
     const completeSince = completeSinceOf(project)
     const sizes = sizesOf(project)
-    const cut = whereToFold(sizes, completeSince, maxHistoryBytes)
+    const cut = whereToFold(
+      sizes,
+      completeSince,
+      maxHistoryBytes,
+      triedAt.get(project)
+    )
     if (cut === null || folding.has(project)) return
     folding.add(project)
     try {
@@ -303,6 +312,7 @@ export function sqlite(
         if (isClosed) throw new Error("Closed")
       }
       const folded = await foldPartsInTurns(old, stops, takingTurns(pause))
+      const isWorth = isFoldingWorth(old, folded, completeSince)
       // Its last step can end after a pause without one more.
       await pause()
       transaction(db, () => {
@@ -312,7 +322,16 @@ export function sqlite(
           now.length === old.length &&
           now.every(({ seq }, i) => seq === old[i]!.seq) &&
           versionsOf(project).every(({ seq }) => seq > cut || stops.has(seq))
+        // Otherwise it is another history now, and this says nothing about it.
         if (!isSame) return
+        if (!isWorth) {
+          triedAt.set(
+            project,
+            sizes.reduce((sum, { size }) => sum + size, 0)
+          )
+          return
+        }
+        triedAt.delete(project)
         void sql.run`DELETE FROM parts WHERE project=${project} AND seq<=${cut}`
         for (const part of folded) putPart(project, part)
         void sql.run`UPDATE documents SET completeSince=${cut} WHERE project=${project}`
@@ -450,6 +469,7 @@ export function sqlite(
           void sql.run`DELETE FROM parts WHERE project=${r.project}`
           void sql.run`DELETE FROM versions WHERE project=${r.project}`
         })
+        triedAt.delete(r.project)
         break
       case "putBlob": {
         const bytes = input(r.data)

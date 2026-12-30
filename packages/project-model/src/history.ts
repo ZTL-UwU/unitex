@@ -4,6 +4,12 @@ import { z } from "zod"
 import type { Bytes, ContentHash } from "./bytes.ts"
 import { blobReferenceSchema } from "./document.ts"
 import { versionIdSchema } from "./ids.ts"
+import {
+  concat,
+  encodeDeleted,
+  packUpdate,
+  type DeleteSet,
+} from "./pack-update.ts"
 import { decodeUtf8, encodeUtf8 } from "./utf8.ts"
 
 /**
@@ -111,10 +117,9 @@ function partsOf(window: readonly TimedUpdate[]): HistoryPart[] {
       start: Math.min(...times),
       end: Math.max(...times),
       user,
-      update:
-        own.length === 1
-          ? new Uint8Array(own[0]!.update)
-          : (Y.mergeUpdates(own.map(({ update }) => update)) as Bytes),
+      update: new Uint8Array(
+        packUpdate(Y.mergeUpdates(own.map(({ update }) => update)))
+      ),
     }
   })
 }
@@ -198,8 +203,6 @@ function* folding(
   return folded
 }
 
-type DeleteSet = Y.Transaction["deleteSet"]
-
 /**
  * What a document has beyond `vector`, with `deleted` as its deletions. Yjs
  * would add all deletions there ever were, and so at each stop once more.
@@ -216,10 +219,7 @@ function changesOf(
   const whole = Y.encodeStateAsUpdate(doc, vector)
   // An update ends with its deletions.
   const end = whole.length - encodeDeleted(Y.snapshot(doc).ds).length
-  const ds = encodeDeleted(deleted)
-  const update = new Uint8Array(end + ds.length)
-  update.set(whole.subarray(0, end))
-  update.set(ds, end)
+  const update = concat(whole.subarray(0, end), encodeDeleted(deleted))
   store.pendingStructs = pendingStructs
   store.pendingDs = pendingDs
   // What waits for something that is not here yet. It may come after the last
@@ -232,9 +232,40 @@ function changesOf(
   ]) as Bytes
 }
 
-/** A snapshot begins with deletions, and ends with a 0 if it has no more. */
-const encodeDeleted = (deleted: DeleteSet) =>
-  Y.encodeSnapshot(Y.createSnapshot(deleted, new Map())).subarray(0, -1)
+/** How many bytes the updates of these parts have. */
+export const sizeOfParts = (parts: readonly HistoryPart[]): number =>
+  parts.reduce((sum, { update }) => sum + update.length, 0)
+
+/**
+ * Whether folded parts are worth the detail that is lost: they have to save a
+ * quarter of what was not folded yet, which is what came after `completeSince`.
+ * Only then may they replace the others. Folding makes ordinary typing larger,
+ * because Yjs keeps a piece for each gap that deleted text leaves. What can
+ * grow without end is long passages that come and go, and of those little
+ * remains.
+ */
+export function isFoldingWorth(
+  /** What was folded now, with the beginning that was folded before. */
+  parts: readonly HistoryPart[],
+  folded: readonly HistoryPart[],
+  completeSince: number
+): boolean {
+  const loose = parts.filter(({ seq }) => seq > completeSince)
+  const saved = sizeOfParts(parts) - sizeOfParts(folded)
+  return saved > 0 && saved >= sizeOfParts(loose) / 4
+}
+
+/**
+ * Whether a history is so large that some of it should be folded. After an
+ * attempt that was not worth it, with `triedAt` bytes, it first has to grow by
+ * a quarter. Remembering that in memory is enough. Forget it once the history
+ * is folded, deleted or starts anew.
+ */
+export const isTooLarge = (
+  bytes: number,
+  triedAt = 0,
+  limit = MAX_HISTORY_BYTES
+): boolean => bytes > limit && bytes >= (5 / 4) * triedAt
 
 /** Every binary file that these updates mention, also those replaced since. */
 export function filesInUpdates(
