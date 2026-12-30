@@ -125,6 +125,36 @@ test("writing while Before restoring is being saved needs another confirmation",
   dialog.stop()
 })
 
+test("writing in a file that stays as it is does not stop restoring", async () => {
+  const { project, file } = paper()
+  project.addFiles([{ path: "notes.typ", text: "Notes" }])
+  const notes = project.fileAt("notes.typ")!
+  if (notes.kind !== "text") throw new Error("Not text")
+  const dialog = watchRestore(project, () => {})
+  const apply = vi.fn(() => ({ ok: true, before: 2, undo() {} }) as const)
+  const restore = (during: () => void) =>
+    dialog.restore(
+      { moment: 1, files: new Set([file.id]), seen: [] },
+      async () => {
+        during()
+        return { seq: 2 } as NamedVersion
+      },
+      apply
+    )
+  notes.text.insert(0, "More. ")
+  expect(
+    await restore(() => notes.text.insert(0, "Even more. "))
+  ).toMatchObject({ ok: true })
+  expect(
+    await restore(() => {
+      notes.text.insert(0, "Again. ")
+      file.text.insert(0, "New sentence. ")
+    })
+  ).toEqual({ ok: false, reason: "written-meanwhile" })
+  expect(apply).toHaveBeenCalledTimes(1)
+  dialog.stop()
+})
+
 test("a failed Before restoring changes nothing", async () => {
   const { project, file } = paper()
   const dialog = watchRestore(project, () => {})

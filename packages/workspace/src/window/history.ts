@@ -326,9 +326,14 @@ export function watchRestore(
       save: () => Promise<NamedVersion>,
       apply: (seq: number) => RestoreAnswer
     ): Promise<RestoreAnswer> {
-      const unseen = () =>
-        written.length !== request.seen.length ||
-        written.some((item, i) => request.seen[i] !== item)
+      // Files that stay as they are may change all the time.
+      const concerned = (all: readonly WrittenMeanwhile[]) =>
+        all.filter(({ file }) => request.files.has(file))
+      const seen = concerned(request.seen)
+      const unseen = () => {
+        const now = concerned(written)
+        return now.length !== seen.length || now.some((it, i) => seen[i] !== it)
+      }
       if (unseen()) return { ok: false, reason: "written-meanwhile" }
       pending++
       try {
