@@ -1,4 +1,5 @@
-import { replaceAll } from "../app/app.ts"
+import { fillNewProject, replaceAll, waitForEditor } from "../app/app.ts"
+import { marks, openHistory, version } from "../history-paper.ts"
 import { nameDraft } from "../history.ts"
 import { test, expect } from "./sync.ts"
 
@@ -160,4 +161,38 @@ test("initial failure waits for retry and background failure keeps the open dial
   await ben.type("Last. ")
   await expect(retry).toBeVisible()
   await expect(field).toHaveCount(0)
+})
+
+test("people who only read see the pages of named versions, without who changed what", async ({
+  ann,
+  ben,
+}) => {
+  test.slow()
+  const { page } = ann
+  await page.goto("/")
+  await fillNewProject(page, "Paper", "Typst")
+  await waitForEditor(page)
+  await replaceAll(page, "We measured twelve harbours.")
+  const id = new URL(page.url()).pathname.split("/").at(-1)!
+  await ann.invite(id, ben, "editor")
+  await ben.open(id)
+  await nameDraft(page)
+  await replaceAll(ben.page, "We measured fourteen harbours.")
+  await expect(ann.text).toContainText("fourteen")
+  await openHistory(page)
+  await version(page, "First draft").click()
+  await expect(marks(page, "added", true)).toBeVisible({ timeout: 40_000 })
+  await expect(page.locator(".preview-people")).toHaveText("BE")
+
+  await ann.call("PATCH", await ann.memberPath(id, "Ben Example"), {
+    role: "viewer",
+  })
+  await openHistory(ben.page)
+  await version(ben.page, "First draft").click()
+  await expect(marks(ben.page, "added", true)).toBeVisible({ timeout: 40_000 })
+  await ben.page.keyboard.press("b")
+  await expect(marks(ben.page, "removed", true)).toBeVisible({
+    timeout: 40_000,
+  })
+  await expect(ben.page.locator(".preview-people")).toHaveCount(0)
 })

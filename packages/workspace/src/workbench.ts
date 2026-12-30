@@ -64,6 +64,10 @@ async function openAt(home: ProjectHome, id: ProjectId) {
   return { ok: true, document, storage: home, sync: null, memory } as const
 }
 
+/** From a page. The viewer has checked the address. */
+export const openLink = (url: string) =>
+  void window.open(url, "_blank", "noopener,noreferrer")
+
 export async function openWorkbench(
   home: ProjectHome,
   id: ProjectId,
@@ -91,7 +95,7 @@ export async function openWorkbench(
     override: memory.state.engine,
     shellEscape,
     onPageClick: (location) => void jumpToSource(location),
-    onOpenLink: (url) => window.open(url, "_blank", "noopener,noreferrer"),
+    onOpenLink: openLink,
   })
   const languages = languageServices({
     project,

@@ -19,6 +19,7 @@ import wasmUrl from "@myriaddreamin/typst-ts-renderer/wasm?url"
 import { typstLinks } from "../state/links.ts"
 import { findPage, similarity, textParts } from "../state/match.ts"
 import type { Area } from "../state/plan.ts"
+import { typstText } from "../state/typst-text.ts"
 import type {
   FromWorker,
   Results,
@@ -120,6 +121,12 @@ const handlers: { [T in TaskType]: (task: Task<T>) => Promise<Answer<T>> } = {
       transfer: [bitmap],
     }
   },
+
+  async texts() {
+    if (!session) return { result: [] }
+    const svg = (await renderer).svg_data(session, body | semantics)
+    return { result: typstText(svg) }
+  },
 }
 
 /**
@@ -166,7 +173,9 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       const { result, transfer } =
         data.type === "merge"
           ? await handlers.merge(data)
-          : await handlers.draw(data)
+          : data.type === "texts"
+            ? await handlers.texts(data)
+            : await handlers.draw(data)
       send({ type: "result", id, result }, transfer)
     } catch (error) {
       send({ type: "error", id, error: String(error) })

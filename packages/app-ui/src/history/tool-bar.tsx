@@ -24,9 +24,7 @@ import { Segmented } from "../segmented.tsx"
 import { DayPopover } from "./day-picker.tsx"
 import { useHistory } from "./history-context.ts"
 import { orderedRange } from "./moments.ts"
-import type { HistoryRange } from "./types.ts"
-
-export type PanelView = "source" | "both" | "pages"
+import type { HistoryRange, HistoryView } from "./types.ts"
 
 /** Above the comparison: from when to when, which files, and which change. */
 export function ToolBar({
@@ -51,8 +49,8 @@ export function ToolBar({
   isFull: boolean
   onFullChange: (isFull: boolean) => void
   /** Null if there are no pages to switch to. */
-  view: PanelView | null
-  onViewChange: (view: PanelView) => void
+  view: HistoryView | null
+  onViewChange: (view: HistoryView) => void
 }) {
   const { text, history } = useHistory()
   const files = comparison?.files ?? []

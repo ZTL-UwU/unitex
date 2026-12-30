@@ -256,6 +256,39 @@ export const englishOfHistory = {
   pictureNow: "Now",
   pictureAfter: "After",
 
+  // The pages
+  whichPages: "Pages of",
+  buildingPages: (moment: string) => `Building the pages of “${moment}”`,
+  pagesStage: {
+    files: "Getting the files",
+    queued: null,
+    loading: "Loading the engine",
+    running: null,
+  },
+  lastPages: "Until then you see the last ones.",
+  noPagesYet: "No pages yet",
+  noPagesYetDetail: "This is before the first file.",
+  didNotBuild: (moment: string) => `“${moment}” does not build`,
+  noMainThen: "The project had no main file.",
+  noTargetThen: "Nothing said how to build the project.",
+  /** One error in a line. */
+  errorAt: (path: string | null, line: number | null, message: string) =>
+    `${path ? `${path}${line === null ? "" : `, line ${line}`}: ` : ""}${message}`,
+  moreErrors: (count: number) => `and ${plural(count, "more error")}`,
+  searchingPages: "Looking for the nearest pages that build",
+  stopSearching: "Stop",
+  noneBuilds: "The times around it do not build either.",
+  pagesInstead: (moment: string) => `These are the pages of “${moment}”`,
+  pagesWithErrors: (count: number) =>
+    count === 1
+      ? "An error can keep something from showing"
+      : `${count} errors can keep something from showing`,
+  missingFiles: (paths: readonly string[]) =>
+    paths.length === 1
+      ? `${paths[0]} could not be loaded`
+      : `${paths.length} files could not be loaded`,
+  missingFilesDetail: "The pages can look different without it.",
+
   // A change
   /** `who` is null if there are no names. */
   sentence: (

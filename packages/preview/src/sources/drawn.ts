@@ -18,6 +18,7 @@ import {
 
 import type { PageLink } from "../state/links.ts"
 import type { Parts } from "../state/match.ts"
+import type { PageText } from "../state/page-text.ts"
 import type { PageList } from "../state/pages.ts"
 import { textLayer } from "./drawn-text.ts"
 import { placedLines } from "./drawn-lines.ts"
@@ -375,6 +376,25 @@ export class DrawnSource extends PagesSource {
       // As above.
     }
     return [new Set(lines), namesOf(page)]
+  }
+
+  /** Without what is only in the PDF behind a page. */
+  async texts(): Promise<PageText[]> {
+    return (this.list.pages as DrawnPage[]).flatMap((known, page) => {
+      const rows = this.rowsOf(known, listsOf(known))
+      return rows.flatMap(({ x, y, angle, size, words }) =>
+        angle === 0
+          ? words.map((word) => ({
+              page,
+              x: x + word.x,
+              y: y - 0.8 * size,
+              width: word.width,
+              height: size,
+              text: word.text,
+            }))
+          : []
+      )
+    })
   }
 
   dispose(): void {

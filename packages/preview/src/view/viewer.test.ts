@@ -1,5 +1,5 @@
 import type { PageImage, Preview } from "@unitex/compiler-api"
-import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { createPreview, type PreviewController } from "./viewer.ts"
 
@@ -190,4 +190,124 @@ test("a page that comes into view later is sharp", async () => {
   await isSharp(1)
   preview.goToPage(2)
   await isSharp(3)
+})
+
+const text = (y: number, id = "a") => ({
+  id,
+  kind: "added" as const,
+  boxes: [{ page: 1, x: 20, y, width: 100, height: 10 }],
+  bars: [{ page: 1, x: 20, y, height: 10 }],
+  people: [{ initials: "AT", color: 1 as const }],
+})
+const changes = () => [
+  ...box.querySelectorAll<HTMLElement>(".preview-changes [data-kind]"),
+]
+
+describe("marks", () => {
+  let clicked: string[]
+  let places: { page: number; y: number }[]
+  beforeEach(async () => {
+    ;[clicked, places] = [[], []]
+    preview.dispose()
+    preview = createPreview({
+      onNeedFull: () => {},
+      drawPages: async (pages, scale) =>
+        pages.map((page) => imageOf(page, scale)),
+      onMarkClick: (id) => clicked.push(id),
+      onScroll: (place) => places.push(place),
+    })
+    // What Tailwind would do.
+    box.insertAdjacentHTML(
+      "beforeend",
+      "<style>.absolute { position: absolute } .relative { position: relative }"
+    )
+    preview.mount(box)
+    await pause(50)
+    preview.setZoom(1.5)
+    send(2)
+  })
+
+  test("lie on their place at every zoom, and the chosen one differs", async () => {
+    await expect.poll(() => canvas(2)).toBeTruthy()
+    preview.setMarks([text(50), text(80, "b")], "b")
+    const place = () => {
+      const page = canvas(2)!.getBoundingClientRect()
+      const mark = changes()[0]!.getBoundingClientRect()
+      const scale = page.width / width
+      return [
+        Math.round((mark.x - page.x) / scale),
+        Math.round((mark.y - page.y) / scale),
+        Math.round(mark.width / scale),
+      ]
+    }
+    expect(place()).toEqual([20, 50, 100])
+    preview.setZoom(1)
+    expect(place()).toEqual([20, 50, 100])
+    expect(changes().map(({ dataset }) => dataset.active)).toEqual([
+      undefined,
+      "",
+    ])
+    expect(box.querySelector(".preview-people")!.textContent).toBe("AT")
+    preview.setMarks([], null)
+    expect(changes()).toEqual([])
+  })
+
+  test("a click on one tells which", async () => {
+    await expect.poll(() => canvas(2)).toBeTruthy()
+    preview.setMarks([text(50)], null)
+    preview.reveal(text(50).boxes[0]!)
+    const { x, y } = changes()[0]!.getBoundingClientRect()
+    const click = (y: number) => {
+      const target = document.elementFromPoint(x + 5, y)!
+      const at = { clientX: x + 5, clientY: y, bubbles: true }
+      target.dispatchEvent(new PointerEvent("pointerdown", at))
+      target.dispatchEvent(new MouseEvent("click", at))
+    }
+    click(y + 5)
+    click(y - 20)
+    expect(clicked).toEqual(["a"])
+  })
+
+  test("tells where the reader scrolls, and nothing of its own scrolling", async () => {
+    await expect.poll(() => canvas(1)).toBeTruthy()
+    preview.scrollTo({ page: 1, x: 0, y: 30 })
+    await pause(100)
+    expect(places).toEqual([])
+    const { page, y } = preview.position()
+    expect([page, Math.round(y)]).toEqual([1, 30])
+    preview.setMarks([text(50)], null)
+    preview.reveal(text(50).boxes[0]!)
+    await pause(100)
+    expect(places).toEqual([])
+    box.querySelector(".preview-pages")!.scrollTop = 100
+    await expect.poll(() => places.length).toBe(1)
+    expect(places[0]!.page).toBe(0)
+  })
+
+  test("goes to a place as soon as there are pages", async () => {
+    preview.dispose()
+    preview = createPreview({ onNeedFull: () => {} })
+    preview.mount(box)
+    preview.scrollTo({ page: 1, x: 0, y: 30 })
+    await pause(50)
+    send(2)
+    await expect.poll(() => preview.position().page).toBe(1)
+  })
+
+  test("keeps its place when it moves to another part of the page", async () => {
+    preview.dispose()
+    preview = createPreview({ onNeedFull: () => {} })
+    const stop = preview.mount(box)
+    await pause(50)
+    send(2)
+    await expect.poll(() => preview.getState().pageCount).toBe(3)
+    preview.scrollTo({ page: 1, x: 0, y: 30 })
+    const scroller = box.querySelector<HTMLElement>("[role=group]")!
+    const { scrollTop } = scroller
+    expect(scrollTop).toBeGreaterThan(0)
+    stop()
+    preview.mount(box)
+    await expect.poll(() => scroller.scrollTop).toBe(scrollTop)
+    expect(preview.position().page).toBe(1)
+  })
 })

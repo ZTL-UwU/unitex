@@ -589,6 +589,18 @@ This creates a new `<name>` folder. The parent folder must not contain a `packag
 
 A shell passes a storage, a list of engines and what its menus do to `ProjectWindow`. Each engine is a driver behind `lazyDriver`, so its code loads when a project first needs it. The start screen loads neither editor, engines nor viewer.
 
+### Pages of older states
+
+The history shows the pages of any moment. `packages/workspace/src/past` builds them and finds the changes on them.
+
+- **One engine at a time.** An engine can take 2 GB, so `CompileSession.lend` gives its place away. The live engine ends when the first older state has to be built, and starts again when the history closes. Its last pages stay in the viewer. If the live preview has built exactly the present text, the history takes those pages and nothing ends.
+- **What is built:** the state that is on the screen, then the other side of the comparison. Choosing another moment cancels everything that is not wanted any more. States follow each other in one session, as edits, so most need no new start. If one fails after another, it is built once more from the beginning, because what is left of the first can be the reason.
+- **Kept** are up to 8 finished states and 64 MB, besides those on the screen. Closing the history frees them.
+- **If a state does not build,** up to five other moments are tried, the nearest first. The person can stop that.
+- **On disk** a computer's compiler gets a folder of its own for older states, `past/<random ID>` in the project's build folder, with its own caches. It goes when the session ends. What a crash left goes at the next start. From the live build's output it gets only a copy of the index of fonts, if the person has none: regular files, no links, and nothing that a running or stopped build may have left half written. Shell escape is on only if it is on for the project now.
+- **Missing pictures** are waited for only while a download runs, for at most 20 seconds and once for each file. A state that lacks one is built again when the file has arrived, or when there is a connection again.
+- **Finding a change on the pages:** for LaTeX the engine says where a line is, and each answer has to lead back to that line. Then the words of the line narrow it down. Neither typst.ts nor Typst's own program tells where something is from, so there the words of the source are matched with those on the pages, in rows that occur only once. What is not found gets no mark, and neither do comments and labels.
+
 ## Desktop shell
 
 `apps/desktop` is Electron. Its page has the same screens as the web app, from the same packages. It has a main process, a page, and a preload script between them.
@@ -698,6 +710,8 @@ Checked on 24 December 2026 with all outside requests blocked, in a production b
 - **Memory:** only pages within one screen of the view have a drawing. One drawing has at most 16 million pixels and all of them 64 million (256 MB). Beyond that, Typst, PDF and drawn pages get a second drawing of the part in view. Bitmap pages get softer, because `drawPages` only draws whole pages.
 - **Links** lie over the page as our own elements. Only `http`, `https` and `mailto` addresses reach the app, through a callback.
 - **Limits:** only PDFs and drawn pages have text to select. The browser's own search finds text only on pages near the view, and we have none of our own yet. SVG figures in Typst documents are drawn as images of at most 2,048 pixels a side.
+
+- **Places and marks:** `position`, `scrollTo` and `reveal` are for whoever scrolls it together with something else, and `onScroll` tells only what the reader does. `setMarks` puts marks over the pages, and a click on one goes to `onMarkClick`. `texts` has the words on the pages with their boxes, for PDF, drawn and Typst pages.
 
 Drawn pages are for the engine that replaces Texyon. [RTEX_MIGRATION.md](RTEX_MIGRATION.md#pages) has their format, how they are drawn, and what the engine's driver sends.
 

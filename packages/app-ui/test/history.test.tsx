@@ -1,5 +1,5 @@
 import { TooltipProvider } from "@unitex/ui/components/tooltip"
-import { StrictMode } from "react"
+import { type ReactNode, StrictMode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { commands, page, userEvent } from "vitest/browser"
@@ -10,6 +10,8 @@ import {
   HistoryNotice,
   type HistoryRange,
   type HistoryScreenProps,
+  PagesDoNotBuild,
+  PagesInstead,
   type RestoreAnswer,
   type SourceLink,
 } from "../src/index.ts"
@@ -1207,4 +1209,40 @@ describe("accessibility", () => {
       expect(await commands.findProblems()).toEqual([])
     })
   }
+})
+
+describe("pages that do not build", () => {
+  const show = (part: ReactNode) =>
+    root.render(<TooltipProvider>{part}</TooltipProvider>)
+  const error = { path: "main.tex", line: 3, message: "Missing $ inserted" }
+
+  test("the search can be stopped, and its end is told", async () => {
+    const onStop = vi.fn()
+    const part = { moment: "Draft", reason: "errors" as const, onStop }
+    show(<PagesDoNotBuild {...part} errors={[error]} isSearching />)
+    await expect
+      .element(page.getByText("main.tex, line 3: Missing $ inserted"))
+      .toBeVisible()
+    await button("Stop").click()
+    expect(onStop).toHaveBeenCalledOnce()
+    show(<PagesDoNotBuild {...part} errors={[error]} isSearching={false} />)
+    await expect.poll(() => button("Stop").query()).toBeNull()
+  })
+
+  test("only the first errors are told, and whose pages these are", async () => {
+    const errors = [error, error, error, error]
+    show(<PagesInstead moment="Draft" instead="Second" errors={errors} />)
+    await expect
+      .element(page.getByText("These are the pages of “Second”"))
+      .toBeVisible()
+    await expect.element(page.getByText("and 2 more errors")).toBeVisible()
+  })
+})
+
+test("the view is told, for the next time", async () => {
+  const onViewChange = vi.fn()
+  open("ready", { defaultView: "source", onViewChange })
+  await expect.element(button("Source")).toHaveAttribute("aria-pressed", "true")
+  await press("2")
+  expect(onViewChange).toHaveBeenCalledWith("both")
 })

@@ -10,3 +10,5 @@ export {
   type PreviewState,
 } from "./view/viewer.ts"
 export type { Zoom } from "./state/zoom.ts"
+export type { PageMark } from "./state/marks.ts"
+export type { PageText } from "./state/page-text.ts"

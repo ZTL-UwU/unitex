@@ -9,13 +9,15 @@ import {
   type WrittenMeanwhile,
 } from "@unitex/app-ui"
 import { colourLines } from "@unitex/editor"
-import type { ProjectHistory } from "@unitex/history"
+import type { Moment, ProjectHistory } from "@unitex/history"
 import { TooManyVersionsError, type VersionId } from "@unitex/project-model"
 import { ApiError, type ProjectHistory as Summary } from "@unitex/server-api"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
-import type { Workbench } from "../workbench.ts"
+import { openLink, type Workbench } from "../workbench.ts"
 import type { ServerHome } from "../server/server-document.ts"
+import { readHistoryView, writeHistoryView } from "../device-state.ts"
+import { createPastBuilds, type PastBuilds } from "../past/builds.ts"
 import { BinaryView } from "./binary-view.tsx"
 import {
   AccessChanged,
@@ -25,6 +27,7 @@ import {
   peopleOf,
   watchRestore,
 } from "./history.ts"
+import { createPagesHub, HistoryPages } from "./history-pages.tsx"
 import { usePeople } from "./server-parts.tsx"
 
 export function ChangesSince({
@@ -104,6 +107,7 @@ export function ProjectHistoryWindow({
 }) {
   const {
     document: { project },
+    compile,
     id,
     storage,
     sync,
@@ -111,6 +115,7 @@ export function ProjectHistoryWindow({
   const client = server?.client
   const text = useText()
   const people = usePeople(workbench)
+  const [defaultView] = useState(readHistoryView)
   const [status, setStatus] = useState<HistoryStatus>({ type: "loading" })
   const [round, retry] = useState(0)
   const [meanwhile, setMeanwhile] = useState<WrittenMeanwhile[]>([])
@@ -236,6 +241,44 @@ export function ProjectHistoryWindow({
     return () => clearTimeout(timer)
   }, [status, access])
 
+  // Moments that people can choose here, for a state that does not build.
+  const known = status.type === "ready" ? status.history : null
+  const moments = useRef<readonly Moment[]>([])
+  useEffect(() => {
+    if (!known) return
+    const named = known.versions.map(({ seq }) => seq)
+    const all =
+      access === "read"
+        ? named
+        : [...named, ...known.sittings.flatMap(({ from, to }) => [from, to])]
+    moments.current = [...new Set([...all, known.latest])]
+  }, [known, access])
+  const [hub] = useState(createPagesHub)
+  const [builds, setBuilds] = useState<PastBuilds | null>(null)
+  useEffect(() => {
+    const builds = createPastBuilds({
+      loan: compile.lend(),
+      blobs: storage.blobs,
+      history: () => model.current,
+      around: (moment) =>
+        moments.current.toSorted(
+          (a, b) => Math.abs(a - moment) - Math.abs(b - moment) || a - b
+        ),
+      files: sync?.files ?? null,
+      previewOptions: (moment) => ({
+        onMarkClick: (change) => hub.tell.onChoose(change),
+        onScroll: (top) => hub.tell.onScroll(moment, top),
+        onOpenLink: openLink,
+      }),
+    })
+    setBuilds(builds)
+    return () => builds.close()
+  }, [compile, storage, sync, hub])
+  const compare = useCallback(
+    (from: Moment, to: Moment) => model.current?.compare(from, to) ?? null,
+    []
+  )
+
   const changeRange = (range: HistoryRange) =>
     setStatus((previous) =>
       previous.type === "ready" ? { ...previous, range } : previous
@@ -282,6 +325,11 @@ export function ProjectHistoryWindow({
           )
         )
       }}
+      defaultView={defaultView}
+      onViewChange={writeHistoryView}
+      renderPages={(pages) =>
+        builds && <HistoryPages {...pages} {...{ builds, hub, compare }} />
+      }
       onNameVersion={(name, seq) =>
         change(() => nameVersion(workbench, client, name, seq))
       }

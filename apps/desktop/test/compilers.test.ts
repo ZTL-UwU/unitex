@@ -6,7 +6,7 @@ import {
   readdirSync,
   readFileSync,
 } from "node:fs"
-import { mkdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, rm, utimes, writeFile } from "node:fs/promises"
 import { delimiter, join } from "node:path"
 
 import type {
@@ -100,8 +100,8 @@ function connect(
   const driverOf = connectCompilers({
     async callCompiler(value) {
       const copy = structuredClone(value)
-      const { project, call } = requests.callCompiler.input.parse(copy)
-      void connection.call(project, call)
+      const { project, call, isPast } = requests.callCompiler.input.parse(copy)
+      void connection.call(project, call, isPast)
       return undefined
     },
     onCompilerSaid(listener) {
@@ -325,6 +325,97 @@ test("deletes what is left of projects that are gone", async () => {
   expect(readdirSync(own)).toHaveLength(2)
   await host.tidy(async () => (name) => name === known)
   expect(readdirSync(own)).toEqual([known])
+})
+
+test("an older state has a folder of its own, which goes with it", async () => {
+  const { connection, driverOf, compilers } = connect()
+  const id = newId()
+  const read = (...path: string[]) =>
+    readFileSync(join(folder, id, ...path, "main.tex"), "utf8")
+  const present = await driverOf(id, compilers[0]!).open(
+    latex({ "main.tex": "Now" }),
+    options
+  )
+  await build(present)
+  const output = readdirSync(join(folder, id, "output"), { recursive: true })
+
+  const past = driverOf(id, compilers[0]!, true)
+  const old = await past.open(latex({ "main.tex": "Then" }), options)
+  expect(pdfOf(await build(old))).toContain("(Then)")
+  const [name] = readdirSync(join(folder, id, "past"))
+  expect(read("past", name!, "files")).toBe("Then")
+  expect(read("files")).toBe("Now")
+  expect(readdirSync(join(folder, id, "output"), { recursive: true })).toEqual(
+    output
+  )
+  await old.close()
+  expect(readdirSync(join(folder, id, "past"))).toEqual([])
+
+  // Also if the page goes without closing it.
+  const other = await past.open(latex({ "main.tex": "Then" }), options)
+  await build(other)
+  expect(readdirSync(join(folder, id, "past"))).toHaveLength(1)
+  await connection.end()
+  expect(readdirSync(join(folder, id, "past"))).toEqual([])
+  expect(read("files")).toBe("Now")
+})
+
+test.skipIf(!isInstalled)(
+  "an older state gets the font index that the present one made",
+  async () => {
+    vi.stubEnv("TEXMFVAR", join(folder, "no-fonts"))
+    vi.stubEnv("TEXMFCACHE", join(folder, "no-fonts"))
+    try {
+      const { host, driverOf, compilers } = connect([latexmk])
+      const id = newId()
+      const paper = latex({
+        "main.tex":
+          "\\documentclass{article}\\begin{document}Hi\\end{document}",
+      })
+      const present = await driverOf(id, compilers[0]!).open(paper, options)
+      await build(present)
+      await present.close()
+      const pathsIn = (part: string, end: string) =>
+        readdirSync(join(folder, id, part), {
+          recursive: true,
+          encoding: "utf8",
+        }).filter((path) => path.endsWith(end))
+      const [fonts] = pathsIn("output", "fonts")
+      const names = join("luatex-cache", "generic", "names")
+      const index = join(folder, id, "output", fonts!, names)
+      await mkdir(index, { recursive: true })
+      const file = join(index, "names.luc.gz")
+      await writeFile(file, "an index")
+      const minuteAgo = new Date(Date.now() - 60_000)
+      await utimes(file, minuteAgo, minuteAgo)
+
+      const past = driverOf(id, compilers[0]!, true)
+      await build(await past.open(paper, options))
+      expect(pathsIn("past", "names.luc.gz")).toHaveLength(1)
+      await host.stop()
+      expect(readFileSync(file, "utf8")).toBe("an index")
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  },
+  30_000
+)
+
+test("deletes what a crash left of older states", async () => {
+  const { host, driverOf, compilers } = connect()
+  const id = newId()
+  const old = join(folder, id, "past", crypto.randomUUID())
+  await mkdir(join(old, "files"), { recursive: true })
+  await mkdir(join(folder, id, "output"))
+  const past = driverOf(id, compilers[0]!, true)
+  const session = await past.open(latex({ "main.tex": "Then" }), options)
+  await build(session)
+  // Not known which projects there are, and one build runs already.
+  await host.tidy(async () => null)
+  expect(existsSync(old)).toBe(false)
+  expect(existsSync(join(folder, id, "output"))).toBe(true)
+  expect(readdirSync(join(folder, id, "past"))).toHaveLength(1)
+  await host.stop()
 })
 
 test("says which files the compiler does not get", async () => {

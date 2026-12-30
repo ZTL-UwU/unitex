@@ -11,6 +11,7 @@ import { createMemoryCache } from "@unitex/compiler-api/cache"
 import {
   createScheduler,
   type Scheduler,
+  type SchedulerSetup,
   type SchedulerState,
   type View,
 } from "@unitex/compiler-api/scheduler"
@@ -31,6 +32,7 @@ import {
   type Bytes,
   type Project,
   type ProjectSnapshot,
+  type Requirement,
   type Target,
 } from "@unitex/project-model"
 
@@ -43,6 +45,11 @@ export interface AvailableEngine {
   name: string
   driver: CompilerDriver
   place: EnginePlace
+  /**
+   * The same for older states, if `driver` keeps something between builds that
+   * is only for the present one, such as a folder.
+   */
+  past?: CompilerDriver
 }
 
 export interface CompileState {
@@ -105,6 +112,32 @@ export interface CompileSession extends Store<CompileState> {
   commands(): Promise<CommandInfo[]>
   /** The caret rests here, so the next key probably changes this place. */
   prepare(location: SourceLocation): void
+  /** Lends the engine to build older states. One at a time. */
+  lend(): EngineLoan
+  close(): void
+}
+
+/**
+ * Builds something else in place of the live preview. An engine can take 2 GB,
+ * so there are never two: the live one ends when `start` is first called, and
+ * starts again after `close`. Its last pages stay in `preview`.
+ */
+export interface EngineLoan {
+  /** Which engine a project gets. As for the live preview, if it can. */
+  choose(requirement: Requirement): Promise<EngineChoice>
+  /** Aborted when nothing can be built any more, whoever ended it. */
+  readonly ended: AbortSignal
+  /**
+   * The live scheduler, if it has built exactly this and still runs. Its viewer
+   * is the borrower's until `giveBack` or `close`.
+   */
+  live(project: ProjectSnapshot): Scheduler | null
+  giveBack(): void
+  /**
+   * The first call opens the engine, once the live one is gone. Later ones start
+   * again with something else. It builds only when told to. Null after `close`.
+   */
+  start(setup: Omit<SchedulerSetup, "build">): Promise<Scheduler | null>
   close(): void
 }
 
@@ -147,6 +180,15 @@ export function createCompileSession({
   /** The user stopped the build before there was an engine for it. */
   let isStopped = false
   const probes = new Map<AvailableEngine, Promise<Engine>>()
+  /** Older states are being built, so there is no live engine. */
+  let isLent = false
+  /** The one open loan. */
+  let loan: EngineLoan | null = null
+  let lent: Scheduler | null = null
+  /** Engines that end. The next one waits for them. */
+  let ending: Promise<unknown> = Promise.resolve()
+  /** A PDF that is being made. */
+  let exporting: Promise<unknown> = Promise.resolve()
   /** A PDF of a text that was built before comes at once. */
   const cache = createMemoryCache(3)
 
@@ -173,7 +215,7 @@ export function createCompileSession({
 
   function stopLive() {
     detachViewer()
-    void live?.close()
+    if (live) ending = Promise.allSettled([ending, live.close()])
     live = null
   }
 
@@ -273,6 +315,10 @@ export function createCompileSession({
       set({ choice, finalChoice, luaMismatch })
       return live.restart({ engine, alternatives, project })
     }
+    if (isLent) {
+      mustChoose = true
+      return set({ choice, finalChoice, luaMismatch, live: null })
+    }
     live = createScheduler({
       engine,
       alternatives,
@@ -294,6 +340,130 @@ export function createCompileSession({
   function chooseAgain() {
     mustChoose = true
     void follow()
+  }
+
+  async function makePdf(): Promise<FinalPdf> {
+    await ending
+    await follow()
+    const { choice, finalChoice } = store.getState()
+    const engine = finalChoice?.chosen
+    if (live && engine && isSameEngine(engine, choice?.chosen)) {
+      // It has done most of the work. Another one of the same would take
+      // twice the memory, and start from nothing.
+      const { data, diagnostics } = await live.export()
+      return { data, diagnostics, engine }
+    }
+    const result = await takeSnapshot(project, blobs, snapshot ?? undefined)
+    if (!engine || !result.ok) throw new Error("Nothing can build a PDF")
+    final = createScheduler({
+      engine,
+      alternatives: [],
+      project: result.snapshot,
+      build: { shellEscape, clean: false, timeoutMs: FINAL_MS },
+      mode: "manual",
+      cache,
+    })
+    const scheduler = final
+    try {
+      const { data, diagnostics } = await scheduler.export()
+      return { data, diagnostics, engine }
+    } finally {
+      // A second engine takes a lot of memory for something so rare.
+      void scheduler.close()
+      final = null
+    }
+  }
+
+  /** Programs may run for an old state only if they may for the present one. */
+  const buildOfOld = () => ({ shellEscape, clean: true, timeoutMs: LIVE_MS })
+
+  const ofPast = (offer: EngineOffer): EngineOffer => {
+    const engine = engines.find((engine) => isSameEngine(offer, engine))
+    return engine?.past ? { ...offer, driver: engine.past } : offer
+  }
+
+  function lend(): EngineLoan {
+    loan?.close()
+    const end = new AbortController()
+    /** The live scheduler has another viewer than the editor's. */
+    let isBorrowed = false
+    const giveBack = () => {
+      if (!isBorrowed) return
+      isBorrowed = false
+      if (live) attachViewer()
+    }
+    const own: EngineLoan = {
+      ended: end.signal,
+      async choose(requirement) {
+        const engines = await probeAll(requirement.language)
+        const ask = (override: EngineRef | null) =>
+          chooseEngine({ requirement, slot: "live", engines, override })
+        const choice = ask(override)
+        // It is of the project now, which can have had another language.
+        return choice.chosen ? choice : ask(null)
+      },
+      live(project) {
+        const state = live?.getState()
+        const isDone =
+          loan === own &&
+          !isLent &&
+          !reading &&
+          snapshot !== null &&
+          state?.status === "idle" &&
+          state.result?.ok === true &&
+          state.result.revision === state.revision
+        const isSame =
+          isDone &&
+          sameRequirement(snapshot!.requirement, project.requirement) &&
+          diffSnapshots(snapshot!, project).length === 0
+        if (!isSame) return null
+        isBorrowed = true
+        return live
+      },
+      giveBack,
+      async start(setup) {
+        if (loan !== own) return null
+        const engine = ofPast(setup.engine)
+        const alternatives = setup.alternatives.map(ofPast)
+        setup = { ...setup, engine, alternatives }
+        if (lent) {
+          lent.restart({ ...setup, build: buildOfOld() })
+          return lent
+        }
+        await exporting
+        if (loan !== own || isClosed) return null
+        isLent = true
+        mustChoose = true
+        stopLive()
+        set({ live: null })
+        await ending
+        if (loan !== own || isClosed) return null
+        lent = createScheduler({
+          ...setup,
+          build: buildOfOld(),
+          mode: "manual",
+        })
+        return lent
+      },
+      close() {
+        if (loan !== own) return
+        // Before anyone else can borrow it. The borrower may not be done yet.
+        giveBack()
+        loan = null
+        end.abort()
+        if (lent) ending = Promise.allSettled([ending, lent.close()])
+        lent = null
+        if (!isLent) return
+        void ending.then(() => {
+          // Another one can have been opened since.
+          if (loan || isClosed) return
+          isLent = false
+          chooseAgain()
+        })
+      },
+    }
+    loan = own
+    return own
   }
 
   /** What failed for lack of a connection can work now. */
@@ -323,6 +493,7 @@ export function createCompileSession({
       shellEscape = isAllowed
       // A scheduler keeps the options that it started with.
       stopLive()
+      lent?.restart({ build: buildOfOld() })
       chooseAgain()
     },
 
@@ -346,35 +517,10 @@ export function createCompileSession({
       else isStopped = true
     },
 
-    async exportPdf() {
-      await follow()
-      const { choice, finalChoice } = store.getState()
-      const engine = finalChoice?.chosen
-      if (live && engine && isSameEngine(engine, choice?.chosen)) {
-        // It has done most of the work. Another one of the same would take
-        // twice the memory, and start from nothing.
-        const { data, diagnostics } = await live.export()
-        return { data, diagnostics, engine }
-      }
-      const result = await takeSnapshot(project, blobs, snapshot ?? undefined)
-      if (!engine || !result.ok) throw new Error("Nothing can build a PDF")
-      final = createScheduler({
-        engine,
-        alternatives: [],
-        project: result.snapshot,
-        build: { shellEscape, clean: false, timeoutMs: FINAL_MS },
-        mode: "manual",
-        cache,
-      })
-      const scheduler = final
-      try {
-        const { data, diagnostics } = await scheduler.export()
-        return { data, diagnostics, engine }
-      } finally {
-        // A second engine takes a lot of memory for something so rare.
-        void scheduler.close()
-        final = null
-      }
+    exportPdf() {
+      const pdf = makePdf()
+      exporting = pdf.catch(() => {})
+      return pdf
     },
 
     async showInPreview(location) {
@@ -384,8 +530,10 @@ export function createCompileSession({
     sourceOf: async (location) => live?.pageToSource(location) ?? null,
     commands: async () => live?.commands() ?? [],
     prepare: (location) => void live?.prepare(location),
+    lend,
 
     close() {
+      loan?.close()
       isClosed = true
       stopFollowing()
       removeEventListener("online", onOnline)
@@ -396,8 +544,10 @@ export function createCompileSession({
   }
 }
 
-const isSameEngine = (a: EngineOffer, b: EngineOffer | null | undefined) =>
-  a.driver === b?.driver && a.place === b.place
+const isSameEngine = (
+  a: EngineOffer,
+  b: Pick<EngineOffer, "driver" | "place"> | null | undefined
+) => a.driver === b?.driver && a.place === b.place
 
 const sameProblems = (a: readonly BlobProblem[], b: readonly BlobProblem[]) =>
   a.length === b.length &&

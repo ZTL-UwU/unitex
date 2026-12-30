@@ -1,4 +1,5 @@
 import type {
+  Author,
   Change,
   Comparison,
   FileComparison,
@@ -22,6 +23,7 @@ import {
 import {
   type KeyboardEvent,
   type ReactNode,
+  useCallback,
   useDeferredValue,
   useEffect,
   useEffectEvent,
@@ -40,6 +42,7 @@ import { useFrameSize } from "../frame/use-frame-size.ts"
 import { WindowBar } from "../frame/window-bar.tsx"
 import { IconButton } from "../icon-button.tsx"
 import { MoreMenu } from "../menu.tsx"
+import { initials } from "../people/person-avatar.tsx"
 import { Segmented } from "../segmented.tsx"
 import { Message } from "../states/message.tsx"
 import { useText } from "../text.ts"
@@ -76,10 +79,11 @@ import {
   versionRow,
   wordingRow,
 } from "./time-list.tsx"
-import { type PanelView, ToolBar } from "./tool-bar.tsx"
+import { ToolBar } from "./tool-bar.tsx"
 import type {
   HistoryRange,
   HistoryScreenProps,
+  HistoryView,
   HistoryStatus,
 } from "./types.ts"
 
@@ -281,6 +285,8 @@ function OpenHistory({
   colourLines,
   renderPicture,
   renderPages,
+  defaultView = "both",
+  onViewChange,
 }: HistoryScreenProps & Ready) {
   const text = useHistoryText()
   const common = useText()
@@ -325,6 +331,15 @@ function OpenHistory({
     [text, now, history, canEdit, me, colourLines, renderPicture, present]
   )
   const { timeline, names } = context
+  const peopleOf = useCallback(
+    (authors: readonly Author[]) =>
+      names.isShown
+        ? names
+            .people(authors)
+            .map(({ name, color }) => ({ initials: initials(name), color }))
+        : [],
+    [names]
+  )
 
   // What the parts show
   const [chosenList, setList] = useState<ListView>({ type: "times" })
@@ -332,8 +347,12 @@ function OpenHistory({
   const list: ListView = canEdit ? chosenList : { type: "times" }
   const filter = canEdit ? chosenFilter : noFilter
   const [query, setQuery] = useState("")
-  const [view, setView] = useState<PanelView>("both")
+  const [view, setViewHere] = useState(defaultView)
   const [side, setSide] = useState<"before" | "after">("after")
+  const setView = (view: HistoryView) => {
+    setViewHere(view)
+    onViewChange?.(view)
+  }
   const [isFull, setFull] = useState(false)
   /** Only on phones, where each has the whole screen. */
   const [screen, setScreen] = useState<"times" | "changes" | "pages">("changes")
@@ -732,7 +751,9 @@ function OpenHistory({
     ? screen !== "pages" || !hasPages
     : view !== "pages" || !hasPages
   const arePagesShown =
-    hasPages && (isPhone ? screen === "pages" : view !== "source")
+    comparison !== null &&
+    hasPages &&
+    (isPhone ? screen === "pages" : view !== "source")
 
   const noticeBar = notice && (canEdit || notice.type === "problem") && (
     <div role="status" className="shrink-0 border-b p-2">
@@ -805,6 +826,9 @@ function OpenHistory({
               side,
               onSideChange: setSide,
               range: viewed,
+              comparison,
+              nameOf: timeline.nameOf,
+              peopleOf,
               change: activeChange,
               onChoose: select,
               source: link.link,

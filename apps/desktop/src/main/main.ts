@@ -309,9 +309,9 @@ if (app.requestSingleInstanceLock()) {
       setTheme: (theme) => void (nativeTheme.themeSource = theme),
       getCompilers: async () => listCompilers(await toolchains),
       callCompiler: (input, page) => {
-        const { project, call } = checked(input)
+        const { project, call, isPast } = checked(input)
         // What comes back is `compilerSaid`.
-        void connections.of(page).call(project, call)
+        void connections.of(page).call(project, call, isPast)
       },
       choices: (input, page) =>
         chosen.of(page).ask(checked(input).project, input.ask),

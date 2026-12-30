@@ -13,6 +13,7 @@ import PdfJsWorker from "pdfjs-dist/build/pdf.worker.mjs?worker"
 
 import type { Size } from "../state/layout.ts"
 import type { PageLink } from "../state/links.ts"
+import type { PageText } from "../state/page-text.ts"
 import { PdfFiles } from "./pdf-files.ts"
 import type { DrawRequest, Overlay } from "./source.ts"
 
@@ -172,6 +173,31 @@ export async function pdfText(page: PDFPageProxy): Promise<Set<string>> {
   return new Set(
     items.flatMap((item) => ("str" in item && item.str.trim() ? item.str : []))
   )
+}
+
+/** The same with where they are. Text that is not level is left out. */
+export async function pdfTexts(
+  proxy: PDFPageProxy,
+  page: number
+): Promise<PageText[]> {
+  const viewport = proxy.getViewport({ scale: 1 })
+  const { items } = await proxy.getTextContent()
+  return items.flatMap((item) => {
+    if (!("str" in item) || !item.str.trim()) return []
+    const [a, b, , , e, f] = item.transform as number[]
+    if (!(a! > 0) || Math.abs(b!) > 0.01 * a!) return []
+    const [x, baseline] = pointIn(viewport, e!, f!)
+    const height = item.height || a!
+    // Most letters are this much over and under the line.
+    return {
+      page,
+      x,
+      y: baseline - 0.8 * height,
+      width: item.width,
+      height,
+      text: item.str,
+    }
+  })
 }
 
 export async function pdfOverlay(page: PDFPageProxy): Promise<Overlay> {

@@ -40,9 +40,12 @@ export class OutputFolder {
   /** For `TEXMFVAR`. To fill it can take 15 seconds, so `stop` keeps it. */
   readonly fonts: string
   readonly #folder: string
+  /** Stands for the toolchain. */
+  readonly #name: string
 
-  private constructor(folder: string) {
+  private constructor(folder: string, name: string) {
     this.#folder = folder
+    this.#name = name
     this.path = join(folder, "out")
     this.tools = join(folder, "tools")
     this.fonts = join(folder, "fonts")
@@ -69,7 +72,7 @@ export class OutputFolder {
     do folder = join(root, name, String(number++))
     while (used.has(folder))
     used.add(folder)
-    const output = new OutputFolder(folder)
+    const output = new OutputFolder(folder, name)
     try {
       await mkdir(folder, { recursive: true })
       const crashed = await lstat(join(folder, marker)).catch(() => null)
@@ -123,9 +126,10 @@ export class OutputFolder {
 
   /**
    * Makes the folder for `fonts`. LuaTeX reads its index of all fonts only from
-   * there, so it gets a copy of the first one in the person's own `caches`.
+   * there, so it gets a copy of the first one in the person's own `caches`, or
+   * else of one that the same toolchain made in `other`, an output folder.
    */
-  async prepareFonts(caches: string[]) {
+  async prepareFonts(caches: string[], other?: string) {
     if (await lstat(this.fonts).catch(() => null)) return
     await mkdir(this.fonts)
     for (const cache of caches) {
@@ -137,6 +141,22 @@ export class OutputFolder {
         const copy = join(this.fonts, "luatex-cache", index)
         await cp(join(folder, index), copy, { recursive: true })
         return
+      }
+    }
+    const root = other && (await realpath(other).catch(() => null))
+    if (root) await this.#copyIndexFrom(root)
+  }
+
+  async #copyIndexFrom(root: string) {
+    const slots = join(root, this.#name)
+    for (const number of await readdir(slots).catch(() => [])) {
+      const slot = join(slots, number)
+      const kinds = join(slot, "fonts", "luatex-cache")
+      for (const kind of await readdir(kinds).catch(() => [])) {
+        const copy = join(this.fonts, "luatex-cache", kind, "names")
+        const isDone = await copyIndex(slot, kind, copy).catch(() => false)
+        if (isDone) return
+        await remove(copy)
       }
     }
   }
@@ -184,6 +204,43 @@ export class OutputFolder {
     const files = await Promise.all([this.path, this.fonts].map(listFiles))
     return files.flat().reduce((bytes, { info }) => bytes + info.size, 0)
   }
+}
+
+const maxIndexBytes = 64 * 1024 * 1024
+
+/**
+ * Copies an index that a build made. `slot` is without links. False if there is none, or if it may be
+ * half written: a build runs there, was cut off or has only just ended.
+ */
+async function copyIndex(slot: string, kind: string, copy: string) {
+  const folder = join(slot, "fonts", "luatex-cache", kind, "names")
+  // A build can put a link in the place of any of these.
+  if ((await realpath(folder)) !== folder) return false
+  const isBuilding = () =>
+    lstat(join(slot, marker)).then(
+      () => true,
+      () => false
+    )
+  if (await isBuilding()) return false
+  const before = Date.now() - recentMs
+  let left = maxIndexBytes
+  await mkdir(copy, { recursive: true })
+  const names = await readdir(folder)
+  for (const name of names) {
+    const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = constants
+    const flags = O_RDONLY | O_NOFOLLOW | O_NONBLOCK
+    const file = await open(join(folder, name), flags)
+    try {
+      const info = await file.stat()
+      if (!info.isFile() || info.mtimeMs > before) return false
+      left -= info.size
+      if (left < 0) return false
+      await writeFile(join(copy, name), await file.readFile())
+    } finally {
+      await file.close()
+    }
+  }
+  return names.length > 0 && !(await isBuilding())
 }
 
 async function listFiles(folder: string) {
