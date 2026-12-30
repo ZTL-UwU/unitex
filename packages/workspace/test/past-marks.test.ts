@@ -481,4 +481,16 @@ describe("what prints nothing", () => {
       hidden("\\begin{comment}\n\\verb|a|\n\\end{comment}\nb", "latex").trim()
     ).toBe("b")
   })
+  test.each([
+    ["typst", "a".repeat(1_000_000)],
+    ["typst", "`".repeat(500) + "hello world ".repeat(80_000)],
+    ["typst", "```` ``` /* ".repeat(80_000)],
+    ["latex", ("\\begin{verbatim}\n" + "word ".repeat(100)).repeat(2000)],
+    ["latex", ("\\begin{comment}\n" + "word ".repeat(100)).repeat(2000)],
+    ["latex", "\\verb|a ".repeat(100_000)],
+  ] as const)("a broken %s file takes no longer: %#", (language, text) => {
+    const start = performance.now()
+    expect(visible(text, language)).toHaveLength(text.length)
+    expect(performance.now() - start).toBeLessThan(1000)
+  })
 })

@@ -30,13 +30,17 @@ const keep = (text: string) => text.replace(/[^\n]/g, raw)
  */
 const comments = {
   latex: /\\(?:url|nolinkurl|path|href)\{[^}\n]*\}|\\[^A-Za-z]|%.*/,
-  typst: /[a-z]+:\/\/\S*|\\.|\/\*[^]*?(?:\*\/|$)|\/\/.*/,
+  typst: /(?<![a-z])[a-z]+:\/\/\S*|\\.|\/\*[^]*?(?:\*\/|$)|\/\/.*/,
 }
-/** Raw text, after what begins it. Two backticks of Typst have nothing in them. */
+/**
+ * Raw text, after what begins it. Two backticks of Typst have nothing in them.
+ * What nobody ended goes on to the end of the file. If it were no match, a file
+ * with many of those would be read again for each.
+ */
 const raws = {
   latex:
-    /(?<verb>\\(?:verb\*?|lstinline(?:\[[^\]\n]*\])?|mintinline(?:\[[^\]\n]*\])?\{[^}\n]*\}))(?:\{[^}\n]*\}|(?<mark>[^\sA-Za-z*{[])[^\n]*?\k<mark>)|(?<begin>\\begin\{(?<name>[vV]erbatim\*?|lstlisting|minted)\})[^]*?(?=\\end\{\k<name>\})/,
-  typst: /(?<fence>`{3,})(?!`)[^]*?\k<fence>|``|`[^`]*`/,
+    /(?<verb>\\(?:verb\*?|lstinline(?:\[[^\]\n]*\])?|mintinline(?:\[[^\]\n]*\])?\{[^}\n]*\}))(?:\{[^}\n]*\}|(?<mark>[^\sA-Za-z*{[])[^\n]*?\k<mark>)|(?<begin>\\begin\{(?<name>[vV]erbatim\*?|lstlisting|minted)\})[^]*?(?=\\end\{\k<name>\}|$)/,
+  typst: /(?<fence>`{3,})(?!`)[^]*?(?:\k<fence>|$)|``|`[^`]*(?:`|$)/,
 }
 const scan = {
   latex: new RegExp(
@@ -51,7 +55,7 @@ const scan = {
 /** What leaves nothing on a page, not even something else. */
 const silent = {
   latex: [
-    /\\begin\{(comment|filecontents\*?)\}[^]*?\\end\{\1\}/g,
+    /\\begin\{(comment|filecontents\*?)\}[^]*?(?:\\end\{\1\}|$)/g,
     /\\(?:label|index)\{[^}\n]*\}/g,
   ],
   typst: [/(?<=[\s\])])<[\w.:-]+>/g],
