@@ -324,7 +324,8 @@ export function createServerFiles(options: {
     },
     async get(hash) {
       const bytes = await read(hash)
-      const isThere = !isAsked || onServer.has(hash)
+      // Older versions can refer to files outside the current project.
+      const isThere = !wanted.has(hash) || !isAsked || onServer.has(hash)
       if (bytes || !isConnected || !isThere || !mayTry(hash)) return bytes
       const left =
         downloads.size === 0 ? PATIENCE_MS : patientUntil - Date.now()

@@ -1,6 +1,9 @@
 import { Button } from "@unitex/ui/components/button"
 import { cursorColor } from "@unitex/ui/lib/cursor-colors"
 
+import { XIcon } from "lucide-react"
+import { IconButton } from "../icon-button.tsx"
+import { useText } from "../text.ts"
 import { useNow } from "../use-now.ts"
 import { shortNames } from "./moments.ts"
 import { useHistoryText } from "./text.ts"
@@ -18,14 +21,22 @@ export function HistoryNotice({
   people,
   since,
   onOpen,
+  onDismiss,
 }: {
   layout?: "button" | "bar"
   /** The others who changed something. */
   people: readonly HistoryPerson[]
   /** The end of the last visit. */
   since: Date
+  onDismiss?: () => void
   onOpen: () => void
 }) {
+  const common = useText()
+  const dismiss = onDismiss && (
+    <IconButton label={common.close} onClick={onDismiss}>
+      <XIcon />
+    </IconButton>
+  )
   const text = useHistoryText()
   const now = useNow()
   if (people.length === 0) return null
@@ -55,19 +66,23 @@ export function HistoryNotice({
         <Button variant="outline" size="sm" onClick={onOpen}>
           {text.showChanges}
         </Button>
+        {dismiss}
       </div>
     )
   }
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      title={sentence}
-      className="max-w-72 min-w-0 gap-2"
-      onClick={onOpen}
-    >
-      {dots}
-      <span className="truncate">{sentence}</span>
-    </Button>
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        title={sentence}
+        className="max-w-72 min-w-0 gap-2"
+        onClick={onOpen}
+      >
+        {dots}
+        <span className="truncate">{sentence}</span>
+      </Button>
+      {dismiss}
+    </>
   )
 }

@@ -108,7 +108,7 @@ Histories for the limit, simulated without named versions. Someone types 60 char
 
 ## Tasks
 
-Each is one pull request by Opus at medium effort. Neon reviews. The approved prototype is the reference for looks, texts and behaviour. [DESIGN.md](DESIGN.md) wins where they differ.
+Each is one pull request at medium effort, by Astra for H5 and Opus for the rest. Neon reviews. The approved prototype is the reference for looks, texts and behaviour. [DESIGN.md](DESIGN.md) wins where they differ.
 
 | Task | Packages | After |
 |---|---|---|

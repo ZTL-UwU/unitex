@@ -228,6 +228,7 @@ export function createServers(options: ServersOptions) {
         url: origin + (found?.path ?? path),
         ...(found?.route.body && { body: body ?? "" }),
         ...(found?.name === "downloadFile" && { isFile: true }),
+        ...(found?.name === "getHistoryParts" && { isHistory: true }),
       })
       const name = found?.name
       if (status < 300) {

@@ -189,10 +189,9 @@ function RestoreForm({
     setFound(null)
   }
 
-  const isRead = useRef(false)
+  const [read, setRead] = useState<readonly WrittenMeanwhile[]>([])
   useEffect(() => {
-    isRead.current = false
-    const timer = setTimeout(() => (isRead.current = true), READ_MS)
+    const timer = setTimeout(() => setRead(meanwhile), READ_MS)
     return () => clearTimeout(timer)
   }, [meanwhile])
   const isLosing = meanwhile.some(({ file }) => picked.has(file))
@@ -230,7 +229,7 @@ function RestoreForm({
 
   const restore = async () => {
     if (isBusy || blocked.length > 0) return
-    if (isLosing && !isRead.current) return
+    if (isLosing && read !== meanwhile) return
     const whereNow = begin()
     setBusy(true)
     setProblem(null)
@@ -426,7 +425,12 @@ function RestoreForm({
         </DialogClose>
         <Button
           ref={confirm}
-          disabled={isBusy || picked.size === 0 || blocked.length > 0}
+          disabled={
+            isBusy ||
+            picked.size === 0 ||
+            blocked.length > 0 ||
+            (isLosing && read !== meanwhile)
+          }
           focusableWhenDisabled
           className="aria-disabled:opacity-50"
           onClick={() => void restore()}
