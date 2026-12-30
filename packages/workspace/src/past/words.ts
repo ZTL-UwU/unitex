@@ -21,32 +21,51 @@ const plain = (word: string) =>
   word.normalize("NFKC").replaceAll("\u00ad", "").toLowerCase()
 
 const blank = (text: string) => text.replace(/[^\n]/g, " ")
+/**
+ * Comments, from left to right with what only looks like one. That begins with
+ * something else, and stays.
+ */
+const comments = {
+  latex: /\\(?:url|nolinkurl|path|href)\{[^}\n]*\}|\\[^A-Za-z]|%.*/g,
+  typst: /[a-z]+:\/\/\S*|`[^`\n]*`|\\.|\/\*[^]*?(?:\*\/|$)|\/\/.*/g,
+}
+/** What leaves nothing on a page, not even something else. */
+const silent = {
+  latex: [
+    /\\begin\{(comment|filecontents\*?)\}[^]*?\\end\{\1\}/g,
+    /\\(?:label|index)\{[^}\n]*\}/g,
+  ],
+  typst: [/(?<=[\s\])])<[\w.:-]+>/g],
+}
 /** What never gets onto a page as it is written. The places stay the same. */
 const unprinted = {
   latex: [
-    /\\begin\{(comment|filecontents\*?)\}[^]*?\\end\{\1\}/g,
-    /(?<!\\)(?:\\\\)*%.*/g,
-    /\\(?:begin|end|label|(?:eq|page|auto|c|C)?ref|(?:no)?cite[a-z]*|usepackage|documentclass|bibliography(?:style)?|input|include|vspace|hspace)\*?(?:\[[^\]\n]*\])*\{[^}\n]*\}/g,
+    /\\(?:begin|end|(?:eq|page|auto|c|C)?ref|(?:no)?cite[a-z]*|usepackage|documentclass|bibliography(?:style)?|input|include|vspace|hspace)\*?(?:\[[^\]\n]*\])*\{[^}\n]*\}/g,
     /\\includegraphics\*?(?:\[[^\]\n]*\])?\{[^}\n]*\}/g,
     /\\(?:[A-Za-z@]+|.)/g,
   ],
   typst: [
-    /\/\*[^]*?\*\//g,
-    // Not in an address.
-    /(?<!:)\/\/.*/g,
     /^[ \t]*#(?:let|import|include|set|show)\b.*/gm,
-    /(?<=[\s\])])<[\w.:-]+>/g,
     /@[\w-]+(?:[.:][\w-]+)*/g,
   ],
 }
 export type Language = keyof typeof unprinted
 
+const without = (source: string, patterns: readonly RegExp[]) =>
+  patterns.reduce((text, pattern) => text.replace(pattern, blank), source)
+
+/** The source without comments and the like. Commands and formulas stay. */
+export const visible = (source: string, language: Language) =>
+  without(
+    source.replace(comments[language], (text) =>
+      /^(?:%|\/[/*])/.test(text) ? blank(text) : text
+    ),
+    silent[language]
+  )
+
 /** The source without what is only for the compiler. */
 export const printed = (source: string, language: Language) =>
-  unprinted[language].reduce(
-    (text, pattern) => text.replace(pattern, blank),
-    source
-  )
+  without(visible(source, language), unprinted[language])
 
 /** The words of a source file. */
 export function tokensOf(source: string, language: Language): Token[] {

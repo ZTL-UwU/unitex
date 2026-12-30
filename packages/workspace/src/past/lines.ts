@@ -11,6 +11,7 @@ import {
   matchWords,
   printed,
   tokensOf,
+  visible,
   wordsOf,
 } from "./words.ts"
 
@@ -26,6 +27,8 @@ export interface LinePlace {
     at: number
     boxes: readonly PageBox[]
   }[]
+  /** The line with spaces in place of what leaves nothing on a page. */
+  visible: string
   /** Pictures that it shows, as they are written there. */
   pictures: readonly string[]
 }
@@ -107,10 +110,17 @@ export async function findLines({
     // Without the engine, words in LaTeX could be from anywhere.
     if (language === "typst") {
       for (const { id, text } of sources) {
-        for (const line of text.split("\n").keys()) {
+        for (const [line, seen] of visible(text, language)
+          .split("\n")
+          .entries()) {
           const own = wordsIn.get(`${id} ${line + 1}`) ?? []
           const boxes = joined(own.map(({ at, boxes }) => ({ at, boxes })))
-          add(id, line + 1, { boxes, words: own, pictures: [] })
+          add(id, line + 1, {
+            boxes,
+            words: own,
+            visible: seen,
+            pictures: [],
+          })
         }
       }
     }
@@ -123,14 +133,15 @@ export async function findLines({
   for (let i = 0; i < wanted.length; i += batch) {
     if (!isCurrent()) return null
     await Promise.all(
-      wanted.slice(i, i + batch).map(async ({ file, line, pictures }) => {
+      wanted.slice(i, i + batch).map(async (one) => {
+        const { file, line, visible, pictures } = one
         const { id, path } = file
         const answer = await jumps.sourceToPage({ path, line })
         const boxes = await confirmed(answer, { path, line }, jumps)
         const own = (wordsIn.get(`${id} ${line}`) ?? []).filter((word) =>
           word.boxes.every((box) => boxes.some((other) => isIn(box, other)))
         )
-        add(id, line, { boxes, words: own, pictures })
+        add(id, line, { boxes, words: own, visible, pictures })
       })
     )
   }
@@ -141,6 +152,7 @@ export async function findLines({
 function linesOf(file: SourceFile, main: ProjectPath) {
   const text = printed(file.text, "latex").split("\n")
   const raw = file.text.split("\n")
+  const seen = visible(file.text, "latex").split("\n")
   const begin = raw.findIndex((line) =>
     /^[^%]*\\begin\s*\{document\}/.test(line)
   )
@@ -149,7 +161,7 @@ function linesOf(file: SourceFile, main: ProjectPath) {
     if (i <= first || /^\s*(%|$)/.test(line)) return []
     const pictures = Array.from(line.matchAll(pictureOf), ([, name]) => name!)
     if (pictures.length === 0 && !/[\p{L}\p{N}]/u.test(text[i]!)) return []
-    return [{ file, line: i + 1, pictures }]
+    return [{ file, line: i + 1, visible: seen[i]!, pictures }]
   })
 }
 

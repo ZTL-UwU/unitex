@@ -271,7 +271,12 @@ describe("marks", () => {
   test("a picture is marked where the document shows it", () => {
     const box = { page: 1, x: 70, y: 50, width: 200, height: 90 }
     const lines = new Map([
-      [id, new Map([[4, { boxes: [box], words: [], pictures: ["img/map"] }]])],
+      [
+        id,
+        new Map([
+          [4, { boxes: [box], words: [], visible: "", pictures: ["img/map"] }],
+        ]),
+      ],
     ])
     const picture = {
       ...comparison([], []).files[0]!,
@@ -314,6 +319,7 @@ describe("scrolling", () => {
   const at = (page: number, y: number) => ({
     boxes: [{ page, x: 70, y, width: 100, height: 10 }],
     words: [],
+    visible: "",
     pictures: [],
   })
   const map = makeScrollMap(
@@ -368,4 +374,75 @@ test("finds a line in the other state", () => {
   expect(otherLine(compared, id, 3, "after")).toBe(2)
   expect(otherLine(compared, id, 3, "before")).toBe(3)
   expect(otherLine(compared, "else" as FileId, 7, "after")).toBe(7)
+})
+
+describe("what prints nothing", () => {
+  /** `text` came to the end of a line that stayed. */
+  async function marksOf(language: "latex" | "typst", added: string) {
+    const name = path(language === "latex" ? "main.tex" : "main.typ")
+    const was = "We measured twelve harbours."
+    const now = was + added
+    const isLatex = language === "latex"
+    const source = isLatex
+      ? `\\begin{document}\n${now}\n\\end{document}`
+      : `\n${now}`
+    const box = { page: 0, x: 70, y: 100, width: 300, height: 10 }
+    const lines = (await findLines({
+      language,
+      main: name,
+      files: [{ id, path: name, text: source }],
+      texts: [run("We measured twelve harbours.", 100)],
+      jumps: isLatex ? latexJumps([{ box, lines: [[2, 0]] }]) : null,
+      isCurrent: () => true,
+    }))!
+    const pieces: DiffRow["pieces"] = [
+      { text: was, state: "same" },
+      { text: added, state: "added" },
+    ]
+    const compared = comparison(
+      [row(2, 2, pieces, "mixed", "a")],
+      [change("a", "reworded")]
+    )
+    return makeMarks(compared, "after", lines, people).marks.length
+  }
+
+  test("has no mark behind text that stayed", async () => {
+    for (const added of [
+      " % todo",
+      "% 50 of them",
+      "\\label{sec:a}",
+      "\\index{harbour}",
+      "  ",
+    ])
+      expect([added, await marksOf("latex", added)]).toEqual([added, 0])
+    for (const added of [" // todo", " /* todo */", " <sec:a>"])
+      expect([added, await marksOf("typst", added)]).toEqual([added, 0])
+  })
+
+  test("but what can be seen keeps the mark of its line", async () => {
+    for (const added of [
+      " $x^2$",
+      " \\textbf{}",
+      " 5\\%",
+      " \\ref{a}",
+      " \\url{a%20b}",
+    ])
+      expect([added, await marksOf("latex", added)]).toEqual([added, 1])
+    for (const added of [" $x^2$", " https://a.org//b", " `//`", " \\/\\/"])
+      expect([added, await marksOf("typst", added)]).toEqual([added, 1])
+  })
+
+  test("and the rest of a line with a comment is found", async () => {
+    expect(await marksOf("latex", " Ten % todo")).toBe(1)
+    const words = (text: string, language: "latex" | "typst") =>
+      tokensOf(text, language).map(({ text }) => text)
+    expect(words("a \\url{x%20y} b % c", "latex")).toEqual([
+      "a",
+      "x",
+      "20y",
+      "b",
+    ])
+    expect(words("a \\\\% b", "latex")).toEqual(["a"])
+    expect(words("a https://x.org//y b // c", "typst")).toContain("y")
+  })
 })

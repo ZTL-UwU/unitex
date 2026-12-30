@@ -110,7 +110,8 @@ function boxesOf(
     for (const { text, state: own } of row.pieces) {
       if (own === other) continue
       const end = at + text.length
-      if (own === state && text.trim()) stretches.push({ start: at, end })
+      const isSeen = place.visible.slice(at, end).trim() !== ""
+      if (own === state && isSeen) stretches.push({ start: at, end })
       else if (own === "same" && /[\p{L}\p{N}]/u.test(text)) isWhole = false
       at = end
     }
