@@ -440,7 +440,6 @@ export const englishOfHistory = {
             : day(since, now)
     return `${capital(list(names))} changed this since ${time}`
   },
-  showChanges: "Show",
 }
 export type HistoryText = typeof englishOfHistory
 

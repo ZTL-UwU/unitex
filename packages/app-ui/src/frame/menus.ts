@@ -13,8 +13,6 @@ export interface FileCommands {
   onDownloadPdf: (() => void) | null
   onDownloadProject: () => void
   onNameVersion?: () => void
-  /** Opens the history of the project. */
-  onHistory?: () => void
   onSettings?: () => void
   onAllProjects: () => void
   /** Shows the folder that the project is written to. */
@@ -103,14 +101,7 @@ export function useMenus({
           ...command(text.downloadPdf, file.onDownloadPdf),
           ...command(text.downloadProject, file.onDownloadProject),
         ],
-        [
-          ...command(history.addTagMenu, file.onNameVersion),
-          ...command(
-            history.projectHistory,
-            file.onHistory,
-            history.historyKeys
-          ),
-        ],
+        command(history.addTagMenu, file.onNameVersion),
         command(text.openFolder, file.onOpenFolder),
         [
           ...command(text.projectSettings, file.onSettings),

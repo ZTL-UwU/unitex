@@ -38,7 +38,7 @@ test("shows what changed, puts back one passage and warns about new writing", as
     if (request.url().includes("/history/parts/")) requests.push(request.url())
   })
   await ann.open(id)
-  const notice = button(/changed this since/)
+  const notice = button(/^Project history: .* changed this since/)
   await expect(notice).toBeVisible()
   expect(requests).toHaveLength(0)
   await notice.click()
@@ -73,8 +73,7 @@ test("shows what changed, puts back one passage and warns about new writing", as
   await expect(notice).toHaveCount(0)
   await replaceAll(page, "Another line.")
   await expect(ben.text).not.toContainText("Old passage.")
-  await ben.page.getByRole("menuitem", { name: "File", exact: true }).click()
-  await ben.page.getByRole("menuitem", { name: /^Project history/ }).click()
+  await ben.page.getByRole("button", { name: /^Project history/ }).click()
   const naming = ben.page.getByRole("button", { name: "Add tag" })
   await expect(naming).toBeVisible()
   await ann.call("PATCH", await ann.memberPath(id, "Ben Example"), {

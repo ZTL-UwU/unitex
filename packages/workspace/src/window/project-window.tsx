@@ -76,7 +76,7 @@ import {
 } from "./server-parts.tsx"
 import { isDocument, useFileActions, type Report } from "./use-file-actions.tsx"
 import {
-  ChangesSince,
+  OpenHistoryButton,
   ProjectHistoryWindow,
   versionAction,
 } from "./project-history.tsx"
@@ -369,12 +369,13 @@ function OpenProject({
   })
 
   const [historyOpen, setHistoryOpen] = useState(false)
-  const [dismissed, dismiss] = useState(false)
+  /** Whoever opened the history knows who changed something. */
+  const [changesSeen, setChangesSeen] = useState(false)
   const naming = useDialog<true>()
   const server = "client" in home ? home : undefined
   const pickRef = useRef(() => {})
   const showHistory = useCallback(() => {
-    dismiss(true)
+    setChangesSeen(true)
     setHistoryOpen(true)
   }, [])
   const closeHistory = () => {
@@ -456,16 +457,6 @@ function OpenProject({
       )
     : []
   const isOnline = useIsOnline(workbench.sync)
-  const narrow = useSyncExternalStore(watchWidth, isNarrow)
-  const changes = server && isOnline && !dismissed && !isReadOnly && (
-    <ChangesSince
-      server={server}
-      workbench={workbench}
-      onOpen={showHistory}
-      onDismiss={() => dismiss(true)}
-      layout={narrow ? "bar" : "button"}
-    />
-  )
   const people = usePeople(workbench)
   const goToPerson = ({ id, file }: Person) => {
     const caret = workbench.people?.caretOf(id)
@@ -497,7 +488,6 @@ function OpenProject({
               status={
                 <>
                   {connection}
-                  {!narrow && changes}
                   {pdf.isMaking && <MakingPdf />}
                 </>
               }
@@ -507,6 +497,17 @@ function OpenProject({
                 )
               }
               onShare={onShare}
+              history={
+                <OpenHistoryButton
+                  server={
+                    server && isOnline && !changesSeen && !isReadOnly
+                      ? server
+                      : null
+                  }
+                  workbench={workbench}
+                  onOpen={showHistory}
+                />
+              }
               build={
                 <BuildButton
                   stage={build.stage}
@@ -532,7 +533,6 @@ function OpenProject({
               account={accountMenu}
               app={app}
               file={{
-                onHistory: showHistory,
                 onNameVersion: isReadOnly ? undefined : () => naming.show(true),
                 onNewFile,
                 onAddFiles,
@@ -546,7 +546,6 @@ function OpenProject({
           }
           notice={
             <>
-              {narrow && changes}
               {saveProblem && (
                 <NotSaved
                   reason={saveProblem}
@@ -868,11 +867,4 @@ function useProblems({ compile, sync, document: { project } }: Workbench) {
     })
     return [...(reported ?? []), ...missing, ...clashing]
   }, [reported, fileProblems, files, problems, sync, text])
-}
-
-const phone = matchMedia("(max-width: 39.999rem)")
-const isNarrow = () => phone.matches
-function watchWidth(listener: () => void) {
-  phone.addEventListener("change", listener)
-  return () => phone.removeEventListener("change", listener)
 }

@@ -1,5 +1,5 @@
 import {
-  HistoryNotice,
+  HistoryButton,
   HistoryScreen,
   startingRange,
   useText,
@@ -29,22 +29,21 @@ import {
 import { createPagesHub, HistoryPages } from "./history-pages.tsx"
 import { usePeople } from "./server-parts.tsx"
 
-export function ChangesSince({
+/** Opens the history, and says who changed the project since the last visit. */
+export function OpenHistoryButton({
   server,
   workbench,
   onOpen,
-  onDismiss,
-  layout,
 }: {
-  server: ServerHome
+  /** Null if there is nobody to ask who changed something. */
+  server: ServerHome | null
   workbench: Workbench
   onOpen: () => void
-  onDismiss: () => void
-  layout: "button" | "bar"
 }) {
   const [summary, setSummary] = useState<Summary>()
   const { id: project } = workbench
   useEffect(() => {
+    if (!server) return
     let closed = false
     server.client.getHistory({ params: { project } }).then(
       (answer) => {
@@ -56,19 +55,16 @@ export function ChangesSince({
       closed = true
     }
   }, [server, project])
-  if (!summary?.lastVisit) return null
+  if (!server || !summary?.lastVisit) return <HistoryButton onOpen={onOpen} />
   const people = peopleOf(summary).filter(
     ({ id }) =>
       id !== server.copies.account.id &&
       summary.changedBy.some((other) => id === other)
   )
   return (
-    <HistoryNotice
-      layout={layout}
-      people={people}
-      since={new Date(summary.lastVisit.at)}
+    <HistoryButton
+      changes={{ people, since: new Date(summary.lastVisit.at) }}
       onOpen={onOpen}
-      onDismiss={onDismiss}
     />
   )
 }

@@ -7,6 +7,7 @@ import {
   EnginePicker,
   type EngineOption,
   FilesPanel,
+  HistoryButton,
   FileTabs,
   NoFileOpen,
   PreviewPanel,
@@ -129,6 +130,7 @@ export function SampleWindow({
               />
             }
             onShare={ignore}
+            history={<HistoryButton onOpen={ignore} />}
             app={app}
             file={{
               onNewFile: ignore,
