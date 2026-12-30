@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Included once from equivalents.c. Changed by unitex on 2026-12-28.
+// Included once from equivalents.c. Changed by unitex on 2026-12-30.
 // Flags: 1 needs the incoming value, 2 assigned, 4 changed digest,
 // 8 always compare, bits 16..31 incoming input-line levels depended on.
 unsigned char *record_flags;
@@ -55,8 +55,20 @@ static record_entry *entries;
 static int count;
 int host_pages;
 unsigned host_risks;
-extern int host_recording(void);
 extern void host_event(int, const void *, int, int, int, int, int);
+
+void record_refusal(void) { host_risks |= risk_lua_refused; }
+
+static void record_errors(void) {
+  if (history >= error_message_issued)
+    host_risks |= risk_error;
+}
+
+void record_final_risks(void) {
+  record_errors();
+  host_event(13, NULL, 0, host_risks, 0, 0, 0);
+}
+extern int host_recording(void);
 
 void record_missing(const unsigned char *s, int n) {
   if (record_flags)
@@ -1695,6 +1707,7 @@ void record_start(void) {
 }
 
 void record_page(void) {
+  record_errors();
   if (host_pages > 1)
     host_risks |= 16;
   host_pages = 0;
@@ -1767,6 +1780,7 @@ void record_page(void) {
 // Reads between the last shipout and TeX's final cleanup are dependencies
 // of closing writes. No checkpoint, page or resumable boundary is produced.
 void record_finish(void) {
+  record_errors();
   if (!record_active)
     return;
   record_active = 0;

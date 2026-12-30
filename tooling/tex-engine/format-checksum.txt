@@ -1,1 +1,1 @@
-27c5797655fe4e08ab73aad1f8c8f2b1b799d98a3b7ecc9e87a0a93be5005a8a  lualatex.fmt
+f785aafde565d84e9b8b937e62d5c8aaa6ba58297e4be2e4e41287f4ebe321ef  lualatex.fmt

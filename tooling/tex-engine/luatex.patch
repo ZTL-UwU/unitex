@@ -1,3 +1,193 @@
+--- a/libs/lua53/lua53-src/src/lapi.c
++++ b/libs/lua53/lua53-src/src/lapi.c
+@@ -2,6 +2,7 @@
+ ** $Id: lapi.c,v 2.259.1.2 2017/12/06 18:35:12 roberto Exp $
+ ** Lua API
+ ** See Copyright Notice in lua.h
++** Changed by unitex on 2026-12-30.
+ */
+ 
+ #define lapi_c
+@@ -991,14 +992,59 @@
+ 
+ LUA_API int lua_load (lua_State *L, lua_Reader reader, void *data,
+                       const char *chunkname, const char *mode) {
++  return lua_loadkind(L, reader, data, chunkname, mode, LUA_OTHER);
++}
++
++extern void host_begin_chunk(int, const char *, const char *, int, int, int);
++extern void host_chunk_bytes(const char *, size_t);
++extern int host_end_chunk(void);
++extern void record_refusal(void);
++
++typedef struct {
++  lua_Reader reader;
++  void *data;
++  int first;
++} HostReader;
++
++static const char *host_read (lua_State *L, void *data, size_t *n) {
++  HostReader *in = data;
++  const char *p = in->reader(L, in->data, n);
++  if (p && *n) {
++    if (in->first < 0) in->first = (unsigned char)*p;
++    host_chunk_bytes(p, *n);
++  }
++  return p;
++}
++
++/* Only for parsed text. Undumped functions can supply their own source. */
++static void mark_file (Proto *p) {
++  int i;
++  p->file_source = 1;
++  for (i = 0; i < p->sizep; i++) mark_file(p->p[i]);
++}
++
++LUA_API int lua_loadkind (lua_State *L, lua_Reader reader, void *data,
++                          const char *chunkname, const char *mode,
++                          enum lua_Origin kind) {
+   ZIO z;
+   int status;
++  lua_Debug caller;
++  HostReader in = {reader, data, -1};
+   lua_lock(L);
+   if (!chunkname) chunkname = "?";
+-  luaZ_init(L, &z, reader, data);
++  if ((kind == LUA_STRING || kind == LUA_READER) &&
++      lua_getstack(L, 1, &caller) && isLua(caller.i_ci) &&
++      lua_getinfo(L, "Sl", &caller))
++    host_begin_chunk(kind, chunkname, caller.source, caller.currentline,
++                     caller.linedefined, clLvalue(caller.i_ci->func)->p->file_source);
++  else
++    host_begin_chunk(kind, chunkname, NULL, 0, 0, 0);
++  luaZ_init(L, &z, host_read, &in);
+   status = luaD_protectedparser(L, &z, chunkname, mode);
++  if (!host_end_chunk()) record_refusal();
+   if (status == LUA_OK) {  /* no errors? */
+     LClosure *f = clLvalue(L->top - 1);  /* get newly created function */
++    if (kind == LUA_FILE && in.first != LUA_SIGNATURE[0]) mark_file(f->p);
+     if (f->nupvalues >= 1) {  /* does it have an upvalue? */
+       /* get global table from registry */
+       Table *reg = hvalue(&G(L)->l_registry);
+--- a/libs/lua53/lua53-src/src/lauxlib.c
++++ b/libs/lua53/lua53-src/src/lauxlib.c
+@@ -2,6 +2,7 @@
+ ** $Id: lauxlib.c,v 1.289.1.1 2017/04/19 17:20:42 roberto Exp $
+ ** Auxiliary functions for building Lua libraries
+ ** See Copyright Notice in lua.h
++** Changed by unitex on 2026-12-30.
+ */
+ 
+ #define lauxlib_c
+@@ -724,7 +725,7 @@
+   }
+   if (c != EOF)
+     lf.buff[lf.n++] = c;  /* 'c' is the first character of the stream */
+-  status = lua_load(L, getF, &lf, lua_tostring(L, -1), mode);
++  status = lua_loadkind(L, getF, &lf, lua_tostring(L, -1), mode, LUA_FILE);
+   readstatus = ferror(lf.f);
+   if (filename) fclose(lf.f);  /* close file (even in case of errors) */
+   if (readstatus) {
+@@ -754,10 +755,17 @@
+ 
+ LUALIB_API int luaL_loadbufferx (lua_State *L, const char *buff, size_t size,
+                                  const char *name, const char *mode) {
++  return luaL_loadbufferkind(L, buff, size, name, mode, LUA_BUFFER);
++}
++
++
++LUALIB_API int luaL_loadbufferkind (lua_State *L, const char *buff, size_t size,
++                                    const char *name, const char *mode,
++                                    enum lua_Origin kind) {
+   LoadS ls;
+   ls.s = buff;
+   ls.size = size;
+-  return lua_load(L, getS, &ls, name, mode);
++  return lua_loadkind(L, getS, &ls, name, mode, kind);
+ }
+ 
+ 
+--- a/libs/lua53/lua53-src/src/lauxlib.h
++++ b/libs/lua53/lua53-src/src/lauxlib.h
+@@ -2,6 +2,7 @@
+ ** $Id: lauxlib.h,v 1.131.1.1 2017/04/19 17:20:42 roberto Exp $
+ ** Auxiliary functions for building Lua libraries
+ ** See Copyright Notice in lua.h
++** Changed by unitex on 2026-12-30.
+ */
+ 
+ 
+@@ -85,6 +86,8 @@
+ 
+ #define luaL_loadfile(L,f)	luaL_loadfilex(L,f,NULL)
+ 
++LUALIB_API int luaL_loadbufferkind (lua_State *, const char *, size_t,
++                                   const char *, const char *, enum lua_Origin);
+ LUALIB_API int (luaL_loadbufferx) (lua_State *L, const char *buff, size_t sz,
+                                    const char *name, const char *mode);
+ LUALIB_API int (luaL_loadstring) (lua_State *L, const char *s);
+--- a/libs/lua53/lua53-src/src/lbaselib.c
++++ b/libs/lua53/lua53-src/src/lbaselib.c
+@@ -2,6 +2,7 @@
+ ** $Id: lbaselib.c,v 1.314.1.1 2017/04/19 17:39:34 roberto Exp $
+ ** Basic library
+ ** See Copyright Notice in lua.h
++** Changed by unitex on 2026-12-30.
+ */
+ 
+ #define lbaselib_c
+@@ -339,13 +340,13 @@
+   int env = (!lua_isnone(L, 4) ? 4 : 0);  /* 'env' index or 0 if no 'env' */
+   if (s != NULL) {  /* loading a string? */
+     const char *chunkname = luaL_optstring(L, 2, s);
+-    status = luaL_loadbufferx(L, s, l, chunkname, mode);
++    status = luaL_loadbufferkind(L, s, l, chunkname, mode, LUA_STRING);
+   }
+   else {  /* loading from a reader function */
+     const char *chunkname = luaL_optstring(L, 2, "=(load)");
+     luaL_checktype(L, 1, LUA_TFUNCTION);
+     lua_settop(L, RESERVEDSLOT);  /* create reserved slot */
+-    status = lua_load(L, generic_reader, NULL, chunkname, mode);
++    status = lua_loadkind(L, generic_reader, NULL, chunkname, mode, LUA_READER);
+   }
+   return load_aux(L, status, env);
+ }
+--- a/libs/lua53/lua53-src/src/lfunc.c
++++ b/libs/lua53/lua53-src/src/lfunc.c
+@@ -2,6 +2,7 @@
+ ** $Id: lfunc.c,v 2.45.1.1 2017/04/19 17:39:34 roberto Exp $
+ ** Auxiliary functions to manipulate prototypes and closures
+ ** See Copyright Notice in lua.h
++** Changed by unitex on 2026-12-30.
+ */
+ 
+ #define lfunc_c
+@@ -112,6 +113,7 @@
+   f->sizeupvalues = 0;
+   f->numparams = 0;
+   f->is_vararg = 0;
++  f->file_source = 0;
+   f->maxstacksize = 0;
+   f->locvars = NULL;
+   f->sizelocvars = 0;
+--- a/libs/lua53/lua53-src/src/lobject.h
++++ b/libs/lua53/lua53-src/src/lobject.h
+@@ -2,6 +2,7 @@
+ ** $Id: lobject.h,v 2.117.1.1 2017/04/19 17:39:34 roberto Exp $
+ ** Type definitions for Lua objects
+ ** See Copyright Notice in lua.h
++** Changed by unitex on 2026-12-30.
+ */
+ 
+ 
+@@ -408,6 +409,7 @@
+   CommonHeader;
+   lu_byte numparams;  /* number of fixed parameters */
+   lu_byte is_vararg;
++  lu_byte file_source;  /* never serialized or taken from a chunk name */
+   lu_byte maxstacksize;  /* number of registers needed by this function */
+   int sizeupvalues;  /* size of 'upvalues' */
+   int sizek;  /* size of 'k' */
 --- a/libs/lua53/lua53-src/src/lstrlib.c
 +++ b/libs/lua53/lua53-src/src/lstrlib.c
 @@ -2,6 +2,7 @@
@@ -67,6 +257,30 @@
        init++;   /* 1st char is already checked */
        if (memcmp(init, s2+1, l2) == 0)
          return init-1;
+--- a/libs/lua53/lua53-src/src/lua.h
++++ b/libs/lua53/lua53-src/src/lua.h
+@@ -2,6 +2,7 @@
+ ** Lua - A Scripting Language
+ ** Lua.org, PUC-Rio, Brazil (http://www.lua.org)
+ ** See Copyright Notice at the end of this file
++** Changed by unitex on 2026-12-30.
+ */
+ 
+ 
+@@ -276,6 +277,13 @@
+                             lua_KContext ctx, lua_KFunction k);
+ #define lua_pcall(L,n,r,f)	lua_pcallk(L, (n), (r), (f), 0, NULL)
+ 
++/* Kept in sync with the host's chunk kinds. */
++enum lua_Origin {
++  LUA_OTHER, LUA_FILE, LUA_BUFFER, LUA_DIRECT, LUA_LATE, LUA_VIRTUAL,
++  LUA_REGISTER, LUA_STRING, LUA_READER
++};
++LUA_API int lua_loadkind (lua_State *, lua_Reader, void *,
++                          const char *, const char *, enum lua_Origin);
+ LUA_API int   (lua_load) (lua_State *L, lua_Reader reader, void *dt,
+                           const char *chunkname, const char *mode);
+ 
 --- a/texk/web2c/luatexdir/font/luafont.c
 +++ b/texk/web2c/luatexdir/font/luafont.c
 @@ -2,7 +2,7 @@
@@ -326,6 +540,48 @@
              lua_pushinteger(L, img_objnum(d));
          }
      } else if (lua_key_eq(s,index)) {
+--- a/texk/web2c/luatexdir/lua/llualib.c
++++ b/texk/web2c/luatexdir/lua/llualib.c
+@@ -2,7 +2,7 @@
+ 
+    Copyright 2006-2008 Taco Hoekwater <taco@luatex.org>
+ 
+-   This file is part of LuaTeX.
++   This file is part of LuaTeX. Changed by unitex on 2026-12-30.
+ 
+    LuaTeX is free software; you can redistribute it and/or modify it under
+    the terms of the GNU General Public License as published by the Free
+@@ -192,13 +192,8 @@
+         lua_pushnil(L);
+     } else if (!bytecode_register_shadow_get(L, k)) {
+         if (k <= luabytecode_max && lua_bytecode_registers[k].buf != NULL) {
+-            if (lua_load
+-                (L, reader, (void *) (lua_bytecode_registers + k),
+-#ifdef LuajitTeX
+-                 "bytecode")) {
+-#else
+-                 "bytecode", NULL)) {
+-#endif
++            if (lua_loadkind(L, reader, (void *) (lua_bytecode_registers + k),
++                 "bytecode", NULL, LUA_REGISTER)) {
+                 return luaL_error(L, "bad bytecode register");
+             } else {
+                 lua_pushvalue(L, -1);
+@@ -220,12 +215,8 @@
+         luaL_error(Luas, "bytecode register out of range");
+     } else if (bytecode_register_shadow_get(Luas, slot) || lua_bytecode_registers[slot].buf == NULL) {
+         luaL_error(Luas, "undefined bytecode register");
+-    } else if (lua_load(Luas, reader, (void *) (lua_bytecode_registers + slot),
+-#ifdef LuajitTeX
+-             "bytecode"))
+-#else
+-             "bytecode", NULL))
+-#endif
++    } else if (lua_loadkind(Luas, reader, (void *) (lua_bytecode_registers + slot),
++             "bytecode", NULL, LUA_REGISTER))
+     {
+         luaL_error(Luas, "bytecode register doesn't load well");
+     } else {
 --- a/texk/web2c/luatexdir/lua/lnodelib.c
 +++ b/texk/web2c/luatexdir/lua/lnodelib.c
 @@ -2,7 +2,7 @@
@@ -352,7 +608,7 @@
     Copyright 2006-2011 Taco Hoekwater <taco@luatex.org>
  
 -   This file is part of LuaTeX.
-+   This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++   This file is part of LuaTeX. Changed by unitex on 2026-12-30.
  
     LuaTeX is free software; you can redistribute it and/or modify it under
     the terms of the GNU General Public License as published by the Free
@@ -554,7 +810,23 @@
          pdf_mark_char(f,c);
      }
      return 0;
-@@ -1298,6 +1321,7 @@
+@@ -1265,6 +1288,7 @@
+ 
+ static int pdfincludefont(lua_State * L)
+ {
++    host_risks |= risk_lua_include;
+     int f = lua_tointeger(L, 1);
+     pdf_init_font(static_pdf,f);
+     return 0;
+@@ -1272,6 +1296,7 @@
+ 
+ static int pdfincludeimage(lua_State * L)
+ {
++    host_risks |= risk_lua_include;
+     /*tex How to check for a valid entry? */
+     image_dict *idict = idict_array[lua_tointeger(L,1)];
+     int objnum = img_objnum(idict);
+@@ -1298,6 +1323,7 @@
  
  static int getpdfnofobjects(lua_State * L)
  {
@@ -772,10 +1044,29 @@
  Copyright 2006-2013 Taco Hoekwater <taco@@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-25 and 2026-12-28.
++This file is part of LuaTeX. Changed by unitex on 2026-12-30.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
+@@ -33,15 +33,15 @@
+ int lua_active = 0;
+ 
+ #ifdef LuajitTeX
+-#define Luas_load(Luas,getS,ls,lua_id) \
++#define Luas_load(Luas,getS,ls,lua_id,kind) \
+     lua_load(Luas,getS,ls,lua_id);
+ #define Luas_open(name,luaopen_lib) \
+     lua_pushcfunction(L, luaopen_lib); \
+     lua_pushstring(L, name); \
+     lua_call(L, 1, 0);
+ #else
+-#define Luas_load(Luas,getS,ls,lua_id) \
+-    lua_load(Luas,getS,ls,lua_id,NULL);
++#define Luas_load(Luas,getS,ls,lua_id,kind) \
++    lua_loadkind(Luas,getS,ls,lua_id,NULL,kind);
+ #define Luas_open(name,luaopen_lib) \
+     luaL_requiref(L, name, luaopen_lib, 1); \
+     lua_pop(L, 1);
 @@ -128,6 +128,7 @@
  
  void luafunctioncall(int slot)
@@ -784,10 +1075,12 @@
      int i ;
      int stacktop = lua_gettop(Luas);
      lua_active++;
-@@ -278,6 +279,15 @@
+@@ -276,6 +277,15 @@
+     recorder_record_input(fname);
+     lua_call(L, 0, LUA_MULTRET);
      return lua_gettop(L) - n;
- }
- 
++}
++
 +extern void host_check(void);
 +
 +static void host_hook(lua_State * L, lua_Debug * ar)
@@ -795,11 +1088,9 @@
 +    (void) L;
 +    (void) ar;
 +    host_check();
-+}
-+
+ }
+ 
  void luainterpreter(void)
- {
-     lua_State *L;
 @@ -394,6 +404,7 @@
      lua_createtable(L, 0, 0);
      lua_setglobal(L, "texconfig");
@@ -808,6 +1099,28 @@
  }
  
  int hide_lua_table(lua_State * L, const char *name)
+@@ -511,17 +522,17 @@
+             /*tex |l| is not used */
+             int l = 0;
+             lua_id = tokenlist_to_cstring(nameptr, 1, &l);
+-            i = Luas_load(Luas, getS, &ls, lua_id);
++            i = Luas_load(Luas, getS, &ls, lua_id, LUA_LATE);
+             xfree(lua_id);
+         } else if (nameptr < 0) {
+             lua_id = get_lua_name((nameptr + 65536));
+             if (lua_id != NULL) {
+-                i = Luas_load(Luas, getS, &ls, lua_id);
++                i = Luas_load(Luas, getS, &ls, lua_id, LUA_LATE);
+             } else {
+-                i = Luas_load(Luas, getS, &ls, "=[\\latelua]");
++                i = Luas_load(Luas, getS, &ls, "=[\\latelua]", LUA_LATE);
+             }
+         } else {
+-            i = Luas_load(Luas, getS, &ls, "=[\\latelua]");
++            i = Luas_load(Luas, getS, &ls, "=[\\latelua]", LUA_LATE);
+         }
+         if (i != 0) {
+             Luas = luatex_error(Luas, (i == LUA_ERRSYNTAX ? 0 : 1));
 @@ -550,6 +561,7 @@
  
  void luacall_vf(int p, int f, int c)
@@ -816,6 +1129,15 @@
      int i;
      int stacktop = lua_gettop(Luas);
      if (Luas == NULL) {
+@@ -587,7 +599,7 @@
+         ls.s = s;
+         ls.size = ll;
+         if (ls.size > 0) {
+-            i = Luas_load(Luas, getS, &ls, "=[vf command]");
++            i = Luas_load(Luas, getS, &ls, "=[vf command]", LUA_VIRTUAL);
+             if (i != 0) {
+                 Luas = luatex_error(Luas, (i == LUA_ERRSYNTAX ? 0 : 1));
+             } else {
 @@ -612,6 +624,7 @@
  
  void late_lua(PDF pdf, halfword p)
@@ -832,6 +1154,28 @@
      LoadS ls;
      int i;
      int l = 0;
+@@ -644,17 +658,17 @@
+     if (ls.size > 0) {
+         if (nameptr > 0) {
+             lua_id = tokenlist_to_cstring(nameptr, 1, &l);
+-            i = Luas_load(Luas, getS, &ls, lua_id);
++            i = Luas_load(Luas, getS, &ls, lua_id, LUA_DIRECT);
+             xfree(lua_id);
+         } else if (nameptr < 0) {
+             lua_id = get_lua_name((nameptr + 65536));
+             if (lua_id != NULL) {
+-                i = Luas_load(Luas, getS, &ls, lua_id);
++                i = Luas_load(Luas, getS, &ls, lua_id, LUA_DIRECT);
+             } else {
+-                i = Luas_load(Luas, getS, &ls, "=[\\directlua]");
++                i = Luas_load(Luas, getS, &ls, "=[\\directlua]", LUA_DIRECT);
+             }
+         } else {
+-            i = Luas_load(Luas, getS, &ls, "=[\\directlua]");
++            i = Luas_load(Luas, getS, &ls, "=[\\directlua]", LUA_DIRECT);
+         }
+         xfree(s);
+         if (i != 0) {
 --- a/texk/web2c/luatexdir/pdf/pdfaction.c
 +++ b/texk/web2c/luatexdir/pdf/pdfaction.c
 @@ -2,7 +2,7 @@
@@ -1285,7 +1629,7 @@
  Copyright 2009-2010 Taco Hoekwater <taco@@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++This file is part of LuaTeX. Changed by unitex on 2026-12-30.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
@@ -1294,7 +1638,7 @@
  */
  
 -#define FORMAT_ID (907+60)
-+#define FORMAT_ID 0x55580101 /* unitex, checkpoint engine format 1 */
++#define FORMAT_ID 0x55580102 /* unitex, checkpoint engine format 2 */
  #if ((FORMAT_ID>=0) && (FORMAT_ID<=256))
  #error Wrong value for FORMAT_ID.
  #endif
@@ -1443,11 +1787,11 @@
     Copyright 2009 Taco Hoekwater <taco@luatex.org>
  
 -   This file is part of LuaTeX.
-+   This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++   This file is part of LuaTeX. Changed by unitex on 2026-12-30.
  
     LuaTeX is free software; you can redistribute it and/or modify it under
     the terms of the GNU General Public License as published by the Free
-@@ -379,6 +379,92 @@
+@@ -379,6 +379,94 @@
  #  define eqtb_size (scaled_base+biggest_reg)                           /* largest subscript of |eqtb| */
  
  extern memory_word *eqtb;
@@ -1498,11 +1842,13 @@
 +    risk_pending_lua = 32, risk_user_node = 64, risk_thread = 128,
 +    risk_math = 256, risk_patterns = 512, risk_object = 1024,
 +    risk_node = 2048, risk_whatsit = 4096, risk_alignment = 8192,
-+    risk_image = 16384, risk_save = 32768, risk_synctex = 65536
++    risk_image = 16384, risk_save = 32768, risk_synctex = 65536,
++    risk_lua_refused = 131072, risk_lua_include = 262144, risk_error = 524288
 +};
 +extern void record_start(void);
 +extern void record_page(void);
 +extern void record_finish(void);
++extern void record_final_risks(void);
 +extern void record_missing(const unsigned char *, int);
 +extern void record_action(int);
 +extern void record_outline(int, int, int, int, int);
@@ -1540,7 +1886,7 @@
  
  extern halfword eqtb_top;                                               /* maximum of the |eqtb| */
  
-@@ -389,9 +475,9 @@
+@@ -389,9 +477,9 @@
  #  define eq_type_field(A) (A).hh.b0
  #  define equiv_field(A) (A).hh.rh
  
@@ -1553,7 +1899,7 @@
  
  #  define set_eq_level(A,B) eq_level((A)) = (B)
  #  define set_eq_type(A,B) eq_type((A)) = (B)
-@@ -455,8 +541,8 @@
+@@ -455,8 +543,8 @@
  
  extern void print_save_stack(void);
  
@@ -1564,6 +1910,25 @@
  #  define loc_par(A)   equiv(local_base+(A))
  #  define glue_par(A)  equiv(glue_base+(A))
  
+--- a/texk/web2c/luatexdir/tex/errors.c
++++ b/texk/web2c/luatexdir/tex/errors.c
+@@ -4,7 +4,7 @@
+ 
+ Copyright 2009-2010 Taco Hoekwater <taco@@luatex.org>
+ 
+-This file is part of LuaTeX.
++This file is part of LuaTeX. Changed by unitex on 2026-12-30.
+ 
+ LuaTeX is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free
+@@ -288,6 +288,7 @@
+     update_terminal();
+     ready_already = 0;
+     lua_close(Luas);
++    record_final_risks();
+     if ((history != spotless) && (history != warning_issued))
+         uexit(1);
+     else
 --- a/texk/web2c/luatexdir/tex/expand.c
 +++ b/texk/web2c/luatexdir/tex/expand.c
 @@ -2,7 +2,7 @@

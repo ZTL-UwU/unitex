@@ -7,6 +7,100 @@ const text = new TextDecoder()
 const bp = 72 / (72.27 * 65536)
 const reasons = ["end", "explicit", "tick", "line", "paragraph", "page"]
 
+// Indexed by lua_Origin in the patch. A chunk's name is never its origin.
+const origins = [
+  "other",
+  "file",
+  "buffer",
+  "direct",
+  "late",
+  "virtual",
+  "register",
+  "string",
+  "reader",
+]
+
+// For pure policies only. Cache short TeX chunks by all their inputs. Use
+// one UTF-16 code unit per byte, including NUL and malformed UTF-8.
+export function cacheLua(trust) {
+  const accepted = new Set()
+  return (chunk) => {
+    const { kind, name, bytes } = chunk
+    if (
+      (kind !== "direct" && kind !== "late" && kind !== "virtual") ||
+      name.length + bytes.length > 1024
+    )
+      return trust(chunk)
+    const key =
+      kind + ":" + name.length + ":" + name + String.fromCharCode(...bytes)
+    if (accepted.has(key)) return true
+    if (trust(chunk) !== true) return false
+    if (accepted.size === 4096) accepted.clear()
+    accepted.add(key)
+    return true
+  }
+}
+
+function luaChunks(m, trust) {
+  // A Lua reader can load other chunks while the parser is asking for
+  // bytes. Nothing can pause at a checkpoint inside a call to lua_load.
+  const stack = []
+  function string(p) {
+    p >>>= 0
+    const heap = m.HEAPU8
+    return text.decode(heap.subarray(p, heap.indexOf(0, p)))
+  }
+  return {
+    begin(id, name, source, line, defined, file) {
+      stack.push({
+        kind: origins[id],
+        name: string(name),
+        caller: source
+          ? { source: string(source), line, defined, file: !!file }
+          : null,
+        bytes: new Uint8Array(0),
+        length: 0,
+      })
+    },
+    write(p, n) {
+      p >>>= 0
+      n >>>= 0
+      const chunk = stack.at(-1)
+      const size = chunk.length + n
+      // Bound memory even for a reader producing an endless comment.
+      if (!chunk.bytes || size > 32 * 1024 * 1024) {
+        chunk.bytes = null
+        return
+      }
+      if (size > chunk.bytes.length) {
+        const bytes = new Uint8Array(Math.max(size, chunk.bytes.length * 2))
+        bytes.set(chunk.bytes)
+        chunk.bytes = bytes
+      }
+      chunk.bytes.set(m.HEAPU8.subarray(p, p + n), chunk.length)
+      chunk.length = size
+    },
+    end() {
+      const { kind, name, caller, bytes, length } = stack.pop()
+      if (!kind || !bytes) return false
+      try {
+        return (
+          trust({
+            kind,
+            name,
+            caller,
+            bytes: bytes.subarray(0, length),
+            binary: bytes[0] === 27,
+          }) === true
+        )
+      } catch {
+        // A policy failure must not change what Lua does.
+        return false
+      }
+    },
+  }
+}
+
 export function marks(m) {
   return m.HEAPU8.subarray(1024, 1024 + m.HEAPU8.length / 256)
 }
@@ -229,6 +323,7 @@ export function attach(
     sources = new Map(),
     onLine,
     recording = true,
+    trustLua,
     auxiliary = (path) =>
       path.startsWith("/doc/") && !/\.(pdf|log)$/.test(path),
     onPage,
@@ -242,6 +337,7 @@ export function attach(
     bindings = [],
     auxLines = []
   m.recording = recording
+  m.luaChunks = trustLua && luaChunks(m, trustLua)
   m.event = (kind, p, n, a, b, c, d) => {
     const heap = m.HEAPU8
     const string = () => text.decode(heap.subarray(p, p + n))
@@ -306,6 +402,9 @@ export function attach(
           risks: a,
           keys: decodeRows(heap, p, n).map((r) => r.key),
         }
+        break
+      case 13:
+        if (page.close) page.close.risks = a
         break
       case 8:
         onParagraph?.({ tag: a, bytes: heap.slice(p, p + n) })
