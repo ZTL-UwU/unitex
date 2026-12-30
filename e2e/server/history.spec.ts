@@ -1,5 +1,5 @@
 import { fillNewProject, replaceAll, waitForEditor } from "../app/app.ts"
-import { marks, openHistory, version } from "../history-paper.ts"
+import { expectMark, openHistory, version } from "../history-paper.ts"
 import { nameDraft } from "../history.ts"
 import { test, expect } from "./sync.ts"
 
@@ -184,7 +184,7 @@ test("people who only read see the pages of tags, without who changed what", asy
   await expect(ann.text).toContainText("fourteen")
   await openHistory(page)
   await version(page, "First draft").click()
-  await expect(marks(page, "added", true)).toBeVisible({ timeout: 40_000 })
+  await expectMark(page, "added")
   await expect(page.locator(".preview-people")).toHaveText("BE")
 
   await ann.call("PATCH", await ann.memberPath(id, "Ben Example"), {
@@ -192,10 +192,8 @@ test("people who only read see the pages of tags, without who changed what", asy
   })
   await openHistory(ben.page)
   await version(ben.page, "First draft").click()
-  await expect(marks(ben.page, "added", true)).toBeVisible({ timeout: 40_000 })
+  await expectMark(ben.page, "added")
   await ben.page.keyboard.press("b")
-  await expect(marks(ben.page, "removed", true)).toBeVisible({
-    timeout: 40_000,
-  })
+  await expectMark(ben.page, "removed")
   await expect(ben.page.locator(".preview-people")).toHaveCount(0)
 })

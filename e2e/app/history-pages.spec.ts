@@ -2,9 +2,9 @@ import type { Page } from "@playwright/test"
 
 import { findProblems } from "../accessibility.ts"
 import {
+  expectMark,
   lookAtBrokenPages,
   lookAtPages,
-  marks,
   openHistory,
   paper,
   version,
@@ -81,7 +81,7 @@ test("ends with the pages of the version that was chosen last", async ({
   await page.keyboard.press("b")
   for (const name of ["First draft", "Gamma", "Alpha", "Beta"])
     await version(page, name).click()
-  await expect(marks(page, "removed", true)).toBeVisible({ timeout: 40_000 })
+  await expectMark(page, "removed")
   await expect(sheet(page, 1)).toContainText("in Beta harbours")
   // Those before are still there, or quickly again.
   await version(page, "Alpha").click()
@@ -96,8 +96,8 @@ test("has one thing at a time on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" })
   await view("Pages").click()
-  await expect(marks(page, "added", true)).toBeVisible({ timeout: 40_000 })
+  await expectMark(page, "added")
   await view("Before").click()
-  await expect(marks(page, "removed", true)).toBeVisible({ timeout: 40_000 })
+  await expectMark(page, "removed")
   expect(await findProblems(page)).toEqual([])
 })

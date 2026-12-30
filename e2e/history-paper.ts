@@ -62,6 +62,16 @@ export const marks = (page: Page, kind: "added" | "removed", active = false) =>
     `.preview-changes [data-kind=${kind}]${active ? "[data-active]" : ""}`
   )
 
+/**
+ * Waits for the only mark of the chosen change. The comparison before stays
+ * until the next one is there, and it can have many.
+ */
+export async function expectMark(page: Page, kind: "added" | "removed") {
+  const mark = marks(page, kind, true)
+  await expect(mark).toHaveCount(1, { timeout: 40_000 })
+  await expect(mark).toBeVisible()
+}
+
 /** What scrolls the pages. */
 export const scrollerOf = (page: Page | Locator) =>
   page.getByRole("group", { name: "Pages", exact: true })
@@ -91,10 +101,10 @@ export async function lookAtPages(page: Page) {
     }).toPass({ timeout: 15_000 })
 
   await test.step("both states have their marks", async () => {
-    await expect(marks(page, "added", true)).toBeVisible({ timeout: 40_000 })
+    await expectMark(page, "added")
     await expect(marks(page, "removed")).toHaveCount(0)
     await page.keyboard.press("b")
-    await expect(marks(page, "removed", true)).toBeVisible({ timeout: 40_000 })
+    await expectMark(page, "removed")
     await expect(marks(page, "added")).toHaveCount(0)
   })
 
