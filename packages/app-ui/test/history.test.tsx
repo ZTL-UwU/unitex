@@ -832,6 +832,48 @@ test("the source and the pages scroll together", async () => {
   expect(listener).not.toHaveBeenCalled()
 })
 
+test("the source finds a line that is only drawn later", async () => {
+  // A slow computer draws what comes near only after a while.
+  const Real = IntersectionObserver
+  let draw = () => {}
+  const isSlow = new Promise<void>((resolve) => (draw = resolve))
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class extends Real {
+      constructor(
+        callback: IntersectionObserverCallback,
+        options?: IntersectionObserverInit
+      ) {
+        super(
+          (entries, observer) =>
+            void isSlow.then(() => callback(entries, observer)),
+          options
+        )
+      }
+    }
+  )
+  try {
+    open()
+    await expect.poll(active).toContain("added this")
+    const link = log.mock.calls.findLast(
+      ([what]) => what === "source"
+    )![1] as SourceLink
+    const line = "[data-file=results] [data-line='18']"
+    expect(document.querySelector(line)).toBeNull()
+    link.scrollTo({ file: "results" as never, line: 18 })
+    draw()
+    await expect.poll(() => document.querySelector(line)).not.toBeNull()
+    const source = find("[data-source]")!.getBoundingClientRect().top
+    await expect
+      .poll(() =>
+        Math.abs(find(line)!.getBoundingClientRect().top - source - 37)
+      )
+      .toBeLessThan(2)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 describe("the notice in the editor", () => {
   test("opens the history", async () => {
     open("notice")

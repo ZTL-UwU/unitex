@@ -15,18 +15,42 @@ export function makeSourceLink(): SourceLinkOwner {
   let box: HTMLElement | null = null
   /** Only what someone scrolls leads. The other one follows it. */
   let isLeading = false
+  /** Waits until the lines are drawn where it scrolled to. */
+  const drawing = new MutationObserver(() => {
+    const place = awaited
+    stopWaiting()
+    if (place && !isLeading) scrollTo(place)
+  })
+  let awaited: SourcePlace | null = null
+  const stopWaiting = () => {
+    awaited = null
+    drawing.disconnect()
+  }
+  const scrollTo = (place: SourcePlace) => {
+    stopWaiting()
+    const section = box?.querySelector(
+      `[data-file="${CSS.escape(place.file)}"]`
+    )
+    if (!box || !section) return
+    isLeading = false
+    const block = blockOf(section, place.line)
+    box.scrollTop +=
+      (block ? topOfLine(block, place.line) : rectOf(section).top) -
+      rectOf(box).top -
+      HEADER
+    // Until then it is only about there.
+    if (block && block.lines().length === 0) {
+      awaited = place
+      drawing.observe(block.element, { childList: true })
+    }
+  }
   return {
     link: {
       onScroll: (listener) => {
         listeners.add(listener)
         return () => void listeners.delete(listener)
       },
-      scrollTo: ({ file, line }) => {
-        const section = box?.querySelector(`[data-file="${CSS.escape(file)}"]`)
-        if (!box || !section) return
-        isLeading = false
-        box.scrollTop += topOfLine(section, line) - rectOf(box).top - HEADER
-      },
+      scrollTo,
     },
     attach: (element) => {
       box = element
@@ -44,6 +68,7 @@ export function makeSourceLink(): SourceLinkOwner {
       element.addEventListener("scroll", onScroll, { passive: true })
       return () => {
         box = null
+        stopWaiting()
         for (const start of starts) element.removeEventListener(start, lead)
         element.removeEventListener("scroll", onScroll)
       }
@@ -66,10 +91,13 @@ const blocksIn = (section: Element) =>
     lines: () => [...element.querySelectorAll<HTMLElement>("[data-line]")],
   }))
 
+type Block = ReturnType<typeof blocksIn>[number]
+
+const blockOf = (section: Element, line: number) =>
+  blocksIn(section).findLast(({ from }) => from <= line)
+
 /** The place of a line, or of the nearest one before it that is in view. */
-function topOfLine(section: Element, line: number): number {
-  const block = blocksIn(section).findLast(({ from }) => from <= line)
-  if (!block) return rectOf(section).top
+function topOfLine(block: Block, line: number): number {
   const drawn = block.lines().findLast((other) => lineOf(other) <= line)
   if (drawn) return rectOf(drawn).top
   const { top, height } = rectOf(block.element)
