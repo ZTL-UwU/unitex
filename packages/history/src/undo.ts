@@ -1,12 +1,6 @@
 import type { Edit } from "./align.ts"
 import type { Change } from "./types.ts"
-import {
-  countWords,
-  FEW_WORDS,
-  hasWord,
-  isInsideToken,
-  wordAt,
-} from "./words.ts"
+import { countWords, FEW_WORDS, isInsideWord, tokenAt } from "./words.ts"
 
 /** An edit in today's text. */
 export interface TextEdit {
@@ -68,7 +62,9 @@ export interface Today {
 type Undo =
   /** `isWhole` if all is still there that has to go. */
   | { state: "possible"; edit: TextEdit; isWhole: boolean }
-  | { state: Exclude<Change["revert"], "possible"> }
+  /** Of a stretch that is gone: whether other text is there now. */
+  | { state: "gone"; isReplaced: boolean }
+  | { state: Exclude<Change["revert"], "possible" | "gone"> }
 
 /**
  * What it takes to bring one stretch back to how it was before a change. Only
@@ -94,16 +90,25 @@ export function undoOne(
   const kept = today.after.within(b0, b1)
   if (kept) {
     const { at, count } = kept
-    // If only some of it is left, there is no saying what should replace it.
-    const isWhole = count === b1 - b0
-    const isCut = isInsideToken(text, at) || isInsideToken(text, kept.end)
+    // Spaces at its borders often go with the text beside it. If more than
+    // those is missing, there is no saying what should replace the rest.
+    const added = after.slice(b0, b1)
+    const words = added.trim()
+    const first = b0 + (words ? added.indexOf(words) : 0)
+    const wanted = (words || added).length
+    const isWhole = today.after.within(first, first + wanted)?.count === wanted
     // Other text beside what is left stands for what is not.
     const isReplaced = kept.at !== start || kept.end !== end
     // The words are gone. What is around them now belongs to others too.
     if (!isWhole && !isReplaced && !text.slice(at, kept.end).trim()) {
-      return { state: "gone" }
+      return { state: "gone", isReplaced }
     }
-    if (kept.end - at !== count || (!isWhole && (old || isCut || isReplaced))) {
+    if (
+      kept.end - at !== count ||
+      (!isWhole && (old || isReplaced)) ||
+      isInsideWord(text, at) ||
+      isInsideWord(text, kept.end)
+    ) {
       return { state: "changed-since" }
     }
     const edit = { at, remove: count, insert: old }
@@ -118,7 +123,10 @@ export function undoOne(
     back.at >= start &&
     back.end <= end
   if (isBack || isBetween(old, a0, a1)) return { state: "done" }
-  if (b1 > b0) return { state: old ? "changed-since" : "gone" }
+  if (b1 > b0) {
+    if (old) return { state: "changed-since" }
+    return { state: "gone", isReplaced: start !== end }
+  }
 
   // Other text there can be from before too. Then the order was another one.
   // Unless both neighbours of that time are beside each other again.
@@ -160,8 +168,13 @@ export function undoOne(
   const at =
     places.find(isInside) ??
     (left === b0 - 1 ? start : right === b1 ? end : null)
-  if (at === null || (at !== last && at !== next && !isAllowed(at)))
+  if (
+    at === null ||
+    (at !== last && at !== next && !isAllowed(at)) ||
+    isInsideWord(text, at)
+  ) {
     return { state: "changed-since" }
+  }
   const edit = { at, remove: 0, insert: old }
   return { state: "possible", edit, isWhole: true }
 }
@@ -190,30 +203,31 @@ export function shortest(
 }
 
 /**
- * Whether the words where these edits begin and end were there before, now or
- * at the time to go back to. If not, two words became one or one was cut.
+ * Whether these edits, in order, make one word of two. `from` is where each of
+ * them was in the text before: what was one word there may be one again.
  */
-export function keepsWords(
+export function joinsWords(
   text: string,
-  edits: readonly TextEdit[],
+  edits: readonly (TextEdit & { from: Edit })[],
   before: string
 ): boolean {
   let result = ""
-  const joints: number[] = []
+  const joints: { at: number; from: Edit }[] = []
   // Longer than any word, so that the rest of a long text is not copied.
   const room = 100
   let done = Math.max(0, (edits[0]?.at ?? 0) - room)
-  for (const { at, remove, insert } of edits) {
+  for (const { at, remove, insert, from } of edits) {
     result += text.slice(done, at)
-    joints.push(result.length)
+    joints.push({ at: result.length, from })
     result += insert
-    joints.push(result.length)
+    joints.push({ at: result.length, from })
     done = at + remove
   }
   result += text.slice(done, done + room)
-  return joints.every((at) => {
-    const word = wordAt(result, at)
-    return !word || hasWord(before, word) || hasWord(text, word)
+  return joints.some(({ at, from: { a0, a1 } }) => {
+    if (!isInsideWord(result, at)) return false
+    const word = tokenAt(result, at)
+    return word !== tokenAt(before, a0) && word !== tokenAt(before, a1)
   })
 }
 

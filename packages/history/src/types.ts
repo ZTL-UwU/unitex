@@ -81,7 +81,9 @@ export type ChangeKind =
 export interface Change {
   /**
    * Stays the same while the same two moments are compared, and also while the
-   * later one is the present and people go on writing elsewhere.
+   * later one is the present and people go on writing elsewhere. In text that
+   * was put back or written anew, so that only its words are the same, they can
+   * be matched in another way then.
    */
   id: string
   file: FileId
@@ -209,10 +211,17 @@ export interface MissingFile {
 
 export type RevertResult =
   { ok: true } | { ok: false; reason: Exclude<Change["revert"], "possible"> }
-/** `inTheWay` is the file of today that the problem is about, if any. */
+/**
+ * `inTheWay` is the file of today that the problem is about, if any. `no-main`:
+ * that is the main file. It would go away, and no other one would take over.
+ */
 export type RestoreResult =
   | { ok: true }
-  | { ok: false; problem: OperationProblem; inTheWay: FileId | null }
+  | {
+      ok: false
+      problem: OperationProblem | { type: "no-main" }
+      inTheWay: FileId | null
+    }
 
 /** A file that exists or once did. */
 export interface KnownFile {

@@ -353,7 +353,8 @@ export function findEarlier(
 ): { first: number; last: number } | null {
   const wanted = onOneLine(b.text.slice(b0, b1))
   if (!wanted) return { first: 0, last: -1 }
-  const [start] = b.runsIn(b0, b1)
+  // An edit can begin with a space that was there all the time.
+  const start = b.runsIn(b0, b1).find(({ run }) => !isThere(run, from))
   const found = start ? runs.indexOf(start.run) : -1
   if (found < 0) return null
   const isBeside = (run: Run | undefined) =>

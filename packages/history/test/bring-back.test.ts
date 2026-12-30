@@ -294,3 +294,139 @@ test("says that a move is taken back already", () => {
     expect(after).toEqual(before)
   }
 })
+
+function edit(desk: Desk, old: string, wanted: string) {
+  desk.do(chi, (project) => {
+    const file = project.fileAt("main.tex")
+    if (file?.kind !== "text") throw new Error("main.tex")
+    const at = file.text.toString().indexOf(old)
+    file.text.delete(at, old.length)
+    file.text.insert(at, wanted)
+  })
+}
+
+test("never cuts a word, even if the rest is a word somewhere else", () => {
+  const added = deskOf({ "main.tex": "A shop.\n\nEnd.\n" })
+  const later = seenLater(
+    added,
+    () => added.write(ben, "main.tex", "\n\n", "\nwork\n"),
+    () => added.write(chi, "main.tex", "work", "workshop")
+  )
+  expectRefused(added, later, "added")
+
+  const before = deskOf({ "main.tex": "A pre.\n\nEnd.\n" })
+  const start = seenLater(
+    before,
+    () => before.write(ben, "main.tex", "\n\n", "\nview\n"),
+    () => edit(before, "\nview", "\npreview")
+  )
+  // It is typed before the word, which stays the same characters.
+  const typed = deskOf({ "main.tex": "A pre.\n\nEnd.\n" })
+  const inFront = seenLater(
+    typed,
+    () => typed.write(ben, "main.tex", "\n\n", "\nview\n"),
+    () =>
+      typed.do(chi, (project) => {
+        const file = project.fileAt("main.tex")
+        if (file?.kind === "text") file.text.insert(7, "pre")
+      })
+  )
+  expectRefused(before, start, "added")
+  expectRefused(typed, inFront, "added")
+})
+
+test.each([
+  ["Start here.", "Start here. Third.\n"],
+  // Then the word would be cut.
+  ["Start here", null],
+])("a space at the border may be missing (%s)", (start, result) => {
+  const desk = deskOf({ "main.tex": "First one. Third.\n" })
+  const { history, old } = seenLater(
+    desk,
+    () => desk.write(ben, "main.tex", "one.", "one. Second added."),
+    // With the space that was added in front of the sentence.
+    () => edit(desk, "First one. ", start)
+  )
+  const change = changesOf(old)[0]!
+  if (result === null) {
+    expect(change.revert).toBe("changed-since")
+    return
+  }
+  expect(change.revert).toBe("possible")
+  const { after } = revert(desk, history, old, change.id)
+  expect(after.files["main.tex"]!.content).toBe(result)
+})
+
+test("an addition that was wholly replaced has changed, and is not gone", () => {
+  const desk = deskOf({ "main.tex": "Alpha\nGamma\n" })
+  const later = seenLater(
+    desk,
+    () => desk.write(ben, "main.tex", "Alpha\n", "Alpha\nBeta\n"),
+    () => edit(desk, "\nBeta\n", "\nDelta\n")
+  )
+  expectRefused(desk, later, "added")
+})
+
+test("does not take text that moved on to a line nearby for back", () => {
+  const desk = deskOf({ "main.tex": `One.\n${moved}2\nThree.\n` })
+  const later = seenLater(
+    desk,
+    () =>
+      desk.do(ben, () => {
+        cut(desk, "main.tex")
+        put(desk, "main.tex", "Three.\n")
+      }),
+    () =>
+      desk.do(ben, () => {
+        cut(desk, "main.tex")
+        put(desk, "main.tex", "2\n")
+      })
+  )
+  expectRefused(desk, later, "moved-away")
+  expectRefused(desk, later, "moved-here")
+})
+
+test("restores no part that would leave the project without a main file", () => {
+  const desk = deskOf({ "main.tex": "Old\n", "b.tex": "" })
+  const main = idOf(desk.at(ana), "main.tex")
+  desk.wait(DAY)
+  desk.do(ben, (project) => {
+    project.addFiles([{ path: "new.tex", text: "New\n" }])
+    project.setMain(idOf(project, "new.tex"))
+    project.deleteFile(main)
+  })
+  const history = desk.open()
+  const project = desk.receive(ana)
+  const added = idOf(project, "new.tex")
+  const before = stateOf(project)
+  expect(history.restore(project, 1, new Set([added]))).toEqual({
+    ok: false,
+    problem: { type: "no-main" },
+    inTheWay: added,
+  })
+  expect(stateOf(project)).toEqual(before)
+  expect(history.restore(project, 1, new Set([added, main])).ok).toBe(true)
+  expect(project.view.main?.path).toBe("main.tex")
+})
+
+test("all of a time in which two files had one name can come back", () => {
+  const desk = deskOf({ "main.tex": "Text\n" })
+  desk.receive(ana)
+  desk.receive(ben)
+  desk.at(ana).addFiles([{ path: "fig.tex", text: "One\n" }])
+  desk.at(ben).addFiles([{ path: "Fig.tex", text: "Two\n" }])
+  desk.send(ana)
+  const both = desk.send(ben)
+  const then = stateOf(desk.receive(ana))
+  const { files } = desk.receive(ana).view
+  const winner = files.find(({ path }) => /^fig\.tex$/i.test(path))!
+  desk.wait(DAY)
+  desk.do(ana, (project) => project.deleteFile(winner.id))
+
+  const history = desk.open()
+  const project = desk.receive(ana)
+  const plan = history.restorePlan(both).map(({ file }) => file)
+  expect(plan).toEqual([winner.id])
+  expect(history.restore(project, both, new Set(plan)).ok).toBe(true)
+  expect(stateOf(project)).toEqual(then)
+})

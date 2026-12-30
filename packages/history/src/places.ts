@@ -92,12 +92,16 @@ function commentsOf(
   isMark: (text: string, at: number) => boolean
 ): (at: number) => boolean {
   let next = text.indexOf(mark)
+  /** Where the line of the last comment ends. */
+  let end = -1
   return (at) => {
+    if (at <= end) return true
     while (next >= 0 && next < at) {
       let from = next + 1
       if (isMark(text, next)) {
         from = text.indexOf("\n", next)
-        if (from < 0 || from >= at) return true
+        end = from < 0 ? Infinity : from
+        if (at <= end) return true
       }
       next = text.indexOf(mark, from)
     }

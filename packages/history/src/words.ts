@@ -9,6 +9,9 @@ const WORD = 3
 const IDEOGRAPH = 4
 const BACKSLASH = 5
 const OTHER = 6
+/** Belongs to the character before it: accents, and what joins emoji. */
+const JOIN = 7
+const JOINER = "\u200d"
 
 const kinds = new Uint8Array(0x10000)
 
@@ -23,7 +26,8 @@ function findKind(character: string): number {
   if (/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u.test(character)) {
     return IDEOGRAPH
   }
-  return /[\p{L}\p{N}\p{M}]/u.test(character) ? WORD : OTHER
+  if (/[\p{M}\u200d]/u.test(character)) return JOIN
+  return /[\p{L}\p{N}]/u.test(character) ? WORD : OTHER
 }
 
 /** A space or the like, but no line break. */
@@ -44,26 +48,22 @@ function kindAt(text: string, at: number): number {
   const start = isInsidePair(text, at) ? at - 1 : at
   const character = text.slice(start, start + 2)
   if (/^\p{sc=Han}/u.test(character)) return IDEOGRAPH
+  if (/^[\p{M}\p{EMod}]/u.test(character)) return JOIN
   return /^[\p{L}\p{N}]/u.test(character) ? WORD : OTHER
 }
 
-/** The letters and digits that `at` is inside or at the edge of. */
-export function wordAt(text: string, at: number): string {
+/** The token that `at` is inside of, or that begins there. */
+export function tokenAt(text: string, at: number): string {
   let start = at
-  let end = at
-  while (start > 0 && kindAt(text, start - 1) === WORD) start--
-  while (end < text.length && kindAt(text, end) === WORD) end++
+  let end = at + 1
+  while (isInsideToken(text, start)) start--
+  while (isInsideToken(text, end)) end++
   return text.slice(start, end)
 }
 
-export function hasWord(text: string, word: string): boolean {
-  let at = text.indexOf(word)
-  while (at >= 0) {
-    if (wordAt(text, at) === word) return true
-    at = text.indexOf(word, at + 1)
-  }
-  return false
-}
+/** Whether a border here would cut a word or a character, not only a gap. */
+export const isInsideWord = (text: string, at: number) =>
+  isInsideToken(text, at) && !isSpace(text, at)
 
 /** Whether the characters before and at `at` are in one token. */
 export function isInsideToken(text: string, at: number): boolean {
@@ -74,11 +74,12 @@ export function isInsideToken(text: string, at: number): boolean {
   const hasHalves = isHalf(left) || isHalf(right)
   if (hasHalves && isInsidePair(text, at)) return true
   const kind = hasHalves ? kindAt(text, at) : kindOf(right)
-  if (kind === WORD) {
-    const before = hasHalves ? kindAt(text, at - 1) : kindOf(left)
-    return before === WORD || before === BACKSLASH
-  }
-  return kind === SPACE && kindOf(left) === SPACE
+  if (kind <= SPACE) return kind === SPACE && kindOf(left) === SPACE
+  const before = hasHalves ? kindAt(text, at - 1) : kindOf(left)
+  if (kind === JOIN) return before > SPACE
+  if (before === JOIN && text[at - 1] === JOINER) return true
+  if (kind !== WORD) return false
+  return before === WORD || before === BACKSLASH || before === JOIN
 }
 
 export function tokensOf(text: string): string[] {
@@ -111,6 +112,7 @@ export function countWords(text: string): number {
   let length = 0
   for (let i = 0; i <= text.length; i++) {
     const kind = i < text.length ? kindOf(text.charCodeAt(i)) : LINE
+    if (kind === JOIN) continue
     if (kind === WORD) length++
     else {
       if (length > 1) words++

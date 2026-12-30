@@ -545,3 +545,22 @@ test("an empty history has nothing to show", () => {
   expect(history.sittings()).toEqual([])
   expect(history.search("a").added).toEqual([])
 })
+
+test("text that was typed again as it was is no change", () => {
+  const line = "The probes were calibrated before the campaign."
+  const text = `Start.\n${line}\n\nEnd.\n`
+  const desk = new Desk([{ path: "main.tex", text }])
+  desk.wait(DAY)
+  desk.do(ben, (project) => {
+    const file = project.fileAt("main.tex")!
+    if (file.kind !== "text") throw new Error("Not a text.")
+    file.text.delete("Start.\n".length, line.length + 1)
+    // Before the line break that was there.
+    file.text.insert("Start.".length, `\n${line}`)
+    file.text.insert(file.text.length, "More.\n")
+  })
+  const all = changesOf(desk.open().compare(1, desk.seq))
+  expect(all.map(({ added, removed }) => [added, removed])).toEqual([
+    ["More.", ""],
+  ])
+})

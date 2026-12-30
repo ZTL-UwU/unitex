@@ -88,6 +88,10 @@ test("reads a long line only once", () => {
     ["a.tex", String.raw`\input[`.repeat(20_000)],
     ["a.tex", `${"\\".repeat(100_000)}%\\input{a}`],
     ["a.typ", '#include "a.typ" '.repeat(20_000)],
+    // All of it in one comment.
+    ["a.tex", `%${String.raw`\input{a} \section{a} `.repeat(40_000)}`],
+    ["a.tex", `%${String.raw`\input{a} \section{a} `.repeat(40_000)}\n`],
+    ["a.typ", `//${'#include "a.typ" '.repeat(40_000)}\n`],
     ["a.typ", "/*".repeat(100_000)],
   ]
   for (const [path, text] of texts) {

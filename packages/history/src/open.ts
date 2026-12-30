@@ -7,7 +7,7 @@ import type {
 } from "@unitex/project-model"
 import { pathClashKey } from "@unitex/project-model"
 
-import { blocksOf, chain, follow } from "./align.ts"
+import { blocksOf, chain, follow, type Edit } from "./align.ts"
 import type { TextChange } from "./changes.ts"
 import {
   comparePair,
@@ -42,7 +42,7 @@ import type {
   Wording,
 } from "./types.ts"
 import {
-  keepsWords,
+  joinsWords,
   Places,
   shortest,
   together,
@@ -918,12 +918,47 @@ class History implements ProjectHistory {
     files: ReadonlySet<FileId>
   ): RestoreResult {
     const isAll = this.restorePlan(moment).every(({ file }) => files.has(file))
-    const result = this.bringBack(project, moment, files, isAll)
+    const main = this.lostMain(project, moment, files, isAll)
+    if (main) {
+      return { ok: false, problem: { type: "no-main" }, inTheWay: main }
+    }
+    const back = isAll ? new Set([...files, ...this.givingWay(moment)]) : files
+    const result = this.bringBack(project, moment, back, isAll)
     if (result.ok) return result
     const { problem } = result
     const inTheWay =
       problem.type === "clash" ? project.fileAt(problem.existing) : null
     return { ...result, inTheWay: inTheWay?.id ?? null }
+  }
+
+  /**
+   * The main file, if it would go away and none could take over. All of a time
+   * without a main file can come back, because that is what it was like.
+   */
+  private lostMain(
+    project: Project,
+    moment: Moment,
+    files: ReadonlySet<FileId>,
+    isAll: boolean
+  ): FileId | null {
+    const { main } = project.view
+    const then = this.past.filesAt(this.past.momentAt(moment))
+    if (!main || !files.has(main.id) || then.files.has(main.id)) return null
+    if (!then.main) return isAll ? null : main.id
+    const { id } = then.main
+    return files.has(id) || project.file(id) ? null : main.id
+  }
+
+  /**
+   * Files that are only shown at another path than then, because one of two with
+   * the same name has to give way. That is no change, so the plan has no step
+   * for them.
+   */
+  private givingWay(moment: Moment): FileId[] {
+    const then = this.past.filesAt(this.past.momentAt(moment)).files
+    return Array.from(this.past.filesAt(this.latest).files.values())
+      .filter(({ id, path }) => (then.get(id)?.path ?? path) !== path)
+      .map(({ id }) => id)
   }
 
   private bringBack(
@@ -1099,6 +1134,23 @@ function isGoneWhereMoved(
   return false
 }
 
+/** Whether the text to insert is there already, apart from spaces. */
+function isBeside(text: string, { at, insert }: TextEdit): boolean {
+  const wanted = insert.trim()
+  const room = 2 * insert.length + 10
+  return (
+    wanted !== "" &&
+    (text
+      .slice(Math.max(0, at - room), at)
+      .trimEnd()
+      .endsWith(wanted) ||
+      text
+        .slice(at, at + room)
+        .trimStart()
+        .startsWith(wanted))
+  )
+}
+
 /** What takes back a change and its twin, as edits in today's texts. */
 function undoText(
   diffs: readonly FileDiff[],
@@ -1118,29 +1170,29 @@ function undoText(
     if (own.length === 0) continue
     const file = today(id)
     if (!file || !pair) return { state: "file-gone", edits: all }
-    const edits: TextEdit[] = []
+    const edits: (TextEdit & { from: Edit })[] = []
     for (const { kind, edits: stretches } of own) {
       const isHere = change.twin !== null && kind === "moved-here"
-      for (const edit of stretches) {
-        const undo = undoOne(edit, pair.a.text, pair.b.text, file)
+      for (const from of stretches) {
+        const undo = undoOne(from, pair.a.text, pair.b.text, file)
         let { state } = undo
         if (undo.state === "possible") {
           // Whoever took a move back from its other end put the text here.
-          const { at, insert } = undo.edit
-          const start = Math.max(0, at - insert.length - 1)
-          const near = file.text.slice(start, at + insert.length + 1)
-          const wanted = insert.trim()
-          const isBack = isMoveGone && wanted && near.includes(wanted)
-          if (isBack) state = "done"
-          else edits.push(shortest(undo.edit, file.text))
+          if (isMoveGone && isBeside(file.text, undo.edit)) state = "done"
+          else edits.push({ ...undo.edit, from })
           if (isHere) isWhole &&= undo.isWhole
+        } else if (undo.state === "gone" && undo.isReplaced && !isMoveGone) {
+          state = "changed-since"
         }
         ;(isHere ? statesHere : states).push(state)
       }
     }
     edits.sort((x, y) => x.at - y.at)
-    if (!keepsWords(file.text, edits, pair.a.text)) states.push("changed-since")
-    all.set(id, edits)
+    if (joinsWords(file.text, edits, pair.a.text)) states.push("changed-since")
+    all.set(
+      id,
+      edits.map((edit) => shortest(edit, file.text))
+    )
   }
   if (change.twin === null) return { state: together(states), edits: all }
 

@@ -54,7 +54,7 @@ const MUCH_TEXT = 1000
 export function align(a: string, b: string, blocks: readonly Block[]): Edit[] {
   if (a === b) return []
   const edits: Edit[] = []
-  for (const gap of wholeTokens(a, b, blocks)) {
+  for (const gap of withoutDetours(a, b, wholeTokens(a, b, blocks))) {
     const old = a.slice(gap.a0, gap.a1)
     const wanted = b.slice(gap.b0, gap.b1)
     if (old === wanted) continue
@@ -223,6 +223,27 @@ function wholeTokens(a: string, b: string, blocks: readonly Block[]): Edit[] {
     } else whole.push(gap)
   }
   return whole
+}
+
+/** This many gaps are looked at together, to not take too long. */
+const MAX_DETOUR = 8
+
+/**
+ * Leaves out gaps that together change nothing: if a line is deleted and typed
+ * again after the empty line that followed it, the text can be as before.
+ */
+function withoutDetours(a: string, b: string, gaps: readonly Edit[]): Edit[] {
+  const left: Edit[] = []
+  for (let i = 0; i < gaps.length; i++) {
+    const { a0, b0 } = gaps[i]!
+    const end = gaps.slice(i, i + MAX_DETOUR).findLastIndex(({ a1, b1 }) => {
+      const isBalanced = a1 - a0 === b1 - b0
+      return isBalanced && a.slice(a0, a1) === b.slice(b0, b1)
+    })
+    if (end < 0) left.push(gaps[i]!)
+    else i += end
+  }
+  return left
 }
 
 /**
