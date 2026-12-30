@@ -155,7 +155,7 @@ export function Stage({
         onOpenFile={(file, line) => log("open", file, line)}
         onNameVersion={(name, moment) => {
           if (history.versions.some((version) => version.name === name))
-            return "There is already a version with this name."
+            return "There is already a tag with this name."
           weave.name(name, moment)
           changed()
           return null
