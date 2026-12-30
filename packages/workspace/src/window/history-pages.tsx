@@ -124,6 +124,14 @@ export function HistoryPages(props: Props) {
       const place = marks.places.get(active)
       if (place) preview.reveal(place)
     }
+    const { sides } = revealed.current
+    for (const pane of shown) {
+      const other = shown.find(({ side }) => side !== pane.side)
+      if (!pane.instead || sides.has(pane.side) || !other?.preview) continue
+      if (!sides.has(other.side)) continue
+      sides.add(pane.side)
+      pane.preview?.scrollTo(other.preview.position())
+    }
   })
 
   /** Follows what someone scrolls, in the lines of the later state. */
@@ -138,6 +146,9 @@ export function HistoryPages(props: Props) {
   const onPagesScroll = useEffectEvent((moment: Moment, top: PageLocation) => {
     const pane = shown.find((pane) => pane.own?.moment === moment)
     if (pane) follow(pane, pane.lineAt(top))
+    // Of these no lines are known, but they are mostly alike.
+    for (const other of shown)
+      if (other !== pane && other.instead) other.preview?.scrollTo(top)
   })
   const onSourceScroll = useEffectEvent((place: Parameters<typeof follow>[1]) =>
     follow(null, place)

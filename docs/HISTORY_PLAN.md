@@ -11,7 +11,7 @@ The history has a window of its own in place of the editor, opened from a notice
 - **On the left** the list of times: Since your last visit, Deleted text, Named versions, and the sittings by day for two weeks and by month before that. A sitting is named after the section where most of it happened. A search finds deleted and added text and times. Filters are a person, a file and a day.
 - **One bar** says from when to when, has the files with changes, steps through the changes, and switches between Source, Both and Pages.
 - **The source** is one scroll through all changed files, in the order in which the document includes them. Removed text stands inside the later text. Unchanged lines are folded. The text is read-only, and each file can be opened in the editor.
-- **The pages** are those of the later moment, or of the earlier one with Before, with marks on the lines that changed. They scroll together with the source.
+- **The pages** beside the source are those of the later moment, or of the earlier one with Before, with marks on the words that changed. They scroll together with the source. Pages alone shows both moments side by side, or one at a time on a phone. The app opens the view that was used last on this device, and Both the first time.
 - **Each change** has Put back, Take out, Use the old wording, Move back, Use the old name or Use the old picture, and the history of its passage. This always changes today's text, and nothing else in it.
 - **Restore project** lists what happens to each file, lets people leave files out, and warns if a file would then be missing. It keeps the present state as the version "Before restoring", and it can be undone.
 
@@ -135,3 +135,23 @@ Measured on 2026-12-29 with Node, on a book of 1.53 MB in 40 files that three pe
 In Chromium on the H3 book, opening the model and working out the sittings in batches took 979 ms. The longest measured interval between yields was 83 ms. Comparing all 7,412 changes took 137 ms, the last month 21 ms. These times exclude the network and drawing the screen. Opening in one turn took 652 ms. The apps yield after about 160 parts, always at the end of a window, and gather live edits for half a second before refreshing. While history is open they also check for names from other windows every ten seconds.
 
 **H6 is done when** both states of the sample paper show their pages with marks in the browser and with a compiler of the computer, a time that does not build says so and shows the nearest one that does, and only one older state is built at a time.
+
+[ARCHITECTURE.md](ARCHITECTURE.md#pages-of-older-states) says how it works. Where it differs from what was planned, or was open:
+
+- **The live preview pauses** when the first older state has to be built, not when the history opens. Two engines are never in memory. The present state uses the live preview's own pages if they are up to date and without errors.
+- **Typst has no source locations,** neither in typst.ts nor in its own program. Its changes are found by their words, so a change of only a formula, a picture or a repeated short word can lack a mark.
+- **A state with errors that still has pages,** as is usual in LaTeX, shows them and says so. Only one without pages is replaced by the nearest that builds, out of at most five.
+- **A text that went** has its mark on the earlier pages only. The prototype also had a small sign at the gap on the later ones.
+
+Measured on 2026-12-30 on Linux, from choosing a version to its marks on the pages. The paper has 3 pages, and the long one 57 to 66. "Second" is another version after the first, and "back" is one that was there before. Memory is that of the page with its engine (the sum of `Pss` of all renderers), and on the desktop that of the whole app with its compilers, every 60 to 80 ms.
+
+| | First | Second | Back | Peak while editing | Peak in the history | After it |
+|---|---|---|---|---|---|---|
+| LaTeX in Chromium, realtime-tex | 2.4 s | 0.9 s | 0.15 s | 947 MB | 963 MB | 758 MB |
+| The same, 66 pages | 4.1 s | 0.9 s | 0.13 s | 871 MB | 1,040 MB | 753 MB |
+| Typst in Chromium | 0.2 s | 0.1 s | 0.1 s | 579 MB | 642 MB | 447 MB |
+| The same, 57 pages | 0.9 s | 0.4 s | 0.1 s | 635 MB | 851 MB | 500 MB |
+| Desktop, latexmk with LuaLaTeX | 1.4 s | 0.9 s | 0.03 s | 914 MB | 977 MB | 819 MB |
+| Desktop, Typst's own program | 0.9 s | 0.9 s | 0.2 s | 961 MB | 1,036 MB | 997 MB |
+
+Each number is from one run, with the engine's files already on the computer.

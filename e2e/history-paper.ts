@@ -174,4 +174,16 @@ export async function lookAtBrokenPages(page: Page, language: Language) {
   ).toBeVisible()
   // They are of another state, so they have no marks.
   await expect(page.locator(".preview-changes [data-kind]")).toHaveCount(0)
+
+  // They go along with the pages of the other side.
+  await page.keyboard.press("3")
+  const [old, now] = ["Broken", "Now"].map((name) =>
+    scrollerOf(page.getByRole("group", { name, exact: true }))
+  )
+  await now!.hover()
+  await page.mouse.wheel(0, 700)
+  await expect.poll(() => topOf(now!)).toBeGreaterThan(400)
+  await expect
+    .poll(async () => Math.abs((await topOf(old!)) - (await topOf(now!))))
+    .toBeLessThan(20)
 }
