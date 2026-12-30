@@ -2,6 +2,7 @@ import type { Preview } from "@unitex/compiler-api"
 
 import type { PageLink } from "../state/links.ts"
 import { findPage, similarity } from "../state/match.ts"
+import type { PageText } from "../state/page-text.ts"
 import {
   drawPdfPage,
   findInPdf,
@@ -9,6 +10,7 @@ import {
   pdfOverlay,
   PdfReader,
   pdfText,
+  pdfTexts,
 } from "./pdf-document.ts"
 import type {
   Drawing,
@@ -73,6 +75,11 @@ export class PdfSource implements Source {
 
   async find(to: Exclude<PageLink["to"], { url: string }>) {
     return this.document && findInPdf(this.document, to)
+  }
+
+  async texts(): Promise<PageText[]> {
+    const pages = this.document?.pages ?? []
+    return (await Promise.all(pages.map(pdfTexts))).flat()
   }
 
   dispose(): void {

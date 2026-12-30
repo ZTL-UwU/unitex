@@ -3,6 +3,7 @@ import type { PageBox } from "@unitex/compiler-api"
 import type { Drawing, Overlay } from "../sources/source.ts"
 import type { Size } from "../state/layout.ts"
 import { type PageLink, safeUrl } from "../state/links.ts"
+import { barSpace, type PageMark } from "../state/marks.ts"
 import type { Area } from "../state/plan.ts"
 
 /** A drawing of a part of the page, over the drawing of the whole page. */
@@ -20,6 +21,7 @@ export class PageView {
   drawing: Drawing | undefined
   detail: Detail | undefined
   private readonly drawings = document.createElement("div")
+  private readonly marks = document.createElement("div")
   private readonly overlay = document.createElement("div")
   private overlayKey: string | undefined
   private message: HTMLElement | undefined
@@ -32,7 +34,10 @@ export class PageView {
     this.element.className =
       "absolute overflow-hidden bg-white text-black ring-1 ring-black/10 select-none"
     this.overlay.className = "absolute top-0 left-0"
-    this.element.append(this.drawings, this.overlay)
+    this.marks.className = "preview-changes"
+    // The source beside the pages says the same in words.
+    this.marks.ariaHidden = "true"
+    this.element.append(this.drawings, this.marks, this.overlay)
   }
 
   place(left: number, top: number, size: Size, scale: number): void {
@@ -160,6 +165,40 @@ export class PageView {
     setTimeout(() => mark.remove(), markTime)
   }
 
+  /** Shows those that are on this page. */
+  showMarks(
+    page: number,
+    marks: readonly PageMark[],
+    active: string | null
+  ): void {
+    const elements = marks.flatMap(({ id, kind, boxes, bars, people }) => [
+      ...boxes
+        .filter((box) => box.page === page)
+        .map((box) => {
+          const element = placed(box, box.width)
+          element.dataset.kind = kind
+          if (id === active) element.dataset.active = ""
+          return element
+        }),
+      ...(people.length === 0 ? [] : bars)
+        .filter((bar) => bar.page === page)
+        .map((bar) => {
+          const x = Math.max(bar.x - barSpace, 1)
+          const element = placed({ ...bar, x }, barSpace - 8)
+          element.className = "preview-people"
+          element.style.setProperty("--person", `var(--on-${people[0]!.color})`)
+          for (const { initials, color } of people.slice(0, 2)) {
+            const name = document.createElement("span")
+            name.textContent = initials
+            name.style.color = `var(--on-${color})`
+            element.append(name)
+          }
+          return element
+        }),
+    ])
+    this.marks.replaceChildren(...elements)
+  }
+
   /** Frees what is drawn. */
   clear(): void {
     this.hideDetail()
@@ -174,6 +213,23 @@ export class PageView {
     this.element.remove()
     this.clear()
   }
+}
+
+/** An element at a place in points, whatever the zoom. */
+function placed(
+  { x, y, height }: Omit<PageBox, "page" | "width">,
+  width: number
+): HTMLElement {
+  const element = document.createElement("div")
+  const points = (value: number) =>
+    `calc(var(--page-scale) * ${value.toFixed(2)}px)`
+  Object.assign(element.style, {
+    left: points(x),
+    top: points(y),
+    width: points(width),
+    height: points(height),
+  })
+  return element
 }
 
 export interface OverlayLabels {

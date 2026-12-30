@@ -1,6 +1,7 @@
 import type { PageLocation, Preview } from "@unitex/compiler-api"
 
 import type { PageLink } from "../state/links.ts"
+import type { PageText } from "../state/page-text.ts"
 import {
   canvasOf,
   type Drawing,
@@ -96,6 +97,10 @@ export class TypstSource implements Source {
 
   async find(to: Exclude<PageLink["to"], { url: string }>) {
     return "location" in to ? (to.location satisfies PageLocation) : null
+  }
+
+  texts(): Promise<PageText[]> {
+    return this.run("texts", {})
   }
 
   dispose(): void {

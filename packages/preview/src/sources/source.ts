@@ -2,6 +2,7 @@ import type { PageLocation, Preview } from "@unitex/compiler-api"
 
 import type { Size } from "../state/layout.ts"
 import type { PageLink } from "../state/links.ts"
+import type { PageText } from "../state/page-text.ts"
 import type { Area } from "../state/plan.ts"
 
 /** What one kind of preview needs. The viewer does the rest for all of them. */
@@ -32,6 +33,8 @@ export interface Source {
   find(
     to: Exclude<PageLink["to"], { url: string }>
   ): Promise<PageLocation | null>
+  /** The text on all pages, if it can tell. */
+  texts?(): Promise<PageText[]>
   dispose(): void
 }
 

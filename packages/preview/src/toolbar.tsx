@@ -21,7 +21,7 @@ import {
   MoveHorizontalIcon,
   PlusIcon,
 } from "lucide-react"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 
 import { type Zoom, zoomSteps } from "./state/zoom.ts"
 import { usePreviewText } from "./text.ts"
@@ -168,6 +168,75 @@ export function PreviewControls({
         </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * A shorter bar, for pages beside others. `children` go in the middle. A title
+ * takes the place of the page's number.
+ */
+export function PagesBar({
+  preview,
+  hidden = false,
+  title,
+  onZoom,
+  children,
+}: {
+  preview: PreviewController | null
+  /** Something else is in the place of the pages. */
+  hidden?: boolean
+  title?: ReactNode
+  /** Without it, there are no buttons to zoom. */
+  onZoom?: (by: 1 | -1) => void
+  children?: ReactNode
+}) {
+  const text = usePreviewText()
+  const isEmpty = hidden || !preview
+  return (
+    <div
+      role="group"
+      aria-label={text.controls}
+      className="flex h-[calc(2.25rem+1px)] shrink-0 items-center gap-0.5 border-b px-1"
+    >
+      <div className="flex min-w-0 flex-1 items-center">
+        {title ?? (!isEmpty && <PageInView preview={preview} />)}
+      </div>
+      {children}
+      <div className="flex flex-1 justify-end">
+        {onZoom && (
+          <>
+            <IconButton
+              label={text.zoomOut}
+              className={control}
+              disabled={isEmpty}
+              onClick={() => onZoom(-1)}
+            >
+              <MinusIcon />
+            </IconButton>
+            <IconButton
+              label={text.zoomIn}
+              className={control}
+              disabled={isEmpty}
+              onClick={() => onZoom(1)}
+            >
+              <PlusIcon />
+            </IconButton>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function PageInView({ preview }: { preview: PreviewController }) {
+  const { page, pageCount } = usePreviewState(preview)
+  if (pageCount === 0) return null
+  return (
+    <PageNumber
+      page={page}
+      count={pageCount}
+      onChange={(page) => preview.goToPage(page)}
+    />
   )
 }
 

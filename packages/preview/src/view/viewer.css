@@ -70,6 +70,58 @@
   top: 0;
 }
 
+/*
+ * What changed. Paper is white in dark mode too, so these are always the
+ * colours of light mode, also those of the people: see globals.css of the ui
+ * package. Ink stays as dark as it is under them.
+ */
+.preview-changes {
+  --on-1: oklch(0.4 0.16 260);
+  --on-2: oklch(0.42 0.12 45);
+  --on-3: oklch(0.48 0.08 145);
+  --on-4: oklch(0.4 0.1 345);
+  --on-5: oklch(0.55 0.2 290);
+  --on-6: oklch(0.55 0.08 205);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+.preview-changes > div {
+  position: absolute;
+  border-radius: 1px;
+}
+.preview-changes [data-kind] {
+  background: #d3f0de;
+  border-bottom: 1px solid #1f6b3a;
+}
+.preview-changes [data-kind="removed"] {
+  background: #ffdcdc;
+  border-color: #dd000e;
+}
+.preview-changes [data-kind="moved"] {
+  background: #efefef;
+  border-color: #777;
+}
+.preview-changes [data-active] {
+  outline: 1.5px solid #111;
+  outline-offset: 1px;
+}
+.preview-changes > .preview-people {
+  border-right: 1px solid var(--person);
+  border-radius: 0;
+  font: 600 calc(var(--page-scale) * 6px) / 1.25 sans-serif;
+}
+.preview-people > span {
+  display: block;
+}
+.preview-over-mark {
+  cursor: pointer;
+}
+.preview-over-mark .preview-text span {
+  cursor: pointer;
+}
+
 .preview-mark {
   animation: preview-mark 1.5s ease-in forwards;
 }

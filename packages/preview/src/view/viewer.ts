@@ -17,6 +17,8 @@ import {
   usualSize,
 } from "../state/layout.ts"
 import { type PageLink, safeUrl } from "../state/links.ts"
+import { markAt, type PageMark } from "../state/marks.ts"
+import type { PageText } from "../state/page-text.ts"
 import { closeImages } from "../state/pages.ts"
 import { type Area, type PagePlan, planDrawings } from "../state/plan.ts"
 import {
@@ -48,6 +50,10 @@ export interface PreviewOptions {
   onView?: (view: { viewport: PageRange; scale: number }) => void
   /** A click on a page that is neither a link nor a selection. */
   onPageClick?: (location: PageLocation) => void
+  /** A click on something from `setMarks`. */
+  onMarkClick?: (id: string) => void
+  /** Tells what is at the top when the reader scrolls, and nobody else. */
+  onScroll?: (top: PageLocation) => void
   /** Only `http`, `https` and `mailto` addresses get here. */
   onOpenLink?: (url: string) => void
   text?: PreviewText
@@ -92,6 +98,23 @@ export interface PreviewController {
    * viewer has no size, it waits until it has one.
    */
   showLocation(box: PageBox): void
+  /** What is at the top of the view. */
+  position(): PageLocation
+  /** Brings it to the top. */
+  scrollTo(top: PageLocation): void
+
+  /**
+   * Marks what changed, until the next call. The chosen one stands out. The
+   * places are those of the preview that is shown.
+   */
+  setMarks(marks: readonly PageMark[], active: string | null): void
+  /** Scrolls to a mark, as `showLocation` does. */
+  showMark(id: string): void
+  /**
+   * The text on all pages, once the previews so far are shown. Empty if this
+   * kind of preview does not tell.
+   */
+  texts(): Promise<PageText[]>
   /** Starts again after `failed`. */
   retry(): void
   /** Puts the pages into this element. Returns how to take them out. */
@@ -150,7 +173,7 @@ class Viewer implements PreviewController {
 
   private source: Source | null = null
   private readonly queue: Preview[] = []
-  private isApplying = false
+  private applying: Promise<void> | null = null
   private needsFull = false
   private failures: number[] = []
   private isDisposed = false
@@ -171,7 +194,10 @@ class Viewer implements PreviewController {
   private readonly retries = new WeakMap<PageView, number>()
   private settling: ReturnType<typeof setTimeout> | undefined
   private sentView = ""
-  private pendingLocation: PageBox | null = null
+  /** Waits until the viewer has a size. */
+  private pendingScroll: (() => void) | null = null
+  private marks: readonly PageMark[] = []
+  private activeMark: string | null = null
 
   constructor(options: PreviewOptions) {
     this.options = options
@@ -240,14 +266,17 @@ class Viewer implements PreviewController {
       for (const old of this.queue.splice(0)) closeImages(old)
     }
     this.queue.push(preview)
-    void this.applyAll()
+    this.applying ??= this.applyAll()
   }
 
   private async applyAll(): Promise<void> {
-    if (this.isApplying) return
-    this.isApplying = true
     while (this.queue.length > 0) await this.apply(this.queue.shift()!)
-    this.isApplying = false
+    this.applying = null
+  }
+
+  async texts(): Promise<PageText[]> {
+    await this.applying
+    return (await this.source?.texts?.()) ?? []
   }
 
   private async apply(preview: Preview): Promise<void> {
@@ -432,6 +461,7 @@ class Viewer implements PreviewController {
     this.left = scrollLeft
     this.source?.readerMoved?.()
     this.update()
+    if (this.layout.count > 0) this.options.onScroll?.(this.position())
   }
 
   private resized(): void {
@@ -453,11 +483,9 @@ class Viewer implements PreviewController {
       this.settle()
     }
     this.moved()
-    if (this.pendingLocation) {
-      const box = this.pendingLocation
-      this.pendingLocation = null
-      this.showLocation(box)
-    }
+    const scroll = this.pendingScroll
+    this.pendingScroll = null
+    scroll?.()
   }
 
   /** The window has moved to another screen, or the browser has zoomed. */
@@ -542,16 +570,49 @@ class Viewer implements PreviewController {
 
   showLocation(box: PageBox): void {
     if (this.isHidden) {
-      this.pendingLocation = box
+      this.pendingScroll = () => this.showLocation(box)
       return
     }
     if (box.page >= this.layout.count) return
-    this.scrollTo(box)
+    this.reveal(box)
     this.pageViews.get(box.page)?.mark(box)
   }
 
+  position(): PageLocation {
+    if (this.layout.count === 0) return { page: 0, x: 0, y: 0 }
+    const { page, points } = placeAt(this.layout, this.top)
+    return { page, x: 0, y: points }
+  }
+
+  scrollTo(top: PageLocation): void {
+    if (this.isHidden) {
+      this.pendingScroll = () => this.scrollTo(top)
+      return
+    }
+    if (top.page >= this.layout.count) return
+    const place = { page: top.page, points: top.y, pixels: 0 }
+    this.jump(heightOf(this.layout, place))
+  }
+
+  setMarks(marks: readonly PageMark[], active: string | null): void {
+    this.marks = marks
+    this.activeMark = active
+    for (const [page, view] of this.pageViews) {
+      view.showMarks(page, marks, active)
+    }
+  }
+
+  showMark(id: string): void {
+    if (this.isHidden) {
+      this.pendingScroll = () => this.showMark(id)
+      return
+    }
+    const box = this.marks.find((mark) => mark.id === id)?.boxes[0]
+    if (box && box.page < this.layout.count) this.reveal(box)
+  }
+
   /** Scrolls only if the place is not well in view. */
-  private scrollTo({ page, x, y, width, height }: PageBox): void {
+  private reveal({ page, x, y, width, height }: PageBox): void {
     const { layout, view } = this
     const { scale } = layout
     const top = layout.tops[page]! + y * scale
@@ -596,6 +657,7 @@ class Viewer implements PreviewController {
       if (!pageView) {
         pageView = new PageView()
         this.pageViews.set(page, pageView)
+        pageView.showMarks(page, this.marks, this.activeMark)
       }
       const { element } = pageView
       // In the order of the document, for the keyboard and screen readers.
@@ -887,6 +949,15 @@ class Viewer implements PreviewController {
       addEventListener("pointercancel", stop, { once: true })
     })
 
+    if (this.options.onMarkClick) {
+      scroller.addEventListener("pointermove", (event) => {
+        if (this.marks.length === 0 || event.pointerType === "touch") return
+        const location = this.locationAt(event)
+        const isOver = location !== null && markAt(this.marks, location)
+        scroller.classList.toggle("preview-over-mark", Boolean(isOver))
+      })
+    }
+
     const openLink = (event: MouseEvent) => {
       const element = event.target instanceof Element ? event.target : null
       const link = element && linkOf.get(element)
@@ -899,12 +970,11 @@ class Viewer implements PreviewController {
     scroller.addEventListener("auxclick", (event) => openLink(event))
     scroller.addEventListener("click", (event) => {
       if (openLink(event)) return
-      const { onPageClick } = this.options
+      const { onPageClick, onMarkClick } = this.options
       const hasMoved =
         Math.hypot(event.clientX - start.x, event.clientY - start.y) >
         clickRadius
       if (
-        !onPageClick ||
         hasMoved ||
         event.detail > 1 ||
         start.hadSelection ||
@@ -914,6 +984,9 @@ class Viewer implements PreviewController {
       }
       const location = this.locationAt(event)
       if (!location) return
+      const mark = onMarkClick && markAt(this.marks, location)
+      if (mark) return onMarkClick(mark)
+      if (!onPageClick) return
       if (this.source?.hasText) {
         waiting = setTimeout(() => {
           if (!hasSelection()) onPageClick(location)
