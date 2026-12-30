@@ -28,7 +28,6 @@ The article takes 4.4 s instead of 3.0 s, also in several full runs. Both are
 work for N3b and N4: stop a run where nothing differs any more, and draw
 images without the PDF.
 
-
 ## Design
 
 One worker has the only engine, with one memory. The page has a small proxy
@@ -160,8 +159,9 @@ Each compile was stopped after 50 to 4,050 ms by the next update, or ran to its
 end. Halfway and after the last update, the pages were compared with a clean run:
 no differences in any book. Of the 300 compiles 270 were stopped.
 
-**Browsers.** The 15 contract tests pass in Chromium, Firefox and WebKit. CI
-runs Chromium only, with @@TESTS@@ tests of the driver on 102 TeX Live objects
+**Browsers.** The 15 contract tests pass in Chromium, Firefox and WebKit. The
+last two ran once by hand, before the check for private windows was added. CI
+runs 132 tests of the driver in Chromium on 102 TeX Live objects
 and the format in the repository.
 
 ## What the checkpoints cost
@@ -175,7 +175,27 @@ first save more pages, up to every one of the first 24 and every second after.
 | Article | 1.82, 0.88, 0.86 | 0.14, 0.07, 0.07 | 8 % |
 | Thesis | 30.8, 30.3, 29.9, 36.8 | 2.3, 2.9, 2.9, 3.9 | 9 % |
 
-@@MEMORY@@
+## Memory across edits
+
+Opening a book and then three updates of 20 edits each, all to the end, in
+Chromium. Peaks in MiB of all its processes, against a limit of 1,621. One run
+each, with other work on the computer, so the times are rough.
+
+| Document | Window | Peak, MiB | First page after an update, s | Settled, s |
+| --- | --- | ---: | ---: | ---: |
+| HoTT book | normal | 1,108 | 0.6 to 0.7 | 15 to 19 |
+| HoTT book | private | 1,470 | 9.6 to 9.7 | 21 to 22 |
+| Thesis | normal | 1,199 | 19 | 19 |
+| Thesis | private | 1,462 | 30 | 30 |
+
+Private windows keep fewer checkpoints, so a run starts further back.
+
+**Why the thesis shows nothing for 19 s.** The updates change page 76. In
+Node its new list was ready after 0.46 s, and the preview with it came after
+17 s. The page has an image. A list says that there is one, but not which, so
+the page has to come from the PDF, and LuaTeX completes that only at the end
+of the run. The other 134 pages of the thesis do not wait. The same holds
+for the 69 and 51 such pages of the other books.
 
 ## What is missing
 
@@ -196,6 +216,12 @@ first save more pages, up to every one of the first 24 and every second after.
 N2, and a way to put a kept suffix behind new pages in `pages.ts`. The first run
 of a build saves every eighth page only, because its checkpoints serve just the
 edits made meanwhile. `prove-driver.ts` is the check to keep passing.
+
+N3b also has to deal with the pages from the PDF. A run that stops early leaves
+no complete PDF at all, so an edit on such a page would never show. Until lists
+have images (N4), it can keep the page of the last PDF and draw the new text
+over it. `drawn-pages` has `covered`, `hidden` and `parts` for that.
+compiler-rtex does it line by line, and our lists have no lines yet. It then needs a full run with a PDF when nobody types.
 
 **N4, page lists.** Lines, and what images and TikZ draw, are what the viewer
 still needs of the engine. Then no page has to wait for the PDF.
