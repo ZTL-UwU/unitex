@@ -237,7 +237,39 @@ test("folds in turns with the same result", async () => {
   let turns = 0
   const folded = await foldPartsInTurns(parts, [1, 2], () => void turns++)
   expect(folded).toEqual(foldParts(parts, [1, 2]))
+  async function* read() {
+    yield* parts
+  }
+  expect(await foldPartsInTurns(read(), [1, 2], () => {})).toEqual(folded)
   expect(turns).toBe(1)
+})
+
+test("folding stops if applying a part fails", async () => {
+  const log = record()
+  log.edit(ana, 1, (text) => text.insert(0, "one"))
+  const parts = gatherParts(log.updates)
+  const folding = foldPartsInTurns(
+    parts,
+    [1],
+    () => {},
+    () => {
+      throw new Error("Too slow")
+    }
+  )
+  await expect(folding).rejects.toThrow("Too slow")
+})
+
+test("gathers more updates than are merged at once", () => {
+  const log = record()
+  for (let i = 0; i < 1100; i++) {
+    log.edit(i % 3 ? ana : ben, 0, (text) => {
+      if (i % 5) text.insert((i * 7) % (text.length + 1), `${i} `)
+      else text.delete(0, Math.min(2, text.length))
+    })
+  }
+  const parts = gatherParts(log.updates)
+  expect(parts).toHaveLength(2)
+  expect(replay(parts).get(log.updates.length)).toBe(log.text())
 })
 
 test("finds the files of all updates, also replaced ones", () => {

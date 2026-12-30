@@ -12,6 +12,7 @@ const params = {
   project: id,
   invitation: id,
   version: id,
+  after: "0",
   hash,
 }
 

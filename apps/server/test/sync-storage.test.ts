@@ -26,6 +26,7 @@ import {
   type Person,
   type TestServer,
 } from "./server.ts"
+import { slowEdits } from "./history-helpers.ts"
 import { Proxy } from "./proxy.ts"
 import {
   aWhile,
@@ -71,6 +72,15 @@ async function storedText(project: ProjectId, db = server.db): Promise<string> {
   const [file] = doc.getMap<Y.Map<Y.Text>>("files").values()
   return file!.get("text")!.toString()
 }
+
+/** Edits of nobody, as they are stored. */
+const after = (seq: number, updates: Uint8Array[]) =>
+  updates.map((update, i) => ({
+    seq: seq + 1 + i,
+    at: Date.now(),
+    user: null,
+    update,
+  }))
 
 const updatesOf = (project: ProjectId, db = server.db) =>
   db
@@ -195,32 +205,6 @@ test("what was typed offline only counts as saved once all of it is", async () =
   await a.saved()
   expect(await storedText(id)).toBe("DCBAHello")
 })
-
-/**
- * Edits that are fast in the order they come, and slow in any other. Two people
- * insert many pieces at one place, and the first piece of one refers to the
- * last of the other, so that Yjs cannot begin with the easier one.
- */
-function slowEdits(count: number): Uint8Array[] {
-  const edits: Uint8Array[] = []
-  for (const clientID of [1, 2]) {
-    const doc = new Y.Doc()
-    doc.clientID = clientID
-    if (clientID === 2) {
-      doc.getArray("links").insert(0, [0])
-      const [first] = doc.store.clients.get(2) as [Y.Item]
-      first.origin = Y.createID(1, count - 1)
-      edits.push(Y.encodeStateAsUpdate(doc))
-    }
-    doc.on("update", (update: Uint8Array) => edits.push(update))
-    for (let done = 0; done < count; done += 50) {
-      doc.transact(() => {
-        for (let i = 0; i < 50; i++) doc.getArray("pieces").insert(0, [0])
-      })
-    }
-  }
-  return edits
-}
 
 test("a project that takes edits can be opened again soon", async () => {
   const id = await newProject(ann)
@@ -376,7 +360,7 @@ test("until a merged state is stored, nothing counts on it", async () => {
   doc.getMap("files").set("large", "x".repeat(60_000))
   for (let i = 0; i < 20; i++)
     doc.getText("notes").insert(0, "x".repeat(60_000))
-  await appendUpdates(server.db, key, 1, edits, false)
+  await appendUpdates(server.db, key, 1, after(1, edits), false)
 
   const { transaction } = server.db
   let compact!: () => void
@@ -432,7 +416,13 @@ test("a document that nobody has open leaves the memory", async () => {
   a.main().insert(0, "new ")
   const update = Y.encodeStateAsUpdate(a.doc, before)
   const key = { project: id, kind: "source" } as const
-  await appendUpdates(server.db, key, row!.seq, [update], false)
+  await appendUpdates(
+    server.db,
+    key,
+    row!.seq,
+    after(row!.seq, [update]),
+    false
+  )
   const again = open(url, ann, id)
   await again.saved()
   expect(again.text()).toMatch(/^new xxx/)
@@ -448,7 +438,7 @@ test("files of a project that cannot be read do not count as unused", async () =
     server.db,
     { project: id, kind: "source" },
     0,
-    [update],
+    after(0, [update]),
     false
   )
   await expect(server.sync.filesOf(id)).rejects.toThrow("newer-schema")

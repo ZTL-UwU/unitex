@@ -10,7 +10,7 @@ Run unitex on your own Linux server with Docker Compose.
   - Container images: about 940 MB (487 MB for the server image and 449 MB for `postgres:18.7-alpine`), plus temporary build cache while building.
   - Package cache: up to 4 GB by default (`UNITEX_PACKAGES_MAX_GB=4`; a full Texyon TeX Live mirror is about 1.9 GB).
   - TeX Live's files for LuaLaTeX, if you [add them](#optional-tex-live-files-for-lualatex): 2 GB.
-  - Uploaded project files (up to 50 MiB each), Postgres data, and backups.
+  - Uploaded project files (up to 50 MiB each), Postgres data, and backups. In Postgres, a project takes its text and its history, which is usually far below its limit of 32 MiB. It can be more if there is little in it that can be left out.
 - **Docker:** Docker Engine with the Compose plugin (`docker compose`).
 - **Domain:** a domain name pointing to your server. HTTPS is required for every address except `localhost`, because browsers only allow Web Crypto hashing in secure contexts and unitex refuses non-HTTPS addresses elsewhere.
 

@@ -16,6 +16,7 @@ import { createApi, type Guard } from "./api.ts"
 import type { Config } from "./config.ts"
 import { logError, type Database } from "./database.ts"
 import { createFileRoutes } from "./files.ts"
+import { createHistoryRoutes } from "./history-routes.ts"
 import { clientAddress, errorResponse, RequestError } from "./http.ts"
 import { createPackageRoutes, type Packages } from "./package-routes.ts"
 import { createProjectRoutes } from "./project-routes.ts"
@@ -161,6 +162,7 @@ export function createApp(parts: Parts): Hono {
         ...accounts.handlers,
         ...createProjectRoutes(db, sync, guard.accountOf),
         ...createFileRoutes(db, blobs),
+        ...createHistoryRoutes(db, sync),
       },
       guard
     )

@@ -1,5 +1,6 @@
 import { setImmediate } from "node:timers/promises"
 
+import type { TimedUpdate } from "@unitex/project-model"
 import {
   MAX_DOCUMENT_BYTES,
   type Account,
@@ -63,6 +64,19 @@ export interface Member {
   close(reason: CloseReason): void
 }
 
+/** Whose edits these are, for the history. */
+export interface Author {
+  readonly account: Pick<Account, "id">
+}
+
+/** An edit that the database does not have yet. */
+interface QueuedUpdate {
+  update: Uint8Array
+  from: Author
+  /** When it arrived. */
+  at: number
+}
+
 export type Outcome =
   | "applied"
   /** It builds on edits that are not here. Try again when there are more. */
@@ -72,6 +86,9 @@ export type Outcome =
   | "too-large"
   /** The project has no content yet, see `fill`. */
   | "empty"
+
+const bytesOf = (updates: readonly TimedUpdate[]) =>
+  updates.reduce((sum, { update }) => sum + update.length, 0)
 
 /**
  * One open document, for as long as someone uses it.
@@ -87,7 +104,8 @@ export type Outcome =
  * thousand times longer, see `applyWithin`, and merging changes the order.
  *
  * Loading, storing and merging never overlap, because `work` does one after
- * the other.
+ * the other. Merging also stores the edits that it finds in the queue: the
+ * merged state contains them, and the history must not lack what that has.
  */
 export class Room {
   readonly presence: Presence
@@ -99,18 +117,19 @@ export class Room {
   /** Values in the items of `doc`. Some that were deleted may count too. */
   private values = 0
   /** Edits that `doc` has, and that the database does not have yet. */
-  private queue: { update: Uint8Array; from: unknown }[] = []
+  private queue: QueuedUpdate[] = []
   /** How many edits ever left the queue. */
   private storedCount = 0
 
   /** The number of the last stored update. */
   private seq = 0
-  /** What is stored, in order. The first can be a merged state. */
-  private history: Uint8Array[] = []
+  /** What is stored: a merged state, if there is one, and all after it. */
+  private state: Uint8Array | null = null
+  private since: TimedUpdate[] = []
   private historyBytes = 0
   /** How long it takes to apply. */
   private historyMs = 0
-  /** Of the first one. */
+  /** Of the state, or else of the first update. */
   private first = { bytes: 0, ms: 0 }
   /** Merging made it slow, so do not try before this time. */
   private mergeAgainAt = 0
@@ -128,16 +147,20 @@ export class Room {
   private readonly db: Database
   private readonly key: DocumentKey
   private readonly onEnd: () => void
+  private readonly onMerged: () => void
 
   constructor(options: {
     db: Database
     key: DocumentKey
+    /** The history has become longer. */
+    onMerged?: () => void
     /** From here on this object is of no use. */
     onEnd: () => void
   }) {
     this.db = options.db
     this.key = options.key
     this.onEnd = options.onEnd
+    this.onMerged = options.onMerged ?? (() => {})
     this.presence = new Presence(this.key.kind, this.members)
   }
 
@@ -236,7 +259,13 @@ export class Room {
    * order they are as fast there as here. Only for `read`.
    */
   get updates(): readonly Uint8Array[] {
-    return this.history
+    const updates = this.since.map(({ update }) => update)
+    return this.state ? [this.state, ...updates] : updates
+  }
+
+  /** The number of the last stored update. 0 if it has not loaded yet. */
+  get storedSeq(): number {
+    return this.seq
   }
 
   /** How long it takes to load the document again. */
@@ -300,11 +329,14 @@ export class Room {
   }
 
   /** Gives the document its first content, if it has none. */
-  fill(content: Uint8Array): "filled" | "already-filled" | "refused" {
+  fill(
+    content: Uint8Array,
+    from: Author
+  ): "filled" | "already-filled" | "refused" {
     if (schemaVersionOf(this.current)) return "already-filled"
     const first = readFirstContent(MAX_APPLY_MS, content)
     if (!first.ok) return "refused"
-    Y.applyUpdate(this.current, first.update)
+    Y.applyUpdate(this.current, first.update, from)
     this.values = allValuesIn(this.current)
     this.notify()
     void this.work()
@@ -336,8 +368,7 @@ export class Room {
     try {
       for (;;) {
         if (!this.doc) await this.load()
-        // First, because with several people there is always another edit. If
-        // it merges some that are not stored yet, `store` adds them once more.
+        // First, because with several people there is always another edit.
         else if (this.isDue()) await this.merge()
         else if (this.queue.length) await this.store()
         else break
@@ -352,9 +383,12 @@ export class Room {
   }
 
   private async load(): Promise<void> {
-    const { history, seq } = await loadDocument(this.db, this.key)
+    const { state, updates, seq } = await loadDocument(this.db, this.key)
     if (this.seq !== 0 && seq !== this.seq) throw new DocumentConflict()
 
+    this.state = state
+    this.since = updates
+    const history = this.updates
     const doc = new Y.Doc()
     this.historyMs = 0
     let turnEnds = performance.now() + SLICE_MS
@@ -375,14 +409,13 @@ export class Room {
     }
     for (const { update } of this.queue) await apply(update)
 
-    doc.on("update", (update: Uint8Array, from: unknown) => {
-      this.queue.push({ update, from })
+    doc.on("update", (update: Uint8Array, from: Author) => {
+      this.queue.push({ update, from, at: Date.now() })
     })
     this.doc = doc
     this.values = allValuesIn(doc)
     this.seq = seq
-    this.history = history
-    this.historyBytes = history.reduce((sum, { length }) => sum + length, 0)
+    this.historyBytes = (state?.length ?? 0) + bytesOf(updates)
     // Then merging has failed before.
     if (this.isSlow()) this.mergeAgainAt = Date.now() + MERGE_AGAIN_MS
   }
@@ -390,14 +423,32 @@ export class Room {
   private async store(): Promise<void> {
     // They stay in the queue until they are safe.
     const batch = this.queue.slice(0, MAX_BATCH)
-    const updates = batch.map(({ update }) => update)
-    const now = Date.now()
-    const touch = now - this.touchedAt >= TOUCH_MS
+    const updates = this.numbered(batch)
+    const touch = this.shouldTouch()
     await appendUpdates(this.db, this.key, this.seq, updates, touch)
-    if (touch) this.touchedAt = now
-    this.seq += updates.length
-    this.history.push(...updates)
-    this.historyBytes += updates.reduce((sum, { length }) => sum + length, 0)
+    this.since.push(...updates)
+    this.historyBytes += bytesOf(updates)
+    this.finish(batch, touch)
+  }
+
+  /** The numbers that edits from the start of the queue get. */
+  private numbered(batch: readonly QueuedUpdate[]): TimedUpdate[] {
+    return batch.map(({ update, from, at }, i) => ({
+      seq: this.seq + 1 + i,
+      at,
+      user: from.account.id,
+      update,
+    }))
+  }
+
+  private shouldTouch(): boolean {
+    return Date.now() - this.touchedAt >= TOUCH_MS
+  }
+
+  /** Takes edits out of the queue that are in the database now. */
+  private finish(batch: readonly QueuedUpdate[], touched: boolean): void {
+    if (touched) this.touchedAt = Date.now()
+    this.seq += batch.length
     this.queue.splice(0, batch.length)
     this.storedCount += batch.length
 
@@ -415,7 +466,7 @@ export class Room {
   }
 
   private isDue(): boolean {
-    const updates = this.history.length - 1
+    const updates = this.since.length - (this.state ? 0 : 1)
     if (updates < 1 || Date.now() < this.mergeAgainAt) return false
     const { bytes } = this.first
     return (
@@ -425,8 +476,10 @@ export class Room {
     )
   }
 
-  /** Replaces the history with one update, unless that is slow to load. */
+  /** Replaces all updates with one, unless that is slow to load. */
   private async merge(): Promise<void> {
+    // The state has these too, but none that arrive while it is stored.
+    const batch = [...this.queue]
     const state = Y.encodeStateAsUpdate(this.current)
     const trial = new Y.Doc()
     const start = performance.now()
@@ -441,13 +494,22 @@ export class Room {
     }
     const ms = performance.now() - start
     const before = this.historyMs
-    await compactDocument(this.db, this.key, this.seq, state)
+    const touch = batch.length > 0 && this.shouldTouch()
+    await compactDocument(this.db, this.key, {
+      seq: this.seq,
+      state,
+      updates: [...this.since, ...this.numbered(batch)],
+      touch,
+    })
     this.mergeAgainAt = 0
     // Edits may have come meanwhile.
     this.historyMs += ms - before
     this.first = { bytes: state.length, ms }
-    this.history = [state]
+    this.state = state
+    this.since = []
     this.historyBytes = state.length
+    this.finish(batch, touch)
+    this.onMerged()
   }
 
   /**

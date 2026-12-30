@@ -118,10 +118,30 @@ function partsOf(window: readonly TimedUpdate[]): HistoryPart[] {
       end: Math.max(...times),
       user,
       update: new Uint8Array(
-        packUpdate(Y.mergeUpdates(own.map(({ update }) => update)))
+        packUpdate(mergeAll(own.map(({ update }) => update)))
       ),
     }
   })
+}
+
+/** How many updates Yjs merges at once. */
+const MERGED_AT_ONCE = 32
+
+/**
+ * In groups, because for each piece Yjs sorts all updates that it merges.
+ * 2,000 updates of 100 clients each take 9 seconds at once, and 0.4 so.
+ */
+function mergeAll(updates: readonly Uint8Array[]): Bytes {
+  if (updates.length === 1) return new Uint8Array(updates[0]!)
+  let left = updates
+  while (left.length > 1) {
+    const merged: Uint8Array[] = []
+    for (let i = 0; i < left.length; i += MERGED_AT_ONCE) {
+      merged.push(Y.mergeUpdates(left.slice(i, i + MERGED_AT_ONCE)))
+    }
+    left = merged
+  }
+  return left[0] as Bytes
 }
 
 /**
@@ -139,34 +159,40 @@ export function foldParts(
   parts: readonly HistoryPart[],
   stops: Iterable<number>
 ): HistoryPart[] {
-  const steps = folding(parts, stops)
-  for (;;) {
-    const step = steps.next()
-    if (step.done) return step.value
-  }
+  const folding = createFolding(stops, Y.applyUpdate)
+  for (const [i, part] of parts.entries()) folding.add(part, parts[i + 1])
+  return folding.end()
 }
 
 /**
  * Like `foldParts`, but calls `turn` after each part. Folding a large history
- * can take seconds, and a server has others to serve.
+ * can take seconds, and a server has others to serve. It never needs more than
+ * two parts at once, so `parts` can be read meanwhile. Edits can also be made so
+ * that a single part takes minutes, and `apply` can throw instead.
  */
 export async function foldPartsInTurns(
-  parts: readonly HistoryPart[],
+  parts: Iterable<HistoryPart> | AsyncIterable<HistoryPart>,
   stops: Iterable<number>,
-  turn: () => Promise<void> | void
+  turn: () => Promise<void> | void,
+  apply: (doc: Y.Doc, update: Uint8Array) => void = Y.applyUpdate
 ): Promise<HistoryPart[]> {
-  const steps = folding(parts, stops)
-  for (;;) {
-    const step = steps.next()
-    if (step.done) return step.value
-    await turn()
+  const folding = createFolding(stops, apply)
+  let last: HistoryPart | undefined
+  for await (const part of parts) {
+    if (last) {
+      folding.add(last, part)
+      await turn()
+    }
+    last = part
   }
+  if (last) folding.add(last, undefined)
+  return folding.end()
 }
 
-function* folding(
-  parts: readonly HistoryPart[],
-  stops: Iterable<number>
-): Generator<void, HistoryPart[]> {
+function createFolding(
+  stops: Iterable<number>,
+  apply: (doc: Y.Doc, update: Uint8Array) => void
+) {
   const wanted = new Set(stops)
   const folded: HistoryPart[] = []
   // It forgets what is deleted after each transaction, and so at each stop.
@@ -174,33 +200,36 @@ function* folding(
   let deleted: DeleteSet[] = []
   doc.on("afterTransaction", ({ deleteSet }) => void deleted.push(deleteSet))
   let vector: Uint8Array | undefined
-  let first = parts[0]?.first ?? 0
+  let first: number | undefined
   let start = Infinity
   let end = -Infinity
-  for (const [i, part] of parts.entries()) {
-    if (i > 0) yield
-    Y.applyUpdate(doc, part.update)
-    start = Math.min(start, part.start)
-    end = Math.max(end, part.end)
-    const next = parts[i + 1]
-    if (next?.seq === part.seq || !wanted.has(part.seq)) continue
-    const update = changesOf(doc, vector, Y.mergeDeleteSets(deleted))
-    folded.push({
-      first,
-      seq: part.seq,
-      start,
-      end,
-      user: null,
-      update,
-    })
-    vector = Y.encodeStateVector(doc)
-    deleted = []
-    if (next) first = next.first
-    start = Infinity
-    end = -Infinity
+  return {
+    /** `next` is the one after it, which can be of the same window. */
+    add(part: HistoryPart, next: HistoryPart | undefined): void {
+      first ??= part.first
+      apply(doc, part.update)
+      start = Math.min(start, part.start)
+      end = Math.max(end, part.end)
+      if (next?.seq === part.seq || !wanted.has(part.seq)) return
+      folded.push({
+        first,
+        seq: part.seq,
+        start,
+        end,
+        user: null,
+        update: changesOf(doc, vector, Y.mergeDeleteSets(deleted)),
+      })
+      vector = Y.encodeStateVector(doc)
+      deleted = []
+      first = undefined
+      start = Infinity
+      end = -Infinity
+    },
+    end(): HistoryPart[] {
+      doc.destroy()
+      return folded
+    },
   }
-  doc.destroy()
-  return folded
 }
 
 /**
@@ -232,8 +261,11 @@ function changesOf(
   ]) as Bytes
 }
 
+/** What `sizeOfParts` needs of a part, which can lack its content. */
+type SizedPart = { update: { length: number } }
+
 /** How many bytes the updates of these parts have. */
-export const sizeOfParts = (parts: readonly HistoryPart[]): number =>
+export const sizeOfParts = (parts: readonly SizedPart[]): number =>
   parts.reduce((sum, { update }) => sum + update.length, 0)
 
 /**
@@ -246,8 +278,8 @@ export const sizeOfParts = (parts: readonly HistoryPart[]): number =>
  */
 export function isFoldingWorth(
   /** What was folded now, with the beginning that was folded before. */
-  parts: readonly HistoryPart[],
-  folded: readonly HistoryPart[],
+  parts: readonly (SizedPart & Pick<HistoryPart, "seq">)[],
+  folded: readonly SizedPart[],
   completeSince: number
 ): boolean {
   const loose = parts.filter(({ seq }) => seq > completeSince)
@@ -296,26 +328,41 @@ const partHeaderSchema = z
   ])
   .refine(([first, seq, start, end]) => first <= seq && start <= end)
 
+/** A part without its update, but with the size of that. */
+export type PartInfo = Omit<HistoryPart, "update"> & { bytes: number }
+
 /**
- * Parts as one piece of data: the length of a header in 4 bytes, the header as
- * JSON, and the updates one after the other.
+ * How `encodeParts` begins. The updates follow, one after the other, so someone
+ * who reads them one by one never needs all of them in memory.
  */
-export function encodeParts(parts: readonly HistoryPart[]): Bytes {
+export function encodePartsStart(parts: readonly PartInfo[]): Bytes {
   const header = encodeUtf8(
     JSON.stringify(
       parts.map(
-        ({ first, seq, start, end, user, update }) =>
-          [first, seq, start, end, user, update.length] satisfies z.infer<
+        ({ first, seq, start, end, user, bytes }) =>
+          [first, seq, start, end, user, bytes] satisfies z.infer<
             typeof partHeaderSchema
           >
       )
     )
   )
-  const size = parts.reduce((sum, { update }) => sum + update.length, 0)
-  const bytes = new Uint8Array(4 + header.length + size)
+  const bytes = new Uint8Array(4 + header.length)
   new DataView(bytes.buffer).setUint32(0, header.length)
   bytes.set(header, 4)
-  let at = 4 + header.length
+  return bytes
+}
+
+/**
+ * Parts as one piece of data: the length of a header in 4 bytes, the header as
+ * JSON, and the updates one after the other.
+ */
+export function encodeParts(parts: readonly HistoryPart[]): Bytes {
+  const start = encodePartsStart(
+    parts.map(({ update, ...part }) => ({ ...part, bytes: update.length }))
+  )
+  const bytes = new Uint8Array(start.length + sizeOfParts(parts))
+  bytes.set(start)
+  let at = start.length
   for (const { update } of parts) {
     bytes.set(update, at)
     at += update.length

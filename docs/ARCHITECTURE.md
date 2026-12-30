@@ -79,7 +79,7 @@ files   <file ID>       path, and either text (Y.Text) or blob ({ hash, size })
 - **Schema version:** raised when an older app would misread the document. An app does not open a document with a higher version.
 - **Name:** kept in the list of projects and not in the document, so listing projects does not open them.
 - **Comments:** a separate Yjs document. Commenters can write there while the source stays read-only for them.
-- **History:** periodic and named snapshots.
+- **History:** every edit with its time and author, and named versions, beside the document. See [HISTORY_PLAN.md](HISTORY_PLAN.md).
 
 Collaborators can write anything into a Yjs document, so everything read from it is checked first. `Project` in `packages/project-model` does that and is the only code that reads or writes these maps. Entries that fail are left out and reported, and never repaired automatically.
 
@@ -157,7 +157,7 @@ Hocuspocus's own server is not used. It acknowledges an edit once it is in memor
 
 - **An acknowledged edit is in Postgres.** The server applies an edit in memory and stores it together with everything that arrived meanwhile. Only then does it acknowledge the edit and send it to the others. If storing fails, or takes 10 seconds, it forgets the document and closes its connections. The clients come back with what was not acknowledged. Until an edit is stored, nobody else gets it, and neither does a build.
 - **"Saved" is a count.** The provider counts its edits, and the server answers each one that it stored. This is only right if the provider doesn't queue what it cannot send, see `packages/server-api/src/sync.ts`. `sync-saved.test.ts` checks it on a bad network. Set `UNITEX_SYNC_ROUNDS` to have it try for longer.
-- **Tables:** `document` has one row for each project and kind, with a state and the number of the last update. `document_update` has the updates since that state, one row for each edit. They are merged into the state after 2,000 updates, when they are large or slow, or when nobody has the project open. A document that nobody has open leaves the memory.
+- **Tables:** `document` has one row for each project and kind, with a state and the number of the last update. `document_update` has the updates since that state, one row for each edit with its time and author. They are merged into the state after 2,000 updates, when they are large or slow, or when nobody has the project open. A document that nobody has open leaves the memory.
 - **One server process for each database.** Two would not send each other edits. Every write names the last update that the process knows. If there is a newer one, it stores nothing, logs that something else wrote, and loads the document again, so nothing is lost.
 - **Opening is as fast as the edits were.** Yjs can need a thousand times longer for the same edits in another order, and merging changes the order. So the server first tries how long the merged state takes to load, and keeps the updates as they are if that is over 2 seconds. It loads them in the order they came, and sends them so to a client that has nothing of the document.
 - **The first content** of a new project comes from a client, because that knows the language and the files: `POST /api/v1/projects/<id>/document`. Only the first one counts. Until then the server ignores edits.
@@ -198,6 +198,45 @@ Projects on this computer record [what happened to them](HISTORY_PLAN.md), in In
 - **Databases of version 1** get the new places when they open, without reading any document. That is one transaction, and quick however large the projects are. Their updates have no time. Together they are the first part, with only the text that is still there, at the time when the project was last changed. It is written when they are compacted, and until then worked out when someone asks.
 - **Offline copies** use the same storage with `keep: "nothing"`, which deletes what it replaces.
 - **Binary files** stay while a part mentions them. If a history cannot be read, no file is deleted.
+
+### History on the server
+
+The server keeps what happened to each project, as [HISTORY_PLAN.md](HISTORY_PLAN.md) describes it. `sync/documents.ts` records it, and `sync/history.ts` reads and folds it. The live document knows nothing of it.
+
+- **The author of an edit** is the account of its connection, or of the request for the first content. Its time is when the server applied it.
+- **Merging moves updates into the history.** The updates that a merged state replaces become rows of `document_part` in the same transaction. The state also contains edits that are still in the queue, so that transaction stores them too, with their own numbers. After that they are acknowledged and sent to the others like all others. So the state never has an edit that the history lacks.
+- **What cannot be applied yet is not recorded.** If an edit builds on others that are not here, the server takes in only the rest and asks for what is missing. So a part never depends on something outside of the history and its own window.
+- **Named versions** are in `document_version`. Naming, merging and the end of folding hold the row of the document, so a version always names the end of a window.
+- **Visits** are in `project_member`: when the last connection of an account closed, and the same for the visit before. If the server crashes, that visit is not noted, and people see more changes than they have to.
+- **Accounts that are deleted:** what they wrote and their versions stay, without a name. The rows keep the old ID, which the server gives to nobody. They do not refer to the account, so that storing an edit never fails because its author was just deleted.
+- **Deleted projects** lose their history at once.
+- **Binary files:** the clean-up deletes only files that no project has, and a project keeps all its files until it is deleted. `filesOf` also lists those that only the history mentions, for whoever wants to delete more.
+- **Projects from before** begin with one part that has their merged text, from their creation to their last change. Updates that were not merged yet have the last change as their time. Neither has an author.
+- **`completeSince`** is the moment from which on nothing is missing, as for local projects: the last one before the history began, or the end of what was folded.
+
+People who only read get the history folded at the named versions and the present. The server makes that when they ask, and keeps the last one for a minute if it is under 8 MiB.
+
+| What | Limit | Beyond it |
+|---|---|---|
+| History of a project | 32 MiB, and twice the merged document | The oldest half of what is not folded yet is folded |
+| Named versions | 200, and none while the history is over 128 MiB | Refused |
+| Folding | One history at a time, for limits and for readers | The others wait |
+| Folding one history | 2 seconds for one part, 20 seconds in all | The history stays as it is for a day. Readers get an error, and for ten minutes at once. |
+| Reading a history | One request at a time for each account, which counts like messages of its size | It waits, or gets status 429 |
+
+Folding lets others have a turn every 50 ms and writes in a transaction of its own. If someone names a moment in that half meanwhile, it starts again. Text at named versions cannot be folded away, and folding ordinary typing can even make it larger. So the result is only taken if it makes the history [much smaller](HISTORY_PLAN.md#what-is-kept). Otherwise the history stays complete and over its limit, and folding is tried again when it has grown by a quarter. The server keeps that size in memory, so after a restart it tries once more. People who edit get their parts read from the database 1 MiB at a time.
+
+Measured on Linux in the server's container with 256 MB of memory and 512 MB of swap, like the beta. The container alone needs about 55 MiB. "Large" is a book of 1 MB that was rewritten in 156,000 edits, with 20 named versions and a history of 34 MiB. "Extreme" has a document of nearly 20 MiB with 400,000 pieces, and a history of 69 MiB:
+
+| What | Large | Extreme |
+|---|---|---|
+| Sending the history to an editor | 0.3 s, 112 MiB | 0.5 s, 138 MiB |
+| Folding all for a reader | 2.4 s, 180 MiB | 3.3 s, 257 MiB and 10 of swap |
+| Folding the oldest half | 201 MiB with the document open | 2.1 s, 231 MiB |
+
+Starting on a database with 300 older projects and one of nearly 20 MiB took 3 seconds and 60 MiB with the migration. Merging 2,000 edits takes 0.1 s.
+
+A document of the extreme size does not fit well into this memory, whatever its history. Merging its edits needs a second copy of it, swaps, and is put off after 2 seconds, so its edits stay in the database one by one. While it is open, folding would swap too, and that is what the limit of 20 seconds is for. The server stays up, but others wait for seconds. More memory helps.
 
 ### Offline copies
 
@@ -856,6 +895,7 @@ Project files come from other people, and TeX is a programming language.
 - **What the sign-in provider answers** comes back in the address, where anyone can write. The app only looks up the code in its own texts.
 - **Nobody can appear as someone else.** The server puts the account's ID and name on each caret, and a connection can move only its own.
 - **A collaborator cannot break a project** by sending damaged edits, or by raising its schema version so that no app opens it. They can still delete its content, like every editor, or use up its limits, so that others have to continue in a copy. [Editing together](#editing-together) has the limits.
+- **People who only read a project** do not learn from its history who wrote something, when, or what no named version has. The server leaves that out, not the app. What remains is how long the missing text was, and the IDs of files that came and went.
 - **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is stored. Further ones get status 429. Eight files of 50 MiB at once brought the server from 80 MiB to about 700 MiB with a disk, and to 950 MiB with S3. With 512 MB of memory and as much swap, it stored them too.
 - **Commands are never synced.** Custom toolchains live only on the user's machine.
 - **No shell.** Commands are argument lists, and latexmk starts its tools without a shell. A version of latexmk where that does not work is refused.
