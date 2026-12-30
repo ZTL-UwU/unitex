@@ -128,6 +128,14 @@ export interface SourceLink {
   scrollTo(place: SourcePlace): void
 }
 
+/** Which of the three is in view on wide screens. */
+export type HistoryView = "source" | "both" | "pages"
+
+export interface PersonOnPage {
+  initials: string
+  color: CursorColor
+}
+
 /** What the pages beside the source get. They fill their parent. */
 export interface HistoryPagesProps {
   /** `both`: the source is beside it. `pages`: they have all the room. */
@@ -136,6 +144,12 @@ export interface HistoryPagesProps {
   side: "before" | "after"
   onSideChange: (side: "before" | "after") => void
   range: HistoryRange
+  /** What is in view beside them. It belongs to `range`. */
+  comparison: Comparison
+  /** What people call a moment, such as "Now" or "yesterday, 10:10". */
+  nameOf: (moment: Moment | null) => string
+  /** For the margin. Nobody if there are no names to show. */
+  peopleOf: (authors: readonly Author[]) => readonly PersonOnPage[]
   /** The chosen one, to mark it and to scroll there. */
   change: Change | null
   onChoose: (change: string) => void
@@ -196,6 +210,9 @@ export interface HistoryScreenProps {
   ) => Promise<readonly (readonly ColouredPiece[])[] | null>
   /** The content of a binary file in one of the two states. */
   renderPicture: (file: FileComparison, side: "before" | "after") => ReactNode
+  /** What was in view last time. Otherwise it is both. */
+  defaultView?: HistoryView
+  onViewChange?: (view: HistoryView) => void
   /** Without it there is only the source, and nothing to switch. */
   renderPages?: (props: HistoryPagesProps) => ReactNode
 }

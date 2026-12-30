@@ -100,7 +100,7 @@ export interface PreviewController {
   showLocation(box: PageBox): void
   /** What is at the top of the view. */
   position(): PageLocation
-  /** Brings it to the top. */
+  /** Brings it to the top, or does so once there are pages. */
   scrollTo(top: PageLocation): void
 
   /**
@@ -108,8 +108,8 @@ export interface PreviewController {
    * places are those of the preview that is shown.
    */
   setMarks(marks: readonly PageMark[], active: string | null): void
-  /** Scrolls to a mark, as `showLocation` does. */
-  showMark(id: string): void
+  /** Scrolls there if it is not well in view. */
+  reveal(box: PageBox): void
   /**
    * The text on all pages, once the previews so far are shown. Empty if this
    * kind of preview does not tell.
@@ -194,7 +194,7 @@ class Viewer implements PreviewController {
   private readonly retries = new WeakMap<PageView, number>()
   private settling: ReturnType<typeof setTimeout> | undefined
   private sentView = ""
-  /** Waits until the viewer has a size. */
+  /** Waits until the viewer has a size, and mostly pages. */
   private pendingScroll: (() => void) | null = null
   private marks: readonly PageMark[] = []
   private activeMark: string | null = null
@@ -405,6 +405,15 @@ class Viewer implements PreviewController {
     })
     this.moved()
     source.settle?.()
+    this.scrollAsAsked()
+  }
+
+  /** What could not be done before the viewer had a size, or pages. */
+  private scrollAsAsked(): void {
+    if (this.isHidden || this.layout.count === 0) return
+    const scroll = this.pendingScroll
+    this.pendingScroll = null
+    scroll?.()
   }
 
   // Layout and scrolling
@@ -483,9 +492,7 @@ class Viewer implements PreviewController {
       this.settle()
     }
     this.moved()
-    const scroll = this.pendingScroll
-    this.pendingScroll = null
-    scroll?.()
+    this.scrollAsAsked()
   }
 
   /** The window has moved to another screen, or the browser has zoomed. */
@@ -574,7 +581,7 @@ class Viewer implements PreviewController {
       return
     }
     if (box.page >= this.layout.count) return
-    this.reveal(box)
+    this.bringIntoView(box)
     this.pageViews.get(box.page)?.mark(box)
   }
 
@@ -585,10 +592,11 @@ class Viewer implements PreviewController {
   }
 
   scrollTo(top: PageLocation): void {
-    if (this.isHidden) {
+    if (this.isHidden || this.layout.count === 0) {
       this.pendingScroll = () => this.scrollTo(top)
       return
     }
+    this.pendingScroll = null
     if (top.page >= this.layout.count) return
     const place = { page: top.page, points: top.y, pixels: 0 }
     this.jump(heightOf(this.layout, place))
@@ -602,17 +610,16 @@ class Viewer implements PreviewController {
     }
   }
 
-  showMark(id: string): void {
-    if (this.isHidden) {
-      this.pendingScroll = () => this.showMark(id)
+  reveal(box: PageBox): void {
+    if (this.isHidden || this.layout.count === 0) {
+      this.pendingScroll = () => this.reveal(box)
       return
     }
-    const box = this.marks.find((mark) => mark.id === id)?.boxes[0]
-    if (box && box.page < this.layout.count) this.reveal(box)
+    this.pendingScroll = null
+    if (box.page < this.layout.count) this.bringIntoView(box)
   }
 
-  /** Scrolls only if the place is not well in view. */
-  private reveal({ page, x, y, width, height }: PageBox): void {
+  private bringIntoView({ page, x, y, width, height }: PageBox): void {
     const { layout, view } = this
     const { scale } = layout
     const top = layout.tops[page]! + y * scale

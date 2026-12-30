@@ -30,7 +30,8 @@ export type NoPages =
   | { type: "empty" }
   | { type: "project"; problem: "meta" | "target" | "main" }
   | { type: "no-engine"; choice: EngineChoice; language: "latex" | "typst" }
-  | { type: "failed"; failure: SchedulerFailure }
+  /** `engine` is its name, for people. */
+  | { type: "failed"; failure: SchedulerFailure; engine: string }
   /** The document has errors that leave nothing to show. */
   | { type: "errors"; errors: readonly Diagnostic[] }
 
@@ -149,7 +150,11 @@ export function createPastBuilds({
 
   let scheduler: Scheduler | null = null
   /** What the scheduler has, and whether it has built anything else before. */
-  let loaded: { snapshot: ProjectSnapshot; engine: unknown } | null = null
+  let loaded: {
+    snapshot: ProjectSnapshot
+    engine: unknown
+    name: string
+  } | null = null
   /** The one that is being built. `isNow` was the present one at its start. */
   let current: {
     moment: Moment
@@ -295,7 +300,11 @@ export function createPastBuilds({
           const failure = { reason: "crash" as const, detail: String(error) }
           kept.set(
             moment,
-            none({ type: "failed", failure: { failure, offers: [] } })
+            none({
+              type: "failed",
+              failure: { failure, offers: [] },
+              engine: loaded?.name ?? "",
+            })
           )
         } finally {
           current = null
@@ -355,7 +364,8 @@ export function createPastBuilds({
       })
     }
     if (!scheduler) throw new Error("Something else builds now")
-    loaded = { snapshot: state.snapshot, engine: engine.driver }
+    const { name } = engine.info
+    loaded = { snapshot: state.snapshot, engine: engine.driver, name }
     if (signal.aborted) return null
 
     let built = await compile(scheduler, signal)
@@ -539,7 +549,13 @@ export function createPastBuilds({
   ): Promise<Kept | null> {
     if (data.length === 0) {
       return none(
-        failure ? { type: "failed", failure } : { type: "errors", errors },
+        failure
+          ? {
+              type: "failed",
+              failure,
+              engine: scheduler.getState().engine.info.name,
+            }
+          : { type: "errors", errors },
         missing
       )
     }

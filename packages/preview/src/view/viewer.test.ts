@@ -255,7 +255,7 @@ describe("marks", () => {
   test("a click on one tells which", async () => {
     await expect.poll(() => canvas(2)).toBeTruthy()
     preview.setMarks([text(50)], null)
-    preview.showMark("a")
+    preview.reveal(text(50).boxes[0]!)
     const { x, y } = changes()[0]!.getBoundingClientRect()
     const click = (y: number) => {
       const target = document.elementFromPoint(x + 5, y)!
@@ -276,11 +276,21 @@ describe("marks", () => {
     const { page, y } = preview.position()
     expect([page, Math.round(y)]).toEqual([1, 30])
     preview.setMarks([text(50)], null)
-    preview.showMark("a")
+    preview.reveal(text(50).boxes[0]!)
     await pause(100)
     expect(places).toEqual([])
     box.querySelector(".preview-pages")!.scrollTop = 100
     await expect.poll(() => places.length).toBe(1)
     expect(places[0]!.page).toBe(0)
+  })
+
+  test("goes to a place as soon as there are pages", async () => {
+    preview.dispose()
+    preview = createPreview({ onNeedFull: () => {} })
+    preview.mount(box)
+    preview.scrollTo({ page: 1, x: 0, y: 30 })
+    await pause(50)
+    send(2)
+    await expect.poll(() => preview.position().page).toBe(1)
   })
 })
