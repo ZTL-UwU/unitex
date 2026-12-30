@@ -16,11 +16,13 @@ import {
   sameRequirement,
   takeSnapshot,
   type BlobStore,
+  type ContentHash,
   type ProjectPath,
   type ProjectSnapshot,
 } from "@unitex/project-model"
 
 import type { EngineLoan } from "../compile-session.ts"
+import type { ServerFiles } from "../server/server-files.ts"
 import { createStore, type Store } from "../store.ts"
 import { findLines, type PageLines, type SourceFile } from "./lines.ts"
 
@@ -78,8 +80,8 @@ export interface PastBuildsOptions {
   history: () => Pick<ProjectHistory, "projectAt"> | null
   /** Moments that could take the place of this one, the best first. */
   around: (moment: Moment) => readonly Moment[]
-  /** What tells that missing files may be there now. Null on this computer. */
-  files: { subscribe(listener: () => void): () => void } | null
+  /** What brings missing files. Null on this computer. */
+  files: Pick<ServerFiles, "getState" | "subscribe" | "mayCome"> | null
   previewOptions: (
     moment: Moment
   ) => Pick<PreviewOptions, "onMarkClick" | "onScroll" | "onOpenLink">
@@ -104,12 +106,16 @@ const maxKept = 8
 const maxBytes = 64 * 1024 * 1024
 /** How many others are tried in place of one that does not build. */
 const maxTries = 5
-/** How long to wait for files from the server. */
+/** How long to wait for files that are on their way from the server. */
 const fileWaitMs = 20_000
+/** So often a build may end without any answer before that is an error. */
+const maxEmpty = 3
 
 /** A result as it is kept: a viewer takes its data away. */
 interface Kept {
   missing: readonly ProjectPath[]
+  /** What the missing ones contain. */
+  lacks: readonly ContentHash[]
   bytes: number
   pages: {
     previews: readonly Preview[]
@@ -118,6 +124,7 @@ interface Kept {
   } | null
   why: NoPages | null
 }
+type Lacking = Pick<Kept, "missing" | "lacks">
 interface State {
   snapshot: ProjectSnapshot
   files: SourceFile[]
@@ -159,8 +166,11 @@ export function createPastBuilds({
   let current: {
     moment: Moment
     isNow: boolean
+    lacks: readonly ContentHash[]
     abort: AbortController
   } | null = null
+  /** Files that took too long. Nothing waits for them a second time. */
+  const late = new Set<ContentHash>()
   let isRunning = false
 
   function set(changes: Partial<PastState>) {
@@ -283,19 +293,25 @@ export function createPastBuilds({
   async function run() {
     if (isRunning) return
     isRunning = true
+    let empty = 0
     try {
       for (;;) {
-        const moment = isClosed ? null : next()
+        const moment = isClosed || loan.ended.aborted ? null : next()
         if (moment === null) break
         const abort = new AbortController()
         const { signal } = abort
-        current = { moment, isNow: moment === now, abort }
+        current = { moment, isNow: moment === now, lacks: [], abort }
         set({ building: { moment, stage: "queued" } })
         try {
           const result = await build(moment, signal)
-          if (result && !signal.aborted) keep(moment, result)
+          if (signal.aborted) empty = 0
+          else if (result) {
+            empty = 0
+            keep(moment, result)
+          } else if (++empty === maxEmpty) throw new Error("No answer")
         } catch (error) {
           if (signal.aborted || isClosed) continue
+          empty = 0
           console.error("An older state could not be built:", error)
           const failure = { reason: "crash" as const, detail: String(error) }
           kept.set(
@@ -330,13 +346,13 @@ export function createPastBuilds({
   ): Promise<Kept | null> {
     const read = await readState(moment, signal)
     if (signal.aborted) return null
-    if ("why" in read) return none(read.why, read.missing)
-    const { state, missing } = read
+    if ("why" in read) return none(read.why, read.lacking)
+    const { state, lacking } = read
     const { requirement } = state.snapshot
 
     const live = loan.live(state.snapshot)
     if (live) {
-      const result = await takeLive(moment, live, state, missing, signal)
+      const result = await takeLive(moment, live, state, lacking, signal)
       if (result || signal.aborted) return result
     }
 
@@ -346,7 +362,7 @@ export function createPastBuilds({
     const { chosen: engine, alternatives } = choice
     if (!engine) {
       const { language } = requirement
-      return none({ type: "no-engine", choice, language }, missing)
+      return none({ type: "no-engine", choice, language }, lacking)
     }
     let isFresh = false
     if (
@@ -380,7 +396,7 @@ export function createPastBuilds({
       built,
       scheduler,
       state,
-      missing,
+      lacking,
       () => !signal.aborted
     )
   }
@@ -390,41 +406,53 @@ export function createPastBuilds({
     moment: Moment,
     signal: AbortSignal
   ): Promise<
-    | { state: State; missing: ProjectPath[] }
-    | { why: NoPages; missing: ProjectPath[] }
+    { state: State; lacking: Lacking } | { why: NoPages; lacking: Lacking }
   > {
     const project = history()?.projectAt(moment)
-    if (!project) return { why: { type: "empty" }, missing: [] }
+    if (!project) return { why: { type: "empty" }, lacking: nothing }
     try {
       if (project.view.files.length === 0)
-        return { why: { type: "empty" }, missing: [] }
+        return { why: { type: "empty" }, lacking: nothing }
       const until = Date.now() + fileWaitMs
       for (;;) {
         const arrival = nextArrival()
         const result = await takeSnapshot(project, blobs, loaded?.snapshot)
-        const lacks = result.problems.flatMap(({ path, problem }) =>
-          problem === "missing" ? [path] : []
+        const missing = result.problems.filter(
+          ({ problem }) => problem === "missing"
         )
-        const left = until - Date.now()
-        if (arrival && lacks.length > 0 && left > 0 && !signal.aborted) {
+        const lacking = {
+          missing: missing.map(({ path }) => path),
+          lacks: missing.map(({ hash }) => hash),
+        }
+        const coming = lacking.lacks.filter(
+          (hash) => !late.has(hash) && files?.mayCome(hash)
+        )
+        if (arrival && coming.length > 0 && !signal.aborted) {
           stage("files")
-          const isMore = await arrival.within(left, signal)
-          if (isMore && !signal.aborted) continue
+          const left = until - Date.now()
+          if (left > 0 && (await arrival.within(left, signal))) continue
+          if (!signal.aborted) for (const hash of coming) late.add(hash)
         }
         arrival?.stop()
+        if (!signal.aborted) lacksNow(lacking.lacks)
         if (!result.ok) {
           const why = { type: "project" as const, problem: result.problem }
-          return { why, missing: lacks }
+          return { why, lacking }
         }
-        const files = project.view.files.flatMap(({ id, kind, path }) =>
+        const sources = project.view.files.flatMap(({ id, kind, path }) =>
           kind === "text" ? [{ id, path, text: project.textOf(id)! }] : []
         )
-        return { state: { snapshot: result.snapshot, files }, missing: lacks }
+        const state = { snapshot: result.snapshot, files: sources }
+        return { state, lacking }
       }
     } finally {
       project.close()
       project.doc.destroy()
     }
+  }
+
+  function lacksNow(lacks: readonly ContentHash[]) {
+    if (current) current.lacks = lacks
   }
 
   /** Listens at once, so that nothing that comes meanwhile is missed. */
@@ -466,7 +494,7 @@ export function createPastBuilds({
     moment: Moment,
     live: Scheduler,
     state: State,
-    missing: ProjectPath[],
+    lacking: Lacking,
     signal: AbortSignal
   ): Promise<Kept | null> {
     const { revision } = live.getState()
@@ -475,7 +503,7 @@ export function createPastBuilds({
     try {
       const built = await collect(live, signal)
       if (!built?.isGood || !isCurrent()) return null
-      return await finish(moment, built, live, state, missing, isCurrent)
+      return await finish(moment, built, live, state, lacking, isCurrent)
     } finally {
       loan.giveBack()
     }
@@ -544,7 +572,7 @@ export function createPastBuilds({
     { previews: data, errors, failure }: Built,
     scheduler: Scheduler,
     { snapshot, files }: State,
-    missing: ProjectPath[],
+    lacking: Lacking,
     isCurrent: () => boolean
   ): Promise<Kept | null> {
     if (data.length === 0) {
@@ -556,11 +584,11 @@ export function createPastBuilds({
               engine: scheduler.getState().engine.info.name,
             }
           : { type: "errors", errors },
-        missing
+        lacking
       )
     }
     const pages = { previews: data, errors, lines: null }
-    const result = { missing, pages, why: null, bytes: sizeOf(data) }
+    const result = { ...lacking, pages, why: null, bytes: sizeOf(data) }
     // What takes the place of another needs no marks.
     if (!wanted.includes(moment) && !current?.isNow) return result
     // The pages can be read while their lines are looked for.
@@ -605,6 +633,49 @@ export function createPastBuilds({
   }
   addEventListener("online", onOnline)
 
+  /** Builds again what lacked a file that can be had now. */
+  function lookForFiles(canHave: (hash: ContentHash) => boolean) {
+    let isAny = false
+    for (const [moment, { lacks }] of [...kept]) {
+      if (!lacks.some(canHave)) continue
+      kept.delete(moment)
+      isAny = true
+    }
+    if (current?.lacks.some(canHave)) current.abort.abort()
+    if (!isAny) return
+    show()
+    void run()
+  }
+  let { isConnected, arrived } = files?.getState() ?? {
+    isConnected: false,
+    arrived: 0,
+  }
+  const stopFiles = files?.subscribe(() => {
+    const before = { isConnected, arrived }
+    ;({ isConnected, arrived } = files.getState())
+    if (isConnected && !before.isConnected) {
+      // Old files are only asked for when a state needs them.
+      late.clear()
+      lookForFiles(() => true)
+    } else if (arrived !== before.arrived) void lookForArrived()
+  })
+  async function lookForArrived() {
+    const lacks = [...kept.values(), ...(current ? [current] : [])].flatMap(
+      ({ lacks }) => lacks
+    )
+    const here = new Set<ContentHash>()
+    for (const hash of new Set(lacks))
+      if (await blobs.has(hash).catch(() => false)) here.add(hash)
+    for (const hash of here) late.delete(hash)
+    if (!isClosed) lookForFiles((hash) => here.has(hash))
+  }
+
+  const onEnd = () => {
+    current?.abort.abort()
+    set({ building: null })
+  }
+  loan.ended.addEventListener("abort", onEnd)
+
   return {
     getState: store.getState,
     subscribe: store.subscribe,
@@ -638,6 +709,7 @@ export function createPastBuilds({
     close() {
       isClosed = true
       removeEventListener("online", onOnline)
+      stopFiles?.()
       current?.abort.abort()
       loan.close()
       for (const preview of [...previews.values(), ...previous])
@@ -648,8 +720,9 @@ export function createPastBuilds({
   }
 }
 
-const none = (why: NoPages, missing: readonly ProjectPath[] = []): Kept => ({
-  missing,
+const nothing: Lacking = { missing: [], lacks: [] }
+const none = (why: NoPages, lacking = nothing): Kept => ({
+  ...lacking,
   bytes: 0,
   pages: null,
   why,

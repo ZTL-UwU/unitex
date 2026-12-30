@@ -125,9 +125,11 @@ export interface CompileSession extends Store<CompileState> {
 export interface EngineLoan {
   /** Which engine a project gets. As for the live preview, if it can. */
   choose(requirement: Requirement): Promise<EngineChoice>
+  /** Aborted when nothing can be built any more, whoever ended it. */
+  readonly ended: AbortSignal
   /**
-   * The live scheduler, if it has built exactly this and still runs. Whoever
-   * attaches a viewer to it calls `giveBack` afterwards.
+   * The live scheduler, if it has built exactly this and still runs. Its viewer
+   * is the borrower's until `giveBack` or `close`.
    */
   live(project: ProjectSnapshot): Scheduler | null
   giveBack(): void
@@ -382,7 +384,16 @@ export function createCompileSession({
 
   function lend(): EngineLoan {
     loan?.close()
+    const end = new AbortController()
+    /** The live scheduler has another viewer than the editor's. */
+    let isBorrowed = false
+    const giveBack = () => {
+      if (!isBorrowed) return
+      isBorrowed = false
+      if (live) attachViewer()
+    }
     const own: EngineLoan = {
+      ended: end.signal,
       async choose(requirement) {
         const engines = await probeAll(requirement.language)
         const ask = (override: EngineRef | null) =>
@@ -401,15 +412,15 @@ export function createCompileSession({
           state?.status === "idle" &&
           state.result?.ok === true &&
           state.result.revision === state.revision
-        return isDone &&
+        const isSame =
+          isDone &&
           sameRequirement(snapshot!.requirement, project.requirement) &&
           diffSnapshots(snapshot!, project).length === 0
-          ? live
-          : null
+        if (!isSame) return null
+        isBorrowed = true
+        return live
       },
-      giveBack() {
-        if (loan === own && live) attachViewer()
-      },
+      giveBack,
       async start(setup) {
         if (loan !== own) return null
         const engine = ofPast(setup.engine)
@@ -436,7 +447,10 @@ export function createCompileSession({
       },
       close() {
         if (loan !== own) return
+        // Before anyone else can borrow it. The borrower may not be done yet.
+        giveBack()
         loan = null
+        end.abort()
         if (lent) ending = Promise.allSettled([ending, lent.close()])
         lent = null
         if (!isLent) return

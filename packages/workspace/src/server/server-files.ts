@@ -25,11 +25,19 @@ export interface FilesState {
   uploadProblems: readonly UploadProblem[]
   /** Counts what arrived, so that whoever shows a file looks again. */
   arrived: number
+  isConnected: boolean
+  /** How many are on their way now. */
+  downloading: number
 }
 
 export interface ServerFiles extends Store<FilesState> {
   /** Finds files here, or gets them from the server. */
   readonly blobs: BlobStore
+  /**
+   * Whether a file that `blobs` does not have can still come without anyone
+   * asking again. The state changes when that ends.
+   */
+  mayCome(hash: ContentHash): boolean
   /** Keeps the files of this project the same here and on the server. */
   follow(project: Project): void
   setConnected(isConnected: boolean): void
@@ -85,6 +93,8 @@ export function createServerFiles(options: {
     unsent: [],
     uploadProblems: [],
     arrived: 0,
+    isConnected: false,
+    downloading: 0,
   })
 
   let project: Project | null = null
@@ -96,6 +106,8 @@ export function createServerFiles(options: {
   const onServer = new Set(options.onServer)
   /** What the server said since the connection began. */
   let isAsked = false
+  /** What it did not have when asked for it, in this connection. */
+  const absent = new Set<ContentHash>()
   /** What was too large to keep. */
   const held = new Map<ContentHash, Bytes>()
   const downloads = new Map<ContentHash, Promise<Bytes | null>>()
@@ -147,15 +159,23 @@ export function createServerFiles(options: {
         onServer.delete(hash)
         // Whoever added it has not sent it yet, and may do so at any moment.
         const isLate = error instanceof ApiError && error.status === 404
-        if (isLate) options.onAnswer([], [hash])
-        else fail(hash, error)
+        if (isLate) {
+          absent.add(hash)
+          options.onAnswer([], [hash])
+        } else fail(hash, error)
         return null
       } finally {
         downloads.delete(hash)
+        countDownloads()
       }
     })()
     downloads.set(hash, done)
+    countDownloads()
     return done
+  }
+
+  function countDownloads() {
+    if (!isStopped) store.set({ downloading: downloads.size })
   }
 
   function fail(hash: ContentHash, error: unknown) {
@@ -325,12 +345,18 @@ export function createServerFiles(options: {
     async get(hash) {
       const bytes = await read(hash)
       // Older versions can refer to files outside the current project.
-      const isThere = !wanted.has(hash) || !isAsked || onServer.has(hash)
+      const isThere = wanted.has(hash)
+        ? !isAsked || onServer.has(hash)
+        : !absent.has(hash)
       if (bytes || !isConnected || !isThere || !mayTry(hash)) return bytes
       const left =
         downloads.size === 0 ? PATIENCE_MS : patientUntil - Date.now()
-      // It comes in its turn, and then whoever needs it looks again.
-      if (left <= 0) return null
+      if (left <= 0) {
+        // It comes in its turn, and then whoever needs it looks again. One that
+        // the project does not have any more has no turn.
+        if (!wanted.has(hash)) void download(hash)
+        return null
+      }
       return Promise.race([
         download(hash),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), left)),
@@ -359,6 +385,11 @@ export function createServerFiles(options: {
     blobs,
     getState: store.getState,
     subscribe: store.subscribe,
+    mayCome: (hash) =>
+      !isStopped &&
+      isConnected &&
+      (downloads.has(hash) ||
+        (wanted.has(hash) && onServer.has(hash) && mayTry(hash))),
     follow(next) {
       project = next
       stopFollowing = project.onChange(({ view }) => {
@@ -370,7 +401,9 @@ export function createServerFiles(options: {
       if (next === isConnected) return
       isConnected = next
       isAsked = false
+      absent.clear()
       rounds = 0
+      store.set({ isConnected })
       if (next) void work()
     },
     async hasUnsent() {
