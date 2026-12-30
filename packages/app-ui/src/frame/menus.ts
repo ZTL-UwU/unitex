@@ -104,7 +104,7 @@ export function useMenus({
           ...command(text.downloadProject, file.onDownloadProject),
         ],
         [
-          ...command(history.nameThisVersionMenu, file.onNameVersion),
+          ...command(history.addTagMenu, file.onNameVersion),
           ...command(
             history.projectHistory,
             file.onHistory,

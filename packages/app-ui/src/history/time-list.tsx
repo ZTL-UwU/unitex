@@ -13,7 +13,7 @@ import {
 } from "@unitex/ui/components/dropdown-menu"
 import { cn } from "@unitex/ui/lib/utils"
 import {
-  BookmarkIcon,
+  TagIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -316,11 +316,11 @@ function Times({
       )}
       {!isFiltered && versions.length > 0 && (
         <>
-          <GroupLabel>{text.namedVersions}</GroupLabel>
+          <GroupLabel>{text.tags}</GroupLabel>
           {newestFirst.map((version) => (
             <div key={version.id} className="group/version relative shrink-0">
               <TimeRow
-                lead={<BookmarkIcon />}
+                lead={<TagIcon />}
                 title={version.name}
                 detail={[
                   text.capital(text.day(dateOfVersion(version, timeline), now)),
@@ -340,7 +340,7 @@ function Times({
               {canEdit && (
                 <span className="absolute top-1/2 right-1.5 -translate-y-1/2 opacity-0 group-focus-within/version:opacity-100 group-hover/version:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100">
                   <MoreMenu
-                    label={text.versionActions(version.name)}
+                    label={text.tagActions(version.name)}
                     items={[
                       {
                         label: common.rename,

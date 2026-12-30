@@ -2,25 +2,25 @@
 
 Written 29 December 2026. The design was chosen from three proposals and tried as a prototype. This is how it gets built.
 
-People can see what changed in a project between any two moments, by whom and when, in the source and on the pages. They can put back single passages, files or the whole project, and find text that was deleted. Nobody has to save anything for that. They can give a moment a name.
+People can see what changed in a project between any two moments, by whom and when, in the source and on the pages. They can put back single passages, files or the whole project, and find text that was deleted. Nobody has to save anything for that. They can give a moment a name, which the app calls a tag.
 
 ## What it looks like
 
 The history has a window of its own in place of the editor, opened from a notice in the top bar ("Ana changed this since Sunday"), from File > Project history, or with Ctrl+Shift+H.
 
-- **On the left** the list of times: Since your last visit, Deleted text, Named versions, and the sittings by day for two weeks and by month before that. A sitting is named after the section where most of it happened. Filters are a person, a file and a day.
+- **On the left** the list of times: Since your last visit, Deleted text, Tags, and the sittings by day for two weeks and by month before that. A sitting is named after the section where most of it happened. Filters are a person, a file and a day.
 - **One bar** says from when to when, has the files with changes, and steps through the changes.
 - **The source** is one scroll through all changed files, in the order in which the document includes them. Removed text stands inside the later text. Unchanged lines are folded. The text is read-only, and each file can be opened in the editor.
 - **The pages** beside the source are those of the later moment, or of the earlier one with Before, with marks on the words that changed. They scroll together with the source. A phone shows one of the two at a time.
 - **Each change** has Put back, Take out, Use the old wording, Move back, Use the old name or Use the old picture, and the history of its passage. This always changes today's text, and nothing else in it.
-- **Restore project** lists what happens to each file, lets people leave files out, and warns if a file would then be missing. It keeps the present state as the version "Before restoring", and it can be undone.
+- **Restore project** lists what happens to each file, lets people leave files out, and warns if a file would then be missing. It keeps the present state with the tag "Before restoring", and it can be undone.
 
 | | Owner, editor | Commenter, viewer |
 |---|---|---|
 | Times and authors | All | None |
 | Deleted text, filters | Yes | No |
-| Named versions | See, add, rename, delete | See their names and dates |
-| Compare | Any two moments | Named versions and now, without who and when |
+| Tags | See, add, rename, delete | See their names and dates |
+| Compare | Any two moments | Tags and now, without who and when |
 | Put back, restore | Yes | No |
 
 The server enforces this. It does not send what someone may not see.
@@ -32,8 +32,8 @@ A Yjs document drops deleted text, and merging its updates drops who wrote them.
 - **Every update** is stored with its number, time and author. When the updates of a document are merged, they move into the history in the same transaction, instead of being deleted.
 - **Nothing gets into the merged state alone.** Merging on the server can include edits that are not stored yet. They have to be stored in the same transaction, or a crash would leave them out of the history, and all later edits that build on them could not be shown.
 - **A part** is what one author did within ten minutes, as one Yjs update. It says by itself who inserted and deleted what. The parts of all authors in the same ten minutes form a window. A moment is the number of the last update before it, and only the ends of windows can be shown. See `packages/project-model/src/history.ts`.
-- **A named version** is a name for a moment. Windows end there, so it stays exact.
-- **Limits:** 32 MiB for each project and 200 named versions. Beyond that, the oldest half is folded: text that was there at a named version stays, and what came and went in between is dropped, as are authors and times. The list then says since when it is complete. That happens only if it saves a quarter of what was not folded before. Otherwise the history stays complete, and is tried again once it has grown by a quarter. What grows without end is long passages that come and go, and there folding helps. For ordinary typing it makes about what the live document stores, which has a limit of 20 MiB, so a history of that stays below about 27 MiB. If a project first has much typing and then many such passages, the oldest half is only typing at first, so it can get to about twice the limit before folding helps. Text that is in one named version and not in the next always stays, so a history with many of those can get larger.
+- **A named version** is a name for a moment, and what people see as a tag. Windows end there, so it stays exact.
+- **Limits:** 32 MiB for each project and 200 named versions. Beyond that, the oldest half is folded: text that was there at a named version stays, and what came and went in between is dropped, as are authors and times. That happens only if it saves a quarter of what was not folded before. Otherwise the history stays complete, and is tried again once it has grown by a quarter. What grows without end is long passages that come and go, and there folding helps. For ordinary typing it makes about what the live document stores, which has a limit of 20 MiB, so a history of that stays below about 27 MiB. If a project first has much typing and then many such passages, the oldest half is only typing at first, so it can get to about twice the limit before folding helps. Text that is in one named version and not in the next always stays, so a history with many of those can get larger.
 - **Projects from before** start with one part that holds their present text, without an author.
 - **Binary files** stay as long as the history mentions them.
 

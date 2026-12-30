@@ -10,7 +10,7 @@ import { Button } from "@unitex/ui/components/button"
 import { cn } from "@unitex/ui/lib/utils"
 import {
   ArrowLeftIcon,
-  BookmarkPlusIcon,
+  TagIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
@@ -116,8 +116,8 @@ export function HistoryScreen(props: HistoryScreenProps) {
       access === "read"
         ? {
             icon: <HistoryIcon />,
-            title: text.noVersions,
-            detail: text.noVersionsDetail,
+            title: text.noTags,
+            detail: text.noTagsDetail,
           }
         : {
             icon: <HistoryIcon />,
@@ -519,7 +519,7 @@ function OpenHistory({
     )
   }
 
-  // Names of versions, and restoring
+  // Tags, and restoring
   const naming = useDialog<Naming>()
   /** Null once it was closed, even if the answer is still to come. */
   const askedName = useRef<Naming>(null)
@@ -839,7 +839,7 @@ function OpenHistory({
                   label={text.more}
                   items={[
                     {
-                      label: text.nameThisVersionMenu,
+                      label: text.addTagMenu,
                       onSelect: () => openNaming(null),
                     },
                     ...(canRestore
@@ -859,8 +859,8 @@ function OpenHistory({
                     size="sm"
                     onClick={() => openNaming(null)}
                   >
-                    <BookmarkPlusIcon data-icon="inline-start" />
-                    {text.nameVersion}
+                    <TagIcon data-icon="inline-start" />
+                    {text.addTag}
                   </Button>
                   <Button
                     variant="outline"
@@ -989,8 +989,8 @@ function OpenHistory({
       />
       <ConfirmDialog
         open={deleting.open && canEdit}
-        title={text.deleteVersion(deleting.about?.name ?? "")}
-        detail={text.deleteVersionDetail}
+        title={text.deleteTag(deleting.about?.name ?? "")}
+        detail={text.deleteTagDetail}
         confirm={common.delete}
         destructive
         focusAfter={root}

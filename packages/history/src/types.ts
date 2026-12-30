@@ -228,12 +228,6 @@ export interface ProjectHistory {
   readonly earliest: Moment
 
   /**
-   * If the history was too large and its beginning was folded: the moment from
-   * which on it is complete, and when that was.
-   */
-  readonly completeSince: { moment: Moment; at: number } | null
-
-  /**
    * Adds later parts. A part whose numbers overlap known windows replaces them,
    * because the last window grows until the server closes it.
    */

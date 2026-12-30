@@ -94,7 +94,7 @@ export interface RestoreRequest {
 }
 
 export type RestoreAnswer =
-  /** `before` is the version "Before restoring". */
+  /** `before` is the tag "Before restoring". */
   | { ok: true; before: Moment; undo: () => void }
   /** Someone wrote more than `seen`. The dialog stays open. */
   | { ok: false; reason: "written-meanwhile" }

@@ -5,7 +5,7 @@ import { fromMenu } from "./menus.ts"
 export const nameDraft = (page: Page) => nameVersion(page, "First draft")
 
 export async function nameVersion(page: Page, name: string) {
-  await fromMenu(page, "File", "Name this version…")
+  await fromMenu(page, "File", "Add tag…")
   const dialog = page.getByRole("dialog")
   await dialog.getByRole("textbox").fill(name)
   await dialog.getByRole("button", { name: "Save" }).click()

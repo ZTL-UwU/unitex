@@ -252,7 +252,7 @@ describe("the times", () => {
 
   test("a version gets a name, another one, and none", async () => {
     open()
-    await button("Name version").click()
+    await button("Add tag").click()
     const field = page.getByRole("textbox", { name: "Name" })
     await field.fill("Submitted to JGR")
     await press("{Enter}")
@@ -356,7 +356,7 @@ describe("what others still have to answer", () => {
   test("a name that cannot be saved", async () => {
     const error = quiet()
     open("ready", { onNameVersion: () => Promise.reject(new Error("no")) })
-    await button("Name version").click()
+    await button("Add tag").click()
     await field().fill("Draft")
     await press("{Enter}")
     await expect
@@ -393,12 +393,12 @@ describe("what others still have to answer", () => {
     const [first, second] = answers
     open("ready", { onNameVersion })
     for (const name of ["One", "Two"]) {
-      await button("Name version").click()
+      await button("Add tag").click()
       await field().fill(name)
       await press("{Enter}{Escape}")
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument()
     }
-    await button("Name version").click()
+    await button("Add tag").click()
     await field().fill("Three")
     first!.give(null)
     await expect.element(page.getByText("Saved as One")).toBeInTheDocument()
@@ -411,7 +411,7 @@ describe("what others still have to answer", () => {
     const onNameVersion = vi.fn(() => null)
     const past = { from: 47, to: 48 }
     open("ready", { ...ready({}, past), onNameVersion })
-    await button("Name version").click()
+    await button("Add tag").click()
     await field().fill("Draft")
     open("ready", { ...ready({}), onNameVersion })
     await press("{Enter}")
@@ -1038,7 +1038,7 @@ describe("the notice in the editor", () => {
 })
 
 describe("states", () => {
-  test("viewers see named versions, no names and no actions", async () => {
+  test("viewers see tags, no names and no actions", async () => {
     open("viewer")
     await expect.poll(current).toContain("After first review")
     await expect.poll(active).toContain("Added this")
@@ -1058,7 +1058,7 @@ describe("states", () => {
   })
   test("two moments with the same text", async () => {
     open()
-    await button("Name version").click()
+    await button("Add tag").click()
     await page.getByRole("textbox", { name: "Name" }).fill("Today")
     await press("{Enter}")
     await button(/^Today/).click()

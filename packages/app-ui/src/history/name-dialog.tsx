@@ -5,7 +5,7 @@ import { useHistoryText } from "./text.ts"
 /** As the storage takes them. */
 const MAX_NAME = 200
 
-/** Asks for the name of a version. Also for the editor, without the history. */
+/** Asks for the name of a tag. Also for the editor, without the history. */
 export function NameVersionDialog({
   open,
   moment = null,
@@ -34,7 +34,7 @@ export function NameVersionDialog({
   return (
     <TextDialog
       open={open}
-      title={isRename ? text.renameVersion : text.nameThisVersion}
+      title={isRename ? text.renameTag : text.addATag}
       detail={detail.join(" ") || undefined}
       label={text.name}
       hint={text.nameHint}

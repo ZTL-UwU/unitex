@@ -99,16 +99,13 @@ interface Span {
 /** What is kept of a sitting. Its texts would take too much memory. */
 interface Happened {
   sitting: Sitting
-  changes: SmallChange[]
+  losses: Loss[]
 }
-interface SmallChange {
+/** What a change took away. */
+interface Loss {
   file: FileId
-  path: ProjectPath
-  id: string
-  kind: Change["kind"]
   authors: Author[]
   end: number
-  added: string
   gone: Gone[]
 }
 
@@ -147,12 +144,6 @@ class History implements ProjectHistory {
 
   get earliest(): Moment {
     return this.past.windows[0]?.seq ?? 0
-  }
-
-  get completeSince(): { moment: Moment; at: number } | null {
-    const { seq, end } =
-      this.past.windows.findLast(({ seq }) => seq <= this.foldedUntil) ?? {}
-    return seq && end ? { moment: seq, at: end } : null
   }
 
   add(parts: readonly HistoryPart[]): void {
@@ -201,11 +192,11 @@ class History implements ProjectHistory {
         let happened = this.happened.get(key)
         if (!happened) this.happened.set(key, (happened = this.look(span)))
         // Files can have changed places since it was worked out.
-        const { sitting, changes } = happened
+        const { sitting, losses } = happened
         const files = sitting.files.toSorted(
           (x, y) => (order.get(x) ?? 0) - (order.get(y) ?? 0)
         )
-        return { sitting: { ...sitting, files }, changes }
+        return { sitting: { ...sitting, files }, losses }
       })
     })
   }
@@ -252,14 +243,15 @@ class History implements ProjectHistory {
       }
     }
     const files: FileId[] = []
-    const changes: SmallChange[] = []
+    const losses: Loss[] = []
+    let onlyDeleted = true
     for (const diff of diffProject(this.past, from, to, this.sittingOf, {
       only,
     })) {
-      const { path, text } = (diff.now ?? diff.then)!
+      const { text } = (diff.now ?? diff.then)!
       const file = diff.id
       files.push(file)
-      for (const { id, kind, authors, place, end } of diff.own) {
+      for (const { kind, authors, place } of diff.own) {
         let size: number = ownSizes[kind]
         if (kind === "new-file") {
           size += text
@@ -267,23 +259,15 @@ class History implements ProjectHistory {
             : ownSizes.picture
         }
         count(place, authors, size)
-        const gone: Gone[] = []
-        changes.push({ file, path, id, kind, authors, end, added: "", gone })
+        onlyDeleted &&= kind === "deleted-file"
       }
       for (const change of diff.changes) {
-        const { id, kind, authors, place, added, removed, end } = change
+        const { kind, authors, place, added, removed, end } = change
         const size = countWords(added) + countWords(removed) + 1
         count(place, authors, kind === "reflowed" ? 1 : size)
-        changes.push({
-          file,
-          path,
-          id,
-          kind,
-          authors,
-          end,
-          added: ownCopy(added),
-          gone: goneIn(diff.pair!.a.text, change),
-        })
+        onlyDeleted &&= kind === "removed"
+        const gone = goneIn(diff.pair!.a.text, change)
+        if (gone.length > 0) losses.push({ file, authors, end, gone })
       }
     }
     const authors = [...byAuthor].sort(([, x], [, y]) => y - x)
@@ -299,13 +283,11 @@ class History implements ProjectHistory {
         ? {
             place: places[0].place,
             others: places.length - 1,
-            onlyDeleted: changes.every(
-              ({ kind }) => kind === "removed" || kind === "deleted-file"
-            ),
+            onlyDeleted,
           }
         : null,
     }
-    return { sitting, changes }
+    return { sitting, losses }
   }
 
   // ---- The order of reading ----
@@ -521,8 +503,8 @@ class History implements ProjectHistory {
         const best = sizes.indexOf(Math.max(0, ...sizes))
         return changes[best]?.id ?? ""
       }
-      for (const { sitting, changes } of this.everything().toReversed()) {
-        for (const [i, { file, authors, end, gone }] of changes.entries()) {
+      for (const { sitting, losses } of this.everything().toReversed()) {
+        for (const [i, { file, authors, end, gone }] of losses.entries()) {
           const path = files.get(file)?.path
           // All text of a file that is gone comes back with it.
           if (path === undefined) continue

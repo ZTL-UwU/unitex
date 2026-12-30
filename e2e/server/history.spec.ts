@@ -50,7 +50,7 @@ test("shows what changed, puts back one passage and warns about new writing", as
   gate.shut(true)
   const offline = page
     .locator("div[role=status]")
-    .filter({ hasText: /^Offline. You can compare/ })
+    .filter({ hasText: /^Offline. You can still compare/ })
   await expect(offline).toBeVisible()
   await expect(range).toHaveText(before)
   await button("Undo").click()
@@ -75,7 +75,7 @@ test("shows what changed, puts back one passage and warns about new writing", as
   await expect(ben.text).not.toContainText("Old passage.")
   await ben.page.getByRole("menuitem", { name: "File", exact: true }).click()
   await ben.page.getByRole("menuitem", { name: /^Project history/ }).click()
-  const naming = ben.page.getByRole("button", { name: "Name version" })
+  const naming = ben.page.getByRole("button", { name: "Add tag" })
   await expect(naming).toBeVisible()
   await ann.call("PATCH", await ann.memberPath(id, "Ben Example"), {
     role: "viewer",
@@ -98,7 +98,7 @@ test("shows what changed, puts back one passage and warns about new writing", as
   await expect(ben.page.getByRole("button", { name: "Put back" })).toHaveCount(
     0
   )
-  await expect(ben.page.getByRole("searchbox")).toHaveCount(0)
+  await expect(ben.page.getByRole("button", { name: "Filter" })).toHaveCount(0)
   await expect(
     ben.page.getByRole("button", { name: /Restore project/ })
   ).toHaveCount(0)
@@ -143,7 +143,7 @@ test("initial failure waits for retry and background failure keeps the open dial
     "Ben has the project open"
   )
   await page.getByRole("button", { name: "Cancel" }).click()
-  await page.getByRole("button", { name: "Name version" }).click()
+  await page.getByRole("button", { name: "Add tag" }).click()
   const field = page.getByRole("dialog").getByRole("textbox")
   await field.fill("Keep this")
   fail = 500
@@ -166,7 +166,7 @@ test("initial failure waits for retry and background failure keeps the open dial
   await expect(field).toHaveCount(0)
 })
 
-test("people who only read see the pages of named versions, without who changed what", async ({
+test("people who only read see the pages of tags, without who changed what", async ({
   ann,
   ben,
 }) => {

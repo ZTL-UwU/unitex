@@ -83,7 +83,7 @@ export async function versionAction(
   } catch (error) {
     return error instanceof TooManyVersionsError ||
       (error instanceof ApiError && error.code === "too-large")
-      ? "There is no room for another version."
+      ? "There is no room for another tag."
       : failure
   }
 }

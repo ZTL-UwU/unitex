@@ -29,7 +29,7 @@ export const scenarios = {
   noPages: "Without pages",
   notice: "The notice in the editor",
   empty: "No history yet",
-  noVersions: "Viewer, no named versions",
+  noVersions: "Viewer, no tags",
   loading: "Loading",
   failed: "Could not load",
   offline: "Offline",

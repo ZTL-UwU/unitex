@@ -461,7 +461,6 @@ test("divides time also where nobody is named", () => {
   desk.write(ben, "methods.tex", "five", "six")
   const parts = desk.parts().map((part) => ({ ...part, user: null }))
   const history = openHistory(parts)
-  expect(history.completeSince).toBeNull()
   expect(history.sittings()).toMatchObject([
     { from: 0, to: 1, authors: [null] },
     { from: 1, to: 2, authors: [null] },
@@ -505,7 +504,6 @@ test("reads a folded history and one without times", () => {
   const history = openHistory([...folded, ...rest], {
     completeSince: named,
   })
-  expect(history.completeSince).toMatchObject({ moment: named })
   expect(history.sittings().map(({ to }) => to)).toEqual([1, named, 4])
   expect(changesOf(history.compare(1, named))).toMatchObject([
     { authors: [null], removed: "five", added: "seven" },
@@ -517,7 +515,6 @@ test("reads a folded history and one without times", () => {
   )
   expect(viewer.sittings()).toEqual([])
   expect(viewer.deletedPassages()).toEqual([])
-  expect(viewer.completeSince).toBeNull()
   expect(changesOf(viewer.compare(1, named))).toHaveLength(1)
 })
 
