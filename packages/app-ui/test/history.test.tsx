@@ -13,6 +13,8 @@ import {
   type RestoreAnswer,
   type SourceLink,
 } from "../src/index.ts"
+import type { RestoreStep } from "@unitex/history"
+import type { FileId } from "@unitex/project-model"
 import { now } from "../sample/data.ts"
 import { type Scenario, scenarios, Stage } from "../sample/stage.tsx"
 import { people, Weave } from "../sample/weave.ts"
@@ -424,21 +426,155 @@ describe("what others still have to answer", () => {
     await expect.poll(() => onNameVersion.mock.calls).toEqual([["Draft", 48]])
   })
 
-  test("a restore that has begun is waited for", async () => {
-    const answer = later<RestoreAnswer>()
+  const dialog = page.getByRole("dialog")
+  const inDialog = (name: string) => dialog.getByRole("button", { name })
+  const restored = page.getByText(/^The project is as in/)
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 100))
+
+  test("a restore without an answer can be closed", async () => {
     const onRestoreDialog = vi.fn()
-    open("ready", { onRestore: () => answer.promise, onRestoreDialog })
+    const never = new Promise<RestoreAnswer>(() => {})
+    open("ready", { onRestore: () => never, onRestoreDialog })
+    for (const close of [
+      () => inDialog("Close").click(),
+      () => press("{Escape}"),
+    ]) {
+      await button("Restore project…").click()
+      // Nothing is left of the one before.
+      await expect.element(inDialog("Cancel")).toBeVisible()
+      await inDialog("Restore project").click()
+      await expect.element(inDialog("Close")).toBeEnabled()
+      await expect.element(inDialog("Restore project")).toBeDisabled()
+      await close()
+      await expect.element(dialog).not.toBeInTheDocument()
+    }
+    expect(onRestoreDialog.mock.calls).toEqual([
+      [true],
+      [false],
+      [true],
+      [false],
+    ])
+  })
+
+  test("a restore that ends after closing is told, with Undo", async () => {
+    const answer = later<RestoreAnswer>()
+    const undo = vi.fn()
+    const onRangeChange = vi.fn()
+    open("ready", { onRestore: () => answer.promise, onRangeChange })
     await button("Restore project…").click()
-    const dialog = page.getByRole("dialog")
-    await dialog.getByRole("button", { name: "Restore project" }).click()
-    await expect.element(button("Cancel")).toBeDisabled()
-    await press("{Escape}")
-    await expect.element(dialog).toBeVisible()
-    answer.give({ ok: false, reason: "failed" })
-    await expect.element(dialog).toMatchTextContent(/Nothing was restored/)
-    await button("Cancel").click()
+    await inDialog("Restore project").click()
+    await inDialog("Close").click()
     await expect.element(dialog).not.toBeInTheDocument()
-    expect(onRestoreDialog.mock.calls).toEqual([[true], [false]])
+    find("[data-source]")!.focus()
+    answer.give({ ok: true, before: 52, undo })
+    await expect.element(restored).toBeVisible()
+    await settle()
+    expect(document.activeElement).toBe(find("[data-source]"))
+    await button("Undo").click()
+    expect(undo).toHaveBeenCalledOnce()
+    await expect.element(restored).not.toBeInTheDocument()
+    expect(hasFocus()).toBe(true)
+    expect(onRangeChange).not.toHaveBeenCalled()
+  })
+
+  test("why a restore failed is also told after closing", async () => {
+    const error = quiet()
+    const refused = { ok: false, reason: "refused" } as const
+    const cases: [string, (answer: ReturnType<typeof later>) => void][] = [
+      [
+        "because someone wrote something",
+        (answer) => answer.give({ ok: false, reason: "written-meanwhile" }),
+      ],
+      ["Check your connection", (answer) => answer.fail(new Error("no"))],
+      [
+        "This file no longer exists",
+        (answer) =>
+          answer.give({
+            ...refused,
+            problem: { type: "not-found" },
+            inTheWay: null,
+          }),
+      ],
+      [
+        "The project needs results.tex",
+        (answer) =>
+          answer.give({
+            ...refused,
+            problem: { type: "no-main" },
+            inTheWay: "results",
+          }),
+      ],
+    ]
+    for (const [words, end] of cases) {
+      const answer = later<unknown>()
+      open("ready", {
+        onRestore: () => answer.promise as Promise<RestoreAnswer>,
+      })
+      await button("Restore project…").click()
+      await inDialog("Restore project").click()
+      await press("{Escape}")
+      await expect.element(dialog).not.toBeInTheDocument()
+      end(answer)
+      await expect
+        .poll(() => box.textContent)
+        .toMatch(new RegExp(`Nothing was restored.*${words}`))
+    }
+    error.mockRestore()
+  })
+
+  test("a late answer leaves the next restore alone", async () => {
+    const [first, second] = [later<RestoreAnswer>(), later<RestoreAnswer>()]
+    const answers = [first, second]
+    open("ready", { onRestore: () => answers.shift()!.promise })
+    await button("Restore project…").click()
+    await inDialog("Restore project").click()
+    await press("{Escape}")
+    await expect.element(dialog).not.toBeInTheDocument()
+    await button("Restore project…").click()
+    await inDialog("Restore project").click()
+    first.give({ ok: false, reason: "failed" })
+    await expect.poll(() => box.textContent).toContain("Nothing was restored")
+    await expect.element(inDialog("Restore project")).toBeDisabled()
+    await expect.element(dialog).not.toMatchTextContent(/Nothing was restored/)
+    second.give({ ok: false, reason: "failed" })
+    await expect.element(dialog).toMatchTextContent(/Nothing was restored/)
+    await expect.element(inDialog("Restore project")).toBeEnabled()
+  })
+
+  test("nothing is told once the role was lost", async () => {
+    const answer = later<RestoreAnswer>()
+    const onRestore = () => answer.promise
+    open("ready", { onRestore })
+    await button("Restore project…").click()
+    await inDialog("Restore project").click()
+    open("ready", { onRestore, access: "read" })
+    await expect.element(dialog).not.toBeInTheDocument()
+    open("ready", { onRestore })
+    await button("Restore project…").click()
+    await expect.element(inDialog("Restore project")).toBeEnabled()
+    await inDialog("Cancel").click()
+    answer.give({ ok: true, before: 52, undo: () => {} })
+    await settle()
+    expect(restored.elements()).toHaveLength(0)
+  })
+
+  test("the files stay as they are while a restore runs", async () => {
+    const answer = later<RestoreAnswer>()
+    open("ready", { onRestore: () => answer.promise })
+    await button("Restore project…").click()
+    const results = dialog.getByRole("checkbox", {
+      name: "chapters/results.tex",
+    })
+    await results.click()
+    await expect.element(results).not.toBeChecked()
+    await inDialog("Restore 4 files").click()
+    await expect.element(results).toHaveAttribute("aria-disabled", "true")
+    await dialog.getByText("chapters/results.tex").click({ force: true })
+    await expect.element(results).not.toBeChecked()
+    // What others write is still shown, but can only be left out later.
+    tomWrites()
+    answer.give({ ok: false, reason: "failed" })
+    await expect.element(results).not.toHaveAttribute("aria-disabled")
   })
 
   test("going offline ends the dialog, and ignores its answer", async () => {
@@ -524,25 +660,58 @@ describe("what cannot be brought back", () => {
       onRestore: () => ({
         ok: false,
         reason: "refused",
-        problem: { type: "not-found" },
+        problem: { type: "no-main" },
         inTheWay: "results" as never,
       }),
     })
     await button("Restore project…").click()
     await confirm("Restore project").click()
-    // It would go, so it is offered to leave it alone.
     await expect
       .element(dialog)
       .toMatchTextContent(/The project needs results\.tex/)
     await confirm("Leave results.tex as it is").click()
     await expect.element(confirm("Restore 4 files")).toHaveFocus()
-    // It would not come back, so it is offered to take it too.
-    await confirm("Restore 4 files").click()
-    await expect
-      .element(dialog)
-      .toMatchTextContent(/does not work without results\.tex/)
-    await confirm("Restore results.tex too").click()
+  })
+
+  /** introduction.tex is blocked by intro.tex, and that by results.tex. */
+  function openChain(change: (plan: RestoreStep[]) => RestoreStep[]) {
+    const weave = new Weave({ isBlocked: true })
+    const results = "results" as FileId
+    const restorePlan = (moment: number) =>
+      change(
+        weave
+          .restorePlan(moment)
+          .map((step) =>
+            step.path === "intro.tex" ? { ...step, inTheWay: [results] } : step
+          )
+      )
+    open("ready", ready({ restorePlan }, { from: 24, to: null }, weave))
+  }
+
+  test("what is in the way of others in turn comes along", async () => {
+    // They want each other's names, so this goes round in a circle.
+    openChain((plan) =>
+      plan.map((step) =>
+        step.file === "results"
+          ? { ...step, inTheWay: ["new-intro" as FileId] }
+          : step
+      )
+    )
+    await button("Restore project…").click()
+    await dialog.getByRole("checkbox", { name: "intro.tex" }).click()
+    await dialog.getByRole("checkbox", { name: /results\.tex/ }).click()
+    await confirm("Restore intro.tex and results.tex too").click()
+    await expect.element(dialog).not.toMatchTextContent(/in the way/)
     await expect.element(confirm("Restore project")).toHaveFocus()
+  })
+
+  test("a file that has to stay is not offered in turn", async () => {
+    openChain((plan) => plan.filter(({ file }) => file !== "results"))
+    await button("Restore project…").click()
+    await dialog.getByRole("checkbox", { name: "intro.tex" }).click()
+    expect(confirm("Restore intro.tex too").elements()).toHaveLength(0)
+    await confirm("Leave introduction.tex as it is").click()
+    await expect.element(dialog).not.toMatchTextContent(/in the way/)
   })
 
   test("a change of now that is mixed with others", async () => {
@@ -832,46 +1001,64 @@ test("the source and the pages scroll together", async () => {
   expect(listener).not.toHaveBeenCalled()
 })
 
-test("the source finds a line that is only drawn later", async () => {
-  // A slow computer draws what comes near only after a while.
-  const Real = IntersectionObserver
-  let draw = () => {}
-  const isSlow = new Promise<void>((resolve) => (draw = resolve))
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class extends Real {
-      constructor(
-        callback: IntersectionObserverCallback,
-        options?: IntersectionObserverInit
-      ) {
-        super(
-          (entries, observer) =>
-            void isSlow.then(() => callback(entries, observer)),
-          options
-        )
+describe("on a computer that draws late", () => {
+  /** Draws what came near. */
+  let draw: () => void
+  beforeEach(() => {
+    const Real = IntersectionObserver
+    const isSlow = new Promise<void>((resolve) => (draw = resolve))
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class extends Real {
+        constructor(
+          callback: IntersectionObserverCallback,
+          options?: IntersectionObserverInit
+        ) {
+          super(
+            (entries, observer) =>
+              void isSlow.then(() => callback(entries, observer)),
+            options
+          )
+        }
       }
-    }
-  )
-  try {
+    )
+  })
+  afterEach(() => void vi.unstubAllGlobals())
+
+  const line = "[data-file=results] [data-line='18']"
+  const below = (selector: string) =>
+    find(selector)!.getBoundingClientRect().top -
+    find("[data-source]")!.getBoundingClientRect().top
+  /** The pages ask for a line that is not drawn. */
+  async function follow() {
     open()
     await expect.poll(active).toContain("added this")
     const link = log.mock.calls.findLast(
       ([what]) => what === "source"
     )![1] as SourceLink
-    const line = "[data-file=results] [data-line='18']"
-    expect(document.querySelector(line)).toBeNull()
+    expect(find(line)).toBeNull()
     link.scrollTo({ file: "results" as never, line: 18 })
-    draw()
-    await expect.poll(() => document.querySelector(line)).not.toBeNull()
-    const source = find("[data-source]")!.getBoundingClientRect().top
-    await expect
-      .poll(() =>
-        Math.abs(find(line)!.getBoundingClientRect().top - source - 37)
-      )
-      .toBeLessThan(2)
-  } finally {
-    vi.unstubAllGlobals()
   }
+
+  test("the source finds the line", async () => {
+    await follow()
+    draw()
+    await expect.poll(() => find(line)).not.toBeNull()
+    await expect.poll(() => Math.abs(below(line) - 37)).toBeLessThan(2)
+  })
+
+  test("the source stays where people went meanwhile", async () => {
+    await follow()
+    const bar = "[data-file=results] [data-bar][data-active]"
+    for (let i = 0; i < 13 && !find(bar); i++) {
+      await press("j")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    draw()
+    await expect.poll(() => find(line)).not.toBeNull()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(Math.abs(below(bar) - 110)).toBeLessThan(2)
+  })
 })
 
 describe("the notice in the editor", () => {

@@ -122,7 +122,9 @@ export function SourceView({
   const box = useRef<HTMLDivElement>(null)
   const observe = useNearness(box)
   useEffect(() => link.attach(box.current!), [link])
-  useReveal(box, reveal, comparison)
+  useReveal(box, reveal, comparison, link)
+  const { from, to } = range
+  useLayoutEffect(() => () => link.letGo(), [link, comparison, from, to])
 
   // A file without changes is in no comparison, but what was just done in it is
   // still of interest.
@@ -662,7 +664,8 @@ const lookAt = (box: HTMLElement) => Math.min(110, box.clientHeight * 0.25)
 function useReveal(
   box: RefObject<HTMLElement | null>,
   reveal: Reveal | null,
-  comparison: Comparison
+  comparison: Comparison,
+  link: SourceLinkOwner
 ) {
   const last = useRef<Reveal>(null)
   useLayoutEffect(() => {
@@ -672,6 +675,7 @@ function useReveal(
       // It can come with the next comparison.
       if (!target) return
       last.current = reveal
+      link.letGo()
       element.scrollBy(0, target.getBoundingClientRect().top - offset)
     }
     const top = element.getBoundingClientRect().top
@@ -692,5 +696,5 @@ function useReveal(
         : (section?.querySelector(`[data-index="${reveal.row}"]`) ?? null),
       reveal.top
     )
-  }, [box, reveal, comparison])
+  }, [box, reveal, comparison, link])
 }

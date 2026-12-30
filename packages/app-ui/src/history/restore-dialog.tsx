@@ -17,6 +17,7 @@ import {
   type RefObject,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -36,6 +37,8 @@ import type {
 
 /** What someone wants to go back to. */
 export interface RestoreTarget {
+  /** Another one each time, so that nothing is left of the last dialog. */
+  id: number
   moment: Moment
   /** Only this one is ticked at first. Null for all. */
   file: FileId | null
@@ -53,6 +56,7 @@ export function RestoreDialog({
   othersHere,
   onRestore,
   onRestored,
+  onLateProblem,
   onClose,
   focusAfter,
 }: {
@@ -61,21 +65,47 @@ export function RestoreDialog({
   meanwhile: readonly WrittenMeanwhile[]
   othersHere: readonly string[]
   onRestore: (request: RestoreRequest) => RestoreAnswer | Promise<RestoreAnswer>
-  /** With what was restored, to say so. */
-  onRestored: (answer: Restored, message: string) => void
+  /** With what was restored, to say so. The dialog can be closed by then. */
+  onRestored: (answer: Restored, message: string, isOpen: boolean) => void
+  /** Why nothing was restored, if the dialog cannot say so any more. */
+  onLateProblem: (message: string) => void
   onClose: () => void
   /** Takes the focus once something was restored. */
   focusAfter: () => HTMLElement | null
 }) {
   const isRestored = useRef(false)
-  /** What has begun cannot be stopped, so the dialog waits for the answer. */
-  const [isBusy, setBusy] = useState(false)
   const cancel = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (open) isRestored.current = false
-  }, [open])
+  /** The dialog that is open now. */
+  const current = useRef<RestoreTarget>(null)
+  useLayoutEffect(() => {
+    if (!open) return
+    current.current = target
+    isRestored.current = false
+    return () => {
+      current.current = null
+    }
+  }, [open, target])
+  /** Another object each time that someone gets the role. */
+  const role = useRef<object>(null)
+  const { canEdit } = useHistory()
+  useLayoutEffect(() => {
+    if (!canEdit) return
+    role.current = {}
+    return () => {
+      role.current = null
+    }
+  }, [canEdit])
+
+  /** Returns what tells where an answer can still be shown. */
+  const begin = () => {
+    const before = role.current
+    return () => {
+      if (!before || role.current !== before) return "nowhere"
+      return current.current === target ? "dialog" : "screen"
+    }
+  }
   return (
-    <Dialog open={open} onOpenChange={(open) => !open && !isBusy && onClose()}>
+    <Dialog open={open} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
         initialFocus={cancel}
@@ -84,16 +114,17 @@ export function RestoreDialog({
       >
         {target && (
           <RestoreForm
+            key={target.id}
             target={target}
             meanwhile={meanwhile}
             othersHere={othersHere}
             onRestore={onRestore}
-            onRestored={(answer, message) => {
-              isRestored.current = true
-              onRestored(answer, message)
+            begin={begin}
+            onRestored={(answer, message, isOpen) => {
+              if (isOpen) isRestored.current = true
+              onRestored(answer, message, isOpen)
             }}
-            isBusy={isBusy}
-            onBusyChange={setBusy}
+            onLateProblem={onLateProblem}
             cancel={cancel}
           />
         )}
@@ -107,18 +138,18 @@ function RestoreForm({
   meanwhile,
   othersHere,
   onRestore,
+  begin,
   onRestored,
-  isBusy,
-  onBusyChange,
+  onLateProblem,
   cancel,
 }: {
   target: RestoreTarget
   meanwhile: readonly WrittenMeanwhile[]
   othersHere: readonly string[]
   onRestore: (request: RestoreRequest) => RestoreAnswer | Promise<RestoreAnswer>
-  onRestored: (answer: Restored, message: string) => void
-  isBusy: boolean
-  onBusyChange: (isBusy: boolean) => void
+  begin: () => () => "dialog" | "screen" | "nowhere"
+  onRestored: (answer: Restored, message: string, isOpen: boolean) => void
+  onLateProblem: (message: string) => void
   cancel: RefObject<HTMLButtonElement | null>
 }) {
   const common = useText()
@@ -128,6 +159,8 @@ function RestoreForm({
   const [choices, setChoices] = useState<ReadonlyMap<FileId, boolean>>(
     new Map()
   )
+  /** Closing does not stop what has begun. */
+  const [isBusy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   /** What was in the way when someone tried, which the plan did not know. */
   const [found, setFound] = useState<FileId | null>(null)
@@ -156,15 +189,6 @@ function RestoreForm({
     setFound(null)
   }
 
-  /** The history can go away while it waits, such as without a connection. */
-  const isThere = useRef(false)
-  useEffect(() => {
-    isThere.current = true
-    return () => {
-      isThere.current = false
-    }
-  }, [])
-
   const isRead = useRef(false)
   useEffect(() => {
     isRead.current = false
@@ -187,10 +211,18 @@ function RestoreForm({
       .filter((other) => !picked.has(other))
       .map((other) => ({ file, path: willBe ?? path, other }))
   })
-  const isInPlan = (id: FileId) => plan.some((step) => step.file === id)
-  const blockers = [...new Set(blocked.map(({ other }) => other))]
-  /** All of them can go too, or else what they block has to stay. */
-  const canGoToo = blockers.every(isInPlan)
+  /** These, what is in their way in turn, and so on. Null if one has to stay. */
+  const withBlockers = (ids: readonly FileId[]): FileId[] | null => {
+    const all = new Set(ids)
+    // A set also goes through what is added meanwhile.
+    for (const id of all) {
+      const step = plan.find(({ file }) => file === id)
+      if (!step) return null
+      for (const other of step.inTheWay) if (!picked.has(other)) all.add(other)
+    }
+    return [...all]
+  }
+  const blockers = withBlockers(blocked.map(({ other }) => other))
   const toLeave = [...new Set(blocked.map(({ file }) => file))]
   const namesOf = (ids: readonly FileId[]) =>
     ids.map((id) => baseName(pathOf(id)))
@@ -199,45 +231,54 @@ function RestoreForm({
   const restore = async () => {
     if (isBusy || blocked.length > 0) return
     if (isLosing && !isRead.current) return
-    onBusyChange(true)
+    const whereNow = begin()
+    setBusy(true)
     setProblem(null)
     setFound(null)
+    let answer: RestoreAnswer
     try {
-      const answer = await onRestore({
-        moment,
-        files: picked,
-        seen: meanwhile,
-      })
-      if (!isThere.current) return
-      if (answer.ok) {
-        const [only] = picked
-        const what =
-          picked.size === plan.length
-            ? "all"
-            : picked.size === 1
-              ? { file: baseName(pathOf(only!)) }
-              : picked.size
-        onRestored(answer, text.restored(what, name))
-      } else if (answer.reason === "refused") {
-        const { problem, inTheWay } = answer
-        // Only of a clash do the usual words fit when a file is named.
-        setProblem(
-          inTheWay === null || problem.type === "clash"
-            ? describeProblem(problem, common)
-            : picked.has(inTheWay)
-              ? text.hasToStay(baseName(pathOf(inTheWay)))
-              : text.hasToComeToo(baseName(pathOf(inTheWay)))
-        )
-        setFound(inTheWay)
-      } else if (answer.reason === "failed") {
-        setProblem(text.restoreFailed)
-      }
-    } catch {
-      setProblem(text.restoreFailed)
-    } finally {
-      onBusyChange(false)
+      answer = await onRestore({ moment, files: picked, seen: meanwhile })
+    } catch (error) {
+      console.error(error)
+      answer = { ok: false, reason: "failed" }
     }
+    setBusy(false)
+    const where = whereNow()
+    if (where === "nowhere") return
+    const isOpen = where === "dialog"
+    if (answer.ok) {
+      const [only] = picked
+      const what =
+        picked.size === plan.length
+          ? "all"
+          : picked.size === 1
+            ? { file: baseName(pathOf(only!)) }
+            : picked.size
+      return onRestored(answer, text.restored(what, name), isOpen)
+    }
+    if (answer.reason === "written-meanwhile") {
+      // The dialog shows what was written.
+      if (!isOpen) onLateProblem(text.writtenMeanwhile)
+      return
+    }
+    if (answer.reason === "failed") {
+      return (isOpen ? setProblem : onLateProblem)(text.restoreFailed)
+    }
+    const { problem, inTheWay } = answer
+    if (problem.type === "no-main") {
+      const why = text.hasToStay(inTheWay && baseName(pathOf(inTheWay)))
+      if (!isOpen) return onLateProblem(why)
+      setProblem(why)
+    } else {
+      const why = describeProblem(problem, common)
+      if (!isOpen) return onLateProblem(text.notRestored(why))
+      setProblem(why)
+    }
+    setFound(inTheWay)
   }
+  /** What can be done about the file that was found. */
+  const isFoundPicked = found !== null && picked.has(found)
+  const toChange = found && (isFoundPicked ? [found] : withBlockers([found]))
 
   return (
     <>
@@ -266,6 +307,7 @@ function RestoreForm({
             path={step.path}
             detail={text.step(step)}
             isPicked={picked.has(step.file)}
+            isDisabled={isBusy}
             onPick={(isPicked) => pick([step.file], isPicked)}
           />
         ))}
@@ -274,14 +316,15 @@ function RestoreForm({
         <div role="status" className="flex flex-col gap-2.5 empty:hidden">
           {blocked.length > 0 && (
             <Warning
+              isBusy={isBusy}
               lead={<TriangleAlertIcon className="size-4 text-warning" />}
               title={text.isInTheWay}
               action={{
-                label: canGoToo
+                label: blockers
                   ? text.restoreToo(namesOf(blockers))
                   : text.leaveFiles(namesOf(toLeave)),
                 onClick: () => {
-                  pick(canGoToo ? blockers : toLeave, canGoToo)
+                  pick(blockers ?? toLeave, blockers !== null)
                   confirm.current?.focus()
                 },
               }}
@@ -298,6 +341,7 @@ function RestoreForm({
           )}
           {missing.length > 0 && (
             <Warning
+              isBusy={isBusy}
               lead={<TriangleAlertIcon className="size-4 text-warning" />}
               title={text.wouldNotBuild}
               action={
@@ -320,6 +364,7 @@ function RestoreForm({
           )}
           {written.map(({ author, file, path, text: sentence }) => (
             <Warning
+              isBusy={isBusy}
               key={file}
               lead={<Authors authors={[author]} />}
               title={text.hasWritten(
@@ -357,31 +402,27 @@ function RestoreForm({
           </Fact>
         )}
         <Problem>{problem}</Problem>
-        {found && isInPlan(found) && (
+        {toChange && (
           <Button
             variant="outline"
             size="sm"
             className="max-w-full self-start"
             onClick={() => {
-              pick([found], !picked.has(found))
+              pick(toChange, !isFoundPicked)
               confirm.current?.focus()
             }}
           >
             <span className="truncate">
-              {picked.has(found)
-                ? text.leaveFiles(namesOf([found]))
-                : text.restoreToo(namesOf([found]))}
+              {isFoundPicked
+                ? text.leaveFiles(namesOf(toChange))
+                : text.restoreToo(namesOf(toChange))}
             </span>
           </Button>
         )}
       </div>
       <DialogFooter className="max-sm:flex-row max-sm:justify-end">
-        <DialogClose
-          ref={cancel}
-          disabled={isBusy}
-          render={<Button variant="outline" />}
-        >
-          {common.cancel}
+        <DialogClose ref={cancel} render={<Button variant="outline" />}>
+          {isBusy ? common.close : common.cancel}
         </DialogClose>
         <Button
           ref={confirm}
@@ -405,11 +446,13 @@ function StepRow({
   path,
   detail,
   isPicked,
+  isDisabled,
   onPick,
 }: {
   path: string
   detail: string
   isPicked: boolean
+  isDisabled: boolean
   onPick: (isPicked: boolean) => void
 }) {
   const id = useId()
@@ -425,6 +468,7 @@ function StepRow({
           aria-labelledby={`${id}-path`}
           aria-describedby={`${id}-detail`}
           checked={isPicked}
+          disabled={isDisabled}
           onCheckedChange={onPick}
         />
         <span className="flex min-w-0 flex-col">
@@ -445,11 +489,14 @@ function Warning({
   title,
   children,
   action,
+  isBusy,
 }: {
   lead: ReactNode
   title: string
   children: ReactNode
   action: false | { label: string; onClick: () => void }
+  /** It cannot be changed any more what is restored. */
+  isBusy: boolean
 }) {
   return (
     <div className="flex gap-2.5 rounded-xl border px-3 py-2.5">
@@ -462,6 +509,7 @@ function Warning({
             variant="outline"
             size="sm"
             className="mt-1.5 max-w-full self-start"
+            disabled={isBusy}
             onClick={action.onClick}
           >
             <span className="truncate">{action.label}</span>

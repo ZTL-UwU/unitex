@@ -444,7 +444,11 @@ function OpenHistory({
 
   // Bringing back
   const undos = useRef<
-    { undo: () => void; range: HistoryRange; change: string | null }[]
+    {
+      undo: () => void
+      /** Where to go back to. Null stays at what is in view. */
+      back: { range: HistoryRange; change: string | null } | null
+    }[]
   >([])
   const revert = (change: Change) => {
     const file = fileOf(change)
@@ -456,7 +460,10 @@ function OpenHistory({
       setNotice({ type: "problem", text: why })
       return say(why)
     }
-    undos.current.push({ undo: answer.undo, range, change: change.id })
+    undos.current.push({
+      undo: answer.undo,
+      back: { range, change: change.id },
+    })
     const { files } = comparison
     const done: Done = {
       kind: change.kind,
@@ -475,16 +482,18 @@ function OpenHistory({
     const last = undos.current.pop()
     if (!last) return say(text.nothingToUndo)
     last.undo()
-    show({ range: last.range, change: last.change })
+    say(text.undone)
+    const { back } = last
+    if (!back) return setNotice(null)
+    show(back)
     // It is only there again in the next comparison.
-    if (last.change && shown && sameRange(last.range, shown.range))
-      select(last.change)
+    if (back.change && shown && sameRange(back.range, shown.range))
+      select(back.change)
     focusNext(
-      last.change
-        ? `[data-revert="${CSS.escape(last.change)}"]`
+      back.change
+        ? `[data-revert="${CSS.escape(back.change)}"]`
         : "[data-active] [data-revert]"
     )
-    say(text.undone)
   }
 
   // Names of versions, and restoring
@@ -538,7 +547,11 @@ function OpenHistory({
 
   const targetOf = ({ from, to }: HistoryRange) => to ?? from
   const openRestore = (range: HistoryRange, file: FileId | null) =>
-    restoring.show({ moment: targetOf(range), file })
+    restoring.show({
+      id: (restoring.about?.id ?? 0) + 1,
+      moment: targetOf(range),
+      file,
+    })
   const isRestoring = restoring.open && canEdit
   const tellRestoring = useEffectEvent((isOpen: boolean) =>
     onRestoreDialog?.(isOpen)
@@ -704,29 +717,28 @@ function OpenHistory({
   const arePagesShown =
     hasPages && (isPhone ? screen === "pages" : view !== "source")
 
+  const noticeBar = notice && (canEdit || notice.type === "problem") && (
+    <div role="status" className="shrink-0 border-b p-2">
+      <Message
+        layout="bar"
+        icon={
+          notice.type === "restored" ? <CheckIcon /> : <TriangleAlertIcon />
+        }
+        title={notice.text}
+        actions={
+          notice.type === "restored" && (
+            <Button data-undo variant="outline" size="sm" onClick={undo}>
+              {text.undo}
+            </Button>
+          )
+        }
+        onClose={notice.type === "problem" ? () => setNotice(null) : undefined}
+      />
+    </div>
+  )
   const panel = (
     <>
-      {notice && (canEdit || notice.type === "problem") && (
-        <div role="status" className="shrink-0 border-b p-2">
-          <Message
-            layout="bar"
-            icon={
-              notice.type === "restored" ? <CheckIcon /> : <TriangleAlertIcon />
-            }
-            title={notice.text}
-            actions={
-              notice.type === "restored" && (
-                <Button data-undo variant="outline" size="sm" onClick={undo}>
-                  {text.undo}
-                </Button>
-              )
-            }
-            onClose={
-              notice.type === "problem" ? () => setNotice(null) : undefined
-            }
-          />
-        </div>
-      )}
+      {noticeBar}
       <div className="flex min-h-0 flex-1">
         {isSourceShown && (
           <div className="min-w-0 flex-1">
@@ -903,15 +915,18 @@ function OpenHistory({
         {isPhone ? (
           <main className="flex min-h-0 flex-1 flex-col border-t bg-background">
             {screen === "times" ? (
-              <nav
-                data-region
-                data-times
-                tabIndex={-1}
-                aria-label={text.times}
-                className="min-h-0 flex-1 px-1 pt-1 outline-none"
-              >
-                {times}
-              </nav>
+              <>
+                {noticeBar}
+                <nav
+                  data-region
+                  data-times
+                  tabIndex={-1}
+                  aria-label={text.times}
+                  className="min-h-0 flex-1 px-1 pt-1 outline-none"
+                >
+                  {times}
+                </nav>
+              </>
             ) : (
               panel
             )}
@@ -992,15 +1007,22 @@ function OpenHistory({
         meanwhile={meanwhile}
         othersHere={othersHere}
         onRestore={onRestore}
-        onRestored={({ before, undo }, message) => {
-          undos.current.push({ undo, range, change: active })
+        onRestored={({ before, undo }, message, isOpen) => {
+          const restored: Notice = { type: "restored", text: message }
+          if (!isOpen) {
+            // People do something else by now, and go on with that.
+            undos.current.push({ undo, back: null })
+            return setNotice(restored)
+          }
+          undos.current.push({ undo, back: { range, change: active } })
           restoring.close()
           setList({ type: "times" })
           setRow(undefined)
           show({ range: { from: before, to: null } })
           setScreen("changes")
-          setNotice({ type: "restored", text: message })
+          setNotice(restored)
         }}
+        onLateProblem={showProblem}
         onClose={restoring.close}
         focusAfter={() =>
           root.current?.querySelector<HTMLElement>("[data-undo]") ?? null

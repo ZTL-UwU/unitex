@@ -7,18 +7,14 @@ import type {
   KnownFile,
   MissingFile,
   Moment,
+  RestoreResult,
   RestoreStep,
   RevertResult,
   SearchResult,
   Sitting,
   Wording,
 } from "@unitex/history"
-import type {
-  FileId,
-  NamedVersion,
-  OperationProblem,
-  ProjectPath,
-} from "@unitex/project-model"
+import type { FileId, NamedVersion, ProjectPath } from "@unitex/project-model"
 import type { CursorColor } from "@unitex/ui/lib/cursor-colors"
 import type { ReactNode } from "react"
 
@@ -104,12 +100,7 @@ export type RestoreAnswer =
   /** Someone wrote more than `seen`. The dialog stays open. */
   | { ok: false; reason: "written-meanwhile" }
   /** As in `RestoreResult`. */
-  | {
-      ok: false
-      reason: "refused"
-      problem: OperationProblem
-      inTheWay: FileId | null
-    }
+  | ({ reason: "refused" } & Extract<RestoreResult, { ok: false }>)
   /** Such as without a connection. Nothing was changed. */
   | { ok: false; reason: "failed" }
 
@@ -183,7 +174,10 @@ export interface HistoryScreenProps {
   /** Makes an edit in today's project. */
   onRevert: (comparison: Comparison, change: string) => RevertAnswer
   onRestore: (request: RestoreRequest) => RestoreAnswer | Promise<RestoreAnswer>
-  /** Called with true when the restore dialog opens. */
+  /**
+   * Called with true when the restore dialog opens, and with false when it
+   * closes. It can close while `onRestore` has not answered yet.
+   */
   onRestoreDialog?: (isOpen: boolean) => void
   /** What others wrote since the restore dialog opened, oldest first. */
   meanwhile?: readonly WrittenMeanwhile[]

@@ -7,6 +7,8 @@ export interface SourceLinkOwner {
   link: SourceLink
   /** Connects the box that scrolls. Returns what ends it. */
   attach(box: HTMLElement): () => void
+  /** Something else was brought into view, so it stays there. */
+  letGo(): void
 }
 
 /** Knows which line of the source is where. */
@@ -19,7 +21,7 @@ export function makeSourceLink(): SourceLinkOwner {
   const drawing = new MutationObserver(() => {
     const place = awaited
     stopWaiting()
-    if (place && !isLeading) scrollTo(place)
+    if (place) scrollTo(place)
   })
   let awaited: SourcePlace | null = null
   const stopWaiting = () => {
@@ -52,10 +54,12 @@ export function makeSourceLink(): SourceLinkOwner {
       },
       scrollTo,
     },
+    letGo: stopWaiting,
     attach: (element) => {
       box = element
       const lead = () => {
         isLeading = true
+        stopWaiting()
       }
       const onScroll = () => {
         if (!isLeading || listeners.size === 0) return

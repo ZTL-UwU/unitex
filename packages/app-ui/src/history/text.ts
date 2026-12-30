@@ -360,10 +360,12 @@ export const englishOfHistory = {
       ? `There is another ${path} now, and only one can have this name.`
       : `${path} cannot be there together with ${other}.`,
   /** Such as the main file, which would go without another taking over. */
-  hasToStay: (file: string) =>
-    `Nothing was restored. The project needs ${file}, so it cannot go.`,
-  hasToComeToo: (file: string) =>
-    `Nothing was restored. This does not work without ${file}.`,
+  hasToStay: (file: string | null) =>
+    `Nothing was restored. The project needs ${file ?? "its main file"}, so it cannot go.`,
+  /** Once the dialog that asked for it is closed. */
+  notRestored: (why: string) => `Nothing was restored. ${why}`,
+  writtenMeanwhile:
+    "Nothing was restored, because someone wrote something just before.",
   leaveFiles: (names: readonly string[]) =>
     `Leave ${list(names)} as ${names.length === 1 ? "it is" : "they are"}`,
   restoreToo: (names: readonly string[]) => `Restore ${list(names)} too`,
