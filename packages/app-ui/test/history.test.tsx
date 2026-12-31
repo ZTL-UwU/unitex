@@ -193,6 +193,11 @@ describe("going through the changes", () => {
     await expect.poll(hasFocus).toBe(true)
     await press("{Escape}")
     await expect.element(heading("History")).toBeVisible()
+    // The times of what is in view.
+    await expect.poll(current).toContain("references.bib")
+    await expect
+      .poll(() => document.activeElement?.getAttribute("aria-current"))
+      .toBe("true")
     expect(log).not.toHaveBeenCalledWith("close")
     await press("{Escape}")
     expect(log).toHaveBeenCalledWith("close")
@@ -231,10 +236,15 @@ describe("the times", () => {
       .first()
       .click()
     await expect.poll(active).toContain("changed this")
-    const deleted = find("[data-active] ~ * del")!.textContent
-    expect(find("[data-source]")!.textContent).toContain(deleted)
+    const deleted = () =>
+      [...document.querySelectorAll("[data-source] del")].map(
+        ({ textContent }) => textContent
+      )
+    const [gone] = deleted()
+    expect(gone).toBeTruthy()
     await button("Revert").first().click()
     await expect.poll(done).toContain("Reverted in today’s text")
+    await expect.poll(deleted).not.toContain(gone)
     expect(hasFocus()).toBe(true)
   })
 
@@ -1158,6 +1168,14 @@ describe("on a phone", () => {
     expect(find("[data-times]")).toBeNull()
     expect(document.documentElement.scrollWidth).toBe(390)
     await expect.poll(hasFocus).toBe(true)
+  })
+  test("Esc closes the changes, whatever the list shows", async () => {
+    open()
+    await button("History of this passage").first().click()
+    await button(/^Tom.*12 May/).click()
+    await expect.poll(active).toContain("Tom Reyes changed this 12 May")
+    await press("{Escape}")
+    expect(log).toHaveBeenCalledWith("close")
   })
   test("changes or pages", async () => {
     open()

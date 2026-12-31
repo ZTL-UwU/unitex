@@ -650,7 +650,9 @@ function OpenHistory({
     focusNext("[aria-current=true]")
   }
   const showTimes = () => {
-    focusNext(`[data-times] [aria-current=true], ${firstRow}`)
+    // The row of a wording is not among them, but its sitting is.
+    setRow(undefined)
+    focusNext("[data-times] [aria-current=true]", firstRow)
     setList({ type: "times" })
   }
 
@@ -698,8 +700,9 @@ function OpenHistory({
     if (key === "F7") return press(() => step(shiftKey ? -1 : 1))
     if (key === "Escape") {
       return press(() => {
-        if (list.type !== "times") showTimes()
-        else if (isPhone && screen === "times") setScreen("changes")
+        const isListShown = !isPhone || screen === "times"
+        if (isListShown && list.type !== "times") showTimes()
+        else if (isPhone && isListShown) setScreen("changes")
         else onClose()
       })
     }
