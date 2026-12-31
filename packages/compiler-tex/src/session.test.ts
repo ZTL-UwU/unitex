@@ -1,49 +1,16 @@
 // What a session shows after changes, against clean runs of the same files.
-import { join } from "node:path"
-import { afterAll, afterEach, beforeAll, expect, test } from "vitest"
+import type { Diagnostic } from "@unitex/compiler-api"
+import { expect, test, vi } from "vitest"
 
-import { differences } from "../test/driver-oracle.ts"
-import { Bench, loadTools, type Tools } from "../test/node-session.ts"
-import { formatHash, texliveVersion } from "./pinned.ts"
-
-const article = (body: string, preamble = "") =>
-  `\\documentclass{article}\n${preamble}\n\\begin{document}\n${body}\n\\end{document}\n`
-
-// The engine fixes the time of the whole thread.
-const { now } = Date
-let tools: Tools
-beforeAll(() => {
-  const folder = join(import.meta.dirname, "../test/texlive")
-  tools = loadTools(folder, texliveVersion, join(folder, formatHash))
-})
-const benches: Bench[] = []
-afterEach(() => {
-  for (const bench of benches.splice(0)) bench.close()
-})
-afterAll(() => {
-  Date.now = now
-})
-
-function open(files: Record<string, string>) {
-  const bench = new Bench(tools, new Map(Object.entries(files)), "main.tex")
-  benches.push(bench)
-  return bench
-}
-
-/** Changes files, compiles, and expects what a clean run gives. */
-async function follow(bench: Bench, files: Record<string, string | null> = {}) {
-  bench.change(files)
-  await bench.compile()
-  expect(bench.viewer.end).toBe("done")
-  const clean = await bench.clean()
-  expect(differences(bench.viewer, clean)).toEqual([])
-  return clean
-}
+import { article, follow, open } from "../test/clean-session.ts"
+import type { Bench } from "../test/node-session.ts"
+import { CheckpointRunner } from "./runner.ts"
 
 test("an export that is cancelled leaves the PDF of the checkpoints", async () => {
-  // The first page is only in the PDF, and too long for the engine's buffer.
+  // The first page is only in the PDF, because a list has no operators for text.
+  // It is also too long for the engine's buffer.
   const long =
-    "\\pdfextension literal page{\\directlua{tex.sprint(string.rep('0 0 m 1 1 l n ', 9000))}}"
+    "\\pdfextension literal page{\\directlua{tex.sprint(string.rep('0 Tr 0 0 m 1 1 l n ', 9000))}}"
   const main = (last: string) =>
     article(
       `See \\ref{end} on page \\pageref{end}.${long}\\newpage\nTwo.${long}\\newpage\n` +
@@ -70,7 +37,7 @@ test("an export that is cancelled leaves the PDF of the checkpoints", async () =
 
 test("a fatal error takes no later PDF away", async () => {
   const long =
-    "\\pdfextension literal page{\\directlua{tex.sprint(string.rep('0 0 m 1 1 l n ', 9000))}}"
+    "\\pdfextension literal page{\\directlua{tex.sprint(string.rep('0 Tr 0 0 m 1 1 l n ', 9000))}}"
   const main = (first: string, last: string) =>
     article(
       `${first}${long}\\newpage Two.${long}\\newpage ${last}`,
@@ -91,6 +58,144 @@ test("a fatal error takes no later PDF away", async () => {
   await bench.compile()
   expect(bench.viewer.errors).not.toEqual([])
   await follow(bench, { "main.tex": main("Other", "Five") })
+}, 180_000)
+
+test("a document lacks something as long as a page is blank or old", async () => {
+  // Only the PDF has this text.
+  const onlyPdf = (text: string) => `${text}\\pdfextension literal page{0 Tr}`
+  const main = (first: string, last: string) =>
+    article(
+      `${first}\\newpage ` +
+        Array.from({ length: 23 }, (_, i) => `Page ${i}.\\newpage `).join("") +
+        last
+    )
+  const bench = open({ "main.tex": main(onlyPdf("One"), "\\input{nowhere}") })
+  await bench.compile()
+  const { viewer } = bench
+  const first = () => viewer.pages.get(0)!
+  expect(viewer.end).toBe("done")
+  expect(viewer.pages.size).toBeGreaterThan(20)
+  expect(first()).toMatchObject({ parts: [], pdf: null })
+  expect(viewer.isIncomplete).toBe(true)
+  // Nor does it become whole by a compile that has nothing to send.
+  await bench.compile()
+  expect(viewer.isIncomplete).toBe(true)
+
+  await follow(bench, { "main.tex": main(onlyPdf("One"), "Last") })
+  expect(first().pdf).not.toBeNull()
+  // Without a new PDF, a page that is the same is still right in the last one.
+  bench.change({ "main.tex": main(onlyPdf("One"), "\\input{nowhere}") })
+  await bench.compile()
+  expect(first().pdf).not.toBeNull()
+  expect(viewer.isIncomplete).toBe(false)
+  // One that has changed stays as it was, and this is known.
+  bench.change({ "main.tex": main(onlyPdf("Two"), "\\input{nowhere}") })
+  await bench.compile()
+  expect(first().pdf).not.toBeNull()
+  expect(viewer.isIncomplete).toBe(true)
+  bench.change({ "main.tex": main("Three", "\\input{nowhere}") })
+  await bench.compile()
+  expect(first().pdf).toBeNull()
+  expect(first().parts).toHaveLength(1)
+  expect(viewer.isIncomplete).toBe(false)
+  await follow(bench, { "main.tex": main(onlyPdf("One"), "Last") })
+  // A changed font takes the page away. Then the PDF is the one from before.
+  bench.change({
+    "extra.map": "% New",
+    "main.tex": main(onlyPdf("One"), "\\input{nowhere}"),
+  })
+  await bench.compile()
+  expect(first().pdf).toBeNull()
+  expect(viewer.isIncomplete).toBe(true)
+  await follow(bench, { "main.tex": main(onlyPdf("One"), "Last") })
+  expect(first().pdf).not.toBeNull()
+}, 180_000)
+
+test("a document that forgets our Lua modules still has its pages", async () => {
+  const bench = open({
+    "main.tex": article(
+      "One\\newpage Two",
+      '\\directlua{package.loaded["unitex.page-list"] = nil}'
+    ),
+  })
+  await follow(bench)
+  expect(bench.viewer.count).toBe(2)
+  expect(bench.viewer.pdf).toBeNull()
+}, 180_000)
+
+const warn = (text: string) =>
+  `\\GenericWarning{}{Package sample Warning: ${text}}`
+
+/** Expects the same messages before and after the pages behind a stop are checked. */
+async function compareMessages(bench: Bench, next: Record<string, string>) {
+  const lists: Diagnostic[][] = []
+  const take = vi.spyOn(bench.viewer, "take").mockImplementation((event) => {
+    if (event.type === "diagnostics") lists.push(event.items)
+  })
+  bench.change(next)
+  await bench.compile()
+  take.mockRestore()
+  expect(lists).toHaveLength(2)
+  expect(lists[0]).toEqual(lists[1])
+  return lists[1]!.map(({ message, file, range }) => [
+    message.replace(/ on input line.*/, "").slice(0, 28),
+    file?.in === "project" ? file.path : null,
+    range?.line,
+  ])
+}
+
+test("messages are the same while the pages behind a stop are checked", async () => {
+  const part = (more = "") =>
+    `${more}\n\nText ${warn("Same")}\\newpage More \\ref{no}\\newpage\n`
+  const files = (first: string, more = "") => ({
+    // Twice on the same line, and once before any page.
+    "main.tex": `\\documentclass{article}\\begin{document}\n${warn("Both")}${first}\\newpage Two\\newpage\\input{one}\\input{two}${warn("Both")}End\\end{document}\n`,
+    "one.tex": part(more),
+    "two.tex": part(),
+  })
+  const bench = open(files("One"))
+  await bench.compile()
+  const all = (moved: number) => [
+    ["Package sample Warning: Both", "main.tex", 2],
+    ["Package sample Warning: Same", "one.tex", 3 + moved],
+    ["LaTeX Warning: Reference `no", "one.tex", 3 + moved],
+    ["Package sample Warning: Same", "two.tex", 3],
+    ["LaTeX Warning: Reference `no", "two.tex", 3],
+    ["LaTeX Warning: There were un", "main.tex", undefined],
+  ]
+  expect(await compareMessages(bench, files("Other"))).toEqual(all(0))
+  // Now the stop is within the first of the two files.
+  const moved = files("Other", "\n\nNew.")
+  expect(await compareMessages(bench, moved)).toEqual(all(2))
+}, 180_000)
+
+test("a message behind a stop has the right file when there are very many", async () => {
+  const many = Array.from({ length: 199 }, (_, i) => warn(`No. ${i}`)).join("")
+  const files = (more: string) => ({
+    "main.tex": article("\\input{one}\\newpage Two\\newpage\\input{two}"),
+    "one.tex": `One\n\n${more}${many}\n`,
+    "two.tex": `Text\n\n${warn("Same")}\n`,
+  })
+  const bench = open(files(warn("Same")))
+  await bench.compile()
+  const all = await compareMessages(bench, files(""))
+  expect(all.filter(([message]) => /Same/.test(String(message)))).toEqual([
+    ["Package sample Warning: Same", "two.tex", 3],
+  ])
+}, 180_000)
+
+test("two files give the same message behind a stop", async () => {
+  const same = "\\PackageWarningNoLine{sample}{Same}"
+  const files = (first: string) => ({
+    "main.tex": article(`\\input{one}${same}End`),
+    "one.tex": `${first}\\typeout{flush}\\newpage Two\\newpage ${same}Three\n`,
+  })
+  const bench = open(files("One"))
+  await bench.compile()
+  expect(await compareMessages(bench, files("Other"))).toEqual([
+    ["Package sample Warning: Same", "one.tex", undefined],
+    ["Package sample Warning: Same", "main.tex", undefined],
+  ])
 }, 180_000)
 
 test("files that nothing writes any more are gone", async () => {
@@ -271,6 +376,26 @@ Third.\\newpage
     }
   }, 90000)
 }
+
+test("edits still stop early after a run from the first checkpoint", async () => {
+  const main = (word: string) =>
+    article(`${word}.\\newpage\nSecond.\\newpage\nThird.`)
+  const bench = open({ "main.tex": main("One") })
+  await bench.compile()
+  // As when the others had no room.
+  const { getTimeline } = CheckpointRunner.prototype
+  const timeline = vi
+    .spyOn(CheckpointRunner.prototype, "getTimeline")
+    .mockImplementation(function (this: CheckpointRunner) {
+      return getTimeline.call(this).slice(0, 1)
+    })
+  await follow(bench, { "main.tex": main("Two") })
+  timeline.mockRestore()
+  const before = bench.session.stats.stops
+  await follow(bench, { "main.tex": main("Three") })
+  expect(bench.session.stats.stops).toBe(before + 1)
+  expect(bench.session.stats.differences).toBe(0)
+}, 90_000)
 
 test("an integer array can converge after a write in a shipout hook", async () => {
   const main = article(

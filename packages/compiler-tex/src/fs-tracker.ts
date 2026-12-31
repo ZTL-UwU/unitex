@@ -61,6 +61,8 @@ export class FsTracker {
   /** Refcount of unique immutable `Uint8Array` chunks retained by live snapshots. */
   private readonly blobRefs = new Map<Uint8Array, number>()
   private totalBlobBytes = 0
+  /** Bytes of the host that a file has without a copy, until a run writes to it. */
+  private readonly shared = new WeakSet<Uint8Array>()
   /** Every path that has been a source. */
   private readonly installed = new Set<string>()
 
@@ -77,9 +79,11 @@ export class FsTracker {
     options?: {
       isSource?: (path: string) => boolean
       isIgnored?: (path: string) => boolean
+      shared?: Iterable<Uint8Array>
     }
   ) {
     this.fs = fs
+    for (const bytes of options?.shared ?? []) this.shared.add(bytes)
     this.isSource = options?.isSource ?? (() => false)
     this.isIgnored =
       options?.isIgnored ??
@@ -174,6 +178,7 @@ export class FsTracker {
     const liveFiles = this.liveFiles
     const liveDirs = this.liveDirs
     const originalDirs = this.originalDirs
+    const shared = this.shared
     const origOpen = this.origOpen
     const origWrite = this.origWrite
     const origDoTruncate = this.origDoTruncate
@@ -182,6 +187,11 @@ export class FsTracker {
     const origMkdir = this.origMkdir
     const origRmdir = this.origRmdir
 
+    const own = (path: string) => {
+      const { object } = fs.analyzePath(path)
+      if (object?.contents instanceof Uint8Array && shared.has(object.contents))
+        object.contents = object.contents.slice()
+    }
     function linked(node: EmscriptenNode) {
       return (
         (node.parent?.contents as Record<string, EmscriptenNode> | undefined)?.[
@@ -198,6 +208,7 @@ export class FsTracker {
         typeof flags === "string" ? flags.startsWith("w") : (flags & 512) !== 0
       if (writable && typeof path === "string") {
         recordPreMutation(path)
+        own(path)
       }
       const stream = origOpen.call(this, path, flags, mode)
       if (writable && fs.isFile(stream.node.mode)) {
@@ -606,10 +617,14 @@ export class FsTracker {
       const prev = sources.get(path)
       sources.set(path, next)
       if (keeps?.(path)) continue
-      const info = this.fs.analyzePath(path)
-      // The run could change such a file, or the checkpoint be older than it.
+      // The run could change such a file.
       const isTracked = this.liveFiles.has(path) || this.originalFiles.has(path)
-      const isThere = info.exists && !(isTracked && next.byteInput)
+      if (next.byteInput && !isTracked) {
+        this.install(path, next.bytes)
+        continue
+      }
+      const info = this.fs.analyzePath(path)
+      const isThere = info.exists && !next.byteInput
       if (!recover && prev === next && (!keeps || isThere)) continue
       if (!isTracked && info.exists && this.fs.isFile(info.object.mode)) {
         info.object.contents = next.bytes.slice()
@@ -620,5 +635,20 @@ export class FsTracker {
         this.fs.writeFile(path, next.bytes)
       }
     }
+  }
+
+  /** A file that no run has written needs no copy, in no checkpoint either. */
+  private install(path: string, bytes: Uint8Array) {
+    let { object } = this.fs.analyzePath(path)
+    if (object?.contents === bytes) return
+    if (!object) {
+      this.fs.mkdirTree(path.slice(0, path.lastIndexOf("/")) || "/")
+      this.fs.writeFile(path, new Uint8Array(0))
+      this.liveFiles.delete(path)
+      object = this.fs.analyzePath(path).object
+    }
+    this.shared.add(bytes)
+    object.contents = bytes
+    object.usedBytes = bytes.length
   }
 }

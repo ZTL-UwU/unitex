@@ -163,6 +163,8 @@ export interface EmscriptenStream {
   path: string
   position: number
   node: EmscriptenNode
+  /** A line that is not printed yet, because it has not ended. */
+  tty?: { output: number[] }
 }
 
 export interface EmscriptenFS {

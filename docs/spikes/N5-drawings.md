@@ -6,9 +6,9 @@ book. The viewer now draws images, TikZ, pgfplots, Xy-pic, `tcolorbox`, beamer
 and what documents write as PDF operators from the page's list. In our small
 documents, 4 of 39 pages still come from the PDF, on purpose.
 
-This is part A: the engine (0.3.0), the format and the viewer. The driver,
-`packages/compiler-tex`, does not use it yet. [What it needs](#what-the-driver-needs)
-is at the end.
+Part A is the engine (0.3.0), the format and the viewer. Part B is
+[the driver](#the-driver), `packages/compiler-tex`. With it, the thesis page that
+appeared 17 s after an edit takes 0.11 s.
 
 | Checked | Result |
 | --- | --- |
@@ -269,20 +269,146 @@ at the end of the page, so at most 3 exist at once.
 The tests cover broken operators, huge numbers, deep nesting, endless paths,
 unknown names, and lists with each byte changed or cut off.
 
-## What the driver needs
+## The driver
 
-1. **Files:** `start.lua` lists `page-list-drawings.lua`, and so does the test
-   that checks the engine's files.
-2. **Load `page-list.lua` before the document class.** It sees only the boxes
-   that are saved after that. Beamer's themes save some in the preamble. Without
-   this, their pages come from the PDF, which is right but slow.
-3. **Images:** `pages.ts` no longer treats a page with an image as one for the
-   PDF. For each entry of `list.images` it sends the file once, with an id from its
-   content and a type from its first bytes, and fills `parts[].images`. If the
-   file is missing or of another type, the page comes from the PDF.
-4. **Changed image files:** a page gets a new version when one of its images has
-   a new id, although its list is the same.
-5. **Version 0.3.0** and its checksums, with its own format.
+**A page from its list is there as soon as TeX has finished it,** also with
+images and drawings, while someone types and after an early stop. The driver
+makes a PDF only if a page in view has something that the viewer
+[cannot draw](#what-still-comes-from-the-pdf).
+
+- **Before the class.** `start.lua` loads `page-list.lua` before the document
+  class, so boxes that beamer's themes save in the preamble are known too. It
+  runs again when the text begins, for everything else.
+- **An image is named by its content,** the SHA-256 of its file. So the same
+  picture under two names is one image, a moved one is not sent again, and each
+  is sent once in a session. Its type comes from its first bytes, not its name.
+- **A changed file** changes the page, although its list is the same. This also
+  holds for pages that a run did not reach. The driver looks at the files that
+  each page has used, and gives the page a new version. If a file was deleted,
+  or the run itself wrote it, or it is damaged, the page comes from the PDF.
+- **A page that nobody can show** makes the preview `incomplete` until it can be
+  shown. This happens if it needs a PDF, but a fatal error prevents one. If the page
+  has not changed, the last PDF is still right for it. If it has, the viewer
+  keeps the old page, or gets an empty one if it has none.
+- **An upload during a compile** counts from the next update on. Until then all
+  pages show the old file.
+- **A run does not stop early if an image file has changed.** The changed page is
+  sent as fast as after typing, and the rest of the run follows.
+
+These come from the PDF on purpose: CMYK JPEGs, because browsers and PDFs
+turn their colours into others, and images of more than 2^27 pixels. Of a
+PNG, only its structure and size are checked. If its compressed data is
+damaged, the viewer finds out when it draws it.
+
+The new format has two pieces of Lua code with another checksum, tables of
+Unicode characters. They have the same content in another order, because the
+format's build lists them in no fixed order. Without a review, no run would
+have stopped early.
+
+### Is it the same as a clean run?
+
+| | Compared | Result |
+| --- | --- | --- |
+| Small documents (13), and the three books opened | Pages, images, links, destinations, exported PDF | No differences |
+| 100 updates in each book, looked at after 50 and 100 | The same without the export | No differences |
+| 14 families of small documents, 100 edits each | Pages, images and errors, after each early stop and at the end | No differences in 1,400 edits with 725 early stops |
+| Drawn pages of the 15 documents of part A against the PDF | Pixels, Chromium | As in part A, no pixel that differs |
+| All 930 pages of the three books against the PDF, from their lists | Pixels, Chromium | FPGA 29 pages, thesis 12 and HoTT 22 have some that differ, at most as many on a page as in part A |
+
+Four of the families are new. In `drawings` a TikZ picture changes, or
+text beside one. In `images` files change their colours, size and type, and
+the text shows them in other ways. In `moves` pictures go to other pages, come
+and go. In `boxes` images and text are in boxes that are saved on one page and used
+on others. No page of them came from the PDF. `test/prove-generated.ts` runs
+all 14.
+
+All 171 browser tests of the driver pass in Chromium and Firefox. In WebKit on
+Linux 170 pass. The other one reads the browser's own file system, which WebKit
+does not offer there, so checkpoints in files are not tested in WebKit.
+
+### Speed
+
+The same measurement as in [N3b](N3b-live-edits.md#chromium), one visit each,
+in Chromium with a normal window. "Mixed" is an article of 10 pages with a TikZ picture
+and a PNG of 1.5 MB, both on the page where someone types.
+
+| Document | First page / settled, s | N3b, s | Peak memory, MiB | N3b, MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Article | 2.02 / 4.88 | 2.00 / 4.88 | 704 | 762 |
+| Mixed | 2.09 / 4.88 | | 790 | |
+| FPGA | 2.39 / 46.7 | 2.73 / 52.3 | 1,349 | 1,336 |
+| Thesis | 2.68 / 124.4 | 2.66 / 137.9 | 1,540 | 1,527 |
+| HoTT | 2.58 / 105.8 | 2.66 / 111.8 | 1,417 | 1,506 |
+
+| Typing | First response, median / p95 ms | Repaint, median / p95 ms | N3b, repaint, ms | Stops in 100 updates |
+| --- | ---: | ---: | ---: | ---: |
+| Article | 278 / 310 | 278 / 310 | 295 / 335 | 99 |
+| Mixed | 246 / 258 | 246 / 258 | | 99 |
+| FPGA | 80 / 113 | 79 / 112 | 81 / 105 | 16 |
+| Thesis | 121 / 243 | 120 / 243 | 16,977, once | 59 |
+| HoTT | 81 / 106 | 81 / 106 | 87 / 114 | 57 |
+
+In all of these visits, no page came from the PDF and none waited for it. The
+edits without a repaint are spaces that change nothing on the page.
+
+| Page with images or drawings | Repaint, median / p95 ms | N3b |
+| --- | ---: | --- |
+| Thesis, page 76, typing | 112 / 132 | 16,977 ms |
+| Thesis, page 20, typing | 232 / 243 | Only at the end |
+| FPGA, page 19, typing | 107 / 113 | Only at the end |
+| Mixed, the TikZ picture is changed | 249 / 256 | |
+| Mixed, the PNG file is replaced, 5 times | 271 / 301, settled after 607 / 662 | |
+
+An article misses the target of 100 ms, as before N5: nearly all of the time is
+TeX's, for the page after the cursor.
+
+### Large images
+
+| Private window | First page / settled, s | Peak memory, MiB | N3b, MiB |
+| --- | ---: | ---: | ---: |
+| Mixed | 2.94 / 7.08 | 1,048 | |
+| Photos | 2.61 / 4.04 | 1,257 | |
+| FPGA | 3.20 / 57.8 | 1,924 | 1,850 |
+| Thesis | 3.27 / 145.0 | 1,880 | 1,901 |
+| HoTT | 7.19 / 138.4 | 1,853 | 1,826 |
+
+"Photos" has 40 pages with a JPEG each, 125 MB together. The page of this
+measurement keeps the images, as the viewer does, but does not draw them.
+In a normal window its peak is 1,097 MiB.
+
+The three books were measured again on the final driver, while other work ran on
+the computer. **The thesis is close to the goal of 2 GB,** without the editor and
+the drawings of the viewer. Its visits had between 1,862 and 2,000 MiB. A smaller limit for what checkpoints keep in memory there would
+help, and make edits slower.
+
+- **Messages.** Each image is sent once: 9.5 MB for the FPGA book, 48.7 MB for the
+  thesis and 1.2 MB for HoTT. A message ends after 8 MB of new images or 20
+  pages. If the viewer has more than 64 MB of images that no page uses any more,
+  the next settled preview replaces everything, and they are freed.
+- **Checkpoints.** They have at most 224 MB, and the project's files counted fully. So
+  a project with large images had hardly any checkpoints. The present files are in
+  memory anyway, so now they take at most a quarter of that.
+- **Uploads.** A new or replaced image was copied into every group of
+  checkpoints that TeX's file system keeps. After eight uploads of 20 MB, 2 of 30
+  checkpoints were left. Now the image is shared until a run writes to
+  it, and 23 are left.
+- **Replaced and deleted images** go away with the next run that starts from a
+  checkpoint, except where a checkpoint has read them. After 15 replacements of a
+  10 MB image, during edits on several pages, the checkpoints hold 2 of them, and
+  none after it is deleted and the text edited once more.
+
+**In a private window, edits in FPGA can take seconds.** The book needs almost
+exactly the memory that its checkpoints may have. Small changes decide whether it
+keeps those near the cursor. The median of an edit was 0.3 s in N3b's visit, 2.0 s
+in a later one and 7.3 s in the last. The thesis and HoTT keep theirs near the
+first place of the test (163 and 220 to 277 ms), and lose some near the second
+(2.0 and 1.0 s). The store should keep a checkpoint near the cursor before others.
+That is not done yet, and it matters before the engine becomes the default.
+
+These visits also found a mistake of N3b: a second run from the first checkpoint
+read the kernel's Lua code without the lines that watch its state, and no edit
+after it stopped early. Private windows did this most. It is fixed, and all books
+stop as often as in a normal window.
 
 **Live edits (N3b):** lists of paragraphs have drawings too, but a paragraph
 does not know where the page's corner is. Operators that count from there make
@@ -306,4 +432,4 @@ works inside of drawings too.
 
 - Patterns, and what else [comes from the PDF](#what-still-comes-from-the-pdf).
 - WebKit on a Mac.
-- The driver and the app: this is part B.
+- The app. It does not use the driver yet.

@@ -9,12 +9,34 @@ the load failed. The same applies to unrecognised kinds and caller chains.
 | Entries                                                   | What they cover and why                                                                                                                                                                                                                                                                                                                                                           |
 | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | buffer, register                                          | Startup, including the format's undumped bytecode. Fixed by the build.                                                                                                                                                                                                                                                                                                            |
-| files under unitex                                        | The driver hook chooses draft output and installs the page writer. The writer walks the shipped list and reads fonts for that list. Compare only runs in the same mode.                                                                                                                                                                                                           |
+| files under unitex                                        | The driver hook chooses draft output and installs the page writer. The writer walks the shipped list and reads fonts for that list. It also keeps the lists of saved boxes, see below. Compare only runs in the same mode.                                                                                                                                                        |
 | ltluatex, lualatexquotejobname, expl3, l3backend, lua-uni | Job name quoting, function and callback allocation, kernel calls and Unicode transforms. The job, format, time and module initialization are fixed. Scanned arguments are consumed by TeX. The Unicode data and lookups are functions of the pinned files. The callback declarations include error hooks but these packages install no handler that feeds error text into a page. |
 | luaotfload, fontloader, lualibs, fontspec, lualatex-math  | Font selection, shaping, feature and glyph tables. Shaping operates on current nodes and font data. Caches memoize the pinned resources. Require identical setup code, immutable resources and the engine's font comparison. Only exact generated files are allowed back through the file loader, including the seven compiled font caches.                                       |
 | pdftexcmds                                                | String and byte conversions return to TeX immediately. The unescape helper selects the same token register each time and writes its result there. Only these conversions can differ without changing the digest. File queries depend on tracked inputs and writes.                                                                                                                |
 | PGF, pgfplots, prepcontour                                | Plot construction accumulates Lua tables, so compare the complete sequence including numeric points. Only the reviewed plotting commands and exact code for these examples are listed. Changing a plot can prevent a stop for the whole run.                                                                                                                                      |
 | direct, plots                                             | Exact expanded commands for kernel and package startup, primitives and queries, callbacks, font checks, the job hooks and plots. The variable forms in policy.ts allow only quoted conversion arguments, simple file names, numeric plot data and the actual main path encoded as bytes. No general Lua expression or nested program.                                             |
+
+`page-list.lua` and `page-list-drawings.lua` start before the document class, to
+see every saved box. These tables outlast a page:
+
+- `forms` has the lists of saved boxes. A page that uses one asks LuaTeX about it
+  with `tex.host_form` and `tex.host_form_state`, also inside of another box or
+  a mask. This puts the box's content, attributes, resources and size, and
+  whether it is still as it was saved, into the engine's record of the page.
+- `font_cache`, `descriptor_cache` and `vf_base_ids` say what a font number
+  stands for. LuaTeX never gives a number again, and the record compares fonts.
+- The count of pages, the chosen paragraph and the formats for `string.pack` are
+  not in a list, or the same for each page of this number.
+
+Everything else is read from LuaTeX when the page is made, with `tex.host_image`,
+`tex.host_macro`, `tex.host_page` and `tex.host_color`. The record has what they
+read. An image is only a file name there, so [pages.ts](../pages.ts) compares
+the file itself. [N5](../../../../docs/spikes/N5-drawings.md#what-stays-from-one-page-to-the-next)
+has the whole table.
+
+With engine 0.3.0, the format has the Unicode tables of `lua-uni-algos` in another
+order, because its generator goes through a Lua table with `next`. The seven tables
+and the code around them are the same bytes as before.
 
 The two back-reference queries in pdftexcmds are pinned as exact direct
 calls. `filesize` returns the size from a stat and `filemdfivesum` opens,
@@ -101,3 +123,10 @@ shipping command. No join is possible until a fresh digest arrives. This
 also covers an absent first callback. Invalid indices or digest failures
 refuse reuse. The host restores the last digest or dirty marker with the
 checkpoint. A new named state must register its digest and mark every write.
+
+The lists of saved boxes in `forms` of `page-list-drawings.lua` are such state
+too, but have no digest here. The engine's record covers them. A page that uses a
+box asks LuaTeX about it with `tex.host_form_state`, which is a read of the box:
+its content, attributes, resources and size, and whether it is as it was saved.
+If the box differs in the present run, the old page cannot be kept. A box that no
+later page uses may differ.

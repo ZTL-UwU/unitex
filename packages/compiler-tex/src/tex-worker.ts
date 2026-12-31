@@ -15,7 +15,7 @@ import { formatHash } from "./pinned.ts"
 import { runProgram, started, type Program, type Result } from "./program.ts"
 import { References } from "./references.ts"
 import { TexSession } from "./session.ts"
-import { sha256 } from "./sha256.ts"
+import { hashOf } from "./sha256.ts"
 import statesLua from "./lua/states.lua?raw"
 import startLua from "./start.lua?raw"
 import { isStopped } from "./stop-signal.ts"
@@ -45,13 +45,6 @@ const turn = (() => {
 })()
 
 const load = (url: string) => WebAssembly.compileStreaming(fetch(url))
-
-async function hashOf(data: Uint8Array<ArrayBuffer>): Promise<string> {
-  // Only pages that a browser trusts have the fast one.
-  if (!globalThis.crypto?.subtle) return sha256(data)
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data))
-  return Array.from(hash, (n) => n.toString(16).padStart(2, "0")).join("")
-}
 
 async function loadFormat(url: string): Promise<Uint8Array> {
   let detail = ""

@@ -14,6 +14,7 @@ export const ENGINE_FILES = {
     "page-list.lua",
     "page-list-walk.lua",
     "page-list-fonts.lua",
+    "page-list-drawings.lua",
   ] as const,
 } as const
 

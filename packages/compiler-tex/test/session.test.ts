@@ -340,7 +340,7 @@ async function png(color: string, width = 4, height = 2) {
   return { ...binary(bytes), bytes, hash: color as ContentHash }
 }
 
-describe("what the lists do not show", () => {
+describe("images and drawings", () => {
   test.concurrent(
     "keeps shell escape warnings from other packages and errors for EPS files",
     async ({ open }) => {
@@ -371,7 +371,7 @@ describe("what the lists do not show", () => {
   )
 
   test.concurrent(
-    "shows a page with an image from the PDF, also after a new image",
+    "shows a page with an image, also after a new image",
     async ({ open }) => {
       const main = article(
         "\\includegraphics{dot.png}\n\\newpage\nText",
@@ -383,16 +383,19 @@ describe("what the lists do not show", () => {
       expect(first.last).toEqual(done(true))
       const again = await bench.compile({ "dot.png": blue })
       expect(again.last).toEqual(done(true))
-      const pdfs = [first, again].map(({ previews }) => {
-        const [{ pdf } = {}] = previews.filter(({ pdf }) => pdf)
+      for (const [{ previews }, { bytes }] of [
+        [first, red],
+        [again, blue],
+      ] as const) {
+        const images = previews.flatMap(({ images }) => images)
+        expect(images).toMatchObject([{ type: "png", data: bytes }])
         const pages = previews.flatMap(({ pages }) => pages)
-        expect(pages.find(({ page }) => page === 0)!.pdf).toEqual({
-          page: 0,
-          covered: [],
-        })
-        return pdf!
-      })
-      expect(pdfs[0]).not.toEqual(pdfs[1])
+        const { pdf, parts } = pages.find(({ page }) => page === 0)!
+        expect(pdf).toBeNull()
+        expect(parts[0]!.images).toEqual([
+          { index: 1, id: images[0]!.id, page: 1 },
+        ])
+      }
       // The other page is as it was.
       expect(
         again.previews.flatMap(({ pages }) => pages.map(({ page }) => page))
@@ -429,20 +432,22 @@ describe("what the lists do not show", () => {
     }
   )
 
-  test.concurrent("a drawing comes from the PDF", async ({ open }) => {
-    const drawing =
-      "\\begin{tikzpicture}\\draw (0,0) circle (1);\\end{tikzpicture}"
-    const bench = await open({
-      "main.tex": article(`${drawing}\n\\newpage\nText`, "\\usepackage{tikz}"),
-    })
-    const { previews, last } = await bench.compile()
-    expect(last).toEqual(done(true))
-    const pages = previews
-      .flatMap(({ pages }) => pages)
-      .toSorted((a, b) => a.page - b.page)
-    expect(pages.map(({ pdf }) => pdf)).toMatchObject([{ page: 0 }, null])
-    expect(previews.some(({ pdf }) => pdf !== undefined)).toBe(true)
-  })
+  test.concurrent(
+    "a page with other operators is from the PDF",
+    async ({ open }) => {
+      const literal = "\\pdfextension literal page{0 Tr}"
+      const bench = await open({
+        "main.tex": article(`Text${literal}\n\\newpage\nText`),
+      })
+      const { previews, last } = await bench.compile()
+      expect(last).toEqual(done(true))
+      const pages = previews
+        .flatMap(({ pages }) => pages)
+        .toSorted((a, b) => a.page - b.page)
+      expect(pages.map(({ pdf }) => pdf)).toMatchObject([{ page: 0 }, null])
+      expect(previews.some(({ pdf }) => pdf !== undefined)).toBe(true)
+    }
+  )
 
   test.concurrent("links lead to pages and to the web", async ({ open }) => {
     const body =

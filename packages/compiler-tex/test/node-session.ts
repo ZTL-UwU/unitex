@@ -25,6 +25,7 @@ import type { EngineParts } from "../src/engine.ts"
 import { runProgram } from "../src/program.ts"
 import { References } from "../src/references.ts"
 import { TexSession } from "../src/session.ts"
+import { sha256 } from "../src/sha256.ts"
 import { Texlive } from "../src/texlive.ts"
 import type { EngineBindings } from "../src/types.ts"
 import { type Files, runClean, Viewer } from "./driver-oracle.ts"
@@ -82,13 +83,15 @@ export function loadTools(
 const time = Date.UTC(2026, 11, 29, 12)
 let revisions = 0
 
-const contentOf = (path: string, content: string | Uint8Array<ArrayBuffer>) =>
+export type Content = string | Uint8Array<ArrayBuffer>
+
+const contentOf = (content: Content) =>
   (typeof content === "string"
     ? { kind: "text", text: content }
     : {
         kind: "binary",
         bytes: content,
-        hash: path as ContentHash,
+        hash: sha256(content) as ContentHash,
       }) satisfies FileContent
 
 /** A session in this thread, and what its viewer shows. */
@@ -135,7 +138,7 @@ export class Bench {
         files: new Map(
           Array.from(files, ([path, content]) => [
             path as ProjectPath,
-            contentOf(path, content),
+            contentOf(content),
           ])
         ),
         main: main as ProjectPath,
@@ -166,7 +169,7 @@ export class Bench {
   }
 
   /** Changes files, or deletes those that are null. */
-  change(files: Record<string, string | null>) {
+  change(files: Record<string, Content | null>) {
     for (const [path, content] of Object.entries(files))
       if (content === null) {
         this.files.delete(path)
@@ -183,7 +186,7 @@ export class Bench {
       Array.from(paths, (path) => ({
         type: "write",
         path: path as ProjectPath,
-        content: contentOf(path, this.files.get(path)!),
+        content: contentOf(this.files.get(path)!),
       }))
     )
   }

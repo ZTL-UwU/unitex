@@ -94,6 +94,10 @@ interface Extra {
   uses: ReadonlyMap<string, number>
   pdf: number
   output: string
+  /** The start of the next line. It can say that TeX has opened a file. */
+  line: readonly number[]
+  /** Whether the LaTeX kernel has yet to load its Lua code. */
+  isKernelNext: boolean
   isDraft: boolean
   isInText: boolean
 }
@@ -110,6 +114,7 @@ const quoted = (text: string) =>
 const startText = (main: string) =>
   [
     String.raw`\relax`,
+    String.raw`\directlua{dofile("${own}start.lua")}`,
     // The last moment before LaTeX reads the .aux file.
     String.raw`\AddToHook{begindocument/before}{\directlua{tex.host_wait()}}`,
     String.raw`\AddToHook{begindocument/end}{\directlua{dofile("${own}start.lua")}}`,
@@ -150,6 +155,8 @@ export class Engine {
   /** Whether the run writes no PDF, decided when it reaches the text. */
   #isDraft = false
   #isInText = false
+  #isKernelNext = true
+  readonly #setKernelNext: (isNext: boolean) => void
   /** The document is at work, and not the host. */
   #isRunning = false
   #isCancelled: () => boolean = () => false
@@ -173,7 +180,14 @@ export class Engine {
       [formatPath, parts.format],
     ])
     const original = texlive.read(kernel)
-    if (original) replacements.set(kernel, instrument(original))
+    const instrumented = original && instrument(original)
+    // Only the kernel gets this version, and it loads the file once in each run.
+    this.#setKernelNext = (isNext) => {
+      if (isNext && instrumented) replacements.set(kernel, instrumented)
+      else replacements.delete(kernel)
+      this.#isKernelNext = isNext
+    }
+    this.#setKernelNext(true)
     mountTexlive(FS, texlive, replacements, job.time)
     this.#pdf = new PdfFile(FS, `${folder}${job.name}.pdf`, () =>
       this.#kill("storage")
@@ -184,7 +198,7 @@ export class Engine {
     const sources = this.#withStart(project)
     for (const [path, { bytes }] of sources) {
       FS.mkdirTree(path.slice(0, path.lastIndexOf("/")))
-      // Shared until someone writes to it: see `#watchFiles`.
+      // Shared until someone writes to it: see `FsTracker`.
       ;(FS.writeFile as (path: string, data: Uint8Array, how: object) => void)(
         path,
         bytes,
@@ -193,7 +207,7 @@ export class Engine {
     }
     this.#makeFolders(sources)
     FS.chdir(folder)
-    this.#watchFiles(new Set(Array.from(sources.values(), (v) => v.bytes)))
+    this.#watchFiles()
 
     this.#hidden = new Set(["pdf", "log"].map((end) => `${job.name}.${end}`))
     this.runner = new CheckpointRunner(module, bindings, sources, {
@@ -209,7 +223,7 @@ export class Engine {
       savePreamble: true,
       recording: true,
       trustLua: (chunk) => {
-        if (chunk.name === "@" + kernel) replacements.delete(kernel)
+        if (chunk.name === "@" + kernel) this.#setKernelNext(false)
         return this.lua.trust(chunk)
       },
       auxiliary: (path) =>
@@ -295,7 +309,7 @@ export class Engine {
   }
 
   /** Below the hooks of the runner, which are for its checkpoints. */
-  #watchFiles(shared: ReadonlySet<unknown>) {
+  #watchFiles() {
     const { FS } = this.#module
     const use = (path: string, isWrite: boolean) => {
       const name = nameOf(path)
@@ -344,10 +358,6 @@ export class Engine {
           }
           if (this.#isRunning && ++this.#files > writtenFiles)
             this.#kill("storage")
-          const { object } = FS.analyzePath(path)
-          if (object && shared.has(object.contents)) {
-            object.contents = (object.contents as Uint8Array).slice()
-          }
         }
       }
       return open.call(FS, path, flags, mode)
@@ -415,8 +425,14 @@ export class Engine {
     this.#pdf.length = extra.pdf
     this.lua.state = extra.lua
     this.output = extra.output
+    this.#terminal.output = extra.line.slice()
+    this.#setKernelNext(extra.isKernelNext)
     this.#isDraft = extra.isDraft
     this.#isInText = extra.isInText
+  }
+
+  get #terminal() {
+    return this.#module.FS.streams[1]!.tty!
   }
 
   /** Whether the present run has no PDF at its end. */
@@ -461,6 +477,8 @@ export class Engine {
           uses: new Map(this.#uses),
           pdf: this.#pdf.length,
           output: this.output,
+          line: this.#terminal.output.slice(),
+          isKernelNext: this.#isKernelNext,
           isDraft: this.#isDraft,
           isInText: this.#isInText,
         })
@@ -518,6 +536,17 @@ export class Engine {
       if (!(use & uses.readFirst) && use & uses.readOwn) inner.add(path)
     }
     return { files, inner }
+  }
+
+  /**
+   * What the run found in a file of the project's folder, always the same bytes
+   * for the same content. Null for one that it wrote itself.
+   */
+  given(path: string): Uint8Array<ArrayBuffer> | null {
+    const name = nameOf(path)
+    if (!name || (this.#uses.get(name) ?? 0) & uses.written) return null
+    const found = this.runner.sources.get(folder + name)
+    return (found?.bytes as Uint8Array<ArrayBuffer> | undefined) ?? null
   }
 
   /** From the engine's folder or from TeX Live. */

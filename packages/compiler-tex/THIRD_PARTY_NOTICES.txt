@@ -14,8 +14,8 @@ browser is not. The app works without this package.
 
 unitex changed LuaTeX. The complete source of these files, with the changes and
 the scripts that build them:
-https://github.com/ZTL-UwU/unitex/releases/tag/tex-engine-0.2.0
-as tex-engine-0.2.0-source.tar
+https://github.com/ZTL-UwU/unitex/releases/tag/tex-engine-0.3.0
+as tex-engine-0.3.0-source.tar
 Whoever serves the engine has to offer users this link or a copy, and this file.
 
 All notices and licences of what is inside are in the section "@unitex/tex-engine".
