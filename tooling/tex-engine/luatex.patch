@@ -8,7 +8,7 @@
  */
  
  #define lapi_c
-@@ -991,14 +992,67 @@
+@@ -991,14 +992,69 @@
  
  LUA_API int lua_load (lua_State *L, lua_Reader reader, void *data,
                        const char *chunkname, const char *mode) {
@@ -57,10 +57,12 @@
 +  host_begin_chunk(kind, chunkname);
 +  if (kind == LUA_STRING || kind == LUA_READER) {
 +    /* The first frame can be a generic load wrapper. Never skip a C
-+       frame or follow a tail call across its missing caller. */
++       frame or follow a tail call across its missing caller. A frame that a
++       finalizer or a hook interrupted has not called the one above it. */
 +    int level;
 +    for (level = 1; level <= 2; level++) {
 +      if (!lua_getstack(L, level, &caller) || !isLua(caller.i_ci) ||
++          (caller.i_ci->callstatus & (CIST_FIN | CIST_HOOKED)) ||
 +          !lua_getinfo(L, "Slt", &caller)) break;
 +      host_chunk_caller(caller.source, caller.currentline, caller.linedefined,
 +                        clLvalue(caller.i_ci->func)->p->file_source,
@@ -87,16 +89,17 @@
  */
  
  #define lauxlib_c
-@@ -724,7 +725,7 @@
+@@ -724,7 +725,8 @@
    }
    if (c != EOF)
      lf.buff[lf.n++] = c;  /* 'c' is the first character of the stream */
 -  status = lua_load(L, getF, &lf, lua_tostring(L, -1), mode);
-+  status = lua_loadkind(L, getF, &lf, lua_tostring(L, -1), mode, LUA_FILE);
++  status = lua_loadkind(L, getF, &lf, lua_tostring(L, -1), mode,
++                        filename ? LUA_FILE : LUA_OTHER);
    readstatus = ferror(lf.f);
    if (filename) fclose(lf.f);  /* close file (even in case of errors) */
    if (readstatus) {
-@@ -754,10 +755,17 @@
+@@ -754,10 +756,17 @@
  
  LUALIB_API int luaL_loadbufferx (lua_State *L, const char *buff, size_t size,
                                   const char *name, const char *mode) {
@@ -575,7 +578,15 @@
                  return luaL_error(L, "bad bytecode register");
              } else {
                  lua_pushvalue(L, -1);
-@@ -220,12 +215,8 @@
+@@ -213,6 +208,7 @@
+ 
+ void luabytecodecall(int slot)
+ {
++    host_risks |= 1;
+     int i;
+     int stacktop = lua_gettop(Luas);
+     lua_active++;
+@@ -220,12 +216,8 @@
          luaL_error(Luas, "bytecode register out of range");
      } else if (bytecode_register_shadow_get(Luas, slot) || lua_bytecode_registers[slot].buf == NULL) {
          luaL_error(Luas, "undefined bytecode register");
@@ -1799,7 +1810,7 @@
  
     LuaTeX is free software; you can redistribute it and/or modify it under
     the terms of the GNU General Public License as published by the Free
-@@ -379,6 +379,94 @@
+@@ -379,6 +379,95 @@
  #  define eqtb_size (scaled_base+biggest_reg)                           /* largest subscript of |eqtb| */
  
  extern memory_word *eqtb;
@@ -1865,6 +1876,7 @@
 +extern void record_callback(const char *, int);
 +extern int host_wait, host_pages;
 +extern unsigned host_risks;
++extern int host_errors;
 +extern void host_shipout(void);
 +static inline int record_box(int n) {
 +    record_touch(box_base + n, 3);
@@ -1894,7 +1906,7 @@
  
  extern halfword eqtb_top;                                               /* maximum of the |eqtb| */
  
-@@ -389,9 +477,9 @@
+@@ -389,9 +478,9 @@
  #  define eq_type_field(A) (A).hh.b0
  #  define equiv_field(A) (A).hh.rh
  
@@ -1907,7 +1919,7 @@
  
  #  define set_eq_level(A,B) eq_level((A)) = (B)
  #  define set_eq_type(A,B) eq_type((A)) = (B)
-@@ -455,8 +543,8 @@
+@@ -455,8 +544,8 @@
  
  extern void print_save_stack(void);
  
@@ -1937,6 +1949,14 @@
      if ((history != spotless) && (history != warning_issued))
          uexit(1);
      else
+@@ -460,6 +461,7 @@
+     flush_err();
+     if (history < error_message_issued)
+         history = error_message_issued;
++    host_errors++;
+     callback_id = callback_defined(show_error_hook_callback);
+     if (callback_id > 0) {
+         set_last_error_context();
 --- a/texk/web2c/luatexdir/tex/expand.c
 +++ b/texk/web2c/luatexdir/tex/expand.c
 @@ -2,7 +2,7 @@

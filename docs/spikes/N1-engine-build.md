@@ -451,3 +451,66 @@ Left for later, because it changes the engine or its script:
 - LuaTeX itself gives Lua the word `data` instead of the text of a PDF literal that TeX made, because of a repeated condition in `lnodelib.c`. The viewer ignores the text of literals so far. Drawing them needs a fix there.
 
 `bun run verify:changed` selected the full suite and passed: formatting, lint, types, 193 unit test files (3,608 passed, 14 skipped), all builds, both licence checks and all 251 end-to-end tests. The workflow itself has not run yet, because the branch is not pushed.
+
+## 0.2.0. Deciding whether a run may stop after Lua
+
+A package list alone missed two real changes to page four of a five-page article. TeX can assemble the name of a primitive, alias it and save a Lua global on page two. It can also add code to an existing LaTeX callback on page one without registering another engine callback. [Both tests](../../tooling/tex-engine/test/article.mjs) now refuse reuse from the first changed chunk through close. They still produce different PDFs for different words. Replaying the ordinary article against its fixed test allowlist leaves all three new bits clear. The product policy is separate work.
+
+### Coverage and limits
+
+In the pinned Lua 5.3 sources, `ldo.c` has the only calls to the text parser and binary undumper, both inside the protected parser. Its only caller is now `lua_loadkind` in `lapi.c`, also the implementation of `lua_load`. The [patch](../../tooling/tex-engine/luatex.patch) marks the origin at each C entry and forwards blocks as the parser consumes its reader. It asks once per attempt, including failed parses, before returning a function. This covers file loaders, nested readers, C buffers, expanded TeX, delayed nodes, virtual fonts and bytecode registers. A function already in a callback or slot comes from the pinned runtime, the pinned format or a previous load. Dumping a function creates data. Loading the result checks it again. The [contract](../../tooling/tex-engine/README.md#lua-loads) describes the bytes, caller frames and cache.
+
+An absent or negative decision sets 131072 in linear memory. Lua PDF image or font inclusion sets 262144 even with a positive decision. TeX error history sets 524288, including errors after which TeX keeps going. Heap restoration restores these flags. Closing reads stay at the old boundary. A second signal after Lua finalizers updates the closing mask. Bits 1 and 2 retain their old meanings. [The load tests](../../tooling/tex-engine/test/lua.mjs) exercise each path, a restore across refusal, code loaded at close, forged source labels and the two-frame limit.
+
+This argument assumes pinned code, immutable reviewed inputs, no external native modules and a policy that refuses everything outside its review. It covers compilation. Functions can keep data across pages without another load. A review must follow callbacks and other stored functions, mutable state, input supplied by TeX, generated cache files and code returned to TeX. Approval cannot follow from the name of a file or from seeing the same callback registrations. In the initial survey, string escaping was frequent and plot state persisted within axes. The latter deserves a separate check of the lifetime of the axis before admitting those forms.
+
+### Review surface
+
+The survey counts protected parser attempts on one settled pass per book and the final clean pass per small document. Startup belongs to page one. Each later bucket starts at the preceding shipout. Tail covers the rest, including the entire run when there was no page. Distinct counts compare payload bytes. Forms are estimates from normalizing strings and numbers, unsuitable for accepting a chunk.
+
+| Input | Pages | Loads | Distinct | First | Later total | Largest later page | Tail |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| article | 10 | 360 | 286 | 273 | 85 | 15 | 2 |
+| beamer | 4 | 352 | 264 | 275 | 75 | 27 | 2 |
+| biber | 1 | 243 | 243 | 243 | 0 | 0 | 0 |
+| bibtex | 1 | 256 | 250 | 254 | 0 | 0 | 2 |
+| cjk | 1 | 4193 | 451 | 4192 | 0 | 0 | 1 |
+| errors | 1 | 227 | 227 | 227 | 0 | 0 | 0 |
+| floats | 5 | 230 | 230 | 230 | 0 | 0 | 0 |
+| fpga | 263 | 5133 | 3412 | 357 | 4774 | 182 | 2 |
+| hott | 462 | 6923 | 3300 | 240 | 5875 | 256 | 808 |
+| howell | 177 | 31612 | 11442 | 403 | 31207 | 6786 | 2 |
+| include | 3 | 232 | 232 | 232 | 0 | 0 | 0 |
+| index | 3 | 234 | 234 | 231 | 3 | 3 | 0 |
+| line | 1 | 227 | 227 | 227 | 0 | 0 | 0 |
+| math | 2 | 255 | 252 | 255 | 0 | 0 | 0 |
+| missing | 0 | 219 | 219 | - | 0 | 0 | 219 |
+| tikz | 3 | 232 | 232 | 232 | 0 | 0 | 0 |
+
+The books have 52 inline forms and 72 file hashes. With the other examples except CJK, that becomes 57 and 76. CJK adds 54 forms and 20 files. Keep it on full runs pending review of the additional packages, especially the callbacks and persistent state of Japanese typesetting. No form, package or generated cache is approved here.
+
+In every book, 154 loads came through the general `load` wrapper in `lualibs-basic-merged.lua`. Its name alone cannot identify a safe generator. The second frame exposes calls from `lualibs-extended-merged.lua` at lines 532 and 534 and the database loader in `luaotfload-database.lua`. For 76 loads the wrapper had replaced its caller in a tail call. All 76 were binaries, with the same 76 hashes in every non-CJK sample. A policy could pin the exact reviewed outputs here. A new binary must fail closed. Another path in `fontloader-basics-gen.lua` at line 361 compiles cache data. Its provenance must be checked independently. The bytecode register had one payload hash across all 16 inputs.
+
+### Output and timing
+
+Compared to 0.1.0 on the same fixtures, all 902 page events including the exact page lists, links, destinations and auxiliary writes matched. So did the records, closing reads, final writes and tail events, masking only the three new bits. The independent normal and draft tests used the original fixture prefixes, verified by the input hashes in `test/expected`. All output digests including the normal PDFs matched. Paragraph tags appeared on pages 2, 2 and 3 of FPGA, the thesis and HoTT. Node passed 334 whole-heap restores per book, including 120, 197 and 173 paragraph waits respectively. Chromium passed 16 restores per book in the first 48 pages, including six paragraph waits in each.
+
+The host test used the optional cache with a constant positive decision on these fixed inputs. It called that policy 3,412 times for 5,133 FPGA chunks, 12,055 for 31,612 thesis chunks and 3,300 for 6,923 HoTT chunks. Even the 6,786 loads on page 64 of the thesis went through the bridge. Time inside the cached decision function totalled 18, 78 and 27 ms respectively in instrumented Node runs. These figures include clock and cache overhead and exclude copying bytes and any subsequent package review. Whole-run timings include the bridge and copies.
+
+| Whole run in Chromium | Runs each | Without record, 0.1.0 → 0.2.0 | With record, 0.1.0 → 0.2.0 |
+| --- | ---: | ---: | ---: |
+| FPGA | 4 | 13.8 → 13.2 s (−4.5 %) | 14.5 → 14.6 s (+0.6 %) |
+| Thesis | 4 | 25.3 → 24.9 s (−1.4 %) | 26.1 → 26.6 s (+1.9 %) |
+| HoTT | 2 | 16.3 → 15.8 s (−3.2 %) | 17.1 → 16.8 s (−1.3 %) |
+
+Means, with the two versions in alternating order. Single runs of the same engine differ by up to 14 %, so this only shows that the cost is not large. The first two runs of FPGA and the thesis with the record gave +2.6 % and +2.9 %, above the goal of 2 %, and were therefore repeated in the opposite order. The table has all of them. They ran before the last changes below, which add no work to a load.
+
+### Errors, and what a review found
+
+A review confirmed that every load passes the one place, and found that `error_count` was not compared: two runs with an equal `boundary` could end differently, because TeX gives up at 100 errors within a paragraph. `boundary` now has it, and the interaction mode. Records also count the errors so far. With both, one mistake in a document does not have to stop reuse everywhere, see [After an error](../../tooling/tex-engine/README.md#after-an-error).
+
+Also changed after the review: a function that the garbage collector interrupted is no longer named as the caller of a finalizer's load, `loadfile` without a name is not a `file`, and `\luabytecode` sets bit 1. All 902 page events, the records apart from `boundary` and `errors`, and the writes equal those of the build before these changes. 334 restores per book passed again in Node. The format has the same bytes.
+
+### After publication
+
+The [engine](../../tooling/tex-engine/checksums.txt) and [format](../../tooling/tex-engine/format-checksum.txt) must change together. Update the root catalog's download tag and filename to `tex-engine-0.2.0` and `tex-engine-0.2.0.tgz`, then regenerate `bun.lock`. In `packages/compiler-tex/src/pinned.ts` update `engineVersion`, `engineHash` and `formatHash`. Keep the TeX Live manifest. Replace the old format object in `packages/compiler-tex/test/texlive` with the new format named by its SHA-256 and serve the same object at the new format URL. Update the release link, source archive name and embedded engine notices in `packages/compiler-tex/THIRD_PARTY_NOTICES.txt`. Adopt the new load policy before allowing either Lua bit. Page scheduling, shifted page numbers and idle verification remain driver work.

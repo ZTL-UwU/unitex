@@ -390,6 +390,7 @@ export function attach(
         auxLines = []
         onRecord?.({
           risks: a,
+          errors: b,
           streams,
           auxLines: lineWrites,
           ...(n ? decode(heap, p, n) : {}),
@@ -412,11 +413,12 @@ export function attach(
       case 12:
         page.close = {
           risks: a,
+          errors: b,
           keys: decodeRows(heap, p, n).map((r) => r.key),
         }
         break
       case 13:
-        if (page.close) page.close.risks = a
+        if (page.close) Object.assign(page.close, { risks: a, errors: b })
         break
       case 8:
         onParagraph?.({ tag: a, bytes: heap.slice(p, p + n) })

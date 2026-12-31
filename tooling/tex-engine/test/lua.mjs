@@ -5,6 +5,7 @@ import { job, page, pause } from "./job.mjs"
 const tex = String.raw
 const refused = 131072
 const include = 262144
+const error = 524288
 const text = ({ bytes }) => new TextDecoder().decode(bytes)
 
 function finish(j) {
@@ -189,6 +190,105 @@ for (const [kind, setup] of [
   j.step("page")
   assert.ok(j.records[0].risks & include)
   assert.ok(finish(j) & include)
+}
+
+// A finalizer runs on top of whatever Lua was doing. That is not its caller.
+{
+  const chunks = []
+  const j = job(
+    tex`\directlua{dofile("wrap.lua")(dofile("gen.lua"))}${page}`,
+    {
+      "wrap.lua": `local function wrapper(v) return load(v) end
+        return function(work)
+          setmetatable({}, {__gc=function() wrapper("return 21") end})
+          setmetatable({}, {__gc=wrapped})
+          work()
+        end`,
+      "gen.lua": `return function()
+        wrapped = function() load("return 22") end
+        setmetatable({}, {__gc=wrapped})
+        local t={} for i=1,200000 do t[i]={i} end
+      end`,
+    },
+    {
+      trustLua: (c) => {
+        chunks.push(c)
+        return true
+      },
+    }
+  )
+  j.step("page")
+  finish(j)
+  const callers = (s) => chunks.find((c) => text(c) === s).callers
+  // Both frames of the first are its own. The second has only one.
+  assert.deepEqual(
+    callers("return 21").map((f) => [f.source.slice(-8), f.line]),
+    [["wrap.lua", 1]].concat(
+      callers("return 21").length === 2 ? [["wrap.lua", 3]] : []
+    )
+  )
+  assert.deepEqual(
+    callers("return 22").map((f) => [f.source.slice(-7), f.line]),
+    [["gen.lua", 2]]
+  )
+}
+
+// Lua from the terminal is not a file.
+{
+  const kinds = []
+  const j = job(
+    tex`\directlua{loadfile()}${page}`,
+    {},
+    {
+      trustLua: (c) => {
+        if (c.name === "=stdin") kinds.push(c.kind)
+        return c.kind !== "other"
+      },
+    }
+  )
+  j.step("page")
+  assert.deepEqual(kinds, ["other"])
+  assert.ok(finish(j) & refused)
+}
+
+// Errors: how many, and what TeX itself remembers until a paragraph ends.
+{
+  const run = (body) => {
+    const j = job(body)
+    let end = j.api.step(["--ini", "--interaction=nonstopmode", "main.tex"])
+    while (end.reason !== "end") end = j.api.step()
+    process.exitCode = 0
+    return { pages: j.records, end }
+  }
+  const wrong = tex`\errmessage{Wrong}`
+  const paragraph = tex`\setbox0\vbox{\noindent\vrule\par}`
+  const plain = run(page + page)
+  const once = run(wrong + page + wrong + page + wrong)
+  const over = run(wrong + paragraph + page + page)
+  const batch = run(tex`\batchmode ` + page + page)
+  assert.deepEqual(
+    plain.pages.map((r) => [r.errors, r.risks & error]),
+    [
+      [0, 0],
+      [0, 0],
+    ]
+  )
+  assert.deepEqual(
+    once.pages.map((r) => [r.errors, r.risks & error]),
+    [
+      [1, error],
+      [2, error],
+    ]
+  )
+  assert.equal(once.end.tail.close.errors, 3)
+  assert.equal(once.end.status, 1)
+  assert.notDeepEqual(once.pages[0].boundary, plain.pages[0].boundary)
+  assert.notDeepEqual(batch.pages[0].boundary, plain.pages[0].boundary)
+  assert.equal(over.pages[0].errors, 1)
+  const calm = run(paragraph + page + page)
+  assert.deepEqual(over.pages[0].boundary, calm.pages[0].boundary)
+  const many = run(wrong.repeat(100) + page)
+  assert.equal(many.pages.length, 0)
 }
 
 {

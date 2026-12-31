@@ -59,7 +59,8 @@ Fifth.
 \end{document}
 `
   )
-  const masks = []
+  const masks = [],
+    errors = []
   const api = attach(m, {
     trustLua(c) {
       const key = JSON.stringify([c.kind, c.name, sha(c.bytes), c.callers])
@@ -69,7 +70,10 @@ Fifth.
         (c.kind === "direct" && new TextDecoder().decode(c.bytes) === extra)
       )
     },
-    onRecord: (r) => masks.push(r.risks & risks),
+    onRecord: (r) => {
+      masks.push(r.risks & risks)
+      errors.push(r.errors)
+    },
   })
   let result = api.step([
     "-no-shell-escape",
@@ -82,7 +86,8 @@ Fifth.
   assert.equal(result.status, status, log.slice(-1500))
   process.exitCode = 0
   masks.push(result.tail.close.risks & risks)
-  return { masks, pdf: sha(m.FS.readFile("main.pdf")) }
+  errors.push(result.tail.close.errors)
+  return { masks, errors, pdf: sha(m.FS.readFile("main.pdf")) }
 }
 
 article({ learn: true })
@@ -125,12 +130,13 @@ assert.deepEqual(
   article({ first: tex`\directlua{${extra}}`, extra }).masks,
   Array(6).fill(include)
 )
-assert.deepEqual(article({ second: tex`\undefinedcommand`, status: 1 }).masks, [
-  0,
-  error,
-  error,
-  error,
-  error,
-  error,
-])
+{
+  const { masks, errors } = article({
+    second: tex`\undefinedcommand`,
+    fourth: tex`\undefinedcommand\undefinedcommand`,
+    status: 1,
+  })
+  assert.deepEqual(masks, [0, error, error, error, error, error])
+  assert.deepEqual(errors, [0, 1, 1, 3, 3, 3])
+}
 console.log("Trusted article, hidden Lua, PDF font and errors OK")

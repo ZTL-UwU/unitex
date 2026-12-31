@@ -55,6 +55,7 @@ static record_entry *entries;
 static int count;
 int host_pages;
 unsigned host_risks;
+int host_errors; // reported so far in this run
 extern void host_event(int, const void *, int, int, int, int, int);
 
 void record_refusal(void) { host_risks |= risk_lua_refused; }
@@ -66,7 +67,7 @@ static void record_errors(void) {
 
 void record_final_risks(void) {
   record_errors();
-  host_event(13, NULL, 0, host_risks, 0, 0, 0);
+  host_event(13, NULL, 0, host_risks, host_errors, 0, 0);
 }
 extern int host_recording(void);
 
@@ -1266,6 +1267,10 @@ static void pdf_page_settings(PDF pdf) {
 
 static void boundary(void) {
   page_builder();
+  /* TeX gives up after 100 errors without the end of a paragraph, and an
+     error or a missing file ends the run in some modes only. */
+  mix64(error_count);
+  mix64(interaction);
   mix64(cur_level);
   mix64(cur_group);
   for (int i = 0; i < save_ptr; i++) {
@@ -1712,7 +1717,7 @@ void record_page(void) {
     host_risks |= 16;
   host_pages = 0;
   if (!record_active) {
-    host_event(7, NULL, 0, host_risks, 0, 0, 0);
+    host_event(7, NULL, 0, host_risks, host_errors, 0, 0);
     return;
   }
   record_active = 0;
@@ -1774,7 +1779,7 @@ void record_page(void) {
   links = 0;
   record_flags = flags;
   record_active = 1;
-  host_event(7, entries, count, host_risks, 0, 0, 0);
+  host_event(7, entries, count, host_risks, host_errors, 0, 0);
 }
 
 // Reads between the last shipout and TeX's final cleanup are dependencies
@@ -1803,6 +1808,6 @@ void record_finish(void) {
   for (int k = 1; k < image_cap; k++)
     if (image_reads[k])
       emit(0x90000000u + k, 1, 0);
-  host_event(12, entries, count, host_risks, 0, 0, 0);
+  host_event(12, entries, count, host_risks, host_errors, 0, 0);
   record_flags = NULL;
 }
