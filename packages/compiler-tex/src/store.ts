@@ -34,7 +34,7 @@ interface Snapshot {
   readonly image: Image
   readonly host: HostSavedState
   readonly files: FsSnapshot
-  readonly sources: ReadonlyMap<string, SourceVersion>
+  sources: ReadonlyMap<string, SourceVersion>
   readonly consumed: Map<string, number>
   readonly staleOutputs: Set<string>
   aligned?: ReadonlyMap<string, SourceVersion>
@@ -89,6 +89,9 @@ function cloneHostState(state: HostSavedState): HostSavedState {
   }
 }
 
+const sizeOf = ({ bytes, starts }: SourceVersion) =>
+  bytes.buffer.byteLength + starts.length * 8 + 192
+
 /** Each checkpoint owns a complete map, so removal never rewrites a child image. */
 export class CheckpointStore {
   private readonly m: LiveModule
@@ -107,6 +110,8 @@ export class CheckpointStore {
   private focus: number | null = null
   private failed = false
   private hostBytes = 0
+  /** All files that checkpoints refer to. */
+  private fileBytes = 0
   private reclaimed = 0
   private thinned = 0
   private evicted = 0
@@ -127,6 +132,7 @@ export class CheckpointStore {
     this.fs = new FsTracker(m.FS, {
       isSource: (path) =>
         this.sources.has(path) && !this.sources.get(path)?.byteInput,
+      shared: Array.from(sources.values(), (file) => file.bytes),
     })
   }
 
@@ -200,8 +206,20 @@ export class CheckpointStore {
       this.images.scratchBytes +
       this.fs.retainedBytes +
       this.hostBytes +
+      this.sourceBytes +
       this.stale.totalBytes
     )
+  }
+
+  /**
+   * The present files of the project are in memory without checkpoints too. They
+   * still take some of the room, but large images must not take all of it.
+   */
+  private get sourceBytes() {
+    let present = 0
+    for (const file of this.sources.values())
+      if (this.versions.has(file)) present += sizeOf(file)
+    return this.fileBytes - present + Math.min(present, this.budget / 4)
   }
 
   stats(): StoreStats {
@@ -213,7 +231,7 @@ export class CheckpointStore {
       imageBytes: this.images.dataBytes,
       indexBytes: this.images.indexBytes,
       fileSnapshotBytes: this.fs.retainedBytes,
-      hostStateBytes: this.hostBytes,
+      hostStateBytes: this.hostBytes + this.sourceBytes,
       staleMetadataBytes: this.stale.totalBytes,
       scratchBytes: this.images.scratchBytes,
       checkpointCount: this.nodes.size,
@@ -231,10 +249,8 @@ export class CheckpointStore {
   private track(sources: ReadonlyMap<string, SourceVersion>, change: 1 | -1) {
     for (const file of sources.values()) {
       const count = (this.versions.get(file) ?? 0) + change
-      if (count === 0 || (count === 1 && change === 1)) {
-        this.hostBytes +=
-          change * (file.bytes.buffer.byteLength + file.starts.length * 8 + 192)
-      }
+      if (count === 0 || (count === 1 && change === 1))
+        this.fileBytes += change * sizeOf(file)
       if (count === 0) this.versions.delete(file)
       else this.versions.set(file, count)
     }
@@ -520,7 +536,25 @@ export class CheckpointStore {
     this.api.restore(cloneHostState({ ...n.host, streams }))
     this.currentId = id
     this.failed = false
+    if (options.sources) this.forgetUnread(n, sources)
     return positions
+  }
+
+  /**
+   * What a checkpoint has not read may as well be the new version. The first one
+   * is never removed, so it would keep each large image that was ever replaced.
+   */
+  private forgetUnread(
+    n: Snapshot,
+    sources: ReadonlyMap<string, SourceVersion>
+  ) {
+    const next = new Map(n.sources)
+    for (const [path, file] of sources)
+      if (file.byteInput && next.get(path)?.byteInput && !n.consumed.has(path))
+        next.set(path, file)
+    this.track(next, 1)
+    this.track(n.sources, -1)
+    n.sources = next
   }
 
   recordJoin(input: JoinInput): JoinRecord {

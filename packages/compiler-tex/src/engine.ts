@@ -185,7 +185,7 @@ export class Engine {
     const sources = this.#withStart(project)
     for (const [path, { bytes }] of sources) {
       FS.mkdirTree(path.slice(0, path.lastIndexOf("/")))
-      // Shared until someone writes to it: see `#watchFiles`.
+      // Shared until someone writes to it: see `FsTracker`.
       ;(FS.writeFile as (path: string, data: Uint8Array, how: object) => void)(
         path,
         bytes,
@@ -194,7 +194,7 @@ export class Engine {
     }
     this.#makeFolders(sources)
     FS.chdir(folder)
-    this.#watchFiles(new Set(Array.from(sources.values(), (v) => v.bytes)))
+    this.#watchFiles()
 
     this.#hidden = new Set(["pdf", "log"].map((end) => `${job.name}.${end}`))
     this.runner = new CheckpointRunner(module, bindings, sources, {
@@ -296,7 +296,7 @@ export class Engine {
   }
 
   /** Below the hooks of the runner, which are for its checkpoints. */
-  #watchFiles(shared: ReadonlySet<unknown>) {
+  #watchFiles() {
     const { FS } = this.#module
     const use = (path: string, isWrite: boolean) => {
       const name = nameOf(path)
@@ -345,10 +345,6 @@ export class Engine {
           }
           if (this.#isRunning && ++this.#files > writtenFiles)
             this.#kill("storage")
-          const { object } = FS.analyzePath(path)
-          if (object && shared.has(object.contents)) {
-            object.contents = (object.contents as Uint8Array).slice()
-          }
         }
       }
       return open.call(FS, path, flags, mode)

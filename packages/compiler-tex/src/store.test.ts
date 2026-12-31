@@ -595,6 +595,45 @@ describe("CheckpointStore", () => {
     store.dispose()
   })
 
+  test("shares a new byte input until a run writes to it", () => {
+    const eng = createFakeEngine(32 * 1024)
+    const fs = eng.m.FS
+    const store = new CheckpointStore(
+      eng.m,
+      eng.api,
+      eng.bindings,
+      eng.sources,
+      { flagStartBlock: FLAG_START, flagEndBlock: FLAG_END }
+    )
+    const path = "/doc/images/photo.png"
+    const base = store.save({ kind: "base", pageNumber: 0 }).id!
+    const input = (text: string) => ({
+      byteInput: true,
+      bytes: new TextEncoder().encode(text),
+      starts: [],
+    })
+    const [one, two] = [input("one"), input("two")]
+    const restore = (file: SourceVersion) =>
+      store.restore(base, {
+        sources: new Map([[path, file]]),
+        keeps: () => false,
+      })
+    const contents = () => fs.analyzePath(path).object.contents
+    for (const file of [one, two]) {
+      restore(file)
+      expect(contents()).toBe(file.bytes)
+      expect(store.stats().fileSnapshotBytes).toBe(0)
+    }
+    const stream = fs.open(path, "r+")
+    expect(contents()).not.toBe(two.bytes)
+    ;(contents() as Uint8Array).fill(0)
+    fs.close(stream)
+    expect(two).toEqual(input("two"))
+    restore(two)
+    expect(new TextDecoder().decode(fs.readFile(path))).toBe("two")
+    store.dispose()
+  })
+
   test("does not bring back an input that was deleted before the last restore", () => {
     const eng = createFakeEngine(32 * 1024)
     const fs = eng.m.FS
@@ -804,6 +843,40 @@ describe("CheckpointStore", () => {
     expect(st.thinnedCount).toBeGreaterThan(0)
     // Expensive checkpoint 5 survived thinning because cheap pages were dropped first
     expect(store.has(ids[5]!)).toBe(true)
+    store.dispose()
+  })
+
+  test("large images of the project leave room for checkpoints", () => {
+    const eng = createFakeEngine()
+    const budgetBytes = 2 * 1024 * 1024
+    const photo = (): SourceVersion => ({
+      byteInput: true,
+      bytes: new Uint8Array(4 * budgetBytes),
+      starts: [],
+    })
+    eng.sources.set("/doc/photo.png", photo())
+    const store = new CheckpointStore(
+      eng.m,
+      eng.api,
+      eng.bindings,
+      eng.sources,
+      { budgetBytes, flagStartBlock: FLAG_START, flagEndBlock: FLAG_END }
+    )
+    const save = (pageNumber: number) =>
+      store.save({ kind: "page", pageNumber, costMs: 10 })
+    for (let page = 1; page <= 5; page++) expect(save(page).saved).toBe(true)
+    expect(store.stats()).toMatchObject({ checkpointCount: 5, thinnedCount: 0 })
+    // Only the checkpoints still have the old one, so now they take its room.
+    eng.sources.set("/doc/photo.png", photo())
+    expect(save(6)).toEqual({ saved: false, reason: "budget" })
+    // None of them had read it, so the next run needs no old one.
+    const root = store.root!
+    for (let i = 0; i < 3; i++) {
+      const sources = new Map([["/doc/photo.png", photo()]])
+      store.restore(root, { sources })
+      expect(save(2).saved).toBe(true)
+      expect(store.stats().fileSnapshotBytes).toBe(0)
+    }
     store.dispose()
   })
 
