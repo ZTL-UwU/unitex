@@ -1,8 +1,8 @@
+import { Suffix } from "./suffix.ts"
 import {
   inputStackOf,
   sameInput,
   closingKeys,
-  rewindReads,
   changedWrites,
   type InputPosition,
 } from "./comparison.ts"
@@ -34,7 +34,7 @@ interface KeyHistory {
   changes: { page: number; val: bigint }[]
 }
 
-function boundaryKeyOf(record: RecordEvent): string {
+export function boundaryKeyOf(record: RecordEvent): string {
   const b = record.boundary
   return b ? JSON.stringify([b.lo, b.hi, record.streams]) : ""
 }
@@ -146,6 +146,11 @@ export class OnlineStopIndex {
     this.build()
     const close = (pages.length + 1) * 4 + 1
     for (const key of closingKeys(tail)) this.getOrCreate(key).uses.push(close)
+  }
+
+  #suffix?: Suffix
+  get suffix() {
+    return (this.#suffix ??= new Suffix(this.pages, this.tail))
   }
 
   private getOrCreate(key: StateKey): KeyHistory {
@@ -490,34 +495,18 @@ export class OnlineStopSession {
       blocker,
       differing: [],
     })
-    const tail = this.index.tail
-    const lineShift = [...this.diff.keys()].some(
-      (k) => typeof k === "number" && k >= 0x80030000 && k < 0x80040000
-    )
-    const reads = new Set<StateKey>()
-    const close = new Set<StateKey>(closingKeys(tail))
-    const files = new Set(tail?.reads)
-    for (const stream of newRecord.streams)
-      if (stream.readAt !== undefined) files.add(stream.path)
-    for (let i = this.index.pages.length - 1; i >= onto; i--) {
-      const p = this.index.pages[i]!
-      for (const path of p.page.reads ?? []) files.add(path)
-      if (lineShift) {
-        rewindReads(reads, p.record, p.page)
-        rewindReads(close, p.record)
-        // Reuse requires exact files as well as pages. Defer
-        // joining until the last line-dependent write has passed.
-        for (const write of p.record.auxLines ?? [])
-          if (this.diff.has(write.key)) return reject("line write")
-      }
+    const suffix = this.index.suffix
+    for (const key of this.diff.keys()) {
+      if ((suffix.lastWrite.get(key) ?? 0) > onto) return reject("line write")
+      if (suffix.usesLine(onto, key)) return reject("shift")
     }
+    const readAgain = (path: string) =>
+      (suffix.lastRead.get(path) ?? 0) > onto ||
+      newRecord.streams.some((s) => s.readAt !== undefined && s.path === path)
     for (const path of this.changedOutputs)
-      if (files.has(path)) return reject("readback " + path)
+      if (readAgain(path)) return reject("readback " + path)
     for (const path of this.changedFiles)
-      if (files.has(path)) return reject("readback " + path)
-    if (lineShift)
-      for (const key of this.diff.keys())
-        if (reads.has(key) || close.has(key)) return reject("shift")
+      if (readAgain(path)) return reject("readback " + path)
     const differing: DifferingName[] = []
     for (const [key, flags] of this.diff) {
       differing.push({

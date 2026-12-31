@@ -1,3 +1,4 @@
+import { Candidates } from "./plan.ts"
 import { describe, expect, test } from "vitest"
 import {
   OnlineStopIndex,
@@ -328,4 +329,103 @@ test("compares all writes since the last matching boundary before readback", () 
       session.observePage(2, second.page, second.record, [], true).stop
     ).toBe(generation === 1)
   }
+})
+
+test("matches the stream positions before consuming a candidate", () => {
+  const at = (number: number, readAt: number) => {
+    const p = makePage(number, [])
+    return {
+      ...p,
+      lua: "same",
+      lines: new Map(),
+      record: { ...p.record, streams: [{ path: "x.aux", stream: 2, readAt }] },
+    }
+  }
+  const old = [at(1, 10), at(2, 20), at(3, 30)]
+  expect(new Candidates(old).candidate(0, at(1, 20))).toEqual({ onto: 2 })
+})
+
+test("a rejected stop does not scan the remaining pages again", () => {
+  let visits = 0
+  const count = 1000,
+    key = 0x80030001
+  const old = Array.from({ length: count }, (_, i) => {
+    const p = makePage(i + 1, i === 0 ? [{ key, flags: 6, lo: 1, hi: 0 }] : [])
+    return {
+      ...p,
+      record: {
+        ...p.record,
+        get rows() {
+          visits++
+          return p.record.rows
+        },
+      },
+    }
+  })
+  const path = "part.tex"
+  const index = new OnlineStopIndex(
+    old,
+    [],
+    { ...exit, tail: { ...tail, reads: [path] } },
+    new Map([[path, { bytes: new Uint8Array(), starts: [] }]])
+  )
+  const run = index.beginRun(0, project, policy)
+  for (const p of old.slice(0, -1)) {
+    const record =
+      p.number === 1
+        ? { ...p.record, rows: [{ key, flags: 6, lo: 2, hi: 0 }] }
+        : p.record
+    expect(run.observePage(p.number, p.page, record, [], true).blocker).toBe(
+      "readback " + path
+    )
+  }
+  expect(visits).toBeLessThan(count * 20)
+})
+
+test("an edit that never matches a boundary only indexes old pages once", () => {
+  let visited = 0
+  const count = 1000
+  const old = Array.from({ length: count }, (_, i) => ({
+    ...makePage(i + 1, []),
+    get openStack() {
+      visited++
+      return []
+    },
+    lua: "same",
+    lines: new Map(),
+  }))
+  const current = {
+    ...old[0]!,
+    record: makePage(1, [], { boundaryLo: 200 }).record,
+  }
+  const candidates = new Candidates(old)
+  for (let i = 0; i < count; i++)
+    expect(candidates.candidate(0, current)).toEqual({ blocker: "boundary" })
+  expect(visited).toBeLessThan(count * 5)
+})
+
+test("line dependencies pass through saved values until overwritten", () => {
+  const key = 0x80030002
+  const first = makePage(1, [{ key, flags: 6, lo: 1, hi: 0 }])
+  const saved = makePage(2, [
+    { key: "saved", flags: 6 | (1 << 18), lo: 7, hi: 0 },
+  ])
+  const final = makePage(3, [])
+  const index = new OnlineStopIndex(
+    [first, saved, final],
+    [],
+    { ...exit, tail: { ...tail, close: { risks: 0, keys: ["saved"] } } },
+    project
+  )
+  const run = index.beginRun(0, project, policy)
+  expect(
+    run.observePage(
+      1,
+      first.page,
+      { ...first.record, rows: [{ key, flags: 6, lo: 2, hi: 0 }] },
+      [],
+      true
+    ).blocker
+  ).toBe("shift")
+  expect(index.suffix.usesLine(2, key)).toBe(false)
 })

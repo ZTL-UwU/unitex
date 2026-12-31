@@ -1,5 +1,5 @@
 import { sameInput } from "./comparison.ts"
-import type { IndexedPage } from "./live-stop.ts"
+import { boundaryKeyOf, type IndexedPage } from "./live-stop.ts"
 import type { CheckpointRunner, LineRange, StepOutcome } from "./runner.ts"
 import type { CheckpointId, SourceVersion } from "./types.ts"
 
@@ -121,25 +121,55 @@ export function firstEligible(
   return first
 }
 
-/** A candidate needs the same unread input and the same boundary. The
- * index must still prove that no later read can observe a difference. */
-export function candidate(
-  entries: readonly ComparablePage[],
-  from: number,
-  current: ComparablePage
-) {
-  let blocker = "input"
-  for (let i = from; i < entries.length - 1; i++) {
-    const old = entries[i]!
-    if (!sameInput(old.openStack, current.openStack)) continue
-    if (!current.lua || old.lua !== current.lua) {
-      blocker = "Lua"
-      continue
+function inputKey(p: ComparablePage) {
+  return JSON.stringify(p.openStack.map(([path, , left]) => [path, left]))
+}
+
+/** Each input position in a completed run refers to the same immutable
+ * source version. Equal line counts select exactly one suffix per file.
+ * Check its bytes before accepting a match, even after a hash lookup. */
+export class Candidates {
+  readonly #entries: readonly ComparablePage[]
+  readonly #inputs = new Set<string>()
+  readonly #states = new Set<string>()
+  readonly #positions = new Map<string, number[]>()
+
+  constructor(entries: readonly ComparablePage[]) {
+    this.#entries = entries
+    for (let i = 0; i < entries.length - 1; i++) {
+      const p = entries[i]!
+      const input = inputKey(p)
+      this.#inputs.add(input)
+      if (!p.lua || !p.record.boundary) continue
+      const state = input + p.lua
+      this.#states.add(state)
+      const key = state + boundaryKeyOf(p.record)
+      const list = this.#positions.get(key)
+      if (list) list.push(i)
+      else this.#positions.set(key, [i])
     }
-    blocker = "boundary"
-    const a = old.record.boundary,
-      b = current.record.boundary
-    if (a && b && a.lo === b.lo && a.hi === b.hi) return { onto: i + 1 }
   }
-  return { blocker }
+
+  candidate(from: number, current: ComparablePage) {
+    const input = inputKey(current)
+    if (!this.#inputs.has(input)) return { blocker: "input" }
+    const state = input + current.lua
+    if (!current.lua || !this.#states.has(state)) return { blocker: "Lua" }
+    const positions = this.#positions.get(state + boundaryKeyOf(current.record))
+    if (!positions) return { blocker: "boundary" }
+    let lo = 0,
+      hi = positions.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (positions[mid]! < from) lo = mid + 1
+      else hi = mid
+    }
+    const i = positions[lo]
+    if (
+      i === undefined ||
+      !sameInput(this.#entries[i]!.openStack, current.openStack)
+    )
+      return { blocker: "input" }
+    return { onto: i + 1 }
+  }
 }

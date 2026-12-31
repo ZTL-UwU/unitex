@@ -11,7 +11,7 @@ import {
 import { KeptCheckpoints } from "./kept.ts"
 import type { Refusal } from "./lua/policy.ts"
 import type { Pages } from "./pages.ts"
-import { candidate, editsBetween, firstEligible, type Edit } from "./plan.ts"
+import { Candidates, editsBetween, firstEligible, type Edit } from "./plan.ts"
 import type { LineRange, StepOutcome } from "./runner.ts"
 import type { PageEvent, StepResult, WriteEvent } from "./types.ts"
 
@@ -23,6 +23,7 @@ interface Entry extends IndexedPage {
 
 interface Complete {
   index: OnlineStopIndex
+  candidates: Candidates
   entries: readonly Entry[]
   output: string
   draft: boolean
@@ -250,7 +251,10 @@ export class LiveEdits {
           ? { blocker: "before-edit" }
           : !Number.isFinite(earliest)
             ? { blocker: "unseen source" }
-            : candidate(entries, Math.max(comparison.onto, earliest - 1), entry)
+            : previous.candidates.candidate(
+                Math.max(comparison.onto, earliest - 1),
+                entry
+              )
     if (match.onto !== undefined) comparison.onto = match.onto
     const { onto } = comparison
     const decision = check.observePage(
@@ -343,6 +347,7 @@ export class LiveEdits {
     )
     this.#complete = {
       index,
+      candidates: new Candidates(entries),
       entries,
       output: engine.output,
       draft: engine.isDrafting,
