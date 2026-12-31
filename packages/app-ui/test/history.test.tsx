@@ -1294,7 +1294,7 @@ describe("accessibility", () => {
       if (find("[data-source]"))
         await expect.poll(() => find("[data-line] [style]")).not.toBeNull()
       // Half faded in, a text has too little contrast. A spinner never ends.
-      await Promise.all(
+      await Promise.allSettled(
         document
           .getAnimations()
           .filter(({ effect }) => effect?.getTiming().iterations !== Infinity)

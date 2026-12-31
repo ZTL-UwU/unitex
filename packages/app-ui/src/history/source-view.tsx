@@ -375,7 +375,7 @@ function FoldedLines({
 }
 
 const cardStyle =
-  "m-2 flex min-h-10 flex-wrap items-center gap-2 rounded-xl border bg-muted/60 py-1 pr-1.5 pl-2.5 text-sm select-none"
+  "m-2 flex min-h-10 in-data-phone:min-h-11.5 flex-wrap items-center gap-2 rounded-xl border bg-muted/60 py-1 pr-1.5 pl-2.5 text-sm select-none"
 
 /** Who made a change, when, and what can be done about it. */
 function ChangeCard({
