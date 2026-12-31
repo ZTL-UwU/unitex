@@ -6,7 +6,7 @@
   "description": "API, collaboration and static files in one process",
   "type": "module",
   "scripts": {
-    "dev": "node --watch --env-file-if-exists=.env src/main.ts",
+    "dev": "bun --watch src/main.ts",
     "build": "vite build --ssr src/main.ts",
     "check": "bun check --no-script",
     "migration": "drizzle-kit generate"

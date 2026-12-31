@@ -1,5 +1,5 @@
 /** Preloaded only in the test server. No production setting changes Google's issuer. */
-const issuer = new URL(import.meta.url).searchParams.get("issuer")!
+const issuer = process.env.TEST_GOOGLE_ISSUER!
 const send = globalThis.fetch
 globalThis.fetch = (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input)

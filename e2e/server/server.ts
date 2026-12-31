@@ -44,8 +44,10 @@ export async function startUnitexServer(
   await database.start()
   const dataFolder = await mkdtemp(join(tmpdir(), "unitex-data-"))
   const url = `http://127.0.0.1:${port}`
-  const server = spawn(process.execPath, [main], {
+  // As the container starts it.
+  const server = spawn("bun", ["--no-env-file", "--no-install", main], {
     env: {
+      PATH: process.env.PATH,
       UNITEX_URL: url,
       UNITEX_PORT: String(port),
       UNITEX_SECRET: "0123456789abcdef0123456789abcdef",
