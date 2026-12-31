@@ -78,7 +78,8 @@ export class Place {
   private static async open(
     folder: string,
     way: Way,
-    fixed: boolean
+    fixed: boolean,
+    fixedDev?: bigint
   ): Promise<Place> {
     const ordinary = async (handle: FileHandle | null) => {
       const stats = await lstat(folder, { bigint: true })
@@ -99,6 +100,9 @@ export class Place {
       if (fixed && leadsTo(base, { dev, ino })) {
         return new Place({ dev, ino }, base, handle, null, fixed)
       }
+      // Once the parent on this disk was fixed, do not fall back to a path
+      // whose names can be swapped: on macOS, `/.vol` can fail mid-rename.
+      if (fixedDev === dev) throw new SwappedError(folder)
       const place = await ordinary(handle)
       if (!same(place.identity, { dev, ino })) throw new SwappedError(folder)
       return place
@@ -121,7 +125,12 @@ export class Place {
   async enter(name: string): Promise<Place> {
     let inner: Place
     try {
-      inner = await Place.open(this.at(name), this.way ?? [], this.fixed)
+      inner = await Place.open(
+        this.at(name),
+        this.way ?? [],
+        this.fixed,
+        this.way === null ? this.identity.dev : undefined
+      )
     } catch (error) {
       if (["ENOTDIR", "ELOOP"].includes(codeOf(error))) {
         throw new BlockedError(name)
