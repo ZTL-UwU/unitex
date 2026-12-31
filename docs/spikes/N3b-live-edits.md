@@ -115,6 +115,16 @@ had different boundaries, three had a live PDF layout, two had writes that
 depended on line numbers and one had a changed file read back. HoTT has 490
 pages in the driver's project and 462 in the pre-settled engine fixture.
 
+For every stop the harness saved the page lists, links and destinations
+as digests before the idle pass, together with the actual starting
+auxiliary bytes. It chose 24 stops spaced evenly through each book's
+successful stops, including the first and last. A fresh engine without
+recording or checkpoints ran from line one in the same mode, with the
+same job clock and those starting files. All 6,312 FPGA, 11,760 HoTT and
+4,248 thesis pages matched, including links and destinations. No reference
+exceptions were needed for that comparison. It tests equality in that
+pass. A reference can still change on a later pass.
+
 ### What prevented an early stop
 
 These are the last reasons at cancellation or the end of a pass. A later
@@ -156,6 +166,12 @@ list entries or bookmark source lines.
   in `prove-driver.ts`, including exported PDF bytes. The separate text
   extraction heuristic still flags hidden beamer text and one missing CJK
   glyph, as in [N3a](N3a-driver.md).
+- `prove-driver.ts edit` grouped the same edits into 100 updates per book.
+  The page, link, destination, preview PDF and error comparisons passed at
+  updates 50 and 100. This includes matching document errors during an
+  unfinished command. There were 91, 94 and 94 cancellations respectively
+  in FPGA, HoTT and the thesis. Another 1,569, 2,839 and 1,008 pages passed
+  idle checking.
 - A generated run exercised ten families of small documents over 100 edits
   each. It varied counters, definitions, floats and footnotes, marks, included
   files, links and labels, writes, paragraph and page counts, errors, and
