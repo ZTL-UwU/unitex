@@ -24,8 +24,8 @@ afterAll(() => {
   Date.now = now
 })
 
-export function open(files: Record<string, Content>) {
-  const bench = new Bench(tools, new Map(Object.entries(files)), "main.tex")
+export function open(files: Record<string, Content>, main = "main.tex") {
+  const bench = new Bench(tools, new Map(Object.entries(files)), main)
   benches.push(bench)
   return bench
 }
@@ -38,6 +38,7 @@ export async function follow(
   bench.change(files)
   await bench.compile()
   expect(bench.viewer.end).toBe("done")
+  expect(bench.viewer.isIncomplete).toBe(false)
   const clean = await bench.clean()
   expect(differences(bench.viewer, clean)).toEqual([])
   return clean

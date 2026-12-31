@@ -69,6 +69,7 @@ const frames = [0xffc0, 0xffc1, 0xffc2]
 
 function isWholeJpeg(data: Uint8Array): boolean {
   const view = viewOf(data)
+  let isKnown = false
   for (let at = 2; at + 10 <= data.length;) {
     const marker = view.getUint16(at)
     if (marker === 0xffff) {
@@ -77,28 +78,27 @@ function isWholeJpeg(data: Uint8Array): boolean {
     }
     // Those without a length do not come before the size.
     if (marker < 0xffc0 || (marker >= 0xffd0 && marker <= 0xffd9)) return false
+    // The pixels. What comes before them can have a small image with its own end.
+    if (marker === 0xffda) return isKnown && hasEnd(data, at)
     if (frames.includes(marker)) {
       const [bits, colours] = [view.getUint8(at + 4), view.getUint8(at + 9)]
-      return (
-        bits === 8 &&
-        // A browser and the PDF turn CMYK into other colours.
-        colours < 4 &&
-        isSize(view.getUint16(at + 7), view.getUint16(at + 5)) &&
-        hasEnd(data)
-      )
+      // A browser and the PDF turn CMYK into other colours.
+      isKnown = bits === 8 && colours < 4
+      isKnown &&= isSize(view.getUint16(at + 7), view.getUint16(at + 5))
+      if (!isKnown) return false
     }
     // The numbers of the other frames, with three between them that are none.
-    const isOther = [0xffc4, 0xffc8, 0xffcc].includes(marker)
-    if (marker <= 0xffcf && !isOther) return false
+    else if (marker <= 0xffcf && ![0xffc4, 0xffc8, 0xffcc].includes(marker))
+      return false
     at += 2 + view.getUint16(at + 2)
   }
   return false
 }
 
 /** Something can come after the end. */
-function hasEnd(data: Uint8Array): boolean {
+function hasEnd(data: Uint8Array, start: number): boolean {
   let at = data.length
-  while ((at = data.lastIndexOf(0xd9, at - 1)) > 0)
+  while ((at = data.lastIndexOf(0xd9, at - 1)) > start)
     if (data[at - 1] === 0xff) return true
   return false
 }

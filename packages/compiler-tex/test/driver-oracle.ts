@@ -138,6 +138,8 @@ export class Viewer {
   imagesTaken = 0
   pdf: Uint8Array | null = null
   count = 0
+  /** What the last preview says. */
+  isIncomplete = false
   errors: string[] = []
   end = ""
 
@@ -161,6 +163,7 @@ export class Viewer {
     if (output.pdf) this.pdf = output.pdf
     for (const page of output.pages) this.pages.set(page.page, page)
     this.count = output.pageCount
+    this.isIncomplete = output.incomplete
     if (!output.complete) return
     for (const page of this.pages.keys())
       if (page >= output.pageCount) this.pages.delete(page)

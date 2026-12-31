@@ -1,8 +1,11 @@
 -- Loads the engine's own page-list files, whatever a document has of that name.
 -- This runs twice. Before the document class, it starts to look at saved boxes,
 -- because a list needs all that its page uses. At the text, it starts the pages.
+-- What all strings share remembers this, as a document does not clear it by accident.
 local folder = "/unitex/"
-local isInText = package.loaded["unitex.page-list"] ~= nil
+local strings = getmetatable("")
+local isInText = strings["unitex.started"] == true
+strings["unitex.started"] = true
 if isInText then
   -- The host says here whether anybody wants the PDF of this run.
   local file = io.open(folder .. "draft")

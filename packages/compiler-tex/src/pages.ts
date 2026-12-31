@@ -48,6 +48,8 @@ export interface Page {
   /** The lines that TeX read for it, by the path in the engine. */
   lines: ReadonlyMap<string, LineRange>
   look: Look | undefined
+  /** Whether the last PDF shows it as it is now. */
+  isInPdf: boolean
   /** Goes up whenever the page looks different. */
   version: number
 }
@@ -69,7 +71,7 @@ export class Pages {
   readonly #pages: Page[] = []
   /** Pages that the present run has reached. */
   #reached = 0
-  /** Of the last run that ended. Pages that need it wait for the next one. */
+  /** Of the last run that made one. Pages that need a new one wait for it. */
   #pdf: { data: Uint8Array<ArrayBuffer>; hash: string } | null = null
   #isRunning = false
   #kept = false
@@ -93,10 +95,19 @@ export class Pages {
       images: new Map<string, number>(),
       /** Pages that it shows from the PDF. */
       fromPdf: new Set<number>(),
+      /** Pages that it shows as they were before, or empty. */
+      lacking: new Set<number>(),
       pdfHash: "",
       isComplete: false,
       count: -1,
     }
+  }
+
+  /** The viewer starts again. What there is no way to show stays so. */
+  #forget() {
+    const { lacking } = this.#sent
+    this.#sent = this.#nothing()
+    for (const page of lacking) this.#sent.lacking.add(page)
   }
 
   /** Whether any page is only in the PDF. */
@@ -126,7 +137,10 @@ export class Pages {
         return path === null ? null : read(path)
       },
     })
-    for (const page of this.#pages) page.look = undefined
+    for (const page of this.#pages) {
+      page.look = undefined
+      page.isInPdf = false
+    }
   }
 
   /** The next preview is for a viewer that has nothing. */
@@ -187,6 +201,7 @@ export class Pages {
     this.#pages[number] = {
       ...next,
       look: undefined,
+      isInPdf: false,
       version: ++this.#lastVersion,
     }
   }
@@ -209,12 +224,14 @@ export class Pages {
       this.#pdf = null
       return
     }
-    if (isDraft) return
-    const data = pdf()
+    const data = isDraft ? null : pdf()
+    // After a fatal error, the last one is still right for pages that are the same.
+    if (!data) return
     // Two runs of a session give the same bytes, because they have the same time.
-    const hash = data ? await hashOf(data) : ""
+    const hash = await hashOf(data)
+    for (const page of this.#pages) page.isInPdf = true
     if (hash === this.#pdf?.hash) return
-    this.#pdf = data && { data, hash }
+    this.#pdf = { data, hash }
     // It replaces the one that shows the others.
     for (const page of this.#pages)
       if (!page.look!.isDrawn) page.version = ++this.#lastVersion
@@ -228,6 +245,7 @@ export class Pages {
     if (old && (number >= this.#reached || this.#hasSameFiles(old))) return
     const look = (page.look = await this.#findLook(read(page.list)))
     if (!old) return
+    page.isInPdf = false
     const isSame = look.images.every(
       ({ picture }, i) => picture.id === old.images[i]?.picture.id
     )
@@ -301,14 +319,23 @@ export class Pages {
     const end = this.#isRunning && !this.#kept ? this.#reached : this.count
     for (let i = 0; i < end; i++) {
       await this.#look(i)
-      if (!this.#isWaiting(i)) continue
-      if (this.#isRunning && !this.#pages[i]!.look!.isDrawn) {
-        // The list has something that nobody can draw, and the new PDF is not
-        // there yet. The viewer keeps the page that it has.
-        if (i >= first && i <= last && this.#sent.versions.has(i))
-          this.#pendingPdf = true
-        continue
+      const { look, isInPdf } = this.#pages[i]!
+      const hasOld = !this.#isFull && this.#sent.versions.has(i)
+      if (this.#isRunning) {
+        if (!this.#isWaiting(i)) continue
+        if (!look!.isDrawn) {
+          // The list has something that nobody can draw, and the new PDF is not
+          // there yet. The viewer keeps the page that it has.
+          if (i >= first && i <= last && hasOld) this.#pendingPdf = true
+          continue
+        }
+      } else if (look!.isDrawn || isInPdf) this.#sent.lacking.delete(i)
+      else {
+        // There will be no new PDF. An old page says more than an empty one.
+        this.#sent.lacking.add(i)
+        if (hasOld) continue
       }
+      if (!this.#isWaiting(i)) continue
       numbers.push(i)
     }
     const inView = numbers.filter((page) => page >= first && page <= last)
@@ -317,7 +344,7 @@ export class Pages {
     const isAll = isLast && chosen.size === numbers.length
     if (chosen.size === 0 && (!isLast || this.#hasAll)) return null
 
-    if (this.#isFull) this.#sent = this.#nothing()
+    if (this.#isFull) this.#forget()
     const full = this.#isFull
     this.#isFull = false
     const sent = this.#sent
@@ -344,13 +371,11 @@ export class Pages {
       sent.versions.set(page, version)
       if (pdf) sent.fromPdf.add(page)
       else sent.fromPdf.delete(page)
+      if (pdf || this.#pages[page]!.look!.isDrawn) sent.lacking.delete(page)
     }
     return {
       ...this.#preview(isAll),
       full,
-      incomplete:
-        this.#pendingPdf ||
-        pages.some(({ pdf, parts }) => !pdf && parts.length === 0),
       fonts: [...fonts.values()].map((font) => ({
         ...font,
         data: font.data.slice(),
@@ -408,7 +433,7 @@ export class Pages {
   /** For an edit that changes nothing in view, or nothing at all. */
   nothingNew(isComplete: boolean): DrawnPreview {
     const full = this.#isFull
-    if (full) this.#sent = this.#nothing()
+    if (full) this.#forget()
     this.#isFull = false
     return { ...this.#preview(isComplete), full }
   }
@@ -418,14 +443,15 @@ export class Pages {
     sent.isComplete = isComplete
     sent.count = this.count
     if (isComplete) {
-      for (const page of sent.versions.keys())
-        if (page >= this.count) sent.versions.delete(page)
+      for (const pages of [sent.versions, sent.lacking])
+        for (const page of pages.keys())
+          if (page >= this.count) pages.delete(page)
     }
     return {
       kind: "drawn-pages",
       full: false,
       complete: isComplete,
-      incomplete: this.#pendingPdf,
+      incomplete: this.#pendingPdf || sent.lacking.size > 0,
       pageCount: this.count,
       fonts: [],
       images: [],
@@ -434,9 +460,10 @@ export class Pages {
   }
 
   #drawn(number: number): DrawnPage {
-    const { list, version, look, links, destinations } = this.#pages[number]!
-    const { isDrawn, images } = look!
-    const isInPdf = !isDrawn && this.#pdf !== null
+    const page = this.#pages[number]!
+    const { list, version, links, destinations } = page
+    const { isDrawn, images } = page.look!
+    const isInPdf = !isDrawn && page.isInPdf
     return {
       page: number,
       version,

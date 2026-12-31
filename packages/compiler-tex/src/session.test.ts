@@ -57,6 +57,59 @@ test("a fatal error takes no later PDF away", async () => {
   await follow(bench, { "main.tex": main("Other", "Five") })
 }, 180_000)
 
+test("a document lacks something as long as a page is blank or old", async () => {
+  // Only the PDF has this text.
+  const onlyPdf = (text: string) => `${text}\\pdfextension literal page{0 Tr}`
+  const main = (first: string, last: string) =>
+    article(
+      `${first}\\newpage ` +
+        Array.from({ length: 23 }, (_, i) => `Page ${i}.\\newpage `).join("") +
+        last
+    )
+  const bench = open({ "main.tex": main(onlyPdf("One"), "\\input{nowhere}") })
+  await bench.compile()
+  const { viewer } = bench
+  const first = () => viewer.pages.get(0)!
+  expect(viewer.end).toBe("done")
+  expect(viewer.pages.size).toBeGreaterThan(20)
+  expect(first()).toMatchObject({ parts: [], pdf: null })
+  expect(viewer.isIncomplete).toBe(true)
+  // Nor does it become whole by a compile that has nothing to send.
+  await bench.compile()
+  expect(viewer.isIncomplete).toBe(true)
+
+  await follow(bench, { "main.tex": main(onlyPdf("One"), "Last") })
+  expect(first().pdf).not.toBeNull()
+  // Without a new PDF, a page that is the same is still right in the last one.
+  bench.change({ "main.tex": main(onlyPdf("One"), "\\input{nowhere}") })
+  await bench.compile()
+  expect(first().pdf).not.toBeNull()
+  expect(viewer.isIncomplete).toBe(false)
+  // One that has changed stays as it was, and this is known.
+  bench.change({ "main.tex": main(onlyPdf("Two"), "\\input{nowhere}") })
+  await bench.compile()
+  expect(first().pdf).not.toBeNull()
+  expect(viewer.isIncomplete).toBe(true)
+  bench.change({ "main.tex": main("Three", "\\input{nowhere}") })
+  await bench.compile()
+  expect(first().pdf).toBeNull()
+  expect(first().parts).toHaveLength(1)
+  expect(viewer.isIncomplete).toBe(false)
+  await follow(bench, { "main.tex": main(onlyPdf("One"), "Last") })
+}, 180_000)
+
+test("a document that forgets our Lua modules still has its pages", async () => {
+  const bench = open({
+    "main.tex": article(
+      "One\\newpage Two",
+      '\\directlua{package.loaded["unitex.page-list"] = nil}'
+    ),
+  })
+  await follow(bench)
+  expect(bench.viewer.count).toBe(2)
+  expect(bench.viewer.pdf).toBeNull()
+}, 180_000)
+
 test("files that nothing writes any more are gone", async () => {
   const asks = "\\IfFileExists{extra.dat}{Yes}{No}"
   const writes =

@@ -56,6 +56,20 @@ test("no image that is cut off is taken for a whole one", () => {
     }
 })
 
+test("the end of a thumbnail is not that of the image", () => {
+  const head = [0xff, 0xe1, 0, jpeg.length + 2]
+  const image = Uint8Array.of(
+    ...jpeg.subarray(0, 2),
+    ...head,
+    ...jpeg,
+    ...jpeg.subarray(2)
+  )
+  new DataView(image.buffer).setUint16(4, jpeg.length + 2)
+  expect(typeOf(image)).toBe("jpeg")
+  for (let length = 0; length < image.length; length++)
+    expect(typeOf(image.subarray(0, length))).toBeNull()
+})
+
 const graphicx = "\\usepackage{graphicx}"
 const show = (file: string, options = "") =>
   `\\includegraphics[${options}]{${file}}`
@@ -189,6 +203,76 @@ test("an image that comes while the document compiles", async () => {
     expect(shown(bench)[1]).toEqual([key(image)])
   }
   expect(during).toBeGreaterThan(2)
+})
+
+test("images are found where LaTeX finds them", async () => {
+  const bench = open(
+    {
+      "thesis/main.tex": article(
+        `${show("a")}${show("b.png")}`,
+        `${graphicx}\\graphicspath{{pictures/}{own/}}`
+      ),
+      "pictures/a.png": png(red!),
+      "thesis/own/b.png": png(blue!),
+    },
+    "thesis/main.tex"
+  )
+  await follow(bench)
+  expect(shown(bench)).toEqual([[key(png(red!)), key(png(blue!))]])
+  await follow(bench, { "pictures/a.png": png(green!) })
+  expect(shown(bench)).toEqual([[key(png(green!)), key(png(blue!))]])
+})
+
+test("an image from TeX Live", async () => {
+  const bench = open({
+    "main.tex": article(show("lwarp_baseline_marker"), graphicx),
+  })
+  await follow(bench)
+  const [image] = bench.viewer.images.values()
+  expect(image).toMatchObject({ type: "png", data: { length: 89 } })
+})
+
+test("a box that a class has saved, beside files with our names", async () => {
+  const bench = open({
+    "main.tex":
+      "\\documentclass{own}\\begin{document}\\logo Text\\end{document}\n",
+    "own.cls": `\\ProvidesClass{own}\\LoadClass{article}\\RequirePackage{graphicx}
+      \\setbox0\\hbox{Logo ${show("a.png")}}\\immediate\\saveboxresource0
+      \\edef\\logo{\\useboxresource\\the\\lastsavedboxresourceindex\\relax}`,
+    "page-list.lua": 'error("not ours")',
+    "a.png": png(red!),
+  })
+  await follow(bench)
+  expect(shown(bench)).toEqual([[key(png(red!))]])
+})
+
+test("an image that is replaced while the pages behind a stop are checked", async () => {
+  const kept = vi.spyOn(Pages.prototype, "keep")
+  const main = (word: string) =>
+    article(
+      Array.from({ length: 9 }, (_, i) => `${word} ${i} ${show("a.png")}`)
+        .join("\\newpage\n")
+        .replace(`${word} 0`, "First")
+        .replaceAll(new RegExp(`${word} (?=[3-8])`, "g"), "Same "),
+      graphicx
+    )
+  const bench = open({ "main.tex": main("One"), "a.png": png(red!) })
+  await follow(bench)
+  let isReplaced = false
+  bench.change({ "main.tex": main("Two") })
+  bench.onTurn = () => {
+    if (isReplaced || kept.mock.calls.length === 0) return
+    isReplaced = true
+    bench.change({ "a.png": png(green!) })
+  }
+  await bench.compile()
+  bench.onTurn = () => {}
+  expect(isReplaced).toBe(true)
+  // All pages have the same one, whichever it is.
+  expect(new Set(shown(bench).flat()).size).toBe(1)
+  await follow(bench)
+  expect(shown(bench).flat()).toEqual(Array(9).fill(key(png(green!))))
+  kept.mockRestore()
 })
 
 test("pages behind a stop keep their images", async () => {
