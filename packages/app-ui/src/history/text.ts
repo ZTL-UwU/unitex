@@ -30,7 +30,8 @@ function day(date: Date, now: Date): string {
   // A wrong clock can say that something was written tomorrow.
   if (days === 0) return "today"
   if (days === 1) return "yesterday"
-  if (days < 60) return `${weekday(date)} ${shortDate(date)}`
+  // Further back, nobody knows what they did on a Thursday.
+  if (days < 7) return `${weekday(date)} ${shortDate(date)}`
   return isThisYear(date, now)
     ? shortDate(date)
     : `${shortDate(date)} ${date.getFullYear()}`
