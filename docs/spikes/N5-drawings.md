@@ -322,8 +322,8 @@ and go. In `boxes` images and text are in boxes that are saved on one page and u
 on others. No page of them came from the PDF. `test/prove-generated.ts` runs
 all 14.
 
-All 166 browser tests of the driver pass in Chromium and Firefox. In WebKit on
-Linux 165 pass. The other one reads the browser's own file system, which WebKit
+All 171 browser tests of the driver pass in Chromium and Firefox. In WebKit on
+Linux 170 pass. The other one reads the browser's own file system, which WebKit
 does not offer there, so checkpoints in files are not tested in WebKit.
 
 ### Speed
