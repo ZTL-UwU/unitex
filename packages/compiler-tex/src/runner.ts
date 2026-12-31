@@ -1,5 +1,6 @@
 import { CheckpointStore } from "./store.ts"
 import type {
+  AttachOptions,
   CheckpointId,
   CheckpointInfo,
   CheckpointKind,
@@ -36,12 +37,13 @@ export interface TimelineEntry {
   readonly linesRead: ReadonlyMap<string, LineRange>
 }
 
-export interface RunnerOptions {
+export interface RunnerOptions extends Pick<
+  AttachOptions,
+  "recording" | "auxiliary" | "trustLua"
+> {
   readonly args: readonly string[]
   /** Request a base wait after the first input line for preamble edits. */
   readonly savePreamble?: boolean
-  readonly recording?: boolean
-  readonly auxiliary?: (path: string) => boolean
   /**
    * Maximum elapsed work in ms inside a slow page before taking a tick
    * checkpoint. Set to 0 to disable tick checkpoints. Default: 25.
@@ -163,10 +165,8 @@ export class CheckpointRunner {
     ReadonlyMap<string, LineRange>
   >()
 
-  /** Ordered checkpoints on the current active timeline (for cursor lookup). */
   private timeline: TimelineEntry[] = []
 
-  /** Temporary cursor checkpoint (replaced and freed when the cursor moves). */
   private cursorCheckpointId: CheckpointId | null = null
   private cursorIsTemporary = false
 
@@ -198,6 +198,7 @@ export class CheckpointRunner {
       sources: this.registered,
       recording: options.recording ?? true,
       auxiliary: options.auxiliary,
+      trustLua: options.trustLua,
       onLine: (path, line) => this.handleLine(path, line),
       onPage: (page) => {
         this.currentPageNumber = page.number
@@ -656,7 +657,6 @@ export class CheckpointRunner {
     return this.store.canMoveSources(id, sources)
   }
 
-  /** The first checkpoint, or null before there is one. */
   get root(): CheckpointId | null {
     return this.store.root
   }

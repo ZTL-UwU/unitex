@@ -9,6 +9,7 @@ import {
   writtenBytes,
   writtenFiles,
 } from "./limits.ts"
+import { LuaPolicy, type LuaState } from "./lua/policy.ts"
 import { PdfFile } from "./pdf-file.ts"
 import { CheckpointRunner, type StepOutcome } from "./runner.ts"
 import { mountTexlive, type MountFs } from "./texlive-fs.ts"
@@ -88,6 +89,7 @@ type Module = LiveModule & {
 
 /** What belongs to a checkpoint besides memory and files. */
 interface Extra {
+  lua: LuaState
   uses: ReadonlyMap<string, number>
   pdf: number
   output: string
@@ -121,6 +123,7 @@ const startText = (main: string) =>
  */
 export class Engine {
   readonly runner!: CheckpointRunner
+  readonly lua: LuaPolicy
   /** What it printed. */
   output = ""
   /** After an error in the middle of a call. Only a full restore helps. */
@@ -156,6 +159,7 @@ export class Engine {
     project: ReadonlyMap<string, SourceVersion>
   ) {
     const { bindings, texlive, onTick } = parts
+    this.lua = new LuaPolicy(job.main)
     this.#texlive = texlive
     this.#home = homeOf(job)
     const module = (this.#module = this.#create(parts, job))
@@ -197,8 +201,8 @@ export class Engine {
         startFile,
       ],
       savePreamble: true,
-      // Only a run that stops early needs what each page read and changed.
-      recording: false,
+      recording: true,
+      trustLua: this.lua.trust,
       auxiliary: (path) =>
         path.startsWith(folder) && !this.#hidden.has(path.slice(folder.length)),
       onTick: () => {
@@ -400,6 +404,7 @@ export class Engine {
     this.isBroken = false
     this.#uses = new Map(extra.uses)
     this.#pdf.length = extra.pdf
+    this.lua.state = extra.lua
     this.output = extra.output
     this.#isDraft = extra.isDraft
     this.#isInText = extra.isInText
@@ -434,6 +439,7 @@ export class Engine {
       const { checkpoint } = outcome
       if (checkpoint?.saved) {
         this.#extras.set(checkpoint.id!, {
+          lua: this.lua.state,
           uses: new Map(this.#uses),
           pdf: this.#pdf.length,
           output: this.output,

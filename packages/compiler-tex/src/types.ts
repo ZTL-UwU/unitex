@@ -1,3 +1,5 @@
+import type { LuaChunk } from "./lua/policy.ts"
+
 export type CheckpointId = number
 
 export type CheckpointKind =
@@ -59,6 +61,7 @@ export interface PageEvent {
   readonly auxLines?: readonly { level: number; key: number; path: string }[]
   readonly reads?: readonly string[]
   readonly close?: {
+    readonly errors?: number
     readonly risks: number
     readonly keys: readonly StateKey[]
   }
@@ -101,6 +104,7 @@ export interface RecordDigest {
 export interface RecordEvent {
   readonly auxLines?: PageEvent["auxLines"]
   readonly pdfFinal?: RecordDigest
+  readonly errors?: number
   readonly risks: number
   readonly streams: readonly RecordStream[]
   readonly rows?: readonly RecordRow[]
@@ -248,6 +252,7 @@ export interface AttachOptions {
   sources?: Map<string, SourceVersion>
   onLine?: (path: string, line: number) => boolean
   recording?: boolean
+  trustLua?: (chunk: LuaChunk) => boolean
   auxiliary?: (path: string) => boolean
   onPage?: (page: PageEvent) => void
   onParagraph?: (paragraph: ParagraphEvent) => void
