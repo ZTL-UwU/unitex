@@ -75,7 +75,7 @@ The format stays revision 1, with five new records that only our engine
 writes. Lists of `packages/compiler-rtex` are read as before.
 [format.ts](../../packages/compiler-api/src/display-list/format.ts) describes them.
 
-LuaTeX tells Lua too little for this, so the patch has five functions for Lua,
+LuaTeX tells Lua too little for this, so the patch has six functions for Lua,
 and a repair: LuaTeX gave the word `data` instead of the operators of a
 `\pdfliteral`, because of a condition that was there twice.
 [The engine's README](../../tooling/tex-engine/README.md#drawings-in-page-lists)
@@ -88,7 +88,8 @@ format, for the circles and slanted lines of `picture`. Now it does.
   turning and mirroring.
 - Paths, both fill rules, clips, line widths, caps, joins, dashes.
 - Grey, RGB and CMYK. Colour stacks, also inside of saved boxes.
-- Opacity, all blend modes that a canvas has, and groups.
+- Opacity, all blend modes that a canvas has, and groups. If something in a group
+  blends, the group has to be isolated.
 - Gradients along a line and between circles inside each other.
 - Soft masks by brightness, as fadings and shadows use them.
 - Saved boxes, scaled too.
@@ -103,15 +104,57 @@ format, for the circles and slanted lines of `picture`. Now it does.
 | Images inside of masks, JPEG 2000 and JBIG2 | Rare |
 | Images with attributes or changed colours (`\pdfimageapplygamma`) | The file is not what the PDF shows |
 | Optional content, knockout groups, turned pages (`/Rotate`), `pdf:` specials | Rare |
-| A saved box that leaves a colour or a transformation open, and forms after it | What it does to the page depends on LuaTeX's bookkeeping |
+| Blend modes in a group that is not isolated, or in a mask | They mix with what is under the group, which a canvas of its own does not have |
+| A saved box that leaves a colour or a transformation open | What it does to the page depends on LuaTeX's bookkeeping |
+| A saved box that the PDF shows in another way than when it was saved | See [saved boxes](#saved-boxes) |
+| Dashes on a line without a width that is stretched in one direction | A canvas cannot draw them as PDF defines them |
 | Drawings beyond the limits | See [below](#hostile-and-heavy-lists) |
 
 In our small documents these are the page with patterns, a smooth surface, text
 by `Tr` and `Tc`, and a saved box that leaves a colour open.
 
-One difference is known and not caught. A PDF figure that uses blend modes
-without a group of its own mixes with the page under it. The viewer draws each
-figure alone first, as it did before, so it mixes with nothing there.
+Two differences are known and not caught:
+
+- A PDF figure that uses blend modes without a group, or with one that isn't
+  isolated, mixes with the page under it. The viewer draws each figure alone
+  first, as it did before, so it mixes with nothing there.
+- `\pdfvariable pagesattr` belongs to all pages, and LuaTeX writes it at the end.
+  If a document turns its pages there after the first ones, only the lists from
+  then on know.
+
+### Saved boxes
+
+LuaTeX writes a saved box only with the first page that uses it, unless it is
+`\immediate`. The shared attributes and resources (`xformattr`,
+`xformresources`) and the colours are those of that moment, which can be others
+than when the box was saved. Lua sees the content only when it is saved. So the
+engine compares: it takes a digest of these settings when the box is saved, and
+again when the PDF gets it. If they differ, pages with this box come from the PDF.
+Whether they do is part of what the record says about the box.
+
+An open colour in a box also stays open in every box that is written after it.
+LuaTeX does not start those stacks anew. The digest has them too.
+
+### What stays from one page to the next
+
+A page that is kept from the last run must not depend on something that only Lua
+knows, because the record does not show it. These are all the tables and
+variables of `page-list*.lua` and `pages.lua` that outlast a page:
+
+| | Why a later page cannot be stale because of it |
+| --- | --- |
+| `forms`, the lists of saved boxes | A page that uses one, also as a mask or inside of another, asks LuaTeX about it. This makes the page depend on the box: its content, its attributes and resources, its size, and whether it is still as it was saved. The list has nothing else in it |
+| `font_cache`, `descriptor_cache`, `vf_base_ids` | What a font number stands for. LuaTeX gives a number only once and does not change a font that is in use. The record compares each font by name, file, size and shape. A font that is loaded for the first time in one run only gives the later ones other numbers, and that blocks |
+| `page` in `pages.lua` | Counts the pages. Pages are only compared at the same number |
+| `active` and the attribute in `pages.lua` | Say which paragraph the host asked for. They go to the host beside the list, and are not in it |
+| `RUN_FMT` | Formats for `string.pack`, the same for each length |
+
+Four others are gone. The colour stacks (`page_stacks`, `page_colors`) and whether
+one was left open (`are_forms_clean`) are now read from LuaTeX when a page
+starts. `images` kept what LuaTeX says about an image, and now each page asks.
+The rest of what a list needs is made new for each page. `test/drawings.mjs`
+runs small documents twice, with one early edit: for images, saved boxes, masks,
+PGF's transparency and colour stacks, a later page has to be the same or blocked.
 
 ## Is it the same as the PDF?
 
@@ -127,6 +170,12 @@ pixels in their own way, so one pixel is what two correct drawings can differ.
 | FPGA | 263 | 29 | 1,185 | 0.061 % |
 | Thesis | 177 | 12 | 132 | 0.007 % |
 | HoTT | 462 | 21 | 62 | 0.003 % |
+
+A 15th document has what the review found: a restore at another place than its
+save, lines without a width under a stretch, groups that end before their page,
+and colours over a page break. Its two drawn pages have no difference in Chromium
+and Firefox, and its other two, with boxes that change after they are saved, come
+from the PDF.
 
 The worst pages were looked at. Their differences are inside of figures: thin
 lines and seams of a figure that is scaled as a picture, where the PDF renderer
@@ -195,10 +244,10 @@ the FPGA book, and 1.4 of 16 s in the HoTT book.
 ## Hostile and heavy lists
 
 A document can write any list. The reader refuses broken numbers and records,
-names that nothing explains, more than 12 saved boxes in each other and more than
-4 layers. It estimates what a drawing costs before anything is drawn: the number
-of items, the length of lines, each dash, and each area with a weight for
-gradients, blend modes, groups and masks. Beyond that, the page comes from the
+names that nothing explains, more than 12 saved boxes in each other, and more than
+4 layers or 3 masks. It estimates what a drawing costs before anything is drawn: the number
+of items, the length of lines, each dash, the clips around each thing, and each
+area with a weight for gradients, blend modes, groups and masks. Beyond that, the page comes from the
 PDF.
 
 Before these limits, a list of a few hundred KB kept a browser busy for up to
@@ -207,6 +256,13 @@ Before these limits, a list of a few hundred KB kept a browser busy for up to
 1,067 pixels. A usual plot with 50,000 points stays within the limits: reading
 takes 16 to 27 ms, and drawing it 56 to 78 ms, or 167 ms in WebKit. On a very
 large page of 2,400 by 3,200 pixels, the worst took up to 0.5 s.
+
+A dictionary that the reader does not understand is read once, not at each use,
+and each unknown item counts. Before, a list with one long dictionary and
+20,000 uses of it took 13 s to refuse, and now 0.07 s. 200 clips in each other
+around 20,000 small areas took 1.8 s to draw, and now such a page comes from the
+PDF. A mask's canvas is given back as soon as nothing can come back to it, not
+at the end of the page, so at most 3 exist at once.
 
 The tests cover broken operators, huge numbers, deep nesting, endless paths,
 unknown names, and lists with each byte changed or cut off.

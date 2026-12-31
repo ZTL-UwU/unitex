@@ -721,7 +721,7 @@ Lists of our own TeX engine also have images and drawings such as TikZ pictures,
 
 - **In the list:** the PDF operators as the document has them, what each name in them stands for, and saved boxes in place, up to 12 in each other. An image is its file and page. Nothing refers to another page or to an object of the PDF, so a list means the same in every run. [format.ts](../packages/compiler-api/src/display-list/format.ts) describes the records.
 - **Reading:** `readDisplayList` turns a known part of PDF into plain values: paths, clips, styles, transformations, gradients, masks and groups. The viewer never sees an operator. Each thing that the reader does not know becomes an item `unknown`, and `isDrawable` then says no. So a page is either drawn completely or comes from the PDF.
-- **From the PDF:** patterns, text that a document writes with its own operators, gradients with PostScript functions or meshes, optional content, knockout groups, and saved boxes that leave a colour open.
+- **From the PDF:** patterns, text that a document writes with its own operators, gradients with PostScript functions or meshes, optional content, knockout groups, blend modes in groups that are not isolated, saved boxes that leave a colour open, and those that the PDF shows in another way than when they were saved.
 - **Limits:** [budget.ts](../packages/compiler-api/src/display-list/budget.ts) estimates how long a drawing takes, by its items, the length of its lines and the area that it covers. A list beyond that is refused, and its page comes from the PDF. A plot with 50,000 points is within the limits.
 - **Drawing:** masks and groups get a canvas of their own, no larger than what the clips leave, and give it back at once.
 
