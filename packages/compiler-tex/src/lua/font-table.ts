@@ -3,9 +3,10 @@ import { sha256 } from "../sha256.ts"
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 const encode = new TextEncoder()
 const space = /[ \t\n\r\f\v]*/y
-const number = /-?(?:0[xX][\da-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/y
+const number =
+  /-?(?:0[xX][\da-fA-F]+(?:\.[\da-fA-F]*)?(?:[pP][+-]?\d+)?|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/y
 const quoted =
-  /"(?:[^"\\\r\n\0]|\\["'\\abfnrtv0-9])*"|'(?:[^'\\\r\n\0]|\\["'\\abfnrtv0-9])*'/y
+  /"(?:[^"\\\r\n\0]|\\["'\\abfnrtv0-9\n])*"|'(?:[^'\\\r\n\0]|\\["'\\abfnrtv0-9\n])*'/y
 const word = /[A-Za-z_][A-Za-z_0-9]*/y
 const reserved = new Set(
   "and break do else elseif end false for function goto if in local nil not or repeat return then true until while".split(

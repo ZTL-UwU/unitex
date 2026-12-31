@@ -2,6 +2,7 @@
 //
 //   node prove-driver.ts ENGINE TEXLIVE documents [name...]
 //   node prove-driver.ts ENGINE TEXLIVE lua [name...]
+//   node prove-driver.ts ENGINE TEXLIVE cjk [name...]
 //   node prove-driver.ts ENGINE TEXLIVE open FIXTURES BOOK
 //   node prove-driver.ts ENGINE TEXLIVE edit FIXTURES BOOK [updates] [seed]
 //
@@ -11,6 +12,7 @@ import { join } from "node:path"
 
 import { compareText, differences, type Files } from "./driver-oracle.ts"
 import { Bench, loadTools } from "./node-session.ts"
+import { proveCjk } from "./prove-cjk.ts"
 import { proveLua } from "./prove-lua.ts"
 import { documents, mistakes } from "./prove-documents.ts"
 
@@ -140,7 +142,8 @@ async function edit(
   bench.close()
 }
 
-if (mode === "lua") await proveLua(tools, rest)
+if (mode === "cjk") await proveCjk(tools, rest)
+else if (mode === "lua") await proveLua(tools, rest)
 else if (mode === "documents") {
   const names = rest.length > 0 ? rest : Object.keys(documents)
   for (const name of names)

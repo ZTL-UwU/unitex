@@ -9,6 +9,7 @@ import {
   writtenBytes,
   writtenFiles,
 } from "./limits.ts"
+import { nextModule } from "./lua/cjk.ts"
 import { instrument, kernel } from "./lua/kernel.ts"
 import { LuaPolicy, type LuaState } from "./lua/policy.ts"
 import { PdfFile } from "./pdf-file.ts"
@@ -156,6 +157,7 @@ export class Engine {
   /** Whether the run writes no PDF, decided when it reaches the text. */
   #isDraft = false
   #isInText = false
+  #clearModule: () => void = () => {}
   #isKernelNext = true
   readonly #setKernelNext: (isNext: boolean) => void
   /** The document is at work, and not the host. */
@@ -225,7 +227,22 @@ export class Engine {
       recording: true,
       trustLua: (chunk) => {
         if (chunk.name === "@" + kernel) this.#setKernelNext(false)
-        return this.lua.trust(chunk)
+        this.#clearModule()
+        const allowed = this.lua.trust(chunk)
+        if (allowed && chunk.kind === "file") {
+          const next = nextModule(
+            chunk.name,
+            (path) => texlive.read(path) ?? undefined
+          )
+          if (next) {
+            replacements.set(next.file, next.bytes)
+            this.#clearModule = () => {
+              replacements.delete(next.file)
+              this.#clearModule = () => {}
+            }
+          }
+        }
+        return allowed
       },
       auxiliary: (path) =>
         path.startsWith(folder) && !this.#hidden.has(path.slice(folder.length)),
@@ -427,6 +444,7 @@ export class Engine {
     this.lua.state = extra.lua
     this.output = extra.output
     this.#terminal.output = extra.line.slice()
+    this.#clearModule()
     this.#setKernelNext(extra.isKernelNext)
     this.#isDraft = extra.isDraft
     this.#isInText = extra.isInText

@@ -1,5 +1,6 @@
 import { fontTable } from "./font-table.ts"
 import { sha256 } from "../sha256.ts"
+import cjk from "./cjk.json" with { type: "json" }
 import review from "./review.json" with { type: "json" }
 
 interface Frame {
@@ -26,8 +27,11 @@ export interface Refusal {
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 const encoder = new TextEncoder()
-const files: Readonly<Record<string, string>> = review.files
-const fixed = new Set([...review.direct, ...review.plots])
+const files: Readonly<Record<string, string>> = {
+  ...review.files,
+  ...cjk.files,
+}
+const fixed = new Set([...review.direct, ...review.plots, ...cjk.direct])
 const loader = "@/texmf-dist/tex/luatex/luaotfload/"
 const libraries = "@/texmf-dist/tex/luatex/lualibs/"
 
@@ -56,6 +60,12 @@ function generated({ callers, bytes, binary }: LuaChunk, hash: () => string) {
       fontTable(bytes, true)
     )
   if (!site(a, libraries + "lualibs-basic-merged.lua", 30, 28)) return false
+  if (
+    !binary &&
+    !a.tail &&
+    site(b, "@/texmf-dist/tex/luatex/luatexja/ltj-base.lua", 278, 274)
+  )
+    return fontTable(bytes, false)
   if (a.tail) return binary && !b && review.dumped.includes(hash())
   if (binary) return review.unicode.includes(hash())
   if (

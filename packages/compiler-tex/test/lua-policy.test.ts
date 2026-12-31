@@ -187,3 +187,28 @@ it("rejects programs hidden in generated font data", () => {
       )
   }
 })
+
+it("accepts constant LuaTeX-ja caches only from the reviewed writer", () => {
+  const sample = tableChunk('return {a=0x1.9cac083126e98p-1,b="a\\\nb"}', true)
+  const writer = {
+    source: "@/texmf-dist/tex/luatex/luatexja/ltj-base.lua",
+    line: 278,
+    defined: 274,
+    file: true,
+    tail: false,
+  }
+  const callers = [sample.callers[0]!, writer]
+  const trust = (text: string) =>
+    new LuaPolicy("main.tex").trust({ ...chunk(text, "string"), callers })
+  expect(new LuaPolicy("main.tex").trust({ ...sample, callers })).toBe(true)
+  expect(trust("return {0x0p+0}")).toBe(true)
+  for (const value of ["0x1p-1+1", "0x1p2..f()", '"a\\\n"..f()', "0x1p-"])
+    expect(trust(`return {${value}}`)).toBe(false)
+  for (const change of [{ file: false }, { line: 311 }, { defined: 1 }])
+    expect(
+      new LuaPolicy("main.tex").trust({
+        ...sample,
+        callers: [callers[0]!, { ...writer, ...change }],
+      })
+    ).toBe(false)
+})
