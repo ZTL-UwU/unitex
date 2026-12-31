@@ -89,11 +89,17 @@ export function BinaryView({
   }
   const name = baseName(file.path)
   const extension = name.slice(name.lastIndexOf(".") + 1).toLowerCase()
-  if (extension === "pdf") {
-    return isFlush ? (
-      <PdfPicture key={hash} data={bytes} label={text.image(name)} />
-    ) : (
-      <PdfView key={hash} data={bytes} />
+  if (extension === "pdf" && !isFlush) {
+    return <PdfView key={hash} data={bytes} />
+  }
+  if (extension === "pdf" && badPicture !== hash) {
+    return (
+      <PdfPicture
+        key={hash}
+        data={bytes}
+        label={text.image(name)}
+        onError={() => setBadPicture(hash)}
+      />
     )
   }
   const type = imageTypes[extension]
