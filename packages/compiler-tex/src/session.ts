@@ -170,6 +170,7 @@ export class TexSession {
     )
       return
     const token = ++this.#preparation
+    this.#live.moveTo(engine, folder + path, line)
     await prepareParagraph(
       engine,
       folder + path,

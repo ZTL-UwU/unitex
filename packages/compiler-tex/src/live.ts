@@ -13,7 +13,12 @@ import type { Refusal } from "./lua/policy.ts"
 import type { Pages } from "./pages.ts"
 import { Candidates, editsBetween, firstEligible, type Edit } from "./plan.ts"
 import type { LineRange, StepOutcome } from "./runner.ts"
-import type { PageEvent, StepResult, WriteEvent } from "./types.ts"
+import type {
+  PageEvent,
+  SourceVersion,
+  StepResult,
+  WriteEvent,
+} from "./types.ts"
 
 interface Entry extends IndexedPage {
   readonly lua: string | undefined
@@ -118,8 +123,13 @@ function samePage(a: PageEvent, b: PageEvent) {
  */
 export class LiveEdits {
   readonly stats = new LiveStats()
-  /** One-based, zero if the changed paragraph is not known. */
+  /** The page of the cursor, one-based. Zero if it is not known. */
   focus = 0
+  #cursor?: { path: string; line: number }
+  /** The text files that the last run began with. */
+  #sources?: ReadonlyMap<string, SourceVersion>
+  /** The lines of each page, as the last run that came there read them. */
+  readonly #lines: (ReadonlyMap<string, LineRange> | undefined)[] = []
   #complete?: Complete
   kept?: KeptCheckpoints
 
@@ -144,6 +154,15 @@ export class LiveEdits {
   }
   #exit?: StepResult
 
+  /** The cursor is there now, so an edit is likely. */
+  moveTo(engine: Engine, path: string, line: number) {
+    this.#cursor = { path, line }
+    this.focus =
+      1 +
+      this.#lines.findIndex((lines) => (lines?.get(path)?.maxLine ?? 0) >= line)
+    if (this.focus) engine.runner.setPlace(this.focus)
+  }
+
   begin(engine: Engine, count: number) {
     this.kept = undefined
     this.#exit = undefined
@@ -161,19 +180,19 @@ export class LiveEdits {
     // A pass with different binary inputs (usually the new auxiliary
     // files) cannot join this reference. Release its histories now.
     if (edits === null) this.#complete = undefined
-    const edit = edits?.[0]
-    this.focus = 0
-    if (edit && previous) {
-      this.focus =
-        1 +
-        previous.entries.findIndex((p) => {
-          const range = p.lines.get(edit.path)
-          return (
-            range && range.minLine <= edit.first && edit.first <= range.maxLine
-          )
-        })
+    // The newest edit, as an older one may be of somebody else, far away. A run
+    // without one, for the references, needs the same checkpoints once more.
+    const sources = new Map(
+      [...runner.sources].filter(([, { byteInput }]) => !byteInput)
+    )
+    const [edit] = (this.#sources && editsBetween(this.#sources, sources)) ?? []
+    this.#sources = sources
+    if (edit) this.#cursor = { path: edit.path, line: edit.first }
+    if (this.#cursor) {
+      const { path, line } = this.#cursor
+      this.moveTo(engine, path, line)
+      runner.watchParagraph(path, line)
     }
-    runner.watchParagraph(edit?.path, edit?.first)
     if (!previous || !edits?.length || count !== this.#prefix.length) {
       this.stats.blocker = !previous
         ? "no reference"
@@ -217,6 +236,7 @@ export class LiveEdits {
     if (engine.lua.state.refused) this.stats.refused = engine.lua.state.refused
     if (!out.pages.length) return null
     const page = out.pages[0]!
+    if (out.pageLines) this.#lines[page.number - 1] = out.pageLines
     if (this.#checking) {
       const old = this.#checking.entries[page.number - this.#checking.first]
       this.stats.checked++
@@ -326,6 +346,7 @@ export class LiveEdits {
         this.stats.differences++
     }
     this.#checking = undefined
+    if (!fatal) this.#lines.length = count
     if (
       fatal ||
       !exit?.tail?.close ||

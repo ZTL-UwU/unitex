@@ -92,6 +92,8 @@ function cloneHostState(state: HostSavedState): HostSavedState {
 const sizeOf = ({ bytes, starts }: SourceVersion) =>
   bytes.buffer.byteLength + starts.length * 8 + 192
 
+const isNear = (a: number, b: number) => Math.abs(a - b) <= 2
+
 /** Each checkpoint owns a complete map, so removal never rewrites a child image. */
 export class CheckpointStore {
   private readonly m: LiveModule
@@ -108,6 +110,8 @@ export class CheckpointStore {
   private rootId: number | null = null
   private currentId: number | null = null
   private focus: number | null = null
+  /** The pages of the cursor, now and before it went far away. */
+  private places: readonly number[] = []
   private failed = false
   private hostBytes = 0
   /** All files that checkpoints refer to. */
@@ -154,9 +158,19 @@ export class CheckpointStore {
   setFocus(id: number | null) {
     this.focus = id
   }
+  /** The cursor is on this page. What it has left is no longer the focus. */
+  setPlace(page: number) {
+    const [last] = this.places
+    if (last === undefined || isNear(page, last))
+      this.places = [page, ...this.places.slice(1)]
+    else {
+      this.places = [page, last]
+      this.focus = null
+    }
+  }
   nearFocus(page: number) {
-    const focus = this.nodes.get(this.focus ?? -1)
-    return !!focus && Math.abs(page - focus.pageNumber) <= 2
+    const place = this.places[0] ?? this.nodes.get(this.focus ?? -1)?.pageNumber
+    return place !== undefined && isNear(page, place)
   }
   discardTemporary(id: number) {
     const n = this.nodes.get(id)
@@ -263,6 +277,7 @@ export class CheckpointStore {
       child.costMs += n.costMs
     }
     this.nodes.delete(n.id)
+    if (n.id === this.focus) this.focus = null
     this.images.release(n.image)
     this.fs.release(n.files)
     this.track(n.sources, -1)
@@ -273,12 +288,40 @@ export class CheckpointStore {
     else this.evicted++
   }
 
-  private trim() {
+  /**
+   * How much a checkpoint matters: 2 for a page just before the cursor, 1 for one
+   * before its last place, 0 for all others. An edit goes back to such a page. The
+   * waits inside of pages are many, so they don't count.
+   */
+  private rankOf(kind: CheckpointKind, page: number) {
+    if (kind !== "page") return 0
+    const at = this.places.findIndex((p) => page <= p && isNear(page, p))
+    return at < 0 ? 0 : 2 - at
+  }
+
+  /**
+   * What a new checkpoint may take the room of. Those on the way to the cursor may
+   * take that of any other, or a run that is cancelled again and again would
+   * never come there. Waits near it may not, as a slow page has many of them.
+   */
+  private rightOf({ kind, pageNumber }: SaveOptions) {
+    const [place = 0] = this.places
+    if (kind === "line") return 2
+    if (pageNumber > place) return this.rankOf(kind, pageNumber)
+    return kind === "page" || !isNear(pageNumber, place) ? 2 : 1
+  }
+
+  /** Makes room by removing checkpoints up to this rank, the lowest first. */
+  private trim(most = 2) {
     if (this.totalBytes <= this.budget) return true
-    const focus = this.nodes.get(this.focus ?? this.currentId ?? -1)
+    const place =
+      this.places[0] ??
+      this.nodes.get(this.focus ?? this.currentId ?? -1)?.pageNumber ??
+      0
     while (this.totalBytes > this.budget) {
       let victim: Snapshot | undefined
       let best = 0
+      let lowest = most
       // Long commands can yield hundreds of waits on a single page.
       // Spread the retained waits before sacrificing an entire page.
       const density = new Map<number, number>()
@@ -293,10 +336,13 @@ export class CheckpointStore {
           n.id === this.focus
         )
           continue
-        const distance = Math.abs(n.pageNumber - (focus?.pageNumber ?? 0))
+        const rank = this.rankOf(n.kind, n.pageNumber)
+        if (rank > lowest) continue
+        const distance = Math.abs(n.pageNumber - place)
         const crowd = n.kind === "tick" ? density.get(n.pageNumber)! : 1
         const score = ((distance + 1) * crowd ** 2) / Math.max(1, n.costMs) ** 2
-        if (score > best) {
+        if (rank < lowest || score > best) {
+          lowest = rank
           best = score
           victim = n
         }
@@ -341,12 +387,13 @@ export class CheckpointStore {
     this.track(sources, 1)
     this.hostBytes += hostBytes
     const before = this.images.dataBytes
+    const right = this.rightOf(options)
     let image: Image | undefined
     try {
       image = this.images.capture(this.m.HEAPU8, flags, parent?.image, () =>
-        this.trim()
+        this.trim(right)
       )
-      if (!this.trim()) throw new RangeError("Checkpoint budget")
+      if (!this.trim(right)) throw new RangeError("Checkpoint budget")
     } catch (error) {
       if (image) this.images.release(image)
       this.hostBytes -= hostBytes
@@ -633,7 +680,6 @@ export class CheckpointStore {
       if (
         n.id !== this.rootId &&
         n.id !== this.currentId &&
-        n.id !== this.focus &&
         !n.pinned &&
         !keep.has(n.id)
       )
