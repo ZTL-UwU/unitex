@@ -212,3 +212,22 @@ it("accepts constant LuaTeX-ja caches only from the reviewed writer", () => {
       })
     ).toBe(false)
 })
+
+it("tracks Japanese family lookups and the assigned math font number", () => {
+  const font = "luatexja.stack.set_stack_font(luatexja.stack_table_index."
+  const lookup = "luatexja.jfont.search_kfam()"
+  const digest = (code: string) => {
+    const policy = new LuaPolicy("main.tex")
+    return policy.trust(chunk(code)) && policy.state.digest
+  }
+  expect(digest(lookup)).toBeTruthy()
+  for (const size of ["MJT", "MJS", "MJSS"]) {
+    const set = font + size + ", (4), "
+    expect(digest(set + "32)")).toBeTruthy()
+    expect(digest(set + "33)")).not.toBe(digest(set + "32)"))
+    for (const arg of ["f()", "1+2", "123456", "4) f("])
+      expect(digest(set + arg + ")")).toBe(false)
+  }
+  expect(digest(font + "MJT, (f()), 32)")).toBe(false)
+  expect(digest(lookup + " f()")).toBe(false)
+})

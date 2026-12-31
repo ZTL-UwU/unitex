@@ -91,6 +91,13 @@ const conversions = new RegExp(
 )
 const modified =
   /^oberdiek\.pdftexcmds\.filemoddate\("(?:[a-zA-Z0-9_.-]+\.svg|images\/[a-zA-Z0-9_.-]+\.pdf)"\)$/
+// The reviewed math families use three size slots. The assigned font
+// number depends on which other fonts have already been requested.
+// Keep the full command in the digest, including that number.
+const stackFont =
+  /^luatexja\.stack\.set_stack_font\(luatexja\.stack_table_index\.MJ(?:T|SS?), \([46]\), \d{1,5}\)$/
+const familyLookup =
+  /^luatexja\.jfont\.search_(?:kfam|ffam_declared|ffam_fd)\(\)$/
 const point =
   /^pgfplots\.texSurveyPoint\("[-0-9.Ye+\]]*","[-0-9.Ye+\]]*","",""\)$/
 
@@ -111,6 +118,8 @@ function approved(c: LuaChunk, main: string, hash: () => string) {
       return (
         code === main ||
         point.test(code) ||
+        stackFont.test(code) ||
+        familyLookup.test(code) ||
         (modified.test(code) && !code.includes("..")) ||
         fixed.has(hash())
       )

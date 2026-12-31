@@ -137,6 +137,9 @@ later page uses may differ.
 
 `cjk.json` extends the same policy for the pinned CJK modules, JFMs and
 expanded calls. It pins even the slot numbers in function registrations.
+The three family searches scan arguments and use the observed tables.
+The math-font setter accepts a decimal font number only for the three
+reviewed size slots in families 4 and 6. Every digit counts in the digest.
 The ordered digest includes the character ranges, toggles, initial math
 letters, spacing rules, font setup and callback installations. A new
 range, a new JFM or an unknown registration can therefore prevent a stop.
