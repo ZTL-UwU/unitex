@@ -2,14 +2,18 @@ import {
   commands,
   type DisplayList,
   fontKey,
+  type Form,
   type Item,
   type Line,
   type ListFont,
   magic,
+  pathSteps,
   revision,
   tags,
 } from "./format.ts"
-import { identity, type Matrix, transformed } from "./geometry.ts"
+import { Budget, Drawing } from "./operators.ts"
+import { maxNumber, readDictionary, Unsupported } from "./pdf-values.ts"
+import { isGroup } from "./resources.ts"
 
 /**
  * Of 2,455 recorded lists, none had more than 90 KB, 4,900 records, 46 lines and
@@ -22,8 +26,10 @@ const maxRecords = 25_000
 const maxLines = 3000
 const maxImages = 100
 const maxText = 4096
-/** TeX's longest length has 16,384 pt, so nothing is enlarged this much. */
-const maxNumber = 1_000_000
+/** Forms in each other. TikZ needs four for a shadow. */
+const maxForms = 12
+/** And those of them that are pictures of their own, as large as the page. */
+const maxGroups = 4
 /** The largest font that TeX makes: 2048 pt. */
 const maxFontSize = 2048 * 65536
 
@@ -60,6 +66,29 @@ function dropFonts(items: Item[], nameless: ReadonlySet<number>): void {
 
 const malformed = (what: string) => new TypeError(`Malformed list: ${what}`)
 
+/** A form whose records are being read. */
+interface OpenForm {
+  /** What it is in. */
+  around: { items: Item[]; drawing: Drawing }
+  items: Item[]
+  drawing: Drawing
+  /** Where the start of its group is in `items`. -1 if it is none. */
+  group: number
+  /** The mask that it becomes, or null if it is on the page. */
+  mask: Form | null
+}
+
+function endForm({ around, items, drawing, group, mask }: OpenForm): void {
+  if (drawing.isOpen) items.push({ type: "unknown", what: "an open form" })
+  if (mask) return around.drawing.maskForm(mask)
+  const start = items[group]
+  if (start?.type === "group") {
+    items[group] = { ...start, blends: drawing.blends }
+    items.push({ type: "groupEnd" })
+  } else if (drawing.blends) around.drawing.blends = true
+  items.push({ type: "restore" })
+}
+
 type OpenLine = { -readonly [K in keyof Line]: Line[K] } & { items: Item[] }
 
 class Reader {
@@ -91,15 +120,16 @@ class Reader {
     const lines: OpenLine[] = []
     let line: OpenLine | null = null
     let items = other
+    const budget = new Budget()
+    const corner = isPage ? this.corner() : null
+    /** Follows the matrices, and what operators do. Each line starts anew. */
+    const outside = new Drawing(other, budget, corner)
+    let drawing = outside
+    const forms: OpenForm[] = []
+    const masks: Form[] = []
     const used = new Set<number>()
     /** Fonts of which the engine knows nothing. */
     const nameless = new Set<number>()
-    /** Matrices that are open outside the lines. */
-    let open = 0
-    /** What the matrices amount to. Each line starts anew. */
-    let matrix = identity
-    let saved: Matrix[] = []
-    let outside = { matrix, saved }
     let count = 0
     let drawn = 0
 
@@ -134,13 +164,11 @@ class Reader {
           flags.push(this.text())
           break
         case tags.line: {
-          if (line) throw malformed("a line in a line")
+          if (line || forms.length > 0) throw malformed("a line in a line")
           if (lines.length === maxLines) throw malformed("too many lines")
           // Lines are drawn on their own, so this would not reach them.
-          if (open > 0) other.push({ type: "unknown", what: "matrix" })
+          if (outside.isFelt) other.push({ type: "unknown", what: "matrix" })
           this.skip(8)
-          outside = { matrix, saved }
-          ;[matrix, saved] = [identity, []]
           line = {
             x: this.int(),
             baseline: this.int(),
@@ -151,6 +179,7 @@ class Reader {
             row: 0,
             items: (items = []),
           }
+          drawing = new Drawing(items, budget, corner)
           break
         }
         case tags.lineUnit:
@@ -159,22 +188,49 @@ class Reader {
           line.row = this.int()
           break
         case tags.lineEnd:
-          if (!line) throw malformed("the end of no line")
+          if (!line || forms.length > 0) throw malformed("the end of no line")
+          // The next line is drawn on its own too.
+          if (drawing.hasOperators && drawing.isFelt)
+            items.push({ type: "unknown", what: "operators" })
           lines.push(line)
           line = null
           items = other
-          ;({ matrix, saved } = outside)
+          drawing = outside
           break
         case tags.glyphs:
+          drawing.other(true)
           items.push(this.glyphs(used))
           break
         case tags.rule:
+          drawing.other(false)
           items.push(this.box((box) => ({ type: "rule", ...box })))
           break
         case tags.image: {
           if (++drawn > maxImages) throw malformed("too many images")
           const index = this.int()
+          drawing.other(false)
           items.push(this.box((box) => ({ type: "image", index, ...box })))
+          break
+        }
+        case tags.picture: {
+          if (++drawn > maxImages) throw malformed("too many images")
+          drawing.other(false)
+          const picture = this.box((box) => ({
+            type: "image",
+            index: 0,
+            ...box,
+          }))
+          const page = this.uint()
+          const file = this.text()
+          const known = [...images].find(
+            ([, image]) => image.file === file && image.page === page
+          )
+          const index = known?.[0] ?? images.size + 1
+          images.set(index, { file, page })
+          items.push(picture.type === "image" ? { ...picture, index } : picture)
+          // Nobody looks for the pictures that masks need.
+          if (forms.some(({ mask }) => mask))
+            items.push({ type: "unknown", what: "an image in a mask" })
           break
         }
         case tags.imageInfo: {
@@ -189,6 +245,8 @@ class Reader {
           this.skip(1)
           const stack = this.short()
           const data = this.text()
+          // In these the engine says itself what colour comes next.
+          if (forms.length > 0) items.push({ type: "unknown", what: "color" })
           items.push({
             type: "color",
             stack,
@@ -201,11 +259,11 @@ class Reader {
         case tags.matrix: {
           const operation = this.byte()
           const [x, y, data] = [this.int(), this.int(), this.text()]
+          drawing.other(false)
           if (operation === 0 || operation === 2) {
             items.push({ type: operation === 0 ? "save" : "restore" })
-            if (operation === 0) saved.push(matrix)
-            else matrix = saved.pop() ?? identity
-            if (!line) open = Math.max(0, open + 1 - operation)
+            if (operation === 0) drawing.save({ x, y })
+            else drawing.restore({ x, y })
           } else if (operation === 1) {
             const [a, b, c, d, ...more] = numbers(data)
             if (d === undefined || more.length > 0) {
@@ -218,11 +276,36 @@ class Reader {
               y,
               matrix: [a!, b!, c!, d],
             } as const
-            matrix = transformed(matrix, item)
-            const isSane = matrix.slice(0, 4).every(isInRange)
+            const isSane = drawing.transform(item)
             items.push(isSane ? item : { type: "unknown", what: "matrix" })
-            if (!isSane) matrix = identity
           } else throw malformed("matrix")
+          break
+        }
+        case tags.drawing: {
+          const mode = this.byte()
+          const position = { x: this.int(), y: this.int() }
+          drawing.operators(mode, position, this.rest())
+          break
+        }
+        case tags.resource:
+          drawing.resource(this.text(), this.text(), this.rest())
+          break
+        case tags.form: {
+          if (forms.length === maxForms) throw malformed("too many forms")
+          const form = this.form(items, drawing, budget)
+          forms.push(form)
+          const isLayer = ({ group, mask }: OpenForm) => group >= 0 || mask
+          if (forms.filter(isLayer).length > maxGroups)
+            throw malformed("too many groups")
+          if (form.mask) masks.push(form.mask)
+          ;({ items, drawing } = form)
+          break
+        }
+        case tags.formEnd: {
+          const form = forms.pop()
+          if (!form) throw malformed("the end of no form")
+          endForm(form)
+          ;({ items, drawing } = form.around)
           break
         }
         case tags.literal:
@@ -238,7 +321,8 @@ class Reader {
     }
 
     if (this.at !== bytes.length) throw malformed("more after the end")
-    if (line) throw malformed("a line without an end")
+    if (line || forms.length > 0) throw malformed("no end of a part")
+    if (outside.hasPath) other.push({ type: "unknown", what: "path" })
     if (!size || size.width < 0 || size.height < 0) throw malformed("no size")
     for (const id of used) {
       if (fonts.has(id)) nameless.delete(id)
@@ -247,7 +331,12 @@ class Reader {
     if (nameless.size > 0) {
       dropFonts(other, nameless)
       for (const { items } of lines) dropFonts(items, nameless)
+      for (const { items } of masks) dropFonts(items as Item[], nameless)
     }
+    // So that nobody has to look into the masks to know this.
+    const isUnknown = (item: Item) => item.type === "unknown"
+    if (masks.some(({ items }) => items.some(isUnknown)))
+      other.push({ type: "unknown", what: "mask" })
     // TeX makes virtual fonts from the glyphs of others, which we get instead.
     for (const id of fonts.keys()) if (!used.has(id)) fonts.delete(id)
     return { ...size, isPage, fonts, images, flags, other, lines }
@@ -304,6 +393,90 @@ class Reader {
     return make({ x, y, width, height })
   }
 
+  /** The lower left corner of a page, from which operators count. */
+  private corner(): { x: number; y: number } | null {
+    const { bytes, view } = this
+    for (let at = 16; at + 5 <= bytes.length;) {
+      const length = view.getUint32(at + 1, true)
+      const isMeta = view.getUint8(at) === tags.meta && length >= 24
+      if (isMeta && at + 29 <= bytes.length)
+        return { x: 0, y: view.getInt32(at + 25, true) }
+      at += 5 + length
+    }
+    return null
+  }
+  /** Text of any length up to the end of the record. */
+  private rest(): Uint8Array {
+    const start = this.at
+    this.at = this.end
+    return this.bytes.subarray(start, this.end)
+  }
+
+  /** The start of a saved box. */
+  private form(items: Item[], drawing: Drawing, budget: Budget): OpenForm {
+    const use = this.byte()
+    const [x, y, placedWidth, placedHeight] = [
+      this.int(),
+      this.int(),
+      this.int(),
+      this.int(),
+    ]
+    const [width, height, margin] = [this.int(), this.int(), this.int()]
+    const attributes = this.bytes.subarray(this.at + 2, this.end)
+    if (use > 1 || width < 0 || height < 0 || margin < 0)
+      throw malformed("form")
+    const isMask = use === 1
+    drawing.other(false)
+    const inner: Item[] = isMask ? [] : items
+    const unknown = (what: string) => inner.push({ type: "unknown", what })
+    // As LuaTeX does it. It leaves a side as it is if the box has none.
+    const scale = (placed: number, own: number) => (own > 0 ? placed / own : 1)
+    const matrix = [
+      scale(placedWidth, width),
+      0,
+      0,
+      scale(placedHeight, height),
+      x,
+      y,
+    ] as const
+    let group = -1
+    try {
+      const isOne = isGroup(readDictionary(attributes))
+      if (isMask && !isOne) unknown("a mask without a group")
+      else if (isOne && !isMask) group = 0
+    } catch (error) {
+      if (!(error instanceof Unsupported)) throw error
+      unknown(error.message)
+    }
+    const form = drawing.inner(
+      inner,
+      height,
+      isMask ? null : matrix,
+      group === 0
+    )
+    const box = {
+      x: -margin,
+      y: -margin,
+      width: width + 2 * margin,
+      height: height + 2 * margin,
+    }
+    budget.take(4, 0)
+    if (!isMask) {
+      inner.push({ type: "save" }, { type: "transform", matrix }, clipTo(box))
+      if (group === 0) {
+        group = inner.length
+        inner.push({ type: "group", ...box, blends: false })
+      }
+    }
+    return {
+      around: { items, drawing },
+      items: inner,
+      drawing: form,
+      group,
+      mask: isMask ? { width, height, margin, items: inner } : null,
+    }
+  }
+
   /** Null for a font without a name and a size. */
   private font(): ListFont | null {
     const size = this.int()
@@ -339,6 +512,20 @@ class Reader {
     used.add(font)
     return { type: "glyphs", font, baseline, expansion, glyphs }
   }
+}
+
+const { moveTo, lineTo, close } = pathSteps
+function clipTo(box: { x: number; y: number; width: number; height: number }) {
+  const { x, y, width, height } = box
+  const [right, bottom] = [x + width, y + height]
+  const corners = [x, y, lineTo, right, y, lineTo, right, bottom, lineTo, x]
+  return {
+    type: "path",
+    path: Float64Array.of(moveTo, ...corners, bottom, close),
+    fill: null,
+    stroke: false,
+    clip: "nonzero",
+  } as const
 }
 
 const isInRange = (value: number) => Math.abs(value) <= maxNumber

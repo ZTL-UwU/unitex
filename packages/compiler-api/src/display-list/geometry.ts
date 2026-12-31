@@ -24,11 +24,29 @@ export const apply = (matrix: Matrix, x: number, y: number) =>
     matrix[1] * x + matrix[3] * y + matrix[5],
   ] as const
 
-/** The matrix after an item of the type `matrix`. */
+/** What undoes a matrix. Null if it leaves nothing to see. */
+export function inverse([a, b, c, d, e, f]: Matrix): Matrix | null {
+  const size = a * d - b * c
+  if (size === 0) return null
+  return [
+    d / size,
+    -b / size,
+    -c / size,
+    a / size,
+    (c * f - d * e) / size,
+    (b * e - a * f) / size,
+  ]
+}
+
+export const move = (x: number, y: number): Matrix => [1, 0, 0, 1, x, y]
+
+/** The matrix after an item of the type `matrix` or `transform`. */
 export function transformed(
   current: Matrix,
-  { x, y, matrix }: Extract<Item, { type: "matrix" }>
+  item: Extract<Item, { type: "matrix" | "transform" }>
 ): Matrix {
+  if (item.type === "transform") return multiply(current, item.matrix)
+  const { x, y, matrix } = item
   // Upward is positive in the item and negative here.
   const [a, b, c, d] = [matrix[0], -matrix[1], -matrix[2], matrix[3]]
   const [e, f] = [x - (a * x + c * y), y - (b * x + d * y)]

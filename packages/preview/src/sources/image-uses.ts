@@ -1,6 +1,7 @@
 import {
   apply,
   identity,
+  inverse,
   type Item,
   type Matrix,
   multiply,
@@ -40,7 +41,8 @@ export function imageUses(
     for (const item of items) {
       if (item.type === "save") saved.push(matrix)
       else if (item.type === "restore") matrix = saved.pop() ?? start
-      else if (item.type === "matrix") matrix = transformed(matrix, item)
+      else if (item.type === "matrix" || item.type === "transform")
+        matrix = transformed(matrix, item)
       else if (item.type === "image") {
         const { index, x, y, width, height } = item
         // From the image, as a square of 1, to pixels.
@@ -66,20 +68,12 @@ export function imageUses(
 /** What a canvas has of a square of 1 that is drawn like this. */
 function partOn(
   canvas: { width: number; height: number },
-  [a, b, c, d, e, f]: Matrix
+  toPixels: Matrix
 ): PicturePart | null {
-  const size = a * d - b * c
-  if (size === 0) return null
-  const inverse: Matrix = [
-    d / size,
-    -b / size,
-    -c / size,
-    a / size,
-    (c * f - d * e) / size,
-    (b * e - a * f) / size,
-  ]
+  const back = inverse(toPixels)
+  if (!back) return null
   const corners = [0, canvas.width].flatMap((x) =>
-    [0, canvas.height].map((y) => apply(inverse, x, y))
+    [0, canvas.height].map((y) => apply(back, x, y))
   )
   const range = (values: number[]) => {
     const start = Math.max(0, Math.min(...values))
