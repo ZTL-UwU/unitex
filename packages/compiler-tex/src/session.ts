@@ -7,7 +7,6 @@ import {
   type ExportResult,
   type PageBox,
   type PageLocation,
-  type PageRange,
   type SourceLocation,
 } from "@unitex/compiler-api"
 import type { FileChange, ProjectPath } from "@unitex/project-model"
@@ -34,21 +33,17 @@ import { Jumps } from "./jumps.ts"
 import { LiveEdits } from "./live.ts"
 import { maxRuns, share } from "./limits.ts"
 import type { OpenInput } from "./messages.ts"
-import { batch, Pages } from "./pages.ts"
+import { Pages } from "./pages.ts"
 import { isDraft, isOver, savesPage, startOf } from "./plan.ts"
 import { ProjectFiles } from "./project-files.ts"
 import type { References } from "./references.ts"
-import type { StepOutcome } from "./runner.ts"
+import { Publication } from "./publication.ts"
 import type { Texlive } from "./texlive.ts"
 import * as text from "./text.ts"
 import type { SourceVersion } from "./types.ts"
 
 /** How long the engine works in ms before the worker reads its messages. */
 const slice = 20
-/** The pages in view if nobody says which. */
-const firstPages: PageRange = { first: 0, last: 2 }
-/** How long pages out of view wait for others in ms. */
-const patience = 250
 const commandFiles = 400
 
 const isFont = (path: string) => /\.(?:otf|ttf|ttc|pfb|enc|map)$/i.test(path)
@@ -77,8 +72,7 @@ interface Work {
   signal: () => boolean
   startedAt: number
   emit(event: CompileEvent): void
-  hasPreview: boolean
-  sentAt: number
+  show: Publication | null
 }
 
 class Cancelled extends Error {}
@@ -188,20 +182,18 @@ export class TexSession {
     this.#revision = revision
     const isRepeated = this.#pending.length === 0
     this.#apply(this.#pending.splice(0))
-    if (request.fullPreview) this.#pages.startAgain()
     const work: Work = {
       request,
       isRepeated,
       signal,
       startedAt: awake(),
       emit,
-      hasPreview: false,
-      sentAt: awake(),
+      show: new Publication(this.#pages, request, emit, () => this.#turn()),
     }
     emit({ type: "progress", stage: "running" })
     try {
       const items = await this.#settle(this.#build, work)
-      await this.#showRest(work)
+      await work.show!.flush(true)
       const { log = "" } = this.#build.last ?? {}
       if (log !== this.#sentLog && log) emit({ type: "log", text: log })
       this.#sentLog = log
@@ -231,8 +223,7 @@ export class TexSession {
       signal,
       startedAt: awake(),
       emit: () => {},
-      hasPreview: false,
-      sentAt: 0,
+      show: null,
     }
     // The checkpoints stay for the next edit, and need the PDF they were made with.
     const putBack = this.#engine?.takeNewPdf()
@@ -464,7 +455,7 @@ export class TexSession {
         if (preview) {
           this.#live.stats.jumps++
           this.#jumps = null
-          this.#send(work, preview)
+          work.show!.send(preview)
           await this.#turn()
         }
       } catch (error) {
@@ -502,6 +493,8 @@ export class TexSession {
           pages = page.number
           if (isShown) this.#pages.add(page, outcome.pageLines ?? new Map())
         }
+        if (outcome.pages.length && !isOver(outcome))
+          await work.show?.reached(this.#live.focus, !this.#hasEarlierPages)
         const kept = isShown
           ? this.#live.observe(
               engine,
@@ -516,7 +509,6 @@ export class TexSession {
           work.emit({ type: "diagnostics", items: kept })
           await this.#pause(work)
         }
-        if (isShown) await this.#showSome(work, outcome)
         await this.#turn()
       }
     } catch (error) {
@@ -567,10 +559,7 @@ export class TexSession {
 
   // Wait with the engine still at the join. Cancellation wakes it immediately.
   async #pause(work: Work) {
-    const view = work.request!.viewport ?? firstPages
-    const output = await this.#pages.next(view, false)
-    if (output || !work.hasPreview)
-      this.#send(work, output ?? this.#pages.nothingNew(false))
+    await work.show!.flush(false)
     await this.#turn()
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, 150)
@@ -581,53 +570,6 @@ export class TexSession {
     })
     this.#wake = undefined
     await this.#turn()
-  }
-
-  // What the page gets.
-
-  /**
-   * Sends pages during a run. The first preview of a compile says that the pages
-   * in view are done, because the page then stops this one for newer text.
-   */
-  async #showSome(work: Work, { pages }: StepOutcome) {
-    if (pages.length === 0) return
-    const { viewport: view = firstPages, fullPreview } = work.request!
-    const isEmpty = !this.#hasEarlierPages || fullPreview
-    const isPast = this.#pages.reached > view.last
-    if (
-      !work.hasPreview &&
-      !isEmpty &&
-      !isPast &&
-      (this.#pages.reached <= view.first ||
-        this.#pages.reached !== this.#live.focus)
-    )
-      return
-    const isInView = this.#pages.reached <= view.last + 1
-    const isDue =
-      this.#pages.waiting >= batch || awake() - work.sentAt > patience
-    if (work.hasPreview && !isInView && !isDue) return
-    const output = await this.#pages.next(view, false)
-    if (output) this.#send(work, output)
-    else if (!work.hasPreview && isPast && !isEmpty)
-      this.#send(work, this.#pages.nothingNew(false))
-  }
-
-  async #showRest(work: Work) {
-    const { viewport: view = firstPages } = work.request!
-    for (;;) {
-      const output = await this.#pages.next(view, true)
-      if (!output) break
-      this.#send(work, output)
-      await this.#turn()
-    }
-    if (!work.hasPreview) this.#send(work, this.#pages.nothingNew(true))
-  }
-
-  #send(work: Work, output: ReturnType<Pages["nothingNew"]>) {
-    work.hasPreview = true
-    work.sentAt = awake()
-    const { revision } = work.request!
-    work.emit({ type: "preview", revision, output })
   }
 }
 

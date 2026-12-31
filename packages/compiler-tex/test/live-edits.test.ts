@@ -131,3 +131,51 @@ test("a change in view goes out before the other visible page", async ({
   expect(lettersOf(result.previews[0]!.pages[0]!)).toContain("Visible")
   expect(result.last).toEqual(done(true))
 })
+
+test("a retained page cannot read a stale macro", async ({ open }) => {
+  const before = long("\\gdef\\stored{Old}")
+  const bench = await open({ "main.tex": before })
+  await bench.compile()
+  const changed = before.replace("{Old}", "{New}")
+  const { session } = bench
+  session.update(write({ "main.tex": changed }))
+  for await (const event of session.compile({ revision: 1 })) {
+    if (event.type === "diagnostics") session.cancel()
+  }
+  const result = await bench.compile(
+    { "main.tex": changed.replace("Page 20.", "\\stored.") },
+    { viewport: { first: 19, last: 19 } }
+  )
+  expect(result.last).toEqual(done(true))
+  const shown = result.previews
+    .flatMap((p) => p.pages)
+    .filter((p) => p.page === 19)
+  expect(shown.length).toBeGreaterThan(0)
+  for (const page of shown) expect(lettersOf(page)).toContain("New")
+})
+
+for (const action of ["cancel", "close"] as const) {
+  test(`${action} at a stop and reject a simultaneous export`, async ({
+    open,
+  }) => {
+    const source = long("")
+    const bench = await open({ "main.tex": source })
+    await bench.compile()
+    const { session } = bench
+    session.update(write({ "main.tex": source.replace("Page 2.", "Changed.") }))
+    const events = []
+    for await (const event of session.compile({ revision: 1 })) {
+      events.push(event)
+      if (event.type !== "diagnostics") continue
+      await expect(session.export("pdf")).rejects.toMatchObject({
+        data: { reason: "usage" },
+      })
+      await session[action]()
+    }
+    expect(events.at(-1)?.type).toBe("cancelled")
+    if (action === "cancel") {
+      expect((await session.export("pdf")).data?.length).toBeGreaterThan(0)
+      expect((await bench.compile()).last).toEqual(done(true))
+    }
+  })
+}
