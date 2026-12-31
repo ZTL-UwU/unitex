@@ -175,7 +175,7 @@ Compare `boundary` and `streams` together. `boundary` covers live state that lat
 
 ### Deciding what to keep
 
-Require complete old records through a successful exit, including `tail.close` with its cumulative `risks` and `errors`. Require the same inputs, clock, environment and package policy apart from the known edit. Refuse ambiguous inputs, reads through aliases and untracked side effects, and follow [the rule for errors](#after-an-error). The recorder blocks when a line number could choose a side effect inside a write, a diagnostic or an `\edef`, see [the rule above](#recording). Engine events alone cannot certify arbitrary TeX or Lua.
+Require complete old records through a normal end, with status 0 or as in [After an error](#after-an-error), including `tail.close` with its cumulative `risks` and `errors`. Require the same inputs, clock, environment and package policy apart from the known edit. Refuse ambiguous inputs, reads through aliases and untracked side effects. The recorder blocks when a line number could choose a side effect inside a write, a diagnostic or an `\edef`, see [the rule above](#recording). Engine events alone cannot certify arbitrary TeX or Lua.
 
 1. **Pages.** Compare after the edit has been consumed on both sides. Match the ordered source stack by canonical path, remaining lines **and actual unread suffix bytes**. Match `boundary` and `streams`. Open outputs have `{stream,path}`, inputs also have `readAt`. Verify file versions, generations and positions separately. Block on differences in always-compared keys or keys in the page set. Keep the new prefix, including its own links and destinations. Never use a page's `links` or `pdfFinal` in place of the boundary.
 2. **Readback.** Collect paths with a different prefix generation or bytes, and paths in later `auxLines` for changed line keys. Block pages if any such path has an open reader or appears in a future page's `reads`. Include failed probes. A changed closing key or a path read at close (`tail.reads`) also blocks unless the closing code has been reviewed and cannot add pages or change their links, destinations or bookmarks. For example, code that conditionally ships a box after reading the last auxiliary file must block even when the old run shipped nothing there.
@@ -221,7 +221,7 @@ A host may ignore bit 524288 if it does all of this:
 
 - It requires that both runs were in nonstop mode without `-halt-on-error`, and that the old run ended by itself, after all its pages and with a `tail.close`. A run that TeX gave up is no complete old run.
 - It keeps the messages of the new pages and of the kept old ones, with their lines moved as the edit moved them, and drops those of the pages that were replaced. The exit status is 1 if any are left.
-- Its Lua policy refuses code that reads `status.lasterrorstring`, `lastluaerrorstring` or `lasterrorcontext`, or registers a callback for errors, unless that cannot change a page. No record shows such reads.
+- Its Lua policy refuses code that reads `status.lasterrorstring`, `lastluaerrorstring` or `lasterrorcontext`, also through `status.list()`, or registers a callback for errors, unless that cannot change a page. No record shows such reads.
 
 `\show` and its relatives count as errors too.
 

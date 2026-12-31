@@ -201,7 +201,6 @@ for (const [kind, setup] of [
       "wrap.lua": `local function wrapper(v) return load(v) end
         return function(work)
           setmetatable({}, {__gc=function() wrapper("return 21") end})
-          setmetatable({}, {__gc=wrapped})
           work()
         end`,
       "gen.lua": `return function()
@@ -223,9 +222,10 @@ for (const [kind, setup] of [
   // Both frames of the first are its own. The second has only one.
   assert.deepEqual(
     callers("return 21").map((f) => [f.source.slice(-8), f.line]),
-    [["wrap.lua", 1]].concat(
-      callers("return 21").length === 2 ? [["wrap.lua", 3]] : []
-    )
+    [
+      ["wrap.lua", 1],
+      ["wrap.lua", 3],
+    ]
   )
   assert.deepEqual(
     callers("return 22").map((f) => [f.source.slice(-7), f.line]),
@@ -282,13 +282,16 @@ for (const [kind, setup] of [
   )
   assert.equal(once.end.tail.close.errors, 3)
   assert.equal(once.end.status, 1)
-  assert.notDeepEqual(once.pages[0].boundary, plain.pages[0].boundary)
+  // The same text follows, so only TeX's own count differs.
+  const first = run(wrong + page + page)
+  assert.notDeepEqual(first.pages[0].boundary, plain.pages[0].boundary)
   assert.notDeepEqual(batch.pages[0].boundary, plain.pages[0].boundary)
   assert.equal(over.pages[0].errors, 1)
   const calm = run(paragraph + page + page)
   assert.deepEqual(over.pages[0].boundary, calm.pages[0].boundary)
   const many = run(wrong.repeat(100) + page)
   assert.equal(many.pages.length, 0)
+  assert.equal(many.end.tail.close, undefined)
 }
 
 {
