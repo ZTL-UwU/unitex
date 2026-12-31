@@ -4,6 +4,7 @@ import { differences } from "./reuse.mjs"
 import { insert, marks } from "../protocol.mjs"
 import { move, source } from "../sources.mjs"
 import { job, page, pause } from "./job.mjs"
+import { runJob, trace } from "./trace.mjs"
 
 const encode = (s) => new TextEncoder().encode(s)
 const tex = String.raw
@@ -650,73 +651,6 @@ assert.throws(() => move(lines("a\nb"), lines("a\nbc"), 2), /buffered/)
 // N1b: tracked input line numbers, separate page/file reuse, and split PDF
 // state. Test every new rule in both directions (must block vs must not).
 {
-  const runJob = (body, inputs = {}) => {
-    const j = job(body, inputs)
-    const stacks = []
-    for (;;) {
-      const r = j.api.step(
-        stacks.length === 0 && j.pages.length === 0
-          ? [
-              "--ini",
-              "--interaction=nonstopmode",
-              "--halt-on-error",
-              "main.tex",
-            ]
-          : undefined
-      )
-      assert.ok(!r.status, j.log.join("\n"))
-      if (r.reason === "end") return { ...j, stacks, tail: r }
-      stacks.push(
-        j.api
-          .save()
-          .streams.filter((s) => s?.file)
-          .map((s) => [s.path, s.line, s.file.starts.length - s.line])
-      )
-    }
-  }
-
-  // Encode the small runs in the same representation as the book traces.
-  function trace(run) {
-    const names = new Map(),
-      words = []
-    function intern(key) {
-      if (!names.has(key)) names.set(key, names.size)
-      return names.get(key)
-    }
-    const pages = run.records.map((r, i) => {
-      const { reads, writes, missing, unsupported } = run.pages[i]
-      const start = words.length
-      for (const row of r.rows)
-        words.push(intern(row.key), row.flags, row.lo, row.hi)
-      return {
-        start,
-        end: words.length,
-        missing: missing.map(intern),
-        boundary: [r.boundary.lo, r.boundary.hi, r.streams],
-        inputs: JSON.stringify(run.stacks[i].map(([p, , n]) => [p, n])),
-        // The SyncTeX cases inspect the read guard independently of the
-        // host's blanket refusal to reuse a sidecar.
-        risks: r.risks & ~65536,
-        unsupported: unsupported.length,
-        auxLines: r.auxLines,
-        reads,
-        writes: writes.map((w) => [
-          w.path,
-          w.generation,
-          w.truncate ? null : w.at,
-          w.bytes && Buffer.from(w.bytes).toString("base64"),
-        ]),
-      }
-    })
-    const end = run.tail.tail
-    pages.push({
-      ...end,
-      close: { ...end.close, risks: end.close.risks & ~65536 },
-      missing: end.missing.map(intern),
-    })
-    return { pages, rows: Uint32Array.from(words), names: [...names.keys()] }
-  }
-
   function checkStop(old, next, stopIndex) {
     assert.equal(next.pages.length, old.pages.length)
     const a = trace(old),

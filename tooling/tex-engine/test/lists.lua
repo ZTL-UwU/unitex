@@ -168,7 +168,7 @@ local function write(name, bytes)
 end
 tex.pagewidth, tex.pageheight = 600 * pt, 800 * pt
 tex.hoffset, tex.voffset = 3 * pt, -2 * pt
--- Colours that a page leaves open go on to the next one, but not to page 1.
+-- The same on any page: no page is written here, so none leaves colours open for the next.
 for _, first in ipairs({ 1, 5 }) do
   for i, name in ipairs(names) do
     write(name .. "-" .. first, list.page(cases[name](), first + i - 1))
@@ -179,11 +179,11 @@ for _, name in ipairs(names) do write(name .. "-paragraph", list.paragraph(cases
 pdf.setpageresources("/ExtGState << /half << /ca .5 >> /soft << /SMask << /S /Luminosity /G 2 0 R >> >> >>")
 local inside = pdf.newcolorstack("0 1 0 rg", "direct", false)
 local around = pdf.newcolorstack("/half gs", "page", true)
-local function save(nodes, attributes, resources)
-  return tex.saveboxresource(h(nodes), attributes, resources, false, 0, pt)
+local function save(nodes, attributes, resources, is_immediate)
+  return tex.saveboxresource(h(nodes), attributes, resources, is_immediate or false, 0, pt)
 end
 local small = save({ black(3), literal(0, "0 0 1 1 re f") })
-local mask = save({ literal(2, "/Sh sh") }, "/Group << /S /Transparency >>", "/Shading << /Sh << /ShadingType 2 >> >>")
+local mask = save({ literal(2, "/Sh sh") }, "/Group << /S /Transparency >>", "/Shading << /Sh << /ShadingType 2 >> >>", true)
 local large = save({ color(1, "1 0 0 rg", inside), rule(6 * pt, 7 * pt, 0, 1, { index = small }), color(2, "", inside) })
 local function saved()
   return v({

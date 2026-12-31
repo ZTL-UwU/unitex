@@ -65,7 +65,7 @@ local function new_state(lines_at_top)
     -- and as a host has them that leaves out the lines (`ocs`)
     cs = {}, ocs = {},
     -- names in PDF operators that the list has said already, and the bytes of saved boxes
-    known = {}, size = 0,
+    known = {}, late = {}, size = 0,
   }, State)
 end
 
@@ -187,6 +187,8 @@ function State:color(stack, cmd, data, x, y)
   local s = self.cs[stack]
   -- a pop with nothing pushed would take a host's entry from before the line
   if op == 2 and self.in_line and not (s and #s > 0) then return end
+  if self.stacks and op == 2 and #s <= self.set_colors then return end
+  if self.stacks and op == 0 and #s == 0 then self.set_colors = 1 end
   apply_color(self.cs, stack, op, data)
   if not self.in_line then apply_color(self.ocs, stack, op, data) end
   self:emit({ "c", stack, cmd, data })
@@ -282,7 +284,6 @@ end
 
 -- A shipped page box. Origin: the page's top left. The box is offset by (1in + \hoffset,
 -- 1in + \voffset), as the PDF backend does.
-local page_colors
 function M.page(boxnode, number)
   local box = todirect(boxnode)
   local st = new_state(false)
@@ -291,15 +292,12 @@ function M.page(boxnode, number)
   local oy = one_inch + tex.voffset
   local w, h, d = getwhd(box)
   -- the backend's colour stacks carry over from the previous page
-  if number == 1 then page_colors = nil end
-  st.cs = page_colors or {}
-  st:sync_other_colors()
-  st:start_stacks(number)
+  st:start_colors()
+  st:start_stacks()
   vlist_out(st, box, ox, oy)
-  page_colors = st.cs
-  -- the whole page is turned, as pdflscape does
-  local _, attributes = tex.host_page()
-  if attributes:find("/Rotate", 1, true) then st:flag("rotate") end
+  -- the whole page is turned, as pdflscape does, or all of them
+  local _, attributes, all = tex.host_page()
+  if (attributes .. " " .. all):find("/Rotate", 1, true) then st:flag("rotate") end
   return finish(st, 1, w, h, d, number, tex.pagewidth, tex.pageheight, ox, oy)
 end
 

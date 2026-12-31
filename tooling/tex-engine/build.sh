@@ -71,6 +71,7 @@ cp "$recipe/../texlive/lookup.mjs" "$work/texlive-tools/"
 within sh /recipe/pack.sh
 within node /recipe/test/run.mjs /work/out
 within node /recipe/test/lists.mjs /work/out
+within node /recipe/test/drawings.mjs /work/out
 within node /recipe/test/smoke.mjs /work/out
 within node /recipe/test/lua.mjs /work/out
 if [ "${TEXLIVE_BUNDLE:-}" ]; then

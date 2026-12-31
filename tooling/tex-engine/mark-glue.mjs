@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 const file = process.argv[2]
 let js = readFileSync(file, "utf8")
 const expected =
-  "d255afbf60e30f7a4850f0ae2c76377ae78df521035499c0a7fb4b35c19f9250"
+  "458dc2ea87b90a28f3f06e168a5af5aed2d6bc5b554190d1e513784fd47cd5cb"
 const hash = createHash("sha256").update(js).digest("hex")
 if (hash !== expected) throw Error("Review host writes in new glue " + hash)
 

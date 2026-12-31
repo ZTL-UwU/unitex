@@ -18,10 +18,10 @@ local CROP_BOX = 2
 
 return function(State)
 
-local images, forms = {}, {}
--- Forms do not start with the colours that LuaTeX says they do if an earlier one has left
--- some of its own behind.
-local are_forms_clean = true
+-- The lists of saved boxes by their object in the PDF. This is all that Lua keeps from one page
+-- to the next, and a later page that uses one asks LuaTeX about it, which the record of the page
+-- shows. Everything else on a page comes from LuaTeX's own state when the page is made.
+local forms = {}
 
 function State:unknown(kind, detail)
   self:emit({ "u", kind, detail })
@@ -66,10 +66,16 @@ local function meaning(name)
   local text = tex.host_macro(name)
   return text and text:match("^%->(.*)$")
 end
-local function late_dictionary(kind, number)
+-- The macro has the resources of all pages so far, so it is read once for a page.
+function State:late_dictionary(kind, number)
   local names = late[kind]
-  if not names or meaning(names[1]) ~= number then return nil end
-  return meaning(names[2])
+  if not names then return nil end
+  local found = self.late[kind]
+  if not found then
+    found = { number = meaning(names[1]), text = meaning(names[2]) }
+    self.late[kind] = found
+  end
+  return found.number == number and found.text or nil
 end
 
 local function definition(dictionary, name)
@@ -100,21 +106,36 @@ function State:resource(kind, name)
     if not last then return end
     at = last + 1
     local own, number = all:match("^%s*(%b<>)", at), all:match("^%s*(%d+)%s+0%s+R", at)
-    own = own or number and late_dictionary(kind, number)
+    own = own or number and self:late_dictionary(kind, number)
     text = own and definition(own, name)
   end
-  if #text > 65535 then return end
+  if #name > 65535 or #text > 65535 then return end
   self:bin_rec(0x2A, pack("<s2s2s2", kind, name, text))
   -- A soft mask is a form.
   local mask = text:match("/G%s+(%d+)%s+0%s+R")
   if mask then self:form(1, tonumber(mask), 0, 0, 0, 0) end
 end
 
+-- LuaTeX writes most boxes only with the first page that uses them, with the attributes and
+-- colours of that moment. A list has those of the moment when the box was saved, so it is only
+-- right if they are the same. That goes for the boxes in it too.
+function State:is_as_saved(use, index)
+  local all = { [index] = use }
+  for inner, its_use in pairs(forms[index].inner) do all[inner] = all[inner] == 1 and 1 or its_use end
+  for inner, its_use in pairs(all) do
+    local is_same, is_written = tex.host_form_state(inner)
+    -- Nothing but its number says that a mask is in use, so LuaTeX would never write it.
+    if not is_same or (its_use == 1 and not is_written) then return false end
+    if self.inner then self.inner[inner] = self.inner[inner] == 1 and 1 or its_use end
+  end
+  return true
+end
+
 -- A saved box. `use` is 0 for one on the page and 1 for the mask of the resource before it.
 -- Its place is the top left corner, and it is stretched to the size.
 function State:form(use, index, x, y, w, h)
   local form = forms[index]
-  if not form then return self:unknown("form") end
+  if not form or not self:is_as_saved(use, index) then return self:unknown("form") end
   self.size = self.size + #form.bytes
   if self.size > MAX_BYTES then return self:unknown("form_size") end
   self:bin_rec(0x2B, pack("<Bi4i4i4i4i4i4i4s2", use, x, y, w, h, form.width, form.height, form.margin, form.attributes))
@@ -139,28 +160,23 @@ end
 
 function State:image(index, x, y, w, h, transform)
   self.images = self.images + 1
-  local image = images[index]
-  if not image then
-    local path, page, kind, box, attributes, is_changed = tex.host_image(index)
-    local is_known = path and kind ~= "other" and not is_changed
-      and (kind ~= "pdf" or box == CROP_BOX)
-      and is_plain(attributes)
-    image = { path = path, page = page, is_known = is_known }
-    images[index] = image
-  end
-  if not image.is_known or (transform or 0) ~= 0 then return self:unknown("image") end
-  self:bin_rec(0x2D, pack("<i4i4i4i4I4s2", x, y, w, h, image.page, image.path))
+  local path, page, kind, box, attributes, is_changed = tex.host_image(index)
+  local is_known = path and #path <= 65535 and kind ~= "other" and not is_changed
+    and (kind ~= "pdf" or box == CROP_BOX)
+    and is_plain(attributes)
+  if not is_known or (transform or 0) ~= 0 then return self:unknown("image") end
+  self:bin_rec(0x2D, pack("<i4i4i4i4I4s2", x, y, w, h, page, path))
 end
 
 -- Colour stacks other than that for the colour of text, and all of them in a form. These say
 -- what LuaTeX writes: after a pop, that is what the stack started with if nothing is left.
-local page_stacks = {}
 local function stack_of(stacks, id)
   local s = stacks[id]
   if not s then
-    local first, mode, is_at_start = tex.host_color(id)
-    if not first then return nil end
-    s = { first, mode = mode, is_at_start = is_at_start }
+    local mode, is_at_start, first, entries = tex.host_color(id)
+    if not mode then return nil end
+    s = stacks.are_of_form and { first } or entries
+    s.mode, s.is_at_start = mode, is_at_start
     stacks[id] = s
   end
   return s
@@ -177,16 +193,35 @@ function State:stack_color(id, op, data, x, y)
   if s[#s] ~= "" then self:literal(s.mode, s[#s], x, y) end
 end
 -- Every page starts with some of them.
-function State:start_stacks(number)
-  if number == 1 then page_stacks = {} end
-  self.stacks = page_stacks
+function State:start_stacks()
+  self.stacks = {}
   local id = 1
   while true do
-    local s = stack_of(page_stacks, id)
+    local s = stack_of(self.stacks, id)
     if not s then return end
     if s.is_at_start and s[#s] ~= "" then self:literal(s.mode, s[#s], 0, 0) end
     id = id + 1
   end
+end
+
+-- The stack for the colour of text, which a viewer follows itself. LuaTeX writes only its last
+-- entry on a new page, and that need not say both colours, those of areas and of lines. A viewer
+-- starts with black, as LuaTeX's stack does, so the list only has what is above that.
+local BLACK = "0 g 0 G"
+function State:start_colors()
+  local _, _, _, entries = tex.host_color(0)
+  self.cs[0] = {}
+  -- One that was set and not pushed stays after every pop.
+  self.set_colors = entries[1] ~= BLACK and 1 or 0
+  for i = 2 - self.set_colors, #entries do self.cs[0][#self.cs[0] + 1] = entries[i] end
+  local count = #self.cs[0]
+  local last = self.cs[0][count] or ""
+  local is_whole = last:find("%f[%l]r?[gk]%f[%A]") and last:find("%f[%u]R?[GK]%f[%A]")
+  if count < 2 or is_whole then return self:sync_other_colors() end
+  self.cs[0][count] = BLACK
+  self:sync_other_colors()
+  self:emit({ "c", 0, 0, last })
+  self.cs[0][count], self.ocs[0][count] = last, last
 end
 
 -- LuaTeX calls this whenever a document saves a box, while the box still has its nodes.
@@ -195,18 +230,19 @@ function State.save_form(make_state, walk)
     local st = make_state()
     st.is_form = true
     st.resources = resources
-    st.stacks = {}
+    st.stacks = { are_of_form = true }
+    st.inner = {}
     local w, h, d = node.direct.getwhd(box)
     walk(st, box, 0, 0)
     st:bin_flush_run()
-    for _, s in pairs(st.stacks) do
-      if #s > 1 or s.is_changed then are_forms_clean = false end
-    end
+    st.stacks.are_of_form = nil
+    local is_open = false
+    for _, s in pairs(st.stacks) do is_open = is_open or #s > 1 or s.is_changed end
     local bytes = concat(st.buf)
-    if kind ~= 0 or not are_forms_clean or #attributes > 65535 or #bytes > MAX_BYTES then return end
+    if kind ~= 0 or is_open or #attributes > 65535 or #bytes > MAX_BYTES then return end
     forms[index] = {
       bytes = bytes, fonts = st.fonts, flags = st.flags, glyphs = st.glyphs, images = st.images,
-      width = w, height = h + d, margin = margin, attributes = attributes,
+      width = w, height = h + d, margin = margin, attributes = attributes, inner = st.inner,
     }
   end)
 end

@@ -62,6 +62,7 @@ Nothing here may need the app's other LaTeX engines, their packages or their rec
 | `run.mjs`                | The engine without its adapter: waits, ticks, a stop in a loop, a second run in the same instance         |
 | `smoke.mjs`              | Small TeX jobs: positions in sources, restores, links, writes, what a page reads, and when a run may stop |
 | `lists.mjs`, `lists.lua` | Page and paragraph lists of boxes with every kind of node, against `expected/lists.txt`                   |
+| `drawings.mjs`           | Pictures over two runs: a later page is the same after an early edit, or its record says that it is not   |
 | `lua.mjs`, `article.mjs` | Lua loads, generators, checkpointed refusal, cleanup, errors and PDF inclusion                            |
 | `marks.py`, `bulk.mjs`   | That no write to memory is missed                                                                         |
 
@@ -111,13 +112,16 @@ Create the synchronous module from `luatex.mjs` with an `instantiateWasm` callba
 
 A page list has the PDF operators of the page as the document wrote them, and next to them what the names in them stand for. [format.ts](../../packages/compiler-api/src/display-list/format.ts) describes the records. A list never refers to an object of the PDF or to another page, so it means the same in every run, and a host can take pages from different runs.
 
-LuaTeX tells Lua too little for this, so `tex` has five more functions. They are for `tex/`, not for documents:
+LuaTeX tells Lua too little for this, so `tex` has six more functions. They are for `tex/`, not for documents:
 
 - `tex.host_form(f)` calls `f` with each saved box while its nodes are still there, with its index, box, type, margin, attributes and resources. `f` may only look. An error in it is dropped, and the PDF shows the pages with that box.
+- `tex.host_form_state(index)` returns whether a saved box looks in the PDF as it did when it was saved, and whether it is written yet. LuaTeX writes most boxes only with the first page that uses them, and takes `xformattr`, `xformresources` and the colours of that moment. A page that uses a box depends on this and on what the box has in it.
 - `tex.host_image(index)` returns the file, page, type, page box and attributes of an image, and whether its colours change on the way into the PDF. That depends on `\pdfimageapplygamma`, so a page with an image has that register among its reads.
-- `tex.host_macro(name)` returns the body of a macro. PGF names its objects there. It counts as a read of the page.
-- `tex.host_page()` returns the resources and attributes that all pages have.
-- `tex.host_color(stack)` returns what a colour stack starts with, how it writes, and whether each page starts with it.
+- `tex.host_macro(name)` returns the body of a macro. PGF names its objects there. It counts as a read of the page. Anything that is no macro gives `nil`, and the name stays undefined if it was.
+- `tex.host_page()` returns the resources of the pages, and their attributes from `pageattr` and from `pagesattr`.
+- `tex.host_color(stack)` returns how a colour stack writes, whether each page starts with it, what it starts with in a form, and all that is on it now.
+
+Lua keeps only the lists of saved boxes from one page to the next. Everything else on a page comes from LuaTeX when the page is made, so its record shows it.
 
 ### Running and output
 
@@ -181,7 +185,7 @@ Keep `page.reads`, `record.auxLines` and their closing counterparts even when th
 
 The host still has to rule out what the recorder cannot follow: line numbers kept in Lua variables or tables, Lua callbacks that take tokens while TeX reads a line, and code that reads its own `.log` or terminal output back.
 
-PDF object-number layout (`0x80040008`) is marked read when Lua counts written and dropped objects (`pdf.getnofobjects()`), TeX or Lua reads an absolute object number (`\pdflastobj`, `\pdflastannot`, `\pdflastlink`, `\pdffeedback pageref`/`xformname`/`fontname`/`fontobjnum`), inspects an opaque resource macro (such as `\xdef\res{\useimageresource\the\lastsavedimageresourceindex}`) outside `\useimageresource`/`\useboxresource`, or references an earlier object or form (`\pdfextension refobj`, `\useboxresource`). The exception for a fresh index applies only to a direct matching last-index primitive or an exact primitive-and-digits wrapper consumed intact by its own command. Scanning width, height or depth, expanding after a sign, taking digits as macro arguments or testing the number still records an observation. A cached image uses its binding row. Only admit reviewed producers and consumers of these handles. Computed indices, raw object numbers, arbitrary token manipulation and Lua that retains handles need an independent proof or a complete run.
+PDF object-number layout (`0x80040008`) is marked read when Lua counts written and dropped objects (`pdf.getnofobjects()`), TeX or Lua reads an absolute object number (`\pdflastobj`, `\pdflastannot`, `\pdflastlink`, `\pdffeedback pageref`/`xformname`/`fontname`/`fontobjnum`), inspects an opaque resource macro (such as `\xdef\res{\useimageresource\the\lastsavedimageresourceindex}`) outside `\useimageresource`/`\useboxresource`, or references an earlier object or form (`\pdfextension refobj`, `\useboxresource`). The list of a page does so too for each saved box in it, with `tex.host_form_state`. A form's part of the layout has its nodes, its own and the shared attributes and resources, and whether it was written as it was saved. The exception for a fresh index applies only to a direct matching last-index primitive or an exact primitive-and-digits wrapper consumed intact by its own command. Scanning width, height or depth, expanding after a sign, taking digits as macro arguments or testing the number still records an observation. A cached image uses its binding row. Only admit reviewed producers and consumers of these handles. Computed indices, raw object numbers, arbitrary token manipulation and Lua that retains handles need an independent proof or a complete run.
 
 Font rows also cover the character map, boundary characters, glyph width, height, depth and italic correction, and the contents of kern and ligature tables. Loading or updating a font through `font.define`, `font.setfont` or `font.addcharacters` marks it for comparison. A font digest cannot certify the Lua font table, shaping callbacks, virtual commands or external font data.
 
