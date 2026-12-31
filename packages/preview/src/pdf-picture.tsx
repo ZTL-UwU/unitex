@@ -5,8 +5,8 @@ import type { Size } from "./state/layout.ts"
 
 interface Page {
   size: Size
-  /** Null if it was stopped. The width is in CSS pixels. */
-  draw: (width: number, signal: AbortSignal) => Promise<Node | null>
+  /** Null if it was stopped. The width is in device pixels. */
+  draw: (width: number, signal: AbortSignal) => Promise<HTMLElement | null>
 }
 
 /** The most that a page takes of the window's height. */
@@ -83,14 +83,22 @@ const pagesOf = (
     const size = sizes[index]!
     return {
       size,
-      draw: (width, signal) => {
-        const scale = (width * devicePixelRatio) / size.width
-        return drawPage(page, {
+      draw: async (pixelWidth, signal) => {
+        const scale = pixelWidth / size.width
+        const pixelHeight = Math.max(1, Math.round(size.height * scale))
+        const ratio = devicePixelRatio
+        const canvas = await drawPage(page, {
           scale,
-          pixelWidth: Math.round(width * devicePixelRatio),
-          pixelHeight: Math.max(1, Math.round(size.height * scale)),
+          pixelWidth,
+          pixelHeight,
           signal,
         })
+        // Stretched by a part of a pixel, it would not be sharp.
+        if (canvas) {
+          canvas.style.width = `${pixelWidth / ratio}px`
+          canvas.style.height = `${pixelHeight / ratio}px`
+        }
+        return canvas
       },
     }
   })
@@ -104,16 +112,21 @@ function PdfPage({ page, label }: { page: Page; label: string }) {
     let drawn = 0
     let last = new AbortController()
     const update = () => {
-      const width = isNear ? element.clientWidth : 0
+      const space = element.getBoundingClientRect().width * devicePixelRatio
+      const width = isNear ? Math.floor(space) : 0
       if (width === drawn) return
       drawn = width
       last.abort()
       last = new AbortController()
       const { signal } = last
       if (width === 0) return element.replaceChildren()
+      // The one before stays until then, in the new size.
+      element.firstElementChild?.removeAttribute("style")
       page.draw(width, signal).then(
-        // The one before stays until then, in the new size.
-        (drawing) => drawing && element.replaceChildren(drawing),
+        (drawing) => {
+          // It can be stopped when it is already done.
+          if (drawing && !signal.aborted) element.replaceChildren(drawing)
+        },
         (error: unknown) => {
           if (!signal.aborted) console.warn("The page cannot be drawn:", error)
         }

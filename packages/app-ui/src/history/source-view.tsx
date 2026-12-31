@@ -286,10 +286,10 @@ const FileSection = memo(function FileSection({
         <DoneBar done={done} isAtTop onUndo={actions.onUndo} />
       )}
       {!rows && (file.before || file.after) && (
-        // The gap is the line between them.
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-px border-t bg-border">
+        <div className="border-t">
           {file.before && file.after && changes.length > 0 ? (
-            <>
+            // The gap is the line between them.
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-px bg-border">
               <Picture title={text.pictureBefore} className="bg-removed-line">
                 {renderPicture(file, "before")}
               </Picture>
@@ -299,7 +299,7 @@ const FileSection = memo(function FileSection({
               >
                 {renderPicture(file, "after")}
               </Picture>
-            </>
+            </div>
           ) : (
             renderPicture(file, file.after ? "after" : "before")
           )}

@@ -46,13 +46,13 @@ test("shows a changed PDF beside the one before, with all its pages", async ({
     return [x, x + width]
   }
   const [left, right] = await sides(file)
-  const [first, second] = [
-    await sides(before.locator("canvas")),
-    await sides(now),
-  ]
+  const [first, second] = [await sides(before), await sides(now)]
   expect(first[0]).toBeCloseTo(left!, 0)
-  expect(second[1]).toBeCloseTo(right!, 0)
   expect(second[0]! - first[1]!).toBeCloseTo(1, 0)
+  expect(second[1]).toBeCloseTo(right!, 0)
+  const drawn = await sides(before.locator("canvas"))
+  expect(Math.abs(drawn[0]! - first[0]!)).toBeLessThan(1)
+  expect(Math.abs(drawn[1]! - first[1]!)).toBeLessThan(1)
 
   const last = now.getByRole("img", { name: /3\/3$/ })
   await expect(last).not.toBeInViewport({ ratio: 0.9 })
