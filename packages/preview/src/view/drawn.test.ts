@@ -415,7 +415,7 @@ describe("data that is broken", () => {
       const isIncomplete = () => preview.getState().incomplete
       preview.show({ ...start, images })
       await expect.poll(isIncomplete).toBe(true)
-      expect(rowsOn(0).length).toBeGreaterThan(0)
+      await expect.poll(() => rowsOn(0).length).toBeGreaterThan(0)
       preview.show(start)
       await expect.poll(isIncomplete).toBe(false)
       await expect.poll(() => rowsOn(0).length).toBeGreaterThan(0)
