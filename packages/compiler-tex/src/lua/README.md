@@ -34,9 +34,11 @@ read. An image is only a file name there, so [pages.ts](../pages.ts) compares
 the file itself. [N5](../../../../docs/spikes/N5-drawings.md#what-stays-from-one-page-to-the-next)
 has the whole table.
 
-With engine 0.3.0, the format has the Unicode tables of `lua-uni-algos` in another
-order, because its generator goes through a Lua table with `next`. The seven tables
-and the code around them are the same bytes as before.
+Each engine has its own format, with the Unicode tables of `lua-uni-algos` in
+another order, because their generator goes through a Lua table with `next`. For
+0.4.0, all eight modules of `lua-uni-algos` were loaded with both engines and compared
+with sorted keys: all values and all functions with their upvalues are the same. In
+the register that holds the module, only the order and the debug line numbers differ.
 
 The two back-reference queries in pdftexcmds are pinned as exact direct
 calls. `filesize` returns the size from a stat and `filemdfivesum` opens,

@@ -142,7 +142,7 @@ reuse only, including for documents that still need another tool.
 | minted | Refused | Refused | The shell availability probe is outside the policy. Shell execution remains disabled. |
 | cleveref | Stop | Stop | |
 | siunitx | Stop | Stop | |
-| beamer, default and Madrid | Refused | Refused | Navigation symbols emit PDF named actions. |
+| beamer, default and Madrid | Refused | Refused | Navigation symbols emit PDF named actions. Both stop since engine 0.4.0, see [N3c-engine.md](N3c-engine.md). |
 | tcolorbox | Stop | Stop | |
 | luacode | Refused | Refused | Its callback reset helper and arbitrary user code require separate treatment. |
 
