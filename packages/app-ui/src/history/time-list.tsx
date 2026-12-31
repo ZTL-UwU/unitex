@@ -124,9 +124,7 @@ export function TimeList({
   return (
     <div className="flex size-full min-h-0 flex-col">
       <div className="flex h-9 shrink-0 items-center gap-1 pr-1 pl-4">
-        {isTimes ? (
-          !isPhone && <HistoryIcon aria-hidden className="size-4 shrink-0" />
-        ) : (
+        {!isTimes && (
           <IconButton
             label={text.backToTimes}
             className="-ml-3"
@@ -135,7 +133,7 @@ export function TimeList({
             <ChevronLeftIcon />
           </IconButton>
         )}
-        <h2 className="mr-auto truncate px-1 text-sm font-medium">{title}</h2>
+        <h2 className="mr-auto truncate text-sm font-medium">{title}</h2>
         {isTimes && canEdit && hasFilters && (
           <FilterMenu filter={filter} onChange={onFilterChange} />
         )}
