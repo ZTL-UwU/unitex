@@ -307,6 +307,29 @@ function target(bytes) {
   if (uri && at === bytes.length) return url
 }
 
+// Whether an action is constant text. One with a reference, such as `12 0 R`,
+// also depends on what that object has, which no record compares.
+function isConstant(bytes) {
+  // One character per byte. Strings can hold anything, so they go first.
+  let rest = ""
+  for (let at = 0; at < bytes.length; at++) {
+    if (bytes[at] !== 40) {
+      rest += String.fromCharCode(bytes[at])
+      continue
+    }
+    let depth = 1
+    while (depth > 0) {
+      if (++at >= bytes.length) return false
+      if (bytes[at] === 92) at++
+      else if (bytes[at] === 40) depth++
+      else if (bytes[at] === 41) depth--
+    }
+    rest += " "
+  }
+  // A comment could hide a parenthesis from this reader or show one to it.
+  return !/[%\\)]/.test(rest) && !/(^|[\0\s\]>])R($|[\0\s/<>[\]])/.test(rest)
+}
+
 function decodeRows(heap, p, n) {
   const words = new Uint32Array(heap.buffer, p, n * 6)
   const rows = []
@@ -368,15 +391,17 @@ export function attach(
         break
       }
       case 4:
-      case 5: {
+      case 5:
+      case 14: {
         const value = string()
-        const url = kind === 5 ? target(heap.subarray(p, p + n)) : undefined
-        const to = kind === 4 ? { destination: value } : url ? { url } : null
-        if (to)
-          page.links.push({
-            box: { x: a * bp, y: b * bp, width: c * bp, height: d * bp },
-            to,
-          })
+        const bytes = heap.subarray(p, p + n)
+        const box = { x: a * bp, y: b * bp, width: c * bp, height: d * bp }
+        const url = kind === 5 ? target(bytes) : undefined
+        if (kind === 4) page.links.push({ box, to: { destination: value } })
+        else if (url) page.links.push({ box, to: { url } })
+        else if (kind === 14 || isConstant(bytes))
+          // A host may restore a page that it copied without this field.
+          (page.unfollowed ??= []).push({ box, action: value })
         else page.unsupported.push(value)
         break
       }

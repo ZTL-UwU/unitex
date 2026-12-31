@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Included once from equivalents.c. Changed by unitex on 2026-12-30.
+// Included once from equivalents.c. Changed by unitex on 2026-12-31.
 // Flags: 1 needs the incoming value, 2 assigned, 4 changed digest,
 // 8 always compare, bits 16..31 incoming input-line levels depended on.
 unsigned char *record_flags;
@@ -545,6 +545,15 @@ static void mix64(uint64_t v) {
   digest ^= digest >> 31;
 }
 void record_word(int value) { mix64(value); }
+void record_digest(uint64_t value) { mix64(value); }
+
+/* Goes on with a digest that is kept outside of a record. */
+uint64_t record_mix(uint64_t before, const char *s, size_t n) {
+  digest = before;
+  for (size_t i = 0; i < n; i++)
+    mix64((unsigned char)s[i]);
+  return digest;
+}
 
 void record_string(const char *s) {
   if (s)
@@ -706,6 +715,34 @@ static void send_tokens(int kind, int p, int x, int y, int w, int h) {
   xfree(s);
 }
 
+/* A link to another file, a page or a number, as TeX wrote it. */
+static void send_action(int a, int x, int y, int w, int h) {
+  int is_page = pdf_action_type(a) == pdf_action_page;
+  int is_name = pdf_action_named_id(a) & 1;
+  char *file = pdf_action_file(a)
+                   ? tokenlist_to_cstring(pdf_action_file(a), true, NULL)
+                   : NULL;
+  char *to = is_page   ? tokenlist_to_cstring(pdf_action_tokens(a), true, NULL)
+             : is_name ? tokenlist_to_cstring(pdf_action_id(a), true, NULL)
+                       : NULL;
+  size_t size = (file ? strlen(file) : 0) + (to ? strlen(to) : 0) + 64;
+  char *s = xmalloc(size);
+  int n = snprintf(s, size, "goto");
+  if (file)
+    n += snprintf(s + n, size - n, " file{%s}", file);
+  if (is_name)
+    n += snprintf(s + n, size - n, " name{%s}", to);
+  else
+    n += snprintf(s + n, size - n, " %s %d", is_page ? "page" : "num",
+                  (int)pdf_action_id(a));
+  if (is_page)
+    n += snprintf(s + n, size - n, " {%s}", to);
+  host_event(14, s, n, x, y, w, h);
+  xfree(s);
+  xfree(file);
+  xfree(to);
+}
+
 void record_link(int p) {
   int a = pdf_link_action(p), m = pdf_ann_margin(p);
   int x = pdf_ann_left(p), y = pdf_ann_top(p);
@@ -725,8 +762,11 @@ void record_link(int p) {
   else if (pdf_action_type(a) == pdf_action_user)
     send_tokens(5, pdf_action_tokens(a), x - m, top - m, dx + 2 * m,
                 dy + 2 * m);
+  else if (pdf_action_type(a) == pdf_action_goto ||
+           pdf_action_type(a) == pdf_action_page)
+    send_action(a, x - m, top - m, dx + 2 * m, dy + 2 * m);
   else
-    host_risks |= 8;
+    host_risks |= 8; /* a thread */
 }
 
 static void destination_value(int p) {
@@ -771,6 +811,49 @@ static void image_value(int index) {
   mix64(img_pagenum(im));
   mix64(img_pagebox(im));
   mix64(img_colorspace(im));
+}
+
+static void nodes(int p);
+
+/* Values are what Lua gets when it asks for them. Once the risk is set, no
+   later record counts, and a value can be anything. */
+static void user_value(int p) {
+  static int depth;
+  int t = user_node_type(p), v = user_node_value(p);
+  mix64(-1); /* after the attributes */
+  mix64(user_node_id(p));
+  mix64(t);
+  if (t == 'l' || depth == 64 ||
+      (v && (t == 'n' || t == 'a') && !valid_node(v)) ||
+      (v && t == 'a' && type(v) != attribute_list_node))
+    host_risks |= risk_user_node;
+  if (host_risks & risk_user_node)
+    return;
+  depth++;
+  switch (t) {
+  case 'n':
+    nodes(v);
+    break;
+  case 'a':
+    mix64(!!v);
+    for (int a = v ? vlink(v) : 0; a; a = vlink(a)) {
+      mix64(attribute_id(a));
+      mix64(attribute_value(a));
+    }
+    mix64(-1);
+    break;
+  case 's':
+    string_value(v);
+    break;
+  case 't':
+    /* The table for Lua starts with the count of references. */
+    mix64(v ? token_info(v) : -1);
+    toks_value(v);
+    break;
+  default:
+    mix64(v);
+  }
+  depth--;
 }
 
 static void nodes(int p) {
@@ -954,7 +1037,7 @@ static void nodes(int p) {
         host_risks |= risk_pending_lua;
         break;
       case user_defined_node:
-        host_risks |= risk_user_node;
+        user_value(p);
         break;
       case pdf_thread_node:
       case pdf_start_thread_node:
