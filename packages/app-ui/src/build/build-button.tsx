@@ -30,6 +30,7 @@ export function BuildButton({
   const text = useText()
   return (
     <IconButton
+      variant="outline"
       label={stage ? text.stopBuild[stage] : text.buildNow}
       hint={stage ? undefined : shortcut.label}
       aria-keyshortcuts={stage ? undefined : shortcut.keys}

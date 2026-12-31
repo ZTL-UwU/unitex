@@ -5,6 +5,7 @@ import {
   EditorNotLoaded,
   EmptyProject,
   EnginePicker,
+  EnginePickerPlace,
   FileDeleted,
   FilesPanel,
   HistoryButton,
@@ -512,8 +513,8 @@ function OpenProject({
                 />
               }
               engine={
-                choice &&
-                target && (
+                target &&
+                (choice ? (
                   <EnginePicker
                     engines={engineOptions(engines, choice, text)}
                     activeId={choice.chosen && keyOf(refOf(choice.chosen))}
@@ -523,7 +524,9 @@ function OpenProject({
                     onSettings={showSettings}
                     onComputerSettings={app.onComputerSettings}
                   />
-                )
+                ) : (
+                  !state.problem && <EnginePickerPlace />
+                ))
               }
               account={accountMenu}
               app={app}

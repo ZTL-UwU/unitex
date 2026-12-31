@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test"
+import { expect, type Page } from "@playwright/test"
 
 /** Chooses from the menu bar, or from the one menu that phones have instead. */
 export async function fromMenu(
@@ -6,6 +6,8 @@ export async function fromMenu(
   menu: "File" | "View" | "Help",
   item: string
 ) {
+  // The menu before this one can still be fading out.
+  await expect(page.getByRole("menu")).toHaveCount(0)
   const banner = page.getByRole("banner")
   // The desktop app's window has no size that Playwright knows. It is wide.
   const isPhone = (page.viewportSize()?.width ?? Infinity) < 640
