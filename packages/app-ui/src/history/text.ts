@@ -44,28 +44,6 @@ const plural = (count: number, one: string, many = `${one}s`) =>
 const list = (names: readonly string[]) =>
   new Intl.ListFormat("en-GB").format(names)
 
-/**
- * What someone did. The colours of the source show most of it, so only what
- * they cannot show has words of its own.
- */
-function whatWasDone(
-  { kind, was }: Pick<Change, "kind" | "was">,
-  otherFile: string | null
-): string {
-  switch (kind) {
-    case "moved-here":
-      return otherFile ? `moved this from ${otherFile}` : "moved this"
-    case "moved-away":
-      return otherFile ? `moved this to ${otherFile}` : "moved this"
-    case "reflowed":
-      return "changed only the line breaks"
-    case "renamed":
-      return `renamed this file${was ? ` from ${was}` : ""}`
-    default:
-      return "changed this"
-  }
-}
-
 function placeName(place: Place): string {
   switch (place.type) {
     case "heading":
@@ -242,21 +220,32 @@ export const englishOfHistory = {
   missingFilesDetail: "The pages can look different without it.",
 
   // A change
-  /** `who` is null if there are no names. */
-  sentence: (
-    change: Pick<Change, "kind" | "was">,
-    who: string | null,
-    otherFile: string | null
-  ) => {
-    const what = whatWasDone(change, otherFile)
-    return capital(who ? `${who} ${what}` : what)
+  /**
+   * What the colours cannot show. With `hasOther`, the name of the file at the
+   * other end of a move comes after it.
+   */
+  changeNote: (
+    { kind, was }: Pick<Change, "kind" | "was">,
+    hasOther: boolean
+  ): string | null => {
+    switch (kind) {
+      case "moved-here":
+        return hasOther ? "moved from" : "moved"
+      case "moved-away":
+        return hasOther ? "moved to" : "moved"
+      case "reflowed":
+        return "only line breaks"
+      case "renamed":
+        return was ? `renamed from ${was}` : "renamed"
+      default:
+        return null
+    }
   },
   /** When it was worked on. */
   period: (start: Date, end: Date, now: Date) =>
     daysAgo(start, now) === daysAgo(end, now)
       ? when(end, now)
       : `${day(start, now)} to ${day(end, now)}`,
-  goThere: "Go there",
   passageHistory: "History of this passage",
   revert: "Revert",
   reverted: (isPast: boolean) =>
@@ -264,7 +253,6 @@ export const englishOfHistory = {
   undo: "Undo",
   undone: "Undone",
   nothingToUndo: "There is nothing to undo",
-  compareWithNow: "Compare with now",
   whyNot: (
     reason: Exclude<Change["revert"], "possible">,
     isPresent: boolean
@@ -276,8 +264,9 @@ export const englishOfHistory = {
     }
     return "Nothing left to revert"
   },
-  announce: (path: string, sentence: string, when: string) =>
-    [`${baseName(path)}: ${sentence}`, when].filter(Boolean).join(", "),
+  /** For screen readers, once the change is in view. */
+  announce: (path: string, about: readonly string[], place: string) =>
+    `${[baseName(path), about.join(", ")].filter(Boolean).join(": ")} (${place})`,
 
   // Tags
   addATag: "Add tag",

@@ -38,7 +38,7 @@ import { useText } from "../text.ts"
 import { Authors } from "./authors.tsx"
 import { DayButton } from "./day-picker.tsx"
 import { useHistory } from "./history-context.ts"
-import { groupSittings, monthKey, rangeOf } from "./moments.ts"
+import { groupSittings, isNewSinceVisit, monthKey, rangeOf } from "./moments.ts"
 import { daysAgo } from "./text.ts"
 import type { HistoryRange } from "./types.ts"
 
@@ -189,21 +189,18 @@ function dateOfRow(row: RowKey, sittings: readonly Sitting[]) {
 const rowStyle =
   "w-full shrink-0 cursor-default rounded-lg px-2 text-left text-sm outline-none select-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=true]:bg-muted"
 
-/** A row of two lines, with something at its start, or of only one. */
+/** A row of two lines, with something at its start. */
 function TimeRow({
   lead,
   title,
   detail,
-  aside,
   isCurrent = false,
   className,
   ...props
 }: Omit<ComponentProps<"button">, "title"> & {
   lead?: ReactNode
   title: ReactNode
-  detail?: ReactNode
-  /** A few words at the end of the first line. */
-  aside?: ReactNode
+  detail: ReactNode
   isCurrent?: boolean
 }) {
   return (
@@ -213,10 +210,7 @@ function TimeRow({
       aria-current={isCurrent}
       className={cn(
         rowStyle,
-        "group/row flex items-center gap-2.5 py-1",
-        detail
-          ? "min-h-11 in-data-phone:min-h-13"
-          : "min-h-8 in-data-phone:min-h-10",
+        "group/row flex min-h-11 items-center gap-2.5 py-1 in-data-phone:min-h-13",
         className
       )}
       {...props}
@@ -230,17 +224,8 @@ function TimeRow({
         <span className="truncate group-aria-[current=true]/row:font-medium">
           {title}
         </span>
-        {detail && (
-          <span className="truncate text-xs text-muted-foreground">
-            {detail}
-          </span>
-        )}
+        <span className="truncate text-xs text-muted-foreground">{detail}</span>
       </span>
-      {aside && (
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {aside}
-        </span>
-      )}
     </button>
   )
 }
@@ -297,7 +282,7 @@ function Times({
     <>
       {canEdit && !isFiltered && (
         <>
-          {lastVisit && (
+          {lastVisit && isNewSinceVisit(history) && (
             <TimeRow
               lead={<HistoryIcon />}
               title={text.sinceLastVisit}
@@ -450,36 +435,29 @@ function SittingRow({
 }) {
   const { text, history, names, now } = useHistory()
   const start = new Date(sitting.start)
-  const row = {
-    title: sitting.title ? text.sittingTitle(sitting.title) : text.nothingLeft,
-    isCurrent,
-    onClick: () =>
-      goTo(rangeOf(sitting, history.latest), { row: sittingRow(sitting.to) }),
-  }
   const lead =
     names.people(sitting.authors).length > 0 ? (
       <Authors authors={sitting.authors} />
     ) : (
       <HistoryIcon />
     )
-  if (!names.isShown) {
-    const day = text.capital(text.day(start, now))
-    return (
-      <TimeRow
-        {...row}
-        lead={names.hasPeople && lead}
-        aside={isDayShown ? day : text.clock(start)}
-      />
-    )
-  }
   return (
     <TimeRow
-      {...row}
-      lead={lead}
+      // On this computer there is nobody to show.
+      lead={names.hasPeople && lead}
+      title={
+        sitting.title ? text.sittingTitle(sitting.title) : text.nothingLeft
+      }
       detail={[
-        text.capital(names.sayShort(sitting.authors)),
+        ...(names.isShown
+          ? [text.capital(names.sayShort(sitting.authors))]
+          : []),
         isDayShown ? text.capital(text.when(start, now)) : text.clock(start),
       ].join(" · ")}
+      isCurrent={isCurrent}
+      onClick={() =>
+        goTo(rangeOf(sitting, history.latest), { row: sittingRow(sitting.to) })
+      }
     />
   )
 }

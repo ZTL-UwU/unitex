@@ -232,9 +232,14 @@ export interface ProjectHistory {
 
   /**
    * Takes one change back, and its twin, wherever its text is now. It does all
-   * of that and nothing else, or it changes nothing and says why.
+   * of that and nothing else, or it changes nothing and says why. Of several
+   * changes it takes back as many as possible, and says why if that is none.
    */
-  revert(project: Project, comparison: Comparison, change: string): RevertResult
+  revert(
+    project: Project,
+    comparison: Comparison,
+    changes: string | readonly string[]
+  ): RevertResult
 
   restorePlan(moment: Moment): RestoreStep[]
   /** If only these files go back. */

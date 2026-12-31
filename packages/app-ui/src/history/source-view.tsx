@@ -22,6 +22,7 @@ import {
   UnfoldVerticalIcon,
 } from "lucide-react"
 import {
+  Fragment,
   memo,
   type MouseEvent,
   type ReactNode,
@@ -37,6 +38,7 @@ import {
 import { baseName } from "../files/file-name.tsx"
 import { KindIcon } from "../files/file-tree.tsx"
 import { IconButton } from "../icon-button.tsx"
+import { aboutCard } from "./about-card.ts"
 import { Authors } from "./authors.tsx"
 import { type ColourOf, DiffLines } from "./diff-lines.tsx"
 import { useHistory } from "./history-context.ts"
@@ -51,7 +53,7 @@ import {
   wholeText,
   withoutChanges,
 } from "./rows.ts"
-import type { SourceLinkOwner } from "./source-link.ts"
+import { HEADER, LINE, lookAt, type SourceLinkOwner } from "./source-link.ts"
 import type { ColouredPiece } from "./types.ts"
 
 /** What was just reverted. */
@@ -68,25 +70,19 @@ export interface Done {
 
 /** Brings something into view. A new object does it again. */
 export type Reveal =
-  /** The chosen change, or what was just done. */
-  | { type: "change" }
-  | { type: "file"; file: FileId }
-  /** A line that was clicked stays where it is, whatever opens above it. */
-  | { type: "keep"; file: FileId; row: number | null; top: number }
-
-/** Heights in pixels of the name of a file, and of a row of its text. */
-const HEADER = 37
-const LINE = 21
+  /** The change that `active` names, or what was just done. */
+  { type: "change" } | { type: "file"; file: FileId }
 
 /** Lines that are drawn or left out together. */
 const BLOCK = 50
 
 export interface SourceActions {
-  onChoose: (change: string, keep?: Reveal) => void
-  onRevert: (change: Change) => void
+  /** Brings it into view. */
+  onChoose: (change: string) => void
+  /** Those of one card. */
+  onRevert: (changes: readonly Change[]) => void
   onUndo: () => void
   onPassage: (change: Change) => void
-  onCompareWithNow: () => void
   onOpenFile: (file: FileId) => void
   onOnlyFile: (file: FileId) => void
   onRestoreFile: (file: FileId) => void
@@ -109,6 +105,7 @@ export function SourceView({
 }: {
   comparison: Comparison
   range: { from: Moment; to: Moment | null }
+  /** The change that was brought into view last. Nothing shows it. */
   active: string | null
   done: Done | null
   reveal: Reveal | null
@@ -145,29 +142,10 @@ export function SourceView({
     return names
   }, [comparison])
 
-  const onClick = (event: MouseEvent) => {
-    const target = event.target as HTMLElement
-    const line = target.closest<HTMLElement>("[data-change]")
-    // Buttons do something else, and people also select text to copy it.
-    if (!line || target.closest("button")) return
-    if (document.getSelection()?.isCollapsed === false) return
-    const change = line.dataset.change!
-    if (change === active) return
-    const { index } = line.dataset
-    actions.onChoose(change, {
-      type: "keep",
-      file: line.closest<HTMLElement>("[data-file]")!.dataset.file as FileId,
-      row: index === undefined ? null : Number(index),
-      top: line.getBoundingClientRect().top,
-    })
-  }
-
   return (
     <div className="flex size-full min-h-0 flex-col">
       {notice}
       <NearProvider value={observe}>
-        {/* The keys choose changes too, see `useHistoryKeys`. */}
-        {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events */}
         <div
           ref={box}
           data-region
@@ -176,7 +154,6 @@ export function SourceView({
           role="region"
           aria-label={text.changesInSource}
           aria-busy={isBusy}
-          onClick={onClick}
           className={cn(
             "relative min-h-0 flex-1 overflow-y-auto outline-none [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
             // Mostly it takes no time, and a flash would be in the way.
@@ -237,8 +214,8 @@ const FileSection = memo(function FileSection({
   const place = done?.place
   const items = useMemo(() => {
     const doneRow = place && rows ? rowAt(rows, place) : null
-    return blocks(layOut(file, active, doneRow, { open, isFull }))
-  }, [file, rows, active, place, open, isFull])
+    return blocks(layOut(file, doneRow, { open, isFull }))
+  }, [file, rows, place, open, isFull])
 
   const unfold = (event: MouseEvent, key: string) => {
     // The button goes away, and the focus should not be lost.
@@ -248,17 +225,19 @@ const FileSection = memo(function FileSection({
     event.stopPropagation()
     setOpen(new Set([...open, key]))
   }
-  const bar = (change: Change, isAtTop = false) => (
-    <ChangeBar
-      key={change.id}
-      change={change}
-      isActive={change.id === active}
-      isAtTop={isAtTop}
-      isPresent={isPresent}
-      otherFile={(change.twin && twins.get(change.twin)) ?? null}
-      actions={actions}
-    />
-  )
+  const card = (changes: readonly Change[]) => {
+    const { id, twin } = changes[0]!
+    return (
+      <ChangeCard
+        key={id}
+        changes={changes}
+        isActive={changes.some(({ id }) => id === active)}
+        isPresent={isPresent}
+        otherFile={(twin && twins.get(twin)) ?? null}
+        actions={actions}
+      />
+    )
+  }
   const ofFile = changes.filter(isOfFile)
 
   return (
@@ -281,10 +260,8 @@ const FileSection = memo(function FileSection({
         </h3>
         {canEdit && <FileMenu file={file} actions={actions} />}
       </header>
-      {ofFile.map((change) => bar(change, true))}
-      {done && !done.place && (
-        <DoneBar done={done} isAtTop onUndo={actions.onUndo} />
-      )}
+      {ofFile.map((change) => card([change]))}
+      {done && !done.place && <DoneBar done={done} onUndo={actions.onUndo} />}
       {!rows && (file.before || file.after) && (
         <div className="border-t">
           {file.before && file.after && changes.length > 0 ? (
@@ -315,14 +292,7 @@ const FileSection = memo(function FileSection({
                 start={item.start}
                 end={item.end}
                 changes={byId}
-                active={
-                  rows!
-                    .slice(item.start, item.end)
-                    .some(({ change }) => change !== null && change === active)
-                    ? active
-                    : null
-                }
-                isWanted={/^(change|done)$/.test(items[index - 1]?.type ?? "")}
+                isWanted={isWanted(items[index - 1], active)}
                 colourOf={colourOf}
               />
             )
@@ -335,8 +305,8 @@ const FileSection = memo(function FileSection({
                 onOpen={(event) => unfold(event, item.key)}
               />
             )
-          case "change":
-            return bar(byId.get(item.change)!)
+          case "changes":
+            return card(item.changes)
           case "done":
             return (
               done && <DoneBar key="done" done={done} onUndo={actions.onUndo} />
@@ -346,6 +316,11 @@ const FileSection = memo(function FileSection({
     </section>
   )
 })
+
+/** Lines below what is about to be brought into view are drawn at once. */
+const isWanted = (before: Item | undefined, active: string | null) =>
+  before?.type === "done" ||
+  (before?.type === "changes" && before.changes.some(({ id }) => id === active))
 
 /** Cuts long runs, always at the same lines, so that few are drawn again. */
 function blocks(items: readonly Item[]): Item[] {
@@ -395,122 +370,112 @@ function FoldedLines({
   )
 }
 
-const barStyle =
-  "relative flex min-h-10 flex-wrap items-center gap-2 bg-muted py-1.5 pr-2 pl-[39px] text-sm select-none in-data-phone:pl-3.5"
-/** At the start of the chosen one, and of what was just done. */
-const barMark = "shadow-[inset_3px_0_0_var(--foreground)]"
+const cardStyle =
+  "m-2 flex min-h-10 flex-wrap items-center gap-2 rounded-xl border bg-muted/60 py-1 pr-1.5 pl-2.5 text-sm select-none"
 
 /** Who made a change, when, and what can be done about it. */
-function ChangeBar({
-  change,
+function ChangeCard({
+  changes,
   isActive,
-  isAtTop,
   isPresent,
   otherFile,
   actions,
 }: {
-  change: Change
+  /** One, or some that belong together. */
+  changes: readonly Change[]
   isActive: boolean
-  isAtTop: boolean
   /** Whether it is compared with today's text. */
   isPresent: boolean
   /** Of the other end of a move. */
   otherFile: string | null
   actions: SourceActions
 }) {
-  const { text, names, canEdit, offline, now } = useHistory()
-  const { twin, revert } = change
-  return (
-    <div
-      data-change={change.id}
-      data-bar
-      data-active={isActive || undefined}
-      className={cn(
-        barStyle,
-        isAtTop && "cursor-pointer pl-3.5",
-        isActive ? barMark : "bg-background"
-      )}
-    >
-      <Authors authors={change.authors} />
-      <p className="min-w-30 flex-1 wrap-anywhere">
-        {text.sentence(
-          change,
-          names.isShown ? names.say(change.authors) : null,
-          otherFile
-        )}{" "}
-        {canEdit && (
-          <span className="text-muted-foreground">
-            {text.period(new Date(change.start), new Date(change.end), now)}
-          </span>
+  const context = useHistory()
+  const { text, canEdit, offline } = context
+  const first = changes[0]!
+  const { twin } = first
+  const { authors, who, when, note } = aboutCard(changes, otherFile, context)
+  // Singly, changes beside each other can be in each other's way.
+  const isAnyPossible = changes.some(
+    ({ revert }) =>
+      revert === "possible" ||
+      (isPresent && changes.length > 1 && revert === "changed-since")
+  )
+  const stuck = isAnyPossible ? "possible" : first.revert
+  const parts = [
+    who && <span className="font-medium text-foreground">{who}</span>,
+    when,
+    note && (
+      <>
+        {note}
+        {twin && otherFile && (
+          <>
+            {" "}
+            <button
+              type="button"
+              className="rounded-sm underline underline-offset-3 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => actions.onChoose(twin)}
+            >
+              {otherFile}
+            </button>
+          </>
         )}
+      </>
+    ),
+  ].filter(Boolean)
+  const own = {
+    "data-change": first.id,
+    "data-bar": true,
+    "data-active": isActive || undefined,
+  }
+  // Whoever only reads gets to know neither who nor when. The keys still go
+  // from one to the next.
+  if (parts.length === 0) return <div {...own} />
+  return (
+    <div {...own} className={cardStyle}>
+      <Authors authors={authors} />
+      <p className="min-w-30 flex-1 wrap-anywhere text-muted-foreground">
+        {parts.map((part, index) => (
+          <Fragment key={index}>
+            {index > 0 && " · "}
+            {part}
+          </Fragment>
+        ))}
       </p>
-      {twin && otherFile && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="in-data-phone:h-9"
-          onClick={() => actions.onChoose(twin)}
-        >
-          {text.goThere}
-        </Button>
-      )}
-      {canEdit && !isOfFile(change) && (
+      {canEdit && !isOfFile(first) && (
         <IconButton
           label={text.passageHistory}
           className="in-data-phone:size-9"
-          onClick={() => actions.onPassage(change)}
+          onClick={() => actions.onPassage(first)}
         >
           <HistoryIcon />
         </IconButton>
       )}
-      {canEdit &&
-        (revert === "possible" ? (
-          <Button
-            data-revert={change.id}
-            variant="outline"
-            size="sm"
-            className="in-data-phone:h-9 aria-disabled:opacity-50"
-            disabled={offline}
-            // It would lose the focus.
-            focusableWhenDisabled
-            onClick={() => actions.onRevert(change)}
-          >
-            {text.revert}
-          </Button>
-        ) : (
-          <>
-            <span className="text-xs text-muted-foreground">
-              {text.whyNot(revert, isPresent)}
-            </span>
-            {revert === "changed-since" && !isPresent && (
-              <Button
-                data-revert={change.id}
-                variant="outline"
-                size="sm"
-                className="in-data-phone:h-9"
-                onClick={actions.onCompareWithNow}
-              >
-                {text.compareWithNow}
-              </Button>
-            )}
-          </>
-        ))}
+      {canEdit && (
+        <Button
+          data-revert={first.id}
+          variant="outline"
+          size="sm"
+          className="in-data-phone:h-9 aria-disabled:opacity-50"
+          disabled={offline || stuck !== "possible"}
+          title={
+            stuck === "possible" ? undefined : text.whyNot(stuck, isPresent)
+          }
+          // It would lose the focus.
+          focusableWhenDisabled
+          onClick={() => actions.onRevert(changes)}
+        >
+          {text.revert}
+        </Button>
+      )}
     </div>
   )
 }
 
-function DoneBar({
-  done,
-  isAtTop = false,
-  onUndo,
-}: {
-  done: Done
-  isAtTop?: boolean
-  onUndo: () => void
-}) {
+function DoneBar({ done, onUndo }: { done: Done; onUndo: () => void }) {
   const { text, offline } = useHistory()
   return (
-    <div data-done className={cn(barStyle, barMark, isAtTop && "pl-3.5")}>
+    <div data-done className={cardStyle}>
       <CheckIcon aria-hidden className="mx-1 size-4 shrink-0" />
       <p className="min-w-30 flex-1">{text.reverted(done.wasPast)}</p>
       <Button
@@ -673,9 +638,6 @@ async function loadColours(
   return { byRow, byText }
 }
 
-/** How far below the top something is shown that people should look at. */
-const lookAt = (box: HTMLElement) => Math.min(110, box.clientHeight * 0.25)
-
 /** Goes back a little if the name of the file covers half a line. */
 function showWholeLine(box: HTMLElement) {
   const edge = box.getBoundingClientRect().top + HEADER
@@ -707,6 +669,7 @@ function useReveal(
       link.letGo()
       element.scrollBy(0, target.getBoundingClientRect().top - offset)
       if (reveal.type === "change") showWholeLine(element)
+      link.rest()
     }
     const top = element.getBoundingClientRect().top
     if (reveal.type === "change") {
@@ -716,15 +679,9 @@ function useReveal(
       )
       return
     }
-    const section = element.querySelector(
-      `[data-file="${CSS.escape(reveal.file)}"]`
-    )
-    if (reveal.type === "file") return scrollTo(section, top)
     scrollTo(
-      reveal.row === null
-        ? (section?.querySelector("[data-bar][data-active]") ?? null)
-        : (section?.querySelector(`[data-index="${reveal.row}"]`) ?? null),
-      reveal.top
+      element.querySelector(`[data-file="${CSS.escape(reveal.file)}"]`),
+      top
     )
   }, [box, reveal, comparison, link])
 }

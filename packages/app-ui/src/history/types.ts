@@ -140,7 +140,7 @@ export interface HistoryPagesProps {
   nameOf: (moment: Moment | null) => string
   /** For the margin. Nobody if there are no names to show. */
   peopleOf: (authors: readonly Author[]) => readonly PersonOnPage[]
-  /** The chosen one, to mark it and to scroll there. */
+  /** The one that was brought into view, to scroll there too. */
   change: Change | null
   onChoose: (change: string) => void
   source: SourceLink
@@ -177,8 +177,8 @@ export interface HistoryScreenProps {
   onRenameVersion: (id: string, name: string) => Refusal | Promise<Refusal>
   onDeleteVersion: (id: string) => Refusal | Promise<Refusal>
 
-  /** Makes an edit in today's project. */
-  onRevert: (comparison: Comparison, change: string) => RevertAnswer
+  /** Takes back as many of these changes as it can, in one edit. */
+  onRevert: (comparison: Comparison, changes: readonly string[]) => RevertAnswer
   onRestore: (request: RestoreRequest) => RestoreAnswer | Promise<RestoreAnswer>
   /**
    * Called with true when the restore dialog opens, and with false when it

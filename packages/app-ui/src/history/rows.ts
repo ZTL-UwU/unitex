@@ -35,8 +35,8 @@ export type Item =
   | { type: "skipped"; key: string; count: number }
   /** The rest of a long deletion, or of a new or deleted file. */
   | { type: "rest"; key: string; count: number; of: "deletion" | "file" }
-  /** What was done with the chosen change, above its first line. */
-  | { type: "change"; change: string }
+  /** Who made a change, above the unchanged lines that lead to it. */
+  | { type: "changes"; changes: Change[] }
   /** What was just reverted. */
   | { type: "done" }
 
@@ -52,8 +52,7 @@ export interface Folding {
  * just reverted, or their number for the end.
  */
 export function layOut(
-  file: Pick<FileComparison, "status" | "rows">,
-  active: string | null,
+  file: Pick<FileComparison, "status" | "rows" | "changes">,
   done: number | null,
   { open, isFull }: Folding
 ): Item[] {
@@ -78,13 +77,13 @@ export function layOut(
   }
 
   const keep = keptRows(rows, done)
+  const cards = cardsOf(file)
   const length = new Map<string, number>()
   for (const { kind, change } of rows) {
     if (kind === "removed" && change)
       length.set(change, (length.get(change) ?? 0) + 1)
   }
   const deleted = new Map<string, number>()
-  let hasActive = false
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!
     if (!keep[i]) {
@@ -99,12 +98,10 @@ export function layOut(
       i = end - 1
       continue
     }
+    const card = cards.get(i)
+    if (card) items.push({ type: "changes", changes: card })
     if (i === done) items.push({ type: "done" })
     const { change } = row
-    if (change && change === active && !hasActive) {
-      items.push({ type: "change", change })
-      hasActive = true
-    }
     if (change && row.kind === "removed") {
       const long = length.get(change)!
       const key = `deletion:${change}`
@@ -123,6 +120,59 @@ export function layOut(
   if (done !== null && done >= rows.length) items.push({ type: "done" })
   return items
 }
+
+/** Changes this close in time are of the same visit. */
+const SAME_TIME_MS = 30 * 60_000
+/** These say something of their own. */
+const isPlain = ({ kind }: Change) =>
+  kind === "added" || kind === "removed" || kind === "reworded"
+
+/**
+ * Which changes share a card, by the row that it is above. Those of one time
+ * with nothing between them share one, whoever wrote them.
+ */
+function cardsOf({
+  rows,
+  changes,
+}: Pick<FileComparison, "rows" | "changes">): Map<number, Change[]> {
+  const byId = new Map(changes.map((change) => [change.id, change]))
+  const cards = new Map<number, Change[]>()
+  const seen = new Set<string>()
+  let card: Change[] = []
+  /** The row after the last change. */
+  let free = 0
+  /** Whether there was text since. */
+  let isApart = true
+  for (const [i, row] of (rows ?? []).entries()) {
+    const change = row.change && byId.get(row.change)
+    if (!change || isOfFile(change)) {
+      isApart ||= wholeText(row).trim() !== ""
+      continue
+    }
+    if (!seen.has(change.id)) {
+      seen.add(change.id)
+      const fits =
+        !isApart &&
+        [change, ...card].every(isPlain) &&
+        card.every(
+          ({ start, end }) =>
+            change.start - end < SAME_TIME_MS &&
+            start - change.end < SAME_TIME_MS
+        )
+      if (fits) card.push(change)
+      else cards.set(Math.max(free, i - NEAR), (card = [change]))
+    }
+    free = i + 1
+    isApart = false
+  }
+  return cards
+}
+
+/** All cards of a file, from its top. */
+export const cardsIn = (file: FileComparison): Change[][] => [
+  ...file.changes.filter(isOfFile).map((change) => [change]),
+  ...cardsOf(file).values(),
+]
 
 /** Changed rows, those around them, and those around what was just reverted. */
 function keptRows(rows: readonly DiffRow[], done: number | null): boolean[] {

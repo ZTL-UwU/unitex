@@ -9,6 +9,13 @@ export interface SourceLinkOwner {
   attach(box: HTMLElement): () => void
   /** Something else was brought into view, so it stays there. */
   letGo(): void
+  /** What was just brought into view is where it should be. */
+  rest(): void
+  /**
+   * The card that the reader is at, and whether its top is out of view. Null
+   * if nobody scrolled since `rest`, or without the source.
+   */
+  cardInView(): { change: string | null; isPast: boolean } | null
 }
 
 /** Knows which line of the source is where. */
@@ -17,6 +24,7 @@ export function makeSourceLink(): SourceLinkOwner {
   let box: HTMLElement | null = null
   /** Only what someone scrolls leads. The other one follows it. */
   let isLeading = false
+  let restAt: number | null = null
   /** Waits until the lines are drawn where it scrolled to. */
   const drawing = new MutationObserver(() => {
     const place = awaited
@@ -55,8 +63,25 @@ export function makeSourceLink(): SourceLinkOwner {
       scrollTo,
     },
     letGo: stopWaiting,
+    rest: () => {
+      restAt = box?.scrollTop ?? null
+    },
+    cardInView: () => {
+      if (!box || restAt === null || Math.abs(box.scrollTop - restAt) < 1)
+        return null
+      const top = rectOf(box).top
+      const card = [
+        ...box.querySelectorAll<HTMLElement>("[data-bar][data-change]"),
+      ].findLast((card) => rectOf(card).top <= top + lookAt(box!) + LINE)
+      return {
+        change: card?.dataset.change ?? null,
+        isPast: card !== undefined && rectOf(card).top < top + HEADER,
+      }
+    },
     attach: (element) => {
       box = element
+      // The first one is brought into view before this.
+      restAt = element.scrollTop
       const lead = () => {
         isLeading = true
         stopWaiting()
@@ -72,6 +97,7 @@ export function makeSourceLink(): SourceLinkOwner {
       element.addEventListener("scroll", onScroll, { passive: true })
       return () => {
         box = null
+        restAt = null
         stopWaiting()
         for (const start of starts) element.removeEventListener(start, lead)
         element.removeEventListener("scroll", onScroll)
@@ -80,8 +106,13 @@ export function makeSourceLink(): SourceLinkOwner {
   }
 }
 
-/** Of the header of a file, which stays at the top. */
-const HEADER = 37
+/** Heights in pixels of the name of a file, and of a row of its text. */
+export const HEADER = 37
+export const LINE = 21
+
+/** How far below the top something is shown that people should look at. */
+export const lookAt = (box: HTMLElement) =>
+  Math.min(110, box.clientHeight * 0.25)
 
 const rectOf = (element: Element) => element.getBoundingClientRect()
 const lineOf = ({ dataset }: HTMLElement) => Number(dataset.line)

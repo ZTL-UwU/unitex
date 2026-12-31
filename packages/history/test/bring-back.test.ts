@@ -1,5 +1,6 @@
 import type { ContentHash, FileId } from "@unitex/project-model"
 import { expect, test } from "vitest"
+import * as Y from "yjs"
 
 import type { Comparison, ProjectHistory } from "../src/index.ts"
 import {
@@ -660,4 +661,63 @@ test("two pieces come back only with the line break between them", () => {
   )
   expect(changesOf(later.old)).toHaveLength(1)
   expectRefused(desk, later, changesOf(later.old)[0]!.kind)
+})
+
+test.each([
+  ["as they were left", "", "", ""],
+  [
+    "beside a later change",
+    "The efficiency",
+    "Later, the efficiency",
+    "The efficiency",
+  ],
+  // What others wrote later stays.
+  [
+    "after a later change among them",
+    "nine stations",
+    "nine old stations",
+    "all stations",
+  ],
+])("takes back changes beside each other at once, %s", (_, from, to, was) => {
+  const text = [
+    "The efficiency changed by a factor of three.",
+    "Most of this change happened quickly.",
+    "We see no sign of such a jump.",
+    "The step was the same at all stations.",
+    "",
+  ].join("\n")
+  const desk = deskOf({ "main.tex": text })
+  desk.wait(DAY)
+  const write = (user: string, old: string, wanted: string) =>
+    desk.write(user, "main.tex", old, wanted)
+  write(ana, "happened quickly", "took two days")
+  write(ben, "We see no sign of such a jump.\n", "")
+  write(ana, "The step was", "A new line stands here.\nThe step was")
+  write(ben, "at all stations", "at nine stations")
+  const { seq } = desk
+  desk.wait(DAY)
+  if (from) write(chi, from, to)
+  const history = desk.open()
+  const old = history.compare(1, seq)
+  const ids = changesOf(old).map(({ id }) => id)
+  expect(ids.length).toBeGreaterThan(2)
+  for (const order of [ids, ids.toReversed()]) {
+    const project = desk.copy()
+    const main = project.view.main!.id
+    const now = project.textOf(main)
+    // As the app does it, for one undo.
+    const manager = new Y.UndoManager(project.doc, {
+      trackedOrigins: new Set(["undo"]),
+    })
+    const result = project.doc.transact(
+      () => history.revert(project, old, order),
+      "undo"
+    )
+    expect(result).toEqual({ ok: true })
+    expect(project.textOf(main)).toBe(
+      text.replace(was, to.replace("nine", "all"))
+    )
+    manager.undo()
+    expect(project.textOf(main)).toBe(now)
+  }
 })

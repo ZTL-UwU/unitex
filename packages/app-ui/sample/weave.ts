@@ -689,14 +689,16 @@ export class Weave {
       file.pictures = [...pictures!, [s, picture[1], me]]
   }
 
-  revert = (comparison: Comparison, id: string) => {
-    const changes = comparison.files.flatMap(({ changes }) => changes)
-    const change = changes.find((change) => change.id === id)!
-    if (change.revert !== "possible")
-      return { ok: false as const, reason: change.revert }
+  revert = (comparison: Comparison, ids: readonly string[]) => {
+    const all = comparison.files.flatMap(({ changes }) => changes)
+    const wanted = all.filter(({ id }) => ids.includes(id))
+    const changes = wanted.filter(({ revert }) => revert === "possible")
+    const [refused] = wanted
+    if (changes.length === 0 && refused!.revert !== "possible")
+      return { ok: false as const, reason: refused!.revert }
     const undo = this.edit(() => {
-      const both = [change, changes.find(({ id }) => id === change.twin)]
-      for (const one of both) {
+      const twins = changes.map(({ twin }) => all.find(({ id }) => id === twin))
+      for (const one of [...changes, ...twins]) {
         if (!one) continue
         const file = this.find(one.file)
         if (one.kind === "renamed" || one.kind === "picture") {

@@ -58,7 +58,7 @@ import {
   type Weave,
 } from "./weave.ts"
 import { passageOf, wordingOf, type Passage } from "./wordings.ts"
-import { countWords } from "./words.ts"
+import { countWords, isInsideWord } from "./words.ts"
 
 /** Without an edit by anyone for this long, a sitting is over. */
 const BREAK_MS = 30 * 60_000
@@ -406,7 +406,8 @@ class History implements ProjectHistory {
       const latest = now
         ? sideAt(this.past.weave(now).runs, this.latest)
         : new Side([], [])
-      const text = project ? project.textOf(id) : now && latest.text
+      // `textOf` stays as it is until the end of a transaction.
+      const text = project ? textIn(project, id) : now && latest.text
       const path = project ? project.file(id)?.path : file?.path
       if (!pair || !path || typeof text !== "string") return null
       const { length } = latest.text
@@ -551,13 +552,62 @@ class History implements ProjectHistory {
   revert(
     project: Project,
     comparison: Comparison,
-    change: string
+    changes: string | readonly string[]
   ): RevertResult {
-    const diffs = this.detailsOf(comparison)
     // Someone's later app has changed what the document means.
     if (project.view.problems.some(({ type }) => type === "meta")) {
       return { ok: false, reason: "changed-since" }
     }
+    return typeof changes === "string"
+      ? this.revertOne(project, comparison, changes)
+      : project.doc.transact(
+          () => this.revertAll(project, comparison, changes),
+          project
+        )
+  }
+
+  private revertAll(
+    project: Project,
+    comparison: Comparison,
+    ids: readonly string[]
+  ): RevertResult {
+    const diffs = this.detailsOf(comparison)
+    for (const diff of diffs) {
+      const own = diff.changes.filter(({ id }) => ids.includes(id))
+      if (own.length < 2 || own.length < ids.length) continue
+      const edits = undoPassage(diff, own, this.todayOf(diffs, project))
+      if (!edits) break
+      apply(project, diff.id, edits)
+      return { ok: true }
+    }
+
+    // One can be in the way of another. So those that were refused are tried
+    // again once others are gone.
+    let refusal: RevertResult | null = null
+    let isAny = false
+    for (let left = ids; left.length > 0;) {
+      refusal = null
+      const refused: string[] = []
+      for (const id of left) {
+        const result = this.revertOne(project, comparison, id)
+        if (result.ok) isAny = true
+        else {
+          refused.push(id)
+          refusal ??= result
+        }
+      }
+      if (refused.length === left.length) break
+      left = refused
+    }
+    return isAny || !refusal ? { ok: true } : refusal
+  }
+
+  private revertOne(
+    project: Project,
+    comparison: Comparison,
+    change: string
+  ): RevertResult {
+    const diffs = this.detailsOf(comparison)
     for (const diff of diffs) {
       const own = diff.own.find(({ id }) => id === change)
       if (own) return this.revertOwn(project, comparison.from, diff, own.kind)
@@ -598,15 +648,7 @@ class History implements ProjectHistory {
     const { state, edits } = undoText(diffs, change, today)
     if (state !== "possible") return { ok: false, reason: state }
     project.doc.transact(() => {
-      for (const [id, own] of edits) {
-        const file = project.file(id)
-        if (file?.kind !== "text") continue
-        // From the end, so that places before it stay the same.
-        for (const { at, remove, insert } of own.toReversed()) {
-          if (remove > 0) file.text.delete(at, remove)
-          if (insert) file.text.insert(at, insert)
-        }
-      }
+      for (const [id, own] of edits) apply(project, id, own)
     }, project)
     return { ok: true }
   }
@@ -932,6 +974,64 @@ function isBeside(text: string, { at, insert }: TextEdit): boolean {
         .trimStart()
         .startsWith(wanted))
   )
+}
+
+function textIn(project: Project, id: FileId): string | null {
+  const file = project.file(id)
+  return file?.kind === "text" ? file.text.toString() : null
+}
+
+function apply(project: Project, id: FileId, edits: readonly TextEdit[]) {
+  const file = project.file(id)
+  if (file?.kind !== "text") return
+  // From the end, so that places before it stay the same.
+  for (const { at, remove, insert } of edits.toReversed()) {
+    if (remove > 0) file.text.delete(at, remove)
+    if (insert) file.text.insert(at, insert)
+  }
+}
+
+/**
+ * What takes back changes beside each other at once, as edits in today's text.
+ * Singly, each could be in the way of the next one. Null if the passage from the
+ * first to the last is not as they left it any more.
+ */
+function undoPassage(
+  { id, then, now, pair }: FileDiff,
+  changes: readonly TextChange[],
+  today: (id: FileId) => Today | null
+): TextEdit[] | null {
+  const file = today(id)
+  if (!file || !pair || !then || !now) return null
+  if (changes.some(({ twin }) => twin !== null)) return null
+  const { text } = file
+  const edits = changes
+    .flatMap((change) => change.edits)
+    .sort((x, y) => x.b0 - y.b0 || x.a0 - y.a0)
+  const start = edits[0]!.b0
+  const end = edits.at(-1)!.b1
+  const kept = file.after.within(start, end)
+  if (
+    !kept ||
+    kept.count !== end - start ||
+    kept.end - kept.at !== kept.count ||
+    isInsideWord(text, kept.at) ||
+    isInsideWord(text, kept.end)
+  ) {
+    return null
+  }
+  const undoing = edits.map((from) => ({
+    at: kept.at + from.b0 - start,
+    remove: from.b1 - from.b0,
+    insert: pair.a.text.slice(from.a0, from.a1),
+    from,
+  }))
+  const sides = {
+    before: { path: then.path, text: pair.a.text },
+    after: { path: now.path, text: pair.b.text },
+  }
+  if (joinsOthers(undoing, sides, file)) return null
+  return undoing.map((edit) => shortest(edit, text))
 }
 
 /** What takes back a change and its twin, as edits in today's texts. */
