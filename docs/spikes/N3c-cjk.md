@@ -1,54 +1,23 @@
-# N3c. Can a CJK edit stop at a page boundary?
+# N3c. Live edits in Chinese and Japanese
 
-**The engine needs to record user-defined whatsits first.** With every
-Lua load accepted in a diagnostic run, even horizontal `ctexart` returned
-67 on page one, on both later pages and at close. Bits 1 and 2 are Lua
-and callback activity. Bit 64 is a user-defined whatsit. The
-[stop check](../../packages/compiler-tex/src/live-stop.ts) rejects it
-even for audited Lua. The production policy is unchanged. This is a
-preflight result. No early stops or speedups are claimed.
+**Engine 0.4.0 clears the recording barriers in the original survey.**
+The diagnostic run accepts all Lua loads and never reuses a page.
+A risk mask of 3 means Lua and callbacks still require a driver review.
 
-## What is missing from the record
-
-[The node walker](../../tooling/tex-engine/record.h#L776) compares node
-type, subtype and attributes. Its [user-defined case](../../tooling/tex-engine/record.h#L956)
-sets a sticky risk without comparing the user ID, value type or value.
-A page-end Lua observer cannot supply those fields for all of the engine's
-saved lists and box registers. Accepting 64 would allow different states
-to compare equal.
-
-In the pinned LuaTeX-ja, `ltj-direction-20251230.lua` lines 73–80 create
-direction markers even for horizontal lists. Type 110 carries a node
-list. Lines 804 and 852–869 read or update dimensions in that list.
-`ltj-stack.lua` lines 46–49 write a type 100 group level in restricted
-horizontal mode. The packing callback in `ltj-pretreat.lua` uses it to
-choose a parameter stack. Glue inhibition and paragraph and box boundaries
-also use numeric markers. The risk mask alone does not identify which
-marker triggered it.
-
-The engine should compare user ID and value type, then the integer for
-type 100 or the recursively recorded, delimited list for type 110,
-including an empty list. Preserve refusal for unknown or opaque payloads,
-unsafe recursion and unsupported nested nodes. Keep the Lua decision
-independent. Test equal copies and changes to just the ID, integer or
-nested dimensions in a saved box read on a later page. Recheck these
-probes before extending the driver.
-
-There are two additional barriers. The `ltjs` classes that declare
-hyphenation exceptions trigger bit 512. Supporting those declarations
-requires comparing language-specific exception state or tracking the
-ordered mutations with their fully resolved inputs. Other pattern changes
-must still block. Default `ctexbeamer` also produces unsupported named
-navigation actions on each frame, as in [N3b](N3b-live-edits.md).
+The [engine report](N3c-engine.md) describes the changes. With 0.2.0,
+even three Latin-only pages in `ctexart` gave risk 67. LuaTeX-ja creates
+direction markers in horizontal lists. Type 110 carries a node list that
+can hold alternate box dimensions. Type 100 stores group levels and glue
+markers. The recorder now compares those values, including nested nodes.
+It also tracks the hyphenation exceptions that raised the mask to 579
+in several Japanese classes. Beamer's named navigation actions no longer
+block reuse. A Lua-valued whatsit still rules out a stop.
 
 ## Load survey
 
-One fresh first pass per case with engine 0.2.0, the pinned format and
-full TeX Live bundle. Each page repeats a short sentence, Latin, inline
-math, a local large size, a paragraph break and two lines of CJK text.
-There are three blocks separated by page breaks or three frames. Package cases use
-`article`. The probe captured parser inputs and returned true to the
-engine for every load solely to isolate other risks. No suffix was reused.
+One fresh first pass per case with engine 0.4.0, the pinned format and
+full TeX Live bundle. Package cases use `article`. The table counts
+additional programs relative to the driver before the CJK review.
 
 For reproduction, use the Node session's `loadTools`, one fresh `Engine`
 per case, main file `main.tex`, UTC noon on 29 December 2026 and no
@@ -71,10 +40,6 @@ Substitute `日本語の文章です。` or `한글 문장입니다.` throughout
 Japanese or Korean. The Latin control replaces the whole block with
 `Plain Latin.`. The probe uses the packages' default font setup.
 
-The Latin-only control used three pages of plain text. The risk was 3
-for `article`, 67 for `ctexart` and 67 for `article` with `luatexja`.
-Removing math, CJK characters and size changes did not clear bit 64.
-
 Loads count all parser entries. Direct counts expanded `\directlua`
 calls, with repeats. Files and the last three columns count only entries
 outside the existing policy, checking each separately. Fixed counts
@@ -87,26 +52,26 @@ function slots must never authorize arbitrary slot numbers.
 
 | Case | Loads | Direct | Risk | Files | Fixed | Numeric | Free |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `ctexart` | 4233 | 3968 | 67 | 19 | 30 | 95 (21) | 0 |
-| `ctexrep` | 4233 | 3968 | 67 | 19 | 30 | 95 (21) | 0 |
-| `ctexbook` | 4233 | 3968 | 67 | 19 | 30 | 95 (21) | 0 |
-| `ctexbeamer` | 5063 | 4791 | 67 | 19 | 30 | 95 (21) | 0 |
-| `ctex` | 4236 | 3973 | 67 | 19 | 30 | 95 (21) | 0 |
-| `luatexja` | 4174 | 3921 | 67 | 20 | 35 | 123 (27) | 0 |
-| `ltjarticle` | 4182 | 3929 | 67 | 20 | 35 | 123 (27) | 0 |
-| `ltjreport` | 4182 | 3929 | 67 | 20 | 35 | 123 (27) | 0 |
-| `ltjbook` | 4182 | 3929 | 67 | 20 | 35 | 123 (27) | 0 |
-| `ltjsarticle` | 4219 | 3964 | 579 | 20 | 35 | 123 (27) | 0 |
-| `ltjsreport` | 4219 | 3964 | 579 | 20 | 35 | 123 (27) | 0 |
-| `ltjsbook` | 4234 | 3974 | 579 | 20 | 35 | 123 (27) | 0 |
-| `ltjskiyou` | 4239 | 3983 | 579 | 20 | 35 | 131 (30) | 0 |
-| `ltjspf` | 4208 | 3953 | 579 | 20 | 35 | 123 (27) | 0 |
-| `ltjltxdoc` | 4204 | 3949 | 67 | 20 | 37 | 123 (27) | 0 |
-| `ltjtarticle` | 4187 | 3934 | 67 | 20 | 36 | 123 (27) | 0 |
-| `ltjtreport` | 4187 | 3934 | 67 | 20 | 36 | 123 (27) | 0 |
-| `ltjtbook` | 4187 | 3934 | 67 | 20 | 36 | 123 (27) | 0 |
-| `luatexja-fontspec` | 4197 | 3932 | 67 | 20 | 35 | 123 (27) | 0 |
-| `luatexko` | 299 | 48 | 3 | 1 | 8 | 0 (0) | 0 |
+| `ctexart` | 4236 | 3969 | 3 | 19 | 30 | 95 (21) | 0 |
+| `ctexrep` | 4236 | 3969 | 3 | 19 | 30 | 95 (21) | 0 |
+| `ctexbook` | 4236 | 3969 | 3 | 19 | 30 | 95 (21) | 0 |
+| `ctexbeamer` | 5066 | 4792 | 3 | 19 | 30 | 95 (21) | 0 |
+| `ctex` | 4239 | 3974 | 3 | 19 | 30 | 95 (21) | 0 |
+| `luatexja` | 4177 | 3922 | 3 | 20 | 35 | 123 (27) | 0 |
+| `ltjarticle` | 4185 | 3930 | 3 | 20 | 35 | 123 (27) | 0 |
+| `ltjreport` | 4185 | 3930 | 3 | 20 | 35 | 123 (27) | 0 |
+| `ltjbook` | 4185 | 3930 | 3 | 20 | 35 | 123 (27) | 0 |
+| `ltjsarticle` | 4222 | 3965 | 3 | 20 | 35 | 123 (27) | 0 |
+| `ltjsreport` | 4222 | 3965 | 3 | 20 | 35 | 123 (27) | 0 |
+| `ltjsbook` | 4237 | 3975 | 3 | 20 | 35 | 123 (27) | 0 |
+| `ltjskiyou` | 4242 | 3984 | 3 | 20 | 35 | 131 (30) | 0 |
+| `ltjspf` | 4211 | 3954 | 3 | 20 | 35 | 123 (27) | 0 |
+| `ltjltxdoc` | 4207 | 3950 | 3 | 20 | 37 | 123 (27) | 0 |
+| `ltjtarticle` | 4190 | 3935 | 3 | 20 | 36 | 123 (27) | 0 |
+| `ltjtreport` | 4190 | 3935 | 3 | 20 | 36 | 123 (27) | 0 |
+| `ltjtbook` | 4190 | 3935 | 3 | 20 | 36 | 123 (27) | 0 |
+| `luatexja-fontspec` | 4200 | 3933 | 3 | 20 | 35 | 123 (27) | 0 |
+| `luatexko` | 302 | 49 | 3 | 1 | 8 | 0 (0) | 0 |
 
 Two-column classes produced two pages from the three blocks. The
 vertical classes are included for comparison only. The `ltjspf` probe
@@ -126,8 +91,6 @@ defaults and compatibility code, set modes, select spacing rules, set
 per-character parameters and query TeX. The large number of invocations
 comes mostly from initializing character properties. For example,
 `ctexart` selected the local or global assignment mode 2,563 times.
-The size of the list looks manageable. The missing node data is the
-reason to stop here.
 
 ## State inventory
 
