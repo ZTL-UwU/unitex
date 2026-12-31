@@ -237,3 +237,37 @@ for (const [name, preamble, set, get] of [
     expect(bench.session.stats.stops).toBe(1)
   }, 30000)
 }
+
+for (const phase of ["stop", "interruption"] as const) {
+  test(`files added, renamed and deleted after a live ${phase}`, async () => {
+    const main = (word: string) =>
+      article(`${word}.\\newpage
+Second.\\newpage
+Third.\\newpage
+\\IfFileExists{extra.tex}{\\input{extra.tex}}{No extra.}
+\\IfFileExists{moved.tex}{\\input{moved.tex}}{No moved.}
+\\newpage End.`)
+    const bench = open({ "main.tex": main("Start") })
+    await bench.compile()
+    let next = 0
+    const changes: Record<string, string | null>[] = [
+      { "extra.tex": "Present." },
+      { "extra.tex": null, "moved.tex": "Present." },
+      { "moved.tex": null },
+    ]
+    for (const change of changes) {
+      const before = bench.session.stats.stops
+      bench.change({ "main.tex": main("Word " + ++next) })
+      bench.onTurn = () => {
+        if (phase === "interruption" || bench.session.stats.stops > before)
+          bench.session.cancel()
+      }
+      await bench.compile()
+      bench.onTurn = () => {}
+      expect(bench.viewer.end).toBe("cancelled")
+      expect(bench.session.stats.stops).toBe(before + Number(phase === "stop"))
+      await follow(bench, change)
+      expect(bench.session.stats.differences).toBe(0)
+    }
+  }, 90000)
+}

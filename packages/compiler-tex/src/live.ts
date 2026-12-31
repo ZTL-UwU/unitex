@@ -26,6 +26,7 @@ interface Complete {
   candidates: Candidates
   entries: readonly Entry[]
   output: string
+  reports?: Diagnostic[]
   draft: boolean
 }
 
@@ -70,19 +71,23 @@ function move(lines: Entry["lines"], edits: Edit[]) {
   return moved
 }
 
-function messages(
-  output: string,
-  files: Iterable<string>,
-  edits: Edit[]
-): Diagnostic[] {
-  return readLog(output, files).map((item) => {
+function messages(items: Diagnostic[], edits: Edit[]): Diagnostic[] {
+  return items.map((item) => {
     const { file, range } = item
     if (file?.in !== "project" || !range) return item
     const edit = edits.find((e) => e.path === folder + file.path)
     if (!edit || range.line < edit.oldEnd) return item
     const by = edit.end - edit.oldEnd
+    const message = item.message.replace(
+      /(on input line |at lines? )(\d+)(?:--(\d+))?/,
+      (match, place, first, last) =>
+        Number(first) === range.line
+          ? place + (range.line + by) + (last ? "--" + (Number(last) + by) : "")
+          : match
+    )
     return {
       ...item,
+      message,
       range: {
         ...range,
         line: range.line + by,
@@ -276,10 +281,19 @@ export class LiveEdits {
     const errors = (record.errors ?? 0) + suffixErrors
     const project = [...files]
     const prefix = readLog(engine.output, project)
-    const suffix = messages(previous.output.slice(old.printed), project, edits)
+    // Parsing a log fragment loses the open file stack. Split reports
+    // instead, after parsing with the whole prefix in scope.
+    const reports = (previous.reports ??= readLog(previous.output, project))
+    const before = reports.length
+      ? readLog(previous.output.slice(0, old.printed), project)
+      : []
+    const suffix = messages(reports.slice(before.length), edits)
     // The bounded console may have run out of space, or a diagnostic
     // may straddle a command boundary. Do not guess which error to keep.
     if (
+      before.some(
+        (item, i) => JSON.stringify(item) !== JSON.stringify(reports[i])
+      ) ||
       prefix.filter(isError).length !== (record.errors ?? 0) ||
       suffix.filter(isError).length !== suffixErrors
     ) {

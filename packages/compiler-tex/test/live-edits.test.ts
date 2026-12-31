@@ -238,3 +238,45 @@ FinalPosition.`)
     )
   }
 })
+
+test("keeps the input and parent files of warnings after inserting lines", async ({
+  open,
+}) => {
+  const part = String.raw`Page 1.\newpage
+Page 2.\newpage
+Page 3. \ref{missing}.`
+  const bench = await open({
+    "main.tex": article("\\input{part}"),
+    "part.tex": part,
+  })
+  await bench.compile()
+  const result = await bench.compile({
+    "part.tex": "\n\n" + part.replace("Page 1.", "Edited."),
+  })
+  const lists = result.events.flatMap((e) =>
+    e.type === "diagnostics" ? [e.items] : []
+  )
+  expect(lists).toHaveLength(2)
+  expect(lists[0]).toEqual(lists[1])
+  expect(lists[0]).toMatchObject([
+    { file: { in: "project", path: "part.tex" }, range: { line: 5 } },
+    { file: { in: "project", path: "main.tex" }, range: null },
+  ])
+})
+
+test("a duplicate error on one line prevents an ambiguous stop", async ({
+  open,
+}) => {
+  const source = long("\\oops\\oops")
+  const bench = await open({ "main.tex": source })
+  await bench.compile()
+  const result = await bench.compile({
+    "main.tex": source.replace("Page 2.", "Edited."),
+  })
+  const lists = result.events.flatMap((e) =>
+    e.type === "diagnostics" ? [e.items] : []
+  )
+  expect(lists).toHaveLength(1)
+  expect(lists[0]).toMatchObject([{ severity: "error", range: { line: 8 } }])
+  expect(result.last).toEqual(done(false))
+})
