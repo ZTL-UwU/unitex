@@ -123,6 +123,8 @@ function approved(c: LuaChunk, main: string, hash: () => string) {
  * construction. It is also where a package's own state check can join. */
 export interface LuaState {
   readonly digest: string
+  /** Missing until shipout, or after a write later in the same command. */
+  readonly tables?: string
   readonly refused?: Refusal
 }
 export class LuaPolicy {
@@ -137,6 +139,26 @@ export class LuaPolicy {
     if (this.state.refused) return false
     const { kind, name, bytes } = chunk
     try {
+      if (
+        kind === "string" &&
+        !chunk.binary &&
+        site(
+          chunk.callers[0],
+          libraries + "lualibs-basic-merged.lua",
+          30,
+          28
+        ) &&
+        site(chunk.callers[1], "@/unitex/states.lua", 10, 9)
+      ) {
+        const message = utf8.decode(bytes)
+        if (!/^--(?:dirty|[a-f0-9]{64})$/.test(message))
+          return this.#refuse(chunk)
+        this.state = {
+          ...this.state,
+          tables: message === "--dirty" ? undefined : message.slice(2),
+        }
+        return true
+      }
       const key =
         kind === "direct" && bytes.length <= 1024
           ? utf8.decode(bytes)
@@ -154,7 +176,10 @@ export class LuaPolicy {
         }
       }
       if (id)
-        this.state = { digest: sha256(encoder.encode(this.state.digest + id)) }
+        this.state = {
+          ...this.state,
+          digest: sha256(encoder.encode(this.state.digest + id)),
+        }
       return true
     } catch {
       return this.#refuse({ kind, name, bytes })

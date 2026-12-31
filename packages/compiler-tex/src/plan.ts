@@ -102,7 +102,7 @@ export function editsBetween(before: Sources, after: Sources): Edit[] | null {
 
 interface ComparablePage extends IndexedPage {
   readonly lines: ReadonlyMap<string, LineRange>
-  readonly lua: string
+  readonly lua: string | undefined
 }
 
 /** First page in the old run that had read every edited region. */
@@ -132,7 +132,7 @@ export function candidate(
   for (let i = from; i < entries.length - 1; i++) {
     const old = entries[i]!
     if (!sameInput(old.openStack, current.openStack)) continue
-    if (old.lua !== current.lua) {
+    if (!current.lua || old.lua !== current.lua) {
       blocker = "Lua"
       continue
     }

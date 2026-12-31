@@ -200,3 +200,40 @@ Last.`,
     expect(differences).toBe(0)
   }
 }, 180_000)
+
+for (const [name, preamble, set, get] of [
+  [
+    "an integer array",
+    "\\intarray_new:Nn \\g_my_intarray {5}",
+    "\\intarray_gset:Nnn \\g_my_intarray {1} {42}",
+    "\\intarray_item:Nn \\g_my_intarray {1}",
+  ],
+  [
+    "a named PDF object",
+    "",
+    "\\__pdf_object_record:nN{key}42~",
+    "\\__pdf_object_retrieve:n{key}",
+  ],
+  [
+    "an indexed PDF object",
+    "",
+    "\\__pdf_object_record:nnN{key}{2}42~",
+    "\\__pdf_object_retrieve:nn{key}{2}",
+  ],
+] as const) {
+  test(`compares ${name} before retaining a later page`, async () => {
+    const expl = (code: string) => `\\ExplSyntaxOn${code}\\ExplSyntaxOff`
+    const main = article(
+      `One. ${expl(set)}\\newpage\nTwo.\\newpage\nThree. ${expl(get)}.`,
+      expl(preamble)
+    )
+    const bench = open({ "main.tex": main })
+    await bench.compile()
+    const changed = main.replace("42", "99")
+    await follow(bench, { "main.tex": changed })
+    expect(bench.session.stats.differences).toBe(0)
+    expect(bench.session.stats.stops).toBe(0)
+    await follow(bench, { "main.tex": changed.replace("One.", "Edited.") })
+    expect(bench.session.stats.stops).toBe(1)
+  }, 30000)
+}

@@ -82,3 +82,39 @@ it("limits modification dates to the two image paths the package probes", () => 
   ])
     expect(probe(file)).toBe(false)
 })
+
+it("accepts a table digest only from the pinned observer and invalidates it on a later write", () => {
+  const frame = (source: string, line: number, defined: number) => ({
+    source,
+    line,
+    defined,
+    file: true,
+    tail: false,
+  })
+  const callers = [
+    frame("@/texmf-dist/tex/luatex/lualibs/lualibs-basic-merged.lua", 30, 28),
+    frame("@/unitex/states.lua", 10, 9),
+  ]
+  const tables = "ab".repeat(32)
+  const report = { ...chunk("--" + tables, "string"), callers }
+  const policy = new LuaPolicy("main.tex")
+  expect(policy.trust(report)).toBe(true)
+  const checkpoint = policy.state
+  expect(checkpoint.tables).toBe(tables)
+  expect(policy.trust({ ...chunk("--dirty", "string"), callers })).toBe(true)
+  expect(policy.state.tables).toBeUndefined()
+  policy.state = checkpoint
+  expect(policy.state.tables).toBe(tables)
+  expect(
+    policy.trust({
+      ...report,
+      callers: callers.map((f) => ({ ...f, file: false })),
+    })
+  ).toBe(false)
+  expect(
+    new LuaPolicy("main.tex").trust({
+      ...chunk("--" + tables + "\nx=1", "string"),
+      callers,
+    })
+  ).toBe(false)
+})

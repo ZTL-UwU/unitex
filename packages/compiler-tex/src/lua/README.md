@@ -42,3 +42,53 @@ programs and the CJK stack, forces a full run. The engine independently blocks
 Lua image and font inclusion. A digest of the loads cannot certify arbitrary
 mutable Lua tables. A package that carries document state between pages needs
 its own comparison before it can be added.
+
+## Registered commands and state across pages
+
+Checking compiled chunks alone misses calls to an existing Lua function.
+This is the inventory for the pinned files, the expanded kernel and PGF
+registrations, and the format. Recheck the assignments to the function
+table, aliases of `token.set_lua`, and registrations through luatexbase
+when updating them.
+
+| Registered commands                                                                                                                                                                            | What survives the call                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| expl3 `__intarray_gset_count:Nw`, `__intarray_gset:wF`, `__intarray_gset:w`, `intarray_gzero:N`, `__intarray_gset_range:w`                                                                     | The size and integer slots of the selected table. Compare **l3intarray**. The marker `__intarray:w`, `intarray_count:N`, `__intarray_item:wF`, `__intarray_item:w`, `__intarray_to_clist:Nn` and `__intarray_range_to_clist:w` only report, read or return tokens. Looking up a missing ID creates the same empty table as its next lookup would. |
+| `__pdf_object_record:nN` and `__pdf_object_record:nnN`                                                                                                                                         | Object numbers by name or by name and index. Compare **l3pdf**, including the presence of indexed rows. `__pdf_object_retrieve:n`, `__pdf_object_retrieve:nn` and `ltx.pdf.object_id` only read these tables.                                                                                                                                     |
+| `__lua_load_module_p:n`, `__kernel_codepoint_data:wn`, `__codepoint_nfd:w`                                                                                                                     | Module initialization and Unicode lookups. The policy checks each load. Already loaded modules and the Unicode data come from the format and the reviewed sequence. The data dump callback runs only when building the format.                                                                                                                    |
+| `tex_strcmp:D`, `tex_Ucharcat:D`, `tex_filesize:D`, `tex_mdfivesum:D`, `tex_filemoddate:D`, `tex_filedump:D`, `__cs_macro_{prefix,parameter,replacement}_spec:N`, `__token_if_primitive_lua:N` | Results go straight to TeX. File queries use the watched filesystem. No retained arguments.                                                                                                                                                                                                                                                       |
+| `__sys_shell_now:e`, `__sys_shell_shipout:e`, `__sys_elapsedtime:`                                                                                                                             | Shell execution is disabled, including in the deferred node. The epoch is set during fixed-clock initialization.                                                                                                                                                                                                                                  |
+| Kernel raw character slot, pre-shipout dispatcher, PGF `pgfsys@strcmp`                                                                                                                         | Emit a glyph in the current font, dispatch the current box, or return a comparison to TeX. Only fixed tokens and functions are captured.                                                                                                                                                                                                          |
+
+| Callback group                                                                                                       | Persistent state and comparison                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ltluatex dispatchers and allocation, job name, `input_level_string`                                                  | Handler lists come from checked registrations. The function allocator writes a TeX count. Job name is fixed and tracing writes only diagnostics.                                                                                                                                                                        |
+| luaotfload `define_font`, `patch_font`, `patch_font_unsafe`, file finders and glyph streams                          | Font IDs, name resolution, stream caches, metrics, script, feature and dimension adjustments depend on the font requests and pinned resources. Compare the font rows and serialized data.                                                                                                                               |
+| luaotfload node and HarfBuzz processors, letter spacing and colour handlers on line breaking, packing and math lists | Operate on the current list and font. Feature activation installs handlers as part of font setup. The backend colour and transparency callbacks overwrite their argument slots before use. Glyph info reads the current glyph. HarfBuzz Unicode finalization and temporary file cleanup run at file finish and wrap-up. |
+| Driver paragraph, form and shipout observers                                                                         | The selected paragraph tag belongs to cursor preparation. Physical page numbers and lists come from the host. Saved resources are covered by the engine record. The state observer below only reports digests.                                                                                                          |
+
+### Comparing named states
+
+The pinned format requires expl3 before it opens the project. The engine
+does not expose closure upvalues. For this one load the driver checks the
+original SHA-256, inserts local observation calls after the reviewed writes,
+and checks the instrumented SHA-256 at the parser. It then removes the
+override. Documents see the original TeX Live file. Neither source nor
+format on disk changes. A different kernel cannot authorize a stop.
+
+`states.lua` keeps named digest functions in the checkpointed Lua VM.
+For each changed array it hashes its ID, size and contents through the
+highest written position. The rest is fixed format data or zero-filled
+growth. This avoids scanning seven 65,536-element regex buffers per page.
+The PDF digest includes a tag for each kind of record and uses sorted
+fixed-length hashes so table iteration order cannot change the result.
+
+At shipout the observer publishes the aggregate SHA-256 if dirty. It uses
+the engine's authenticated parser callback to pass a Lua comment containing
+only hex digits. No function is executed. Only the pinned observer and load
+wrapper at the reviewed lines can send it. The first subsequent mutation
+sends a dirty marker immediately, including during the remainder of the
+shipping command. No join is possible until a fresh digest arrives. This
+also covers an absent first callback. Invalid indices or digest failures
+refuse reuse. The host restores the last digest or dirty marker with the
+checkpoint. A new named state must register its digest and mark every write.

@@ -9,6 +9,7 @@ import {
   writtenBytes,
   writtenFiles,
 } from "./limits.ts"
+import { instrument, kernel } from "./lua/kernel.ts"
 import { LuaPolicy, type LuaState } from "./lua/policy.ts"
 import { PdfFile } from "./pdf-file.ts"
 import { CheckpointRunner, type StepOutcome } from "./runner.ts"
@@ -168,7 +169,12 @@ export class Engine {
       FS.mkdirTree(path)
     FS.writeFile("/usr/bin/luahbtex", new Uint8Array(1))
     for (const [name, data] of parts.lua) FS.writeFile(own + name, data)
-    mountTexlive(FS, texlive, new Map([[formatPath, parts.format]]), job.time)
+    const replacements = new Map<string, Uint8Array>([
+      [formatPath, parts.format],
+    ])
+    const original = texlive.read(kernel)
+    if (original) replacements.set(kernel, instrument(original))
+    mountTexlive(FS, texlive, replacements, job.time)
     this.#pdf = new PdfFile(FS, `${folder}${job.name}.pdf`, () =>
       this.#kill("storage")
     )
@@ -202,7 +208,10 @@ export class Engine {
       ],
       savePreamble: true,
       recording: true,
-      trustLua: this.lua.trust,
+      trustLua: (chunk) => {
+        if (chunk.name === "@" + kernel) replacements.delete(kernel)
+        return this.lua.trust(chunk)
+      },
       auxiliary: (path) =>
         path.startsWith(folder) && !this.#hidden.has(path.slice(folder.length)),
       onTick: () => {

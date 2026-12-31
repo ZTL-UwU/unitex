@@ -16,7 +16,7 @@ import type { LineRange, StepOutcome } from "./runner.ts"
 import type { PageEvent, StepResult, WriteEvent } from "./types.ts"
 
 interface Entry extends IndexedPage {
-  readonly lua: string
+  readonly lua: string | undefined
   readonly lines: ReadonlyMap<string, LineRange>
   readonly printed: number
 }
@@ -233,7 +233,9 @@ export class LiveEdits {
       record,
       openStack: inputStackOf(engine.runner.inputState(id)!),
       lines: out.pageLines ?? new Map(),
-      lua: engine.lua.state.digest,
+      lua:
+        engine.lua.state.tables &&
+        engine.lua.state.digest + engine.lua.state.tables,
       printed: engine.output.length,
     }
     this.#prefix.push(entry)
