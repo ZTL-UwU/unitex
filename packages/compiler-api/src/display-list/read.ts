@@ -4,6 +4,7 @@ import {
   type DisplayList,
   fontKey,
   type Form,
+  glyphSize,
   type Item,
   type Line,
   type ListFont,
@@ -12,10 +13,10 @@ import {
   revision,
   tags,
 } from "./format.ts"
-import { identity } from "./geometry.ts"
-import { cornersOf, Drawing } from "./operators.ts"
+import { cornersOf, identity, reachOf } from "./geometry.ts"
+import { Drawing } from "./operators.ts"
 import { maxNumber, readDictionary, Unsupported } from "./pdf-values.ts"
-import { isGroup } from "./resources.ts"
+import { groupOf } from "./resources.ts"
 
 /**
  * Of 2,455 recorded lists, none had more than 90 KB, 4,900 records, 46 lines and
@@ -78,10 +79,15 @@ interface OpenForm {
   group: number
   /** The mask that it becomes, or null if it is on the page. */
   mask: Form | null
+  /** What blend modes in it mix with is not what a viewer draws it on. */
+  isOpenGroup: boolean
 }
 
-function endForm({ around, items, drawing, group, mask }: OpenForm): void {
+function endForm(form: OpenForm): void {
+  const { around, items, drawing, group, mask, isOpenGroup } = form
   if (drawing.isOpen) items.push({ type: "unknown", what: "an open form" })
+  if (drawing.blends && isOpenGroup)
+    items.push({ type: "unknown", what: "a blend mode in this group" })
   if (mask) return around.drawing.maskForm(mask)
   const start = items[group]
   if (start?.type === "group") {
@@ -198,10 +204,12 @@ class Reader {
           items = other
           drawing = outside
           break
-        case tags.glyphs:
-          drawing.other(true)
-          items.push(this.glyphs(used))
+        case tags.glyphs: {
+          const item = this.glyphs(used)
+          drawing.other(true, item.glyphs.length / glyphSize)
+          items.push(item)
           break
+        }
         case tags.rule:
           drawing.other(false)
           items.push(this.box((box) => ({ type: "rule", ...box })))
@@ -248,6 +256,7 @@ class Reader {
           const data = this.text()
           // In these the engine says itself what colour comes next.
           if (forms.length > 0) items.push({ type: "unknown", what: "color" })
+          drawing.texColor()
           items.push({
             type: "color",
             stack,
@@ -451,15 +460,19 @@ class Reader {
       y,
     ] as const
     let group = -1
+    let isOpenGroup = isMask
     try {
-      const isOne = isGroup(readDictionary(attributes))
+      const kind = groupOf(readDictionary(attributes))
+      const isOne = kind !== "none"
+      isOpenGroup ||= kind === "open"
       if (isMask && !isOne) unknown("a mask without a group")
       else if (isOne && !isMask) group = 0
     } catch (error) {
       if (!(error instanceof Unsupported)) throw error
       unknown(error.message)
     }
-    const corners = cornersOf({ width, height, margin })
+    const box = reachOf({ width, height, margin })
+    const corners = cornersOf(box)
     const form = drawing.inner(
       inner,
       height,
@@ -467,12 +480,6 @@ class Reader {
       isMask ? identity : matrix,
       isMask ? "mask" : group === 0 ? "group" : "plain"
     )
-    const box = {
-      x: -margin,
-      y: -margin,
-      width: width + 2 * margin,
-      height: height + 2 * margin,
-    }
     budget.take(4)
     if (!isMask) {
       inner.push(
@@ -491,6 +498,7 @@ class Reader {
       drawing: form,
       group,
       mask: isMask ? { width, height, margin, items: inner } : null,
+      isOpenGroup,
     }
   }
 
@@ -517,11 +525,11 @@ class Reader {
     }
   }
 
-  private glyphs(used: Set<number>): Item {
+  private glyphs(used: Set<number>): Extract<Item, { type: "glyphs" }> {
     const font = this.uint()
     const [baseline, expansion, count] = [this.int(), this.int(), this.uint()]
-    if (count * 16 !== this.end - this.at) throw malformed("glyphs")
-    const glyphs = new Int32Array(count * 4)
+    if (count * glyphSize * 4 !== this.end - this.at) throw malformed("glyphs")
+    const glyphs = new Int32Array(count * glyphSize)
     // Not a view of the bytes, because those need not be aligned.
     for (let i = 0; i < glyphs.length; i++, this.at += 4) {
       glyphs[i] = this.view.getInt32(this.at, true)

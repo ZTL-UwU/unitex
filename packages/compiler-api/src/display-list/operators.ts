@@ -1,12 +1,4 @@
-import {
-  around,
-  type Box,
-  type Budget,
-  common,
-  dashLength,
-  lengths,
-  weights,
-} from "./budget.ts"
+import { type Budget, dashLength, lengths, weights } from "./budget.ts"
 import { toRgb } from "./colors.ts"
 import {
   type Form,
@@ -16,11 +8,17 @@ import {
   spPerPoint,
 } from "./format.ts"
 import {
-  apply,
+  around,
+  type Box,
+  common,
+  cornersOf,
   identity,
+  isUneven,
   type Matrix,
+  measure,
   move,
   multiply,
+  reachOf,
   transformed,
 } from "./geometry.ts"
 import {
@@ -60,6 +58,11 @@ interface Point {
 /** What a canvas of its own costs, however small it is, as so many items. */
 const layerCost = 100
 
+/** What each clip around something costs, as so many items. */
+const clipCost = 0.2
+/** Each of them keeps a canvas until the last `Q`. */
+const maxMasks = 3
+
 /** What `q` keeps. */
 interface State {
   readonly matrix: Matrix
@@ -68,19 +71,35 @@ interface State {
   readonly clip: Box
   /** Around the mask that everything goes through. */
   readonly mask: Box | null
+  /** How many masks there are to come back to, with this one. */
+  readonly masks: number
+  /** How many clips are in force. Each thing that is drawn goes through all. */
+  readonly clips: number
   readonly isBlended: boolean
   /** How many of them there are in a scaled point of a line. */
   readonly dashes: number
+  /** Lines have no width, so they are one pixel wide in every direction. */
+  readonly isHairline: boolean
 }
 interface Resource {
   text: Uint8Array
-  state?: GraphicsState
-  shading?: Shading
+  /** What it means. Read once, however often its name is used. */
+  state?: GraphicsState | Unsupported
+  shading?: Shading | Unsupported
   /** The form of a soft mask. */
   form?: Form
 }
 
 const { moveTo, lineTo, curveTo, close } = pathSteps
+
+function attempt<T>(read: () => T): T | Unsupported {
+  try {
+    return read()
+  } catch (error) {
+    if (error instanceof Unsupported) return error
+    throw error
+  }
+}
 
 /**
  * Follows what LuaTeX and a viewer of PDFs do with the operators of a page, a
@@ -96,9 +115,13 @@ export class Drawing {
   private place: Point | null
   private matrix: Matrix
   private clip: Box
+  private clips = 0
   private mask: Box | null = null
+  private masks = 0
+  private outerMasks = 0
   private isBlended = false
   private dashes = 0
+  private isHairline = false
   private saved: State[] = []
   private readonly resources = new Map<string, Resource>()
   private last: Resource | null = null
@@ -144,6 +167,7 @@ export class Drawing {
 
   /** One thing that is drawn somewhere in this box. */
   private count(box: Box, weight: number): void {
+    this.budget.take(this.clips * clipCost)
     const area = common(box, this.clip)
     this.budget.area(area, this.isBlended ? weights.blend : weight)
     // Each thing is on a canvas of its own first.
@@ -172,6 +196,9 @@ export class Drawing {
     if (!inner.isSane()) this.unknown("the place of a form")
     inner.clip = common(this.clip, around(place, box))
     inner.dashes = this.dashes
+    inner.isHairline = this.isHairline
+    inner.clips = this.clips + 1
+    inner.masks = inner.outerMasks = this.masks
     if (kind === "mask") inner.clip = this.budget.box
     else if (kind === "plain") {
       inner.mask = this.mask
@@ -180,22 +207,43 @@ export class Drawing {
     return inner
   }
 
-  /** Text and other things of TeX come next. */
-  other(isText: boolean): void {
+  /** A colour of TeX comes next. */
+  texColor(): void {
     if (this.path.length > 0) this.unknown("a path around something else")
     this.path = []
+  }
+  /** Text and other things of TeX come next. */
+  other(isText: boolean, count = 1): void {
+    this.texColor()
+    this.budget.take(count * this.clips * clipCost)
     if (this.mask) this.count(this.mask, 0)
     // LuaTeX starts text at the corner of the page.
     if (isText) this.place = this.corner
   }
 
   private keep(): void {
-    const { matrix, place, clip, mask, isBlended, dashes } = this
-    this.saved.push({ matrix, place, clip, mask, isBlended, dashes })
+    const { matrix, place, clip, clips, mask, masks } = this
+    const { isBlended, dashes, isHairline } = this
+    this.saved.push({
+      matrix,
+      place,
+      clip,
+      clips,
+      mask,
+      masks,
+      isBlended,
+      dashes,
+      isHairline,
+    })
   }
 
-  private goBack({ matrix, clip, mask, isBlended, dashes }: State): void {
-    Object.assign(this, { matrix, clip, mask, isBlended, dashes })
+  private comeBack({ place, ...before }: State): void {
+    Object.assign(this, before)
+    if (place?.x === this.place?.x && place?.y === this.place?.y) return
+    // LuaTeX does not know that this took it back to another place.
+    if (!place || !this.place) return this.unknown("an unknown place")
+    const { x, y } = this.place
+    this.change(move(place.x - x, place.y - y))
   }
 
   /** TeX's own `\pdfsave`. */
@@ -203,10 +251,11 @@ export class Drawing {
     this.place = { x, y }
     this.keep()
   }
+  /** Its item has to be there already. */
   restore({ x, y }: Point): void {
     this.place = { x, y }
     const saved = this.saved.pop()
-    if (saved) this.goBack(saved)
+    if (saved) this.comeBack(saved)
     else this.matrix = identity
   }
   /** TeX's own `\pdfsetmatrix`. False if it is out of range. */
@@ -260,6 +309,7 @@ export class Drawing {
   }
 
   private unknown(what: string): void {
+    this.budget.take(1)
     this.items.push({ type: "unknown", what })
   }
   private emit(item: Item, numbers = 0): void {
@@ -272,6 +322,7 @@ export class Drawing {
       this.isBlended = change.blend !== "source-over"
       this.blends ||= this.isBlended
     }
+    if (change.lineWidth !== undefined) this.isHairline = change.lineWidth === 0
     this.emit({ type: "style", style: change })
   }
 
@@ -324,14 +375,8 @@ export class Drawing {
         this.numbers(values, 0)
         const saved = this.saved.pop()
         if (!saved) throw new Unsupported("Q without a q")
-        this.goBack(saved)
         this.emit({ type: "restore" })
-        const { place } = saved
-        if (place?.x === this.place?.x && place?.y === this.place?.y) return
-        // LuaTeX does not know that this took it back to another place.
-        if (!place) throw new Unsupported("an unknown place")
-        const { x, y } = this.origin
-        return this.change(move(place.x - x, place.y - y))
+        return this.comeBack(saved)
       }
       case "cm": {
         const [a, b, c, d, e, f] = this.numbers(values, 6) as [...Matrix]
@@ -431,7 +476,7 @@ export class Drawing {
   private change(matrix: Matrix): void {
     this.matrix = multiply(this.matrix, matrix)
     if (this.saved.length === 0) this.hasChanged = true
-    if (!this.isSane()) throw new Unsupported("cm")
+    if (!this.isSane()) return this.unknown("cm")
     this.emit({ type: "transform", matrix })
   }
 
@@ -495,6 +540,9 @@ export class Drawing {
     const fill = isFilled ? rule : null
     const stroke = "SsBb".includes(letter)
     if (!clip && !fill && !stroke) return
+    // A canvas would stretch the dashes with the line's width, or not at all.
+    if (stroke && this.isHairline && this.dashes > 0 && isUneven(this.matrix))
+      throw new Unsupported("dashes of a stretched line")
     if (clip && this.saved.length === 0) this.hasChanged = true
     this.countPath(path, { fill, stroke, clip })
     this.emit({
@@ -510,19 +558,7 @@ export class Drawing {
     path: readonly number[],
     { fill, stroke, clip }: Pick<Path, "fill" | "stroke" | "clip">
   ): void {
-    const places: number[] = []
-    let [length, x, y] = [0, 0, 0]
-    for (let i = 0; i < path.length;) {
-      const step = path[i++]
-      const end = i + (step === curveTo ? 6 : step === close ? 0 : 2)
-      for (; i < end; i += 2) {
-        const [left, top] = apply(this.matrix, path[i]!, path[i + 1]!)
-        if (step !== moveTo) length += Math.hypot(left - x, top - y)
-        ;[x, y] = [left, top]
-        places.push(x, y)
-      }
-    }
-    const box = around(identity, places)
+    const { length, box } = measure(this.matrix, path)
     // What a simple outline has around its area counts as area.
     const simple = 2 * (box.right - box.left + box.bottom - box.top)
     if (fill) this.budget.outline(Math.max(length - simple, 0), lengths.fill)
@@ -533,7 +569,9 @@ export class Drawing {
     if (stroke) this.budget.outline(length + dashes, lengths.stroke)
     if (clip) this.budget.outline(length, lengths.clip)
     if (fill || stroke) this.count(box, fill ? weights.fill : 0)
-    if (clip) this.clip = common(this.clip, box)
+    if (!clip) return
+    this.clip = common(this.clip, box)
+    this.clips++
   }
 
   private find(kind: string, values: PdfValue[]): Resource {
@@ -546,7 +584,10 @@ export class Drawing {
     return found
   }
   private graphicsState(resource: Resource): void {
-    resource.state ??= readGraphicsState(readDictionary(resource.text))
+    resource.state ??= attempt(() =>
+      readGraphicsState(readDictionary(resource.text))
+    )
+    if (resource.state instanceof Unsupported) throw resource.state
     const { style, mask } = resource.state
     if (Object.keys(style).length > 0) this.style(style)
     if (!mask) return
@@ -556,8 +597,12 @@ export class Drawing {
     const { x, y } = this.origin
     const place = { x, y: y - (form?.height ?? 0) }
     const moved = multiply(this.matrix, move(place.x, place.y))
-    this.mask = form ? around(moved, cornersOf(form)) : null
-    if (this.mask) this.countLayer(common(this.mask, this.clip), weights.mask)
+    this.mask = form ? around(moved, cornersOf(reachOf(form))) : null
+    this.masks = this.saved.at(-1)?.masks ?? this.outerMasks
+    if (this.mask) {
+      if (++this.masks > maxMasks) throw new Unsupported("masks in masks")
+      this.countLayer(common(this.mask, this.clip), weights.mask)
+    }
     this.emit({
       type: "mask",
       form,
@@ -565,7 +610,10 @@ export class Drawing {
     })
   }
   private shading(resource: Resource): void {
-    resource.shading ??= readShading(readDictionary(resource.text))
+    resource.shading ??= attempt(() =>
+      readShading(readDictionary(resource.text))
+    )
+    if (resource.shading instanceof Unsupported) throw resource.shading
     const { from, to, extend, stops } = resource.shading
     const { x, y } = this.origin
     const placed = ([left, up, ...radius]: readonly number[]) => [
@@ -579,10 +627,4 @@ export class Drawing {
       shading: { from: placed(from), to: placed(to), extend, stops },
     })
   }
-}
-
-/** Of all that a form can reach, x and y in turn. */
-export function cornersOf({ width, height, margin }: Omit<Form, "items">) {
-  const [right, bottom] = [width + margin, height + margin]
-  return [-margin, -margin, right, -margin, right, bottom, -margin, bottom]
 }

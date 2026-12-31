@@ -9,6 +9,7 @@ import {
   type Matrix,
   readDisplayList,
   spPerPoint,
+  tags,
   transformed,
 } from "../../src/display-list/index.ts"
 import { points } from "./lists.ts"
@@ -30,6 +31,15 @@ const styleOf = (list: DisplayList) =>
   Object.assign(
     {},
     ...list.other.map((item) => (item.type === "style" ? item.style : {}))
+  )
+
+/** TeX's own `\pdfsave`, which is 0, or `\pdfrestore`, which is 2. */
+const saveAt = (operation: number, x: number, y: number) =>
+  record(
+    tags.matrix,
+    Uint8Array.of(operation),
+    ...[x, y].map(points),
+    Uint8Array.of(0, 0)
   )
 
 /** Where each outline is on the page, in points from its top left corner. */
@@ -91,6 +101,27 @@ describe("operators", () => {
       [50, 50, 51, 50],
       [10, 10, 11, 10],
     ])
+  })
+
+  test("that go back with TeX's own restore leave it too", () => {
+    const list = read(
+      saveAt(0, 10, 10),
+      drawing("0 0 m 1 0 l S", { x: 50, y: 50 }),
+      saveAt(2, 10, 10),
+      drawing("0 0 m 1 0 l S", { x: 10, y: 10 })
+    )
+    expect(places(list)).toEqual([
+      [50, 50, 51, 50],
+      [10, 10, 11, 10],
+    ])
+    // LuaTeX goes on from where the restore is, and a viewer from the save.
+    const elsewhere = read(
+      saveAt(0, 10, 10),
+      saveAt(2, 60, 10),
+      drawing("0 0 m 1 0 l S", { x: 60, y: 10 })
+    )
+    expect(places(elsewhere)).toEqual([[10, 10, 11, 10]])
+    expect(isDrawable(elsewhere)).toBe(true)
   })
 
   test("of every kind for outlines", () => {
@@ -160,6 +191,14 @@ describe("operators", () => {
     expect(isDrawable(read(drawing(data)))).toBe(false)
   })
 
+  test("for dashes on a line without a width, if it is not stretched", () => {
+    const line = (width: number, matrix: string) =>
+      read(drawing(`${width} w [2 1] 0 d ${matrix} cm 0 0 m 9 9 l S`))
+    expect(isDrawable(line(0, "0 3 -3 0 0 0"))).toBe(true)
+    expect(isDrawable(line(0, "9 0 0 1 0 0"))).toBe(false)
+    expect(isDrawable(line(1, "9 0 0 1 0 0"))).toBe(true)
+  })
+
   test("may say what they are for", () => {
     const list = read(
       drawing("/Span << /ActualText (a\\)b) >> BDC 0 0 m 1 1 l S EMC % no")
@@ -169,12 +208,25 @@ describe("operators", () => {
 
   test("that begin an outline have to draw it", () => {
     expect(unknowns(read(drawing("0 0 m 1 1 l")))).toEqual(["path"])
+    // Whatever comes between them, also if it draws nothing.
+    const color = record(tags.color, Uint8Array.of(1, 0, 0, 0, 3, 0), "1 g")
+    const colored = read(drawing("0 0 m 1 1 l"), color, drawing("S"))
+    expect(isDrawable(colored)).toBe(false)
     const interrupted = read(drawing("0 0 m 1 1 l"), picture("a.png"))
     expect(isDrawable(interrupted)).toBe(false)
   })
 })
 
 describe("names", () => {
+  test("that every object has mean nothing", () => {
+    for (const name of ["constructor", "toString", "__proto__"]) {
+      const text = `<< /ShadingType 2 /ColorSpace /${name} /Coords [0 0 0 5]
+        /Function << /FunctionType 2 /Domain [0 1] /C0 [] /C1 [] /N 1 >> >>`
+      const list = read(resource("Shading", "s", text), drawing("/s sh"))
+      expect(isDrawable(list), name).toBe(false)
+    }
+  })
+
   test("for transparency", () => {
     const list = read(
       resource("ExtGState", "a", "<< /ca .5 /CA 0.25 /BM /Multiply >>"),
@@ -285,6 +337,14 @@ describe("a saved box", () => {
     expect(read(plain).other).toContainEqual(
       expect.objectContaining({ type: "group", blends: true })
     )
+    // Without /I it would mix with what is under the group, too.
+    const open = "/Group << /S /Transparency >>"
+    expect(isDrawable(read(form(inner, { attributes: open })))).toBe(false)
+    expect(isDrawable(read(form([form(inner)], { attributes: open })))).toBe(
+      false
+    )
+    for (const content of [[], [drawing("0 0 9 9 re f")]])
+      expect(isDrawable(read(form(content, { attributes: open })))).toBe(true)
     const knockout = "/Group << /S /Transparency /K true >>"
     expect(isDrawable(read(form([], { attributes: knockout })))).toBe(false)
     expect(isDrawable(read(form([], { attributes: "/OC 5 0 R" })))).toBe(false)
@@ -306,6 +366,20 @@ describe("a saved box", () => {
     expect(inner).toMatchObject([{ type: "style" }, { type: "path" }])
     expect(isDrawable(list)).toBe(true)
     expect(isDrawable(read(...mask([], "")))).toBe(false)
+  })
+
+  test("does not have many masks in each other", () => {
+    const draw = (data: string) => read(...mask([]).slice(0, 2), drawing(data))
+    const nest = (count: number) =>
+      "q /k gs ".repeat(count) + "Q ".repeat(count)
+    expect(isDrawable(draw(nest(3)))).toBe(true)
+    expect(isDrawable(draw(nest(4)))).toBe(false)
+    expect(isDrawable(draw("/k gs ".repeat(9)))).toBe(true)
+    expect(isDrawable(draw("q /k gs Q ".repeat(9)))).toBe(true)
+    // They go on in a box inside.
+    const inside = [...mask([]).slice(0, 2), drawing(nest(3))]
+    const around = [...mask([]).slice(0, 2), drawing("q /k gs"), form(inside)]
+    expect(isDrawable(read(...around, drawing("Q")))).toBe(false)
   })
 
   test("that is a mask needs the PDF if something in it does", () => {
@@ -369,6 +443,24 @@ describe("a page that would take long comes from the PDF", () => {
     const clipped = `0 0 30 40 re W n ${fill.repeat(600)}`
     expect(isDrawable(read(drawing(clipped)))).toBe(true)
     refused(pageOf(drawing(`q ${clipped} Q ${fill.repeat(600)}`)), "too much")
+  })
+
+  test("with many things in clips in clips", () => {
+    const clips = (count: number) =>
+      drawing("0 0 m 300 0 l 290 400 l h W n ".repeat(count))
+    const marks = drawing("0 0 9 9 re f ".repeat(20_000))
+    expect(isDrawable(read(clips(6), marks))).toBe(true)
+    refused(pageOf(clips(200), marks), "too much")
+    refused(pageOf(clips(200), form([marks])), "too much")
+  })
+
+  test("with many names that say nothing", () => {
+    const long = `<< /X [${"1 ".repeat(30_000)}] >>`
+    const uses = Array.from({ length: 20_000 }, () => drawing("/a gs"))
+    const start = Date.now()
+    const list = read(resource("ExtGState", "a", long), ...uses)
+    expect(isDrawable(list)).toBe(false)
+    expect(Date.now() - start).toBeLessThan(500)
   })
 
   test("with too many things through a mask, and boxes in boxes", () => {

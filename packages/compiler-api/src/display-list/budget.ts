@@ -1,32 +1,5 @@
 import { spPerPoint } from "./format.ts"
-import { apply, type Matrix } from "./geometry.ts"
-
-export interface Box {
-  readonly left: number
-  readonly top: number
-  readonly right: number
-  readonly bottom: number
-}
-
-export const common = (a: Box, b: Box): Box => ({
-  left: Math.max(a.left, b.left),
-  top: Math.max(a.top, b.top),
-  right: Math.min(a.right, b.right),
-  bottom: Math.min(a.bottom, b.bottom),
-})
-
-/** The box around these places, x and y in turn, after a matrix. */
-export function around(matrix: Matrix, places: readonly number[]): Box {
-  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
-  for (let i = 0; i < places.length; i += 2) {
-    const [x, y] = apply(matrix, places[i]!, places[i + 1]!)
-    left = Math.min(left, x)
-    top = Math.min(top, y)
-    right = Math.max(right, x)
-    bottom = Math.max(bottom, y)
-  }
-  return { left, top, right, bottom }
-}
+import { type Box, common } from "./geometry.ts"
 
 /**
  * How much longer than to fill it with a colour a browser takes for an area:

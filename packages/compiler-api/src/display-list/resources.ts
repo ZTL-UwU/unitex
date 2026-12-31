@@ -126,6 +126,11 @@ const components: Record<string, number> = {
   DeviceRGB: 3,
   DeviceCMYK: 4,
 }
+/** How many numbers a colour has, or undefined in a space that we do not know. */
+const countOf = (space: PdfValue | undefined) =>
+  space instanceof PdfName && Object.hasOwn(components, space.name)
+    ? components[space.name]
+    : undefined
 /** What a table of colours for a gradient has at most. */
 const maxStops = 512
 
@@ -141,7 +146,7 @@ export function readShading(dictionary: PdfDictionary): Shading {
   ])
   const type = dictionary.get("ShadingType")
   const space = dictionary.get("ColorSpace")
-  const count = space instanceof PdfName ? components[space.name] : undefined
+  const count = countOf(space)
   if ((type !== 2 && type !== 3) || !count) throw new Unsupported("shading")
   const place = numbersOf(dictionary.get("Coords"), type === 2 ? 4 : 6)
   if (type === 3)
@@ -266,22 +271,26 @@ function simple(
 
 /**
  * Whether a form with these attributes is a group: something that is drawn on
- * its own first, and then goes onto the page as one picture.
+ * its own first, and then goes onto the page as one picture. In one that is not
+ * `isolated`, blend modes also see what is below it.
  */
-export function isGroup(attributes: PdfDictionary): boolean {
+export function groupOf(
+  attributes: PdfDictionary
+): "none" | "isolated" | "open" {
   only(attributes, ["Group"])
   const group = attributes.get("Group")
-  if (group === undefined) return false
+  if (group === undefined) return "none"
   if (!(group instanceof Map)) throw new Unsupported("/Group")
   only(group, ["Type", "S", "I", "K", "CS"])
   const space = group.get("CS")
   if (
     !isName(group.get("S"), "Transparency") ||
     (group.get("K") ?? false) !== false ||
-    (space !== undefined &&
-      !(space instanceof PdfName && Object.hasOwn(components, space.name)))
+    (space !== undefined && !countOf(space))
   ) {
     throw new Unsupported("/Group")
   }
-  return true
+  const isolated = group.get("I") ?? false
+  if (typeof isolated !== "boolean") throw new Unsupported("/Group")
+  return isolated ? "isolated" : "open"
 }
