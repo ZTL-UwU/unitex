@@ -71,7 +71,7 @@ strength of a wrapper alone.
 
 None of these paths needs a last-error read to decide output. Unknown Lua,
 including changed package code, user programs, deferred code, virtual font
-programs and the CJK stack, forces a full run. The engine independently blocks
+programs and unreviewed CJK extensions, forces a full run. The engine independently blocks
 Lua image and font inclusion. A digest of the loads cannot certify arbitrary
 mutable Lua tables. A package that carries document state between pages needs
 its own comparison before it can be added.
@@ -132,3 +132,42 @@ box asks LuaTeX about it with `tex.host_form_state`, which is a read of the box:
 its content, attributes, resources and size, and whether it is as it was saved.
 If the box differs in the present run, the old page cannot be kept. A box that no
 later page uses may differ.
+
+### LuaTeX-ja and ctex
+
+`cjk.json` extends the same policy for the pinned CJK modules, JFMs and
+expanded calls. It pins even the slot numbers in function registrations.
+The ordered digest includes the character ranges, toggles, initial math
+letters, spacing rules, font setup and callback installations. A new
+range, a new JFM or an unknown registration can therefore prevent a stop.
+The font loader and LuaTeX-ja both serialize constant tables. The latter
+writer runs at line 278 in `ltj-base.lua`. Require both frames and keep
+all fields, including modification times. Hexadecimal fractions with binary
+exponents and escaped line feeds occur in these files. A compiled program
+loaded back from disk still needs its own authorization.
+
+Four modules have internal writers. During the synchronous module loads
+inside LuaTeX-ja initialization, the preceding pinned file selects the
+next override. `cjk.ts` checks the input hash and adds observation calls
+on the specified lines. The parser removes the override on its next load
+and checks the result against the ordinary file list. A restore discards
+any pending override. Starting again before the package repeats the
+selection. No package file on disk changes.
+
+- The stack observer compares each group's initial dictionary and the
+  values of all slots assigned since the first observation. A group copy
+  inherits its parent's initial digest and changed keys. Global writes
+  touch every level, including levels visible through a box marker.
+  Glue slots include stretch and shrink orders. Both registered skip
+  scanners reach this writer. A group that ends can leave a dictionary
+  behind, so a stop may wait until the next group replaces it.
+- The direction observer checks horizontal page direction and refuses
+  pending copies and splits. Vertical setup probes also run in horizontal
+  documents. The glyph callback refuses actual vertical Japanese glyphs.
+- Font observers track the metric size indices and their font assignments,
+  in-progress selections, encoding and family membership and negative
+  lookups. Some keys are iterated to emit TeX, so even iteration order
+  counts. Alternate font maps are outside the review.
+- Ruby and Korean modules remain unreviewed. The engine also refuses a
+  whatsit whose value is a Lua object. See the [survey and state
+  inventory](../../../../docs/spikes/N3c-cjk.md) for the package writers.

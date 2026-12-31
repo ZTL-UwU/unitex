@@ -81,9 +81,10 @@ The list has 76 file entries. A name alone never suffices.
 A refusal records kind, name and the beginning of the chunk internally.
 It rules out reuse until a restore before the refusal. The document still
 runs. The engine separately blocks Lua PDF inclusion. User programs and
-unknown generated data go to the end, as do CJK documents. For ctex and
-luatexja a future review needs to compare the Lua parameter tables at
-the boundary. A digest of loads alone cannot establish that.
+unknown generated data go to the end. At the time of this run that
+included CJK documents. [N3c](N3c-cjk.md) adds comparisons of the package
+tables and uses [engine 0.4.0](N3c-engine.md), which also records the
+named link actions that blocked beamer below.
 
 ### Mutable Lua state
 
