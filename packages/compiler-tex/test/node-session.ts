@@ -38,6 +38,7 @@ const programs = {
   MakeIndex: compiled(join(own, "../makeindex/makeindex.wasm")),
 }
 const lua = new Map([["start.lua", read(join(own, "../src/start.lua"))]])
+lua.set("states.lua", read(join(own, "../src/lua/states.lua")))
 for (const name of readdirSync(join(installed, "tex")))
   lua.set(name, read(join(installed, "tex", name)))
 

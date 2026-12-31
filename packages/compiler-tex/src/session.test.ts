@@ -176,3 +176,121 @@ test("a document that breaks our own files can be corrected", async () => {
   await bench.compile()
   await follow(bench, { "main.tex": article("Four\\newpage Six", "") })
 }, 180_000)
+
+test("a kept suffix waits for changes to counters, definitions and floats", async () => {
+  const source = (n: number) =>
+    article(
+      String.raw`First.\newpage
+Second.\newpage
+\setcounter{example}{${n}}\def\later{Value ${n}}
+\begin{figure}[t]Float ${n}.\end{figure}Body.\newpage
+Fourth.\newpage
+\arabic{example} and \later.\newpage
+Sixth.\newpage
+Last.`,
+      "\\newcounter{example}"
+    )
+  const bench = open({ "main.tex": source(0) })
+  await bench.compile()
+  for (const n of [1, 2, 0]) {
+    await follow(bench, { "main.tex": source(n) })
+    const { last, differences } = bench.session.stats
+    expect(last?.after).toBeGreaterThanOrEqual(5)
+    expect(last?.kept).toBeGreaterThan(0)
+    expect(differences).toBe(0)
+  }
+}, 180_000)
+
+for (const [name, preamble, set, get] of [
+  [
+    "an integer array",
+    "\\intarray_new:Nn \\g_my_intarray {5}",
+    "\\intarray_gset:Nnn \\g_my_intarray {1} {42}",
+    "\\intarray_item:Nn \\g_my_intarray {1}",
+  ],
+  [
+    "a named PDF object",
+    "",
+    "\\__pdf_object_record:nN{key}42~",
+    "\\__pdf_object_retrieve:n{key}",
+  ],
+  [
+    "an indexed PDF object",
+    "",
+    "\\__pdf_object_record:nnN{key}{2}42~",
+    "\\__pdf_object_retrieve:nn{key}{2}",
+  ],
+] as const) {
+  test(`compares ${name} before retaining a later page`, async () => {
+    const expl = (code: string) => `\\ExplSyntaxOn${code}\\ExplSyntaxOff`
+    const main = article(
+      `One. ${expl(set)}\\newpage\nTwo.\\newpage\nThree. ${expl(get)}.`,
+      expl(preamble)
+    )
+    const bench = open({ "main.tex": main })
+    await bench.compile()
+    const changed = main.replace("42", "99")
+    await follow(bench, { "main.tex": changed })
+    expect(bench.session.stats.differences).toBe(0)
+    expect(bench.session.stats.stops).toBe(0)
+    await follow(bench, { "main.tex": changed.replace("One.", "Edited.") })
+    expect(bench.session.stats.stops).toBe(1)
+  }, 30000)
+}
+
+for (const phase of ["stop", "interruption"] as const) {
+  test(`files added, renamed and deleted after a live ${phase}`, async () => {
+    const main = (word: string) =>
+      article(`${word}.\\newpage
+Second.\\newpage
+Third.\\newpage
+\\IfFileExists{extra.tex}{\\input{extra.tex}}{No extra.}
+\\IfFileExists{moved.tex}{\\input{moved.tex}}{No moved.}
+\\newpage End.`)
+    const bench = open({ "main.tex": main("Start") })
+    await bench.compile()
+    let next = 0
+    const changes: Record<string, string | null>[] = [
+      { "extra.tex": "Present." },
+      { "extra.tex": null, "moved.tex": "Present." },
+      { "moved.tex": null },
+    ]
+    for (const change of changes) {
+      const before = bench.session.stats.stops
+      bench.change({ "main.tex": main("Word " + ++next) })
+      bench.onTurn = () => {
+        if (phase === "interruption" || bench.session.stats.stops > before)
+          bench.session.cancel()
+      }
+      await bench.compile()
+      bench.onTurn = () => {}
+      expect(bench.viewer.end).toBe("cancelled")
+      expect(bench.session.stats.stops).toBe(before + Number(phase === "stop"))
+      await follow(bench, change)
+      expect(bench.session.stats.differences).toBe(0)
+    }
+  }, 90000)
+}
+
+test("an integer array can converge after a write in a shipout hook", async () => {
+  const main = article(
+    String.raw`One. \ExplSyntaxOn
+\AddToHookNext{shipout/after}{\intarray_gset:Nnn \g_example_intarray {1} {42}}
+\ExplSyntaxOff\newpage
+Two.\newpage
+Three. \ExplSyntaxOn
+\intarray_item:Nn \g_example_intarray {1}
+\intarray_gzero:N \g_example_intarray
+\ExplSyntaxOff\newpage
+Four.\newpage
+Five.`,
+    String.raw`\ExplSyntaxOn\intarray_new:Nn \g_example_intarray {5}\ExplSyntaxOff`
+  )
+  const bench = open({ "main.tex": main })
+  await bench.compile()
+  await follow(bench, { "main.tex": main.replace("42", "99") })
+  const { last, differences } = bench.session.stats
+  expect(differences).toBe(0)
+  expect(last?.after).toBeGreaterThanOrEqual(3)
+  expect(last?.kept).toBeGreaterThan(0)
+}, 30000)

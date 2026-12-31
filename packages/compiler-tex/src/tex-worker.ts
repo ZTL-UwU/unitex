@@ -16,6 +16,7 @@ import { runProgram, started, type Program, type Result } from "./program.ts"
 import { References } from "./references.ts"
 import { TexSession } from "./session.ts"
 import { sha256 } from "./sha256.ts"
+import statesLua from "./lua/states.lua?raw"
 import startLua from "./start.lua?raw"
 import { isStopped } from "./stop-signal.ts"
 import { openCheckpointFile } from "./storage.ts"
@@ -110,7 +111,10 @@ async function openSession(setup: Setup, input: Calls["open"]["input"]) {
     openTexlive(setup, heart),
   ])
   const encoder = new TextEncoder()
-  const lua = new Map([["start.lua", encoder.encode(startLua)]])
+  const lua = new Map([
+    ["start.lua", encoder.encode(startLua)],
+    ["states.lua", encoder.encode(statesLua)],
+  ])
   for (const [path, text] of Object.entries(engineLua))
     lua.set(path.slice(path.lastIndexOf("/") + 1), encoder.encode(text))
   const bindings = { attach, marks, source, move } as EngineBindings
@@ -144,6 +148,9 @@ async function answer(
     }
     case "export":
       return session.export(() => isStopped(request.input.signal))
+    case "prepare":
+      await session.prepareAt(request.input)
+      return null
     case "sourceToPage":
       return session.sourceToPage(request.input)
     case "pageToSource":

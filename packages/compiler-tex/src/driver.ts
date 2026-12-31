@@ -275,6 +275,10 @@ class TexProxy implements Session {
     this.#end(new CompilerError({ reason: "cancelled", detail }))
   }
 
+  async prepare(location: SourceLocation) {
+    if (!this.#isBusy) await this.#ask("prepare", location)
+  }
+
   sourceToPage = (location: SourceLocation) =>
     this.#ask("sourceToPage", location)
   pageToSource = (location: PageLocation) => this.#ask("pageToSource", location)

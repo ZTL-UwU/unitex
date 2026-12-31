@@ -1,5 +1,7 @@
+import { targetLine } from "./cursor.ts"
 import { CheckpointStore } from "./store.ts"
 import type {
+  AttachOptions,
   CheckpointId,
   CheckpointInfo,
   CheckpointKind,
@@ -36,12 +38,13 @@ export interface TimelineEntry {
   readonly linesRead: ReadonlyMap<string, LineRange>
 }
 
-export interface RunnerOptions {
+export interface RunnerOptions extends Pick<
+  AttachOptions,
+  "recording" | "auxiliary" | "trustLua"
+> {
   readonly args: readonly string[]
   /** Request a base wait after the first input line for preamble edits. */
   readonly savePreamble?: boolean
-  readonly recording?: boolean
-  readonly auxiliary?: (path: string) => boolean
   /**
    * Maximum elapsed work in ms inside a slow page before taking a tick
    * checkpoint. Set to 0 to disable tick checkpoints. Default: 25.
@@ -163,10 +166,8 @@ export class CheckpointRunner {
     ReadonlyMap<string, LineRange>
   >()
 
-  /** Ordered checkpoints on the current active timeline (for cursor lookup). */
   private timeline: TimelineEntry[] = []
 
-  /** Temporary cursor checkpoint (replaced and freed when the cursor moves). */
   private cursorCheckpointId: CheckpointId | null = null
   private cursorIsTemporary = false
 
@@ -198,6 +199,7 @@ export class CheckpointRunner {
       sources: this.registered,
       recording: options.recording ?? true,
       auxiliary: options.auxiliary,
+      trustLua: options.trustLua,
       onLine: (path, line) => this.handleLine(path, line),
       onPage: (page) => {
         this.currentPageNumber = page.number
@@ -369,6 +371,7 @@ export class CheckpointRunner {
    */
   step(options?: {
     saveCheckpoints?: boolean
+    cursor?: { path: string; line: number }
     savePages?: boolean
     saveTicks?: boolean
     recordOnTimeline?: boolean
@@ -462,7 +465,10 @@ export class CheckpointRunner {
       const hasTick = result.reasons.includes("tick") && this.tickSaves
 
       let kind: CheckpointKind | null = null
-      if (hasPage) kind = options?.savePages === false ? null : "page"
+      if (options?.cursor) {
+        const { path, line } = options.cursor
+        if (hasLine && !this.hasDelivered(path, line)) kind = "line"
+      } else if (hasPage) kind = options?.savePages === false ? null : "page"
       else if (hasPara) kind = "paragraph"
       else if (hasLine) kind = "line"
       else if (hasTick && saveTicks) kind = "tick"
@@ -490,13 +496,14 @@ export class CheckpointRunner {
         if (checkpoint.saved && checkpoint.id !== undefined) {
           this.assigned.clear()
           this.lastCheckpointAt = this.now()
+          if (kind === "line") this.store.setFocus(checkpoint.id)
           if (kind === "page") this.ticksSincePage = 0
           else if (kind === "tick") this.ticksSincePage++
           const linesRead =
-            kind === "tick"
+            kind === "tick" || kind === "line"
               ? new Map([...this.pendingLines].map(([k, v]) => [k, { ...v }]))
               : this.pendingLines
-          if (kind !== "tick") this.pendingLines = new Map()
+          if (kind !== "tick" && kind !== "line") this.pendingLines = new Map()
           this.linesReadByCheckpoint.set(checkpoint.id, linesRead)
 
           if (kind === "page") {
@@ -552,7 +559,9 @@ export class CheckpointRunner {
     this.started = true
     this.currentPageNumber = info.pageNumber
     // The page that a tick interrupted has read these already.
-    const lines = info.kind === "tick" && this.linesReadByCheckpoint.get(id)
+    const lines =
+      (info.kind === "tick" || info.kind === "line") &&
+      this.linesReadByCheckpoint.get(id)
     this.pendingLines = new Map(
       lines ? [...lines].map(([path, range]) => [path, { ...range }]) : []
     )
@@ -568,7 +577,8 @@ export class CheckpointRunner {
   spliceTimeline(
     prefixIds: readonly CheckpointId[],
     keptSuffixIds: readonly CheckpointId[],
-    join?: JoinInput
+    join?: JoinInput,
+    reserve: readonly CheckpointId[] = []
   ): { joinRecord?: JoinRecord; reclaimedBytes: number } {
     const byId = new Map<CheckpointId, TimelineEntry>()
     for (const e of this.timeline) byId.set(e.id, e)
@@ -610,6 +620,7 @@ export class CheckpointRunner {
 
     this.timeline = nextTimeline
     const keepIds = new Set<CheckpointId>(nextTimeline.map((e) => e.id))
+    for (const id of reserve) keepIds.add(id)
     if (this.cursorCheckpointId !== null) keepIds.add(this.cursorCheckpointId)
     const reclaimedBytes = this.store.pruneDead(keepIds)
     for (const id of this.linesReadByCheckpoint.keys()) {
@@ -656,51 +667,37 @@ export class CheckpointRunner {
     return this.store.canMoveSources(id, sources)
   }
 
-  /** The first checkpoint, or null before there is one. */
   get root(): CheckpointId | null {
     return this.store.root
   }
 
   /** Forgets every checkpoint after this one, for a run that goes on there. */
-  cutTimeline(id: CheckpointId): void {
+  cutTimeline(id: CheckpointId, reserve?: readonly CheckpointId[]): void {
     const ids = this.timeline.map((entry) => entry.id)
-    this.spliceTimeline(ids.slice(0, ids.indexOf(id) + 1), [])
+    this.spliceTimeline(
+      ids.slice(0, ids.indexOf(id) + 1),
+      [],
+      undefined,
+      reserve
+    )
   }
 
-  /**
-   * Computes the target line to stop AFTER so the checkpoint lies directly
-   * before `line` (or before the paragraph containing `line`).
-   * Returning `0` means stop before line 1 is read (use the prior checkpoint).
-   */
-  private computeTargetDeliveredLine(
-    path: string,
-    line: number,
-    mode: "line" | "paragraph",
-    sources: ReadonlyMap<string, SourceVersion>
-  ): number {
-    if (line <= 1) return 0
-    if (mode === "line") return line - 1
+  keepBranch(join: JoinInput) {
+    this.store.recordJoin(join)
+  }
 
-    const src = sources.get(path)
-    if (!src) return line - 1
-    // Scan backwards from line - 1 to find the blank line starting the paragraph.
-    const { bytes, starts } = src
-    let l = Math.min(line - 1, starts.length - 1)
-    while (l >= 1) {
-      const s = starts[l - 1]!
-      const e = starts[l]!
-      let blank = true
-      for (let i = s; i < e; i++) {
-        const b = bytes[i]!
-        if (b !== 32 && b !== 9 && b !== 10 && b !== 13) {
-          blank = false
-          break
-        }
-      }
-      if (blank) return l
-      l--
+  /** Ask for the cursor checkpoint in the ordinary forward run. This keeps
+   * the PDF and all other host state in step with the saved TeX state. */
+  watchParagraph(path?: string, line = 1) {
+    this.lineWatch = null
+    if (!path) return
+    const target = targetLine(path, line, "paragraph", this.sources)
+    if (!target || this.hasDelivered(path, target)) return
+    this.lineWatch = (p, n) => {
+      if (p !== path || n < target) return false
+      this.lineWatch = null
+      return true
     }
-    return Math.max(0, line - 1)
   }
 
   /**
@@ -723,7 +720,7 @@ export class CheckpointRunner {
       this.store.setFocus(null)
     }
 
-    const targetDelivered = this.computeTargetDeliveredLine(
+    const targetDelivered = targetLine(
       options.path,
       options.line,
       mode,
@@ -770,12 +767,7 @@ export class CheckpointRunner {
     // entire paragraph. Never replay the page a second time.
     const paragraph =
       mode === "line"
-        ? this.computeTargetDeliveredLine(
-            options.path,
-            options.line,
-            "paragraph",
-            sources
-          )
+        ? targetLine(options.path, options.line, "paragraph", sources)
         : targetDelivered
     let fallback: { id: number; line: number } | undefined
     const attemptReplay = (
@@ -913,6 +905,10 @@ export class CheckpointRunner {
     input: StaleReadInput
   ): StaleCheckResult {
     return this.store.checkStaleReads(checkpointId, input)
+  }
+
+  hasCheckpoint(id: CheckpointId) {
+    return this.store.has(id)
   }
 
   info(id: CheckpointId): CheckpointInfo | undefined {

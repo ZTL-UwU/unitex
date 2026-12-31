@@ -1,6 +1,7 @@
 // Compares sessions of the driver with clean runs. See docs/spikes/N3a-driver.md.
 //
 //   node prove-driver.ts ENGINE TEXLIVE documents [name...]
+//   node prove-driver.ts ENGINE TEXLIVE lua [name...]
 //   node prove-driver.ts ENGINE TEXLIVE open FIXTURES BOOK
 //   node prove-driver.ts ENGINE TEXLIVE edit FIXTURES BOOK [updates] [seed]
 //
@@ -10,6 +11,7 @@ import { join } from "node:path"
 
 import { compareText, differences, type Files } from "./driver-oracle.ts"
 import { Bench, loadTools } from "./node-session.ts"
+import { proveLua } from "./prove-lua.ts"
 import { documents, mistakes } from "./prove-documents.ts"
 
 const [engineDir, texliveDir, mode, ...rest] = process.argv.slice(2)
@@ -47,6 +49,7 @@ async function open(name: string, files: Files, main: string) {
   const pages = `${clean.pages.length} pages in ${seconds} s,`
   check(`${name}: ${pages}`, found)
   if (data) console.log(compareText(bench.viewer, clean, data as Uint8Array))
+  bench.close()
 }
 
 /** The files of a book, without what its own runs write. */
@@ -122,16 +125,23 @@ async function edit(
     )
     const { end } = bench.viewer
     ends[end] = (ends[end] ?? 0) + 1
-    if (isLast)
-      check(
-        `${name} after ${i} updates:`,
-        differences(bench.viewer, await bench.clean())
-      )
+    if (isLast) {
+      const clean = await bench.clean()
+      const found = differences(bench.viewer, clean, {
+        hasErrors: !!clean.errors.length,
+      })
+      if (JSON.stringify(clean.errors) !== JSON.stringify(bench.viewer.errors))
+        found.push("errors differ from clean run")
+      if (bench.session.stats.differences) found.push("idle check differed")
+      check(`${name} after ${i} updates:`, found)
+    }
   }
-  console.log(ends)
+  console.log(ends, bench.session.stats)
+  bench.close()
 }
 
-if (mode === "documents") {
+if (mode === "lua") await proveLua(tools, rest)
+else if (mode === "documents") {
   const names = rest.length > 0 ? rest : Object.keys(documents)
   for (const name of names)
     await open(name, new Map(Object.entries(documents[name]!)), "main.tex")

@@ -1,6 +1,9 @@
 import type { Diagnostic } from "@unitex/compiler-api"
 import { parseLatexLog } from "@unitex/compiler-node/latex-log"
 
+import type { Finished } from "./build.ts"
+import type { Exceeded } from "./engine.ts"
+import { share } from "./limits.ts"
 import * as text from "./text.ts"
 
 const limit = 500
@@ -43,4 +46,43 @@ function describe(item: Diagnostic): Diagnostic {
         ),
       }
     : item
+}
+
+export function diagnose(
+  { log, failure, written, isFatal }: Finished,
+  files: Iterable<string>,
+  name: string,
+  timeoutMs: number
+): Diagnostic[] {
+  const items = readLog(log, files)
+  // Also if the project has a .bbl, because that can be old.
+  if (written.has(`${name}.bcf`))
+    items.push(says("warning", text.needsBibliography("Biber")))
+  const why = failure && limitMessage(failure.exceeded, timeoutMs)
+  if (why) items.unshift(says("error", why))
+  else if (
+    (failure || isFatal) &&
+    !items.some((item) => item.severity === "error")
+  )
+    items.unshift(says("error", text.stopped))
+  return items
+}
+
+/** What ended the run, if it was not the document. */
+function limitMessage(
+  exceeded: Exceeded | null,
+  timeoutMs: number
+): string | null {
+  switch (exceeded) {
+    case "time":
+      return text.outOfTime(Math.round((timeoutMs * share) / 1000))
+    case "memory":
+      return text.outOfMemory
+    case "storage":
+      return text.outOfStorage
+    case "network":
+      return text.unreachable
+    default:
+      return null
+  }
 }

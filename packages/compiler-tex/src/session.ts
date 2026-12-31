@@ -7,7 +7,6 @@ import {
   type ExportResult,
   type PageBox,
   type PageLocation,
-  type PageRange,
   type SourceLocation,
 } from "@unitex/compiler-api"
 import type { FileChange, ProjectPath } from "@unitex/project-model"
@@ -20,34 +19,31 @@ import {
   takeOver,
 } from "./build.ts"
 import { commandsIn, packagesIn } from "./commands.ts"
-import { readLog, says } from "./diagnostics.ts"
+import { prepareParagraph } from "./cursor.ts"
+import { diagnose, says } from "./diagnostics.ts"
 import {
   Engine,
   type EngineParts,
   folder,
   NotLines,
   RunError,
-  type Exceeded,
 } from "./engine.ts"
 import { awake, type Heart } from "./heartbeat.ts"
 import { Jumps } from "./jumps.ts"
+import { LiveEdits } from "./live.ts"
 import { maxRuns, share } from "./limits.ts"
 import type { OpenInput } from "./messages.ts"
-import { batch, Pages } from "./pages.ts"
+import { Pages } from "./pages.ts"
 import { isDraft, isOver, savesPage, startOf } from "./plan.ts"
 import { ProjectFiles } from "./project-files.ts"
 import type { References } from "./references.ts"
-import type { StepOutcome } from "./runner.ts"
+import { Publication } from "./publication.ts"
 import type { Texlive } from "./texlive.ts"
 import * as text from "./text.ts"
 import type { SourceVersion } from "./types.ts"
 
 /** How long the engine works in ms before the worker reads its messages. */
 const slice = 20
-/** The pages in view if nobody says which. */
-const firstPages: PageRange = { first: 0, last: 2 }
-/** How long pages out of view wait for others in ms. */
-const patience = 250
 const commandFiles = 400
 
 const isFont = (path: string) => /\.(?:otf|ttf|ttc|pfb|enc|map)$/i.test(path)
@@ -76,8 +72,7 @@ interface Work {
   signal: () => boolean
   startedAt: number
   emit(event: CompileEvent): void
-  hasPreview: boolean
-  sentAt: number
+  show: Publication | null
 }
 
 class Cancelled extends Error {}
@@ -91,6 +86,10 @@ export class TexSession {
   readonly #project: ProjectFiles
   readonly #pages: Pages
   readonly #build = newBuild()
+  readonly #live = new LiveEdits()
+  readonly stats = this.#live.stats
+  #wake?: () => void
+  #preparation = 0
   #time: number
   #engine: Engine | null = null
   /** The engine has not begun yet. */
@@ -131,6 +130,7 @@ export class TexSession {
   // What the page asks for.
 
   update(changes: FileChange[]) {
+    this.#preparation++
     this.#pending.push(...changes)
   }
 
@@ -148,30 +148,52 @@ export class TexSession {
     }
   }
 
+  async prepareAt({ path, line }: SourceLocation) {
+    const engine = this.#engine
+    const { last, isCurrent } = this.#build
+    if (
+      !engine ||
+      engine.isLost ||
+      !isCurrent ||
+      !last ||
+      last.isFatal ||
+      this.#pending.length
+    )
+      return
+    const token = ++this.#preparation
+    await prepareParagraph(
+      engine,
+      folder + path,
+      line,
+      last.isDraft,
+      this.#tools.turn,
+      () => this.#preparation !== token
+    )
+  }
+
   async compile(
     request: CompileRequest,
     signal: () => boolean,
     emit: Work["emit"]
   ): Promise<void> {
     const { revision } = request
+    this.#preparation++
     this.#isCancelled = false
     this.#revision = revision
     const isRepeated = this.#pending.length === 0
     this.#apply(this.#pending.splice(0))
-    if (request.fullPreview) this.#pages.startAgain()
     const work: Work = {
       request,
       isRepeated,
       signal,
       startedAt: awake(),
       emit,
-      hasPreview: false,
-      sentAt: awake(),
+      show: new Publication(this.#pages, request, emit, () => this.#turn()),
     }
     emit({ type: "progress", stage: "running" })
     try {
       const items = await this.#settle(this.#build, work)
-      await this.#showRest(work)
+      await work.show!.flush(true)
       const { log = "" } = this.#build.last ?? {}
       if (log !== this.#sentLog && log) emit({ type: "log", text: log })
       this.#sentLog = log
@@ -190,6 +212,7 @@ export class TexSession {
    * auxiliary files of the build, and has more runs only if they change.
    */
   async export(signal: () => boolean): Promise<ExportResult> {
+    this.#preparation++
     this.#isCancelled = false
     const { last, isCurrent, inputs } = this.#build
     const isSettled = isCurrent && last && !last.failure && !last.isFatal
@@ -200,8 +223,7 @@ export class TexSession {
       signal,
       startedAt: awake(),
       emit: () => {},
-      hasPreview: false,
-      sentAt: 0,
+      show: null,
     }
     // The checkpoints stay for the next edit, and need the PDF they were made with.
     const putBack = this.#engine?.takeNewPdf()
@@ -221,6 +243,7 @@ export class TexSession {
 
   cancel() {
     this.#isCancelled = true
+    this.#wake?.()
   }
 
   sourceToPage = (location: SourceLocation): PageBox[] =>
@@ -303,6 +326,7 @@ export class TexSession {
   }
 
   #drop() {
+    this.#live.reset()
     this.#engine?.dispose()
     this.#engine = null
   }
@@ -329,7 +353,12 @@ export class TexSession {
         build.isCurrent = true
       }
       const { last } = build
-      const items = this.#diagnose(last)
+      const items = diagnose(
+        last,
+        this.#project.files.keys(),
+        this.#name,
+        this.#timeoutMs
+      )
       if (last.failure) {
         // The same again would only take as long, unless the network is back.
         build.isCurrent = last.failure.exceeded !== "network"
@@ -412,6 +441,32 @@ export class TexSession {
         engine = this.#start(build)
     }
     this.#isNew = false
+    const view = work.request?.viewport
+    if (view && id !== null && this.#live.kept && !work.request?.fullPreview) {
+      try {
+        const preview = await this.#live.kept.preview(
+          engine,
+          engine.sources(inputs),
+          view,
+          engine.runner.info(id)!.pageNumber,
+          this.#pages,
+          () => this.#turn()
+        )
+        if (preview) {
+          this.#live.stats.jumps++
+          this.#jumps = null
+          work.show!.send(preview)
+          await this.#turn()
+        }
+      } catch (error) {
+        if (error instanceof Cancelled) throw error
+        if (engine.isLost) {
+          engine = this.#start(build)
+          this.#isNew = false
+          id = null
+        }
+      }
+    }
     if (id !== null) engine.restore(id, engine.sources(inputs))
     engine.begin(Math.max(left, 1000), work.signal, drafts)
     let failure: Finished["failure"] = null
@@ -419,10 +474,11 @@ export class TexSession {
     try {
       if (id !== null) {
         pages = engine.runner.info(id)!.pageNumber
-        if (isShown) engine.runner.cutTimeline(id)
+        if (isShown) engine.runner.cutTimeline(id, this.#live.reserve(pages))
       }
       if (isShown) {
         this.#pages.begin(pages)
+        this.#live.begin(engine, pages)
         this.#jumps = null
         // The fonts of the project are in the engine's files now.
         if (!this.#hasFonts) this.#pages.forgetFonts()
@@ -431,14 +487,28 @@ export class TexSession {
       for (;;) {
         const outcome = engine.step(slice, {
           save: isShown,
-          savePage: savesPage(pages + 1, isFirst),
+          savePage: savesPage(pages + 1, isFirst, this.#live.focus),
         })
         for (const page of outcome.pages) {
           pages = page.number
           if (isShown) this.#pages.add(page, outcome.pageLines ?? new Map())
         }
+        if (outcome.pages.length && !isOver(outcome))
+          await work.show?.reached(this.#live.focus, !this.#hasEarlierPages)
+        const kept = isShown
+          ? this.#live.observe(
+              engine,
+              outcome,
+              this.#pages,
+              this.#project.files.keys()
+            )
+          : null
         if (isOver(outcome)) break
-        if (isShown) await this.#showSome(work, outcome)
+        if (kept) {
+          this.#jumps = null
+          work.emit({ type: "diagnostics", items: kept })
+          await this.#pause(work)
+        }
         await this.#turn()
       }
     } catch (error) {
@@ -446,11 +516,15 @@ export class TexSession {
       if (error.exceeded === "cancel") throw new Cancelled()
       failure = { exceeded: error.exceeded }
       if (error.exceeded === null) engine.output += `\n${error.message}\n`
+    } finally {
+      // A new edit normally cancels the compile. Discard host snapshots
+      // for pruned checkpoints even when TeX never reaches the end.
+      engine.sweep()
     }
-    engine.sweep()
     const log = this.#readLog(engine)
     const isFatal = failure !== null || fatal.test(log)
     if (isShown) {
+      this.#live.finish(engine, pages, isFatal, log, this.#project.files.keys())
       await this.#pages.end(
         isFatal && this.#pages.count > pages,
         engine.isDrafting && !isFatal,
@@ -486,72 +560,19 @@ export class TexSession {
     return data ? new TextDecoder().decode(data) : engine.output
   }
 
-  #diagnose({ log, failure, written, isFatal }: Finished): Diagnostic[] {
-    const items = readLog(log, this.#project.files.keys())
-    // Also if the project has a .bbl, because that can be old.
-    if (written.has(`${this.#name}.bcf`))
-      items.push(says("warning", text.needsBibliography("Biber")))
-    const why = failure && this.#limit(failure.exceeded)
-    if (why) items.unshift(says("error", why))
-    else if ((failure || isFatal) && !items.some(isError))
-      items.unshift(says("error", text.stopped))
-    return items
-  }
-
-  /** What ended the run, if it was not the document. */
-  #limit(exceeded: Exceeded | null): string | null {
-    switch (exceeded) {
-      case "time":
-        return text.outOfTime(Math.round((this.#timeoutMs * share) / 1000))
-      case "memory":
-        return text.outOfMemory
-      case "storage":
-        return text.outOfStorage
-      case "network":
-        return text.unreachable
-      default:
-        return null
-    }
-  }
-
-  // What the page gets.
-
-  /**
-   * Sends pages during a run. The first preview of a compile says that the pages
-   * in view are done, because the page then stops this one for newer text.
-   */
-  async #showSome(work: Work, { pages }: StepOutcome) {
-    if (pages.length === 0) return
-    const { viewport: view = firstPages, fullPreview } = work.request!
-    const isEmpty = !this.#hasEarlierPages || fullPreview
-    const isPast = this.#pages.reached > view.last
-    if (!work.hasPreview && !isEmpty && !isPast) return
-    const isInView = this.#pages.reached <= view.last + 1
-    const isDue =
-      this.#pages.waiting >= batch || awake() - work.sentAt > patience
-    if (work.hasPreview && !isInView && !isDue) return
-    const output = await this.#pages.next(view, false)
-    if (output) this.#send(work, output)
-    else if (!work.hasPreview && isPast && !isEmpty)
-      this.#send(work, this.#pages.nothingNew(false))
-  }
-
-  async #showRest(work: Work) {
-    const { viewport: view = firstPages } = work.request!
-    for (;;) {
-      const output = await this.#pages.next(view, true)
-      if (!output) break
-      this.#send(work, output)
-      await this.#turn()
-    }
-    if (!work.hasPreview) this.#send(work, this.#pages.nothingNew(true))
-  }
-
-  #send(work: Work, output: ReturnType<Pages["nothingNew"]>) {
-    work.hasPreview = true
-    work.sentAt = awake()
-    const { revision } = work.request!
-    work.emit({ type: "preview", revision, output })
+  // Wait with the engine still at the join. Cancellation wakes it immediately.
+  async #pause(work: Work) {
+    await work.show!.flush(false)
+    await this.#turn()
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 150)
+      this.#wake = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+    })
+    this.#wake = undefined
+    await this.#turn()
   }
 }
 

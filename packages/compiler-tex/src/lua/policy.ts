@@ -1,0 +1,190 @@
+import { fontTable } from "./font-table.ts"
+import { sha256 } from "../sha256.ts"
+import review from "./review.json" with { type: "json" }
+
+interface Frame {
+  source: string
+  line: number
+  defined: number
+  file: boolean
+  tail: boolean
+}
+
+export interface LuaChunk {
+  kind: string
+  name: string
+  callers: readonly Frame[]
+  bytes: Uint8Array
+  binary: boolean
+}
+
+export interface Refusal {
+  kind: string
+  name: string
+  text: string
+}
+
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+const encoder = new TextEncoder()
+const files: Readonly<Record<string, string>> = review.files
+const fixed = new Set([...review.direct, ...review.plots])
+const loader = "@/texmf-dist/tex/luatex/luaotfload/"
+const libraries = "@/texmf-dist/tex/luatex/lualibs/"
+
+function site(
+  frame: Frame | undefined,
+  source: string,
+  line: number,
+  defined: number
+) {
+  return (
+    frame?.file &&
+    frame.source === source &&
+    frame.defined === defined &&
+    frame.line === line
+  )
+}
+
+function generated({ callers, bytes, binary }: LuaChunk, hash: () => string) {
+  const [a, b] = callers
+  if (!a) return false
+  if (site(a, loader + "fontloader-basics-gen.lua", 361, 353))
+    return (
+      !binary &&
+      !a.tail &&
+      site(b, loader + "fontloader-basics-gen.lua", 344, 336) &&
+      fontTable(bytes, true)
+    )
+  if (!site(a, libraries + "lualibs-basic-merged.lua", 30, 28)) return false
+  if (a.tail) return binary && !b && review.dumped.includes(hash())
+  if (binary) return review.unicode.includes(hash())
+  if (
+    site(b, libraries + "lualibs-extended-merged.lua", 532, 530) ||
+    site(b, libraries + "lualibs-extended-merged.lua", 534, 530)
+  )
+    return review.formatters.includes(hash())
+  if (site(b, loader + "luaotfload-database.lua", 541, 531)) {
+    // The fixed TeX Live database is read in every job.
+    return review.database.includes(hash()) || fontTable(bytes, false)
+  }
+  return (
+    site(b, loader + "luaotfload-database.lua", 3550, 3515) &&
+    fontTable(bytes, false)
+  )
+}
+
+// A quoted operand cannot close early or swallow its closing quote.
+// No expressions, comments, long strings or whitespace escapes.
+const literal = String.raw`"(?:[^"\\\r\n\0]|\\["'\\abfnrtv0-9])*"`
+const conversions = new RegExp(
+  String.raw`^oberdiek\.pdftexcmds\.(?:escapestring\(${literal}\)|strcmp\(${literal},${literal}\)|escapehex\(${literal}, "byte"\)|toks="pdftexcmds@toks"oberdiek\.pdftexcmds\.unescapehex\("[A-F0-9]*", "byte", 0\))$`
+)
+const modified =
+  /^oberdiek\.pdftexcmds\.filemoddate\("(?:[a-zA-Z0-9_.-]+\.svg|images\/[a-zA-Z0-9_.-]+\.pdf)"\)$/
+const point =
+  /^pgfplots\.texSurveyPoint\("[-0-9.Ye+\]]*","[-0-9.Ye+\]]*","",""\)$/
+
+function approved(c: LuaChunk, main: string, hash: () => string) {
+  switch (c.kind) {
+    case "file":
+      return Object.hasOwn(files, c.name) && files[c.name] === hash()
+    case "buffer":
+      return review.buffer.includes(hash())
+    case "register":
+      return c.binary && review.register.includes(hash())
+    case "string":
+      return generated(c, hash)
+    case "direct": {
+      if (c.binary || c.bytes.length > 65536) return false
+      const code = utf8.decode(c.bytes)
+      if (conversions.test(code)) return "pure"
+      return (
+        code === main ||
+        point.test(code) ||
+        (modified.test(code) && !code.includes("..")) ||
+        fixed.has(hash())
+      )
+    }
+    default:
+      return false
+  }
+}
+
+/** The digest covers the sequence of stateful loads, including plot
+ * construction. It is also where a package's own state check can join. */
+export interface LuaState {
+  readonly digest: string
+  /** Missing until shipout, or after a write later in the same command. */
+  readonly tables?: string
+  readonly refused?: Refusal
+}
+export class LuaPolicy {
+  state: LuaState = { digest: "" }
+  readonly #main: string
+  readonly #cache = new Map<string, string>()
+  constructor(main: string) {
+    this.#main =
+      "tex.sprint(-2,string.char(" + encoder.encode(main).join(",") + "))"
+  }
+  trust = (chunk: LuaChunk): boolean => {
+    if (this.state.refused) return false
+    const { kind, name, bytes } = chunk
+    try {
+      if (
+        kind === "string" &&
+        !chunk.binary &&
+        site(
+          chunk.callers[0],
+          libraries + "lualibs-basic-merged.lua",
+          30,
+          28
+        ) &&
+        site(chunk.callers[1], "@/unitex/states.lua", 10, 9)
+      ) {
+        const message = utf8.decode(bytes)
+        if (!/^--(?:dirty|[a-f0-9]{64})$/.test(message))
+          return this.#refuse(chunk)
+        this.state = {
+          ...this.state,
+          tables: message === "--dirty" ? undefined : message.slice(2),
+        }
+        return true
+      }
+      const key =
+        kind === "direct" && bytes.length <= 1024
+          ? utf8.decode(bytes)
+          : undefined
+      let id = key === undefined ? undefined : this.#cache.get(key)
+      if (id === undefined) {
+        let digest: string | undefined
+        const hash = () => (digest ??= sha256(bytes))
+        const ok = approved(chunk, this.#main, hash)
+        if (!ok) return this.#refuse(chunk)
+        id =
+          ok === "pure"
+            ? ""
+            : kind + " " + (typeof ok === "string" ? ok : hash())
+        if (key !== undefined) {
+          if (this.#cache.size >= 4096) this.#cache.clear()
+          this.#cache.set(key, id)
+        }
+      }
+      if (id)
+        this.state = {
+          ...this.state,
+          digest: sha256(encoder.encode(this.state.digest + id)),
+        }
+      return true
+    } catch {
+      return this.#refuse({ kind, name, bytes })
+    }
+  }
+  #refuse({ kind, name, bytes }: Pick<LuaChunk, "kind" | "name" | "bytes">) {
+    const text = new TextDecoder().decode(bytes.subarray(0, 120))
+    this.state = {
+      ...this.state,
+      refused: { kind, name: name.slice(0, 120), text },
+    }
+    return false
+  }
+}

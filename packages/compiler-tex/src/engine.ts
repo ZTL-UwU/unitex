@@ -9,6 +9,8 @@ import {
   writtenBytes,
   writtenFiles,
 } from "./limits.ts"
+import { instrument, kernel } from "./lua/kernel.ts"
+import { LuaPolicy, type LuaState } from "./lua/policy.ts"
 import { PdfFile } from "./pdf-file.ts"
 import { CheckpointRunner, type StepOutcome } from "./runner.ts"
 import { mountTexlive, type MountFs } from "./texlive-fs.ts"
@@ -88,6 +90,7 @@ type Module = LiveModule & {
 
 /** What belongs to a checkpoint besides memory and files. */
 interface Extra {
+  lua: LuaState
   uses: ReadonlyMap<string, number>
   pdf: number
   output: string
@@ -121,6 +124,7 @@ const startText = (main: string) =>
  */
 export class Engine {
   readonly runner!: CheckpointRunner
+  readonly lua: LuaPolicy
   /** What it printed. */
   output = ""
   /** After an error in the middle of a call. Only a full restore helps. */
@@ -156,6 +160,7 @@ export class Engine {
     project: ReadonlyMap<string, SourceVersion>
   ) {
     const { bindings, texlive, onTick } = parts
+    this.lua = new LuaPolicy(job.main)
     this.#texlive = texlive
     this.#home = homeOf(job)
     const module = (this.#module = this.#create(parts, job))
@@ -164,7 +169,12 @@ export class Engine {
       FS.mkdirTree(path)
     FS.writeFile("/usr/bin/luahbtex", new Uint8Array(1))
     for (const [name, data] of parts.lua) FS.writeFile(own + name, data)
-    mountTexlive(FS, texlive, new Map([[formatPath, parts.format]]), job.time)
+    const replacements = new Map<string, Uint8Array>([
+      [formatPath, parts.format],
+    ])
+    const original = texlive.read(kernel)
+    if (original) replacements.set(kernel, instrument(original))
+    mountTexlive(FS, texlive, replacements, job.time)
     this.#pdf = new PdfFile(FS, `${folder}${job.name}.pdf`, () =>
       this.#kill("storage")
     )
@@ -197,8 +207,11 @@ export class Engine {
         startFile,
       ],
       savePreamble: true,
-      // Only a run that stops early needs what each page read and changed.
-      recording: false,
+      recording: true,
+      trustLua: (chunk) => {
+        if (chunk.name === "@" + kernel) replacements.delete(kernel)
+        return this.lua.trust(chunk)
+      },
       auxiliary: (path) =>
         path.startsWith(folder) && !this.#hidden.has(path.slice(folder.length)),
       onTick: () => {
@@ -400,6 +413,7 @@ export class Engine {
     this.isBroken = false
     this.#uses = new Map(extra.uses)
     this.#pdf.length = extra.pdf
+    this.lua.state = extra.lua
     this.output = extra.output
     this.#isDraft = extra.isDraft
     this.#isInText = extra.isInText
@@ -420,13 +434,22 @@ export class Engine {
    * Runs until there is a page or a checkpoint, or for some ms. Throws a
    * `RunError` or a `NotLines`, after which only `restore` helps.
    */
-  step(ms: number, options: { save: boolean; savePage: boolean }): StepOutcome {
+  step(
+    ms: number,
+    options: {
+      save: boolean
+      savePage: boolean
+      cursor?: { path: string; line: number }
+    }
+  ): StepOutcome {
     this.#pauseAt = awake() + ms
     this.#isRunning = true
     try {
       const outcome = this.runner.step({
         saveCheckpoints: options.save,
         savePages: options.savePage,
+        cursor: options.cursor,
+        saveTicks: !options.cursor,
         recordOnTimeline: options.save,
       })
       // Lua reports it as an error of the document, which then goes on.
@@ -434,6 +457,7 @@ export class Engine {
       const { checkpoint } = outcome
       if (checkpoint?.saved) {
         this.#extras.set(checkpoint.id!, {
+          lua: this.lua.state,
           uses: new Map(this.#uses),
           pdf: this.#pdf.length,
           output: this.output,
@@ -472,7 +496,7 @@ export class Engine {
   /** Forgets checkpoints that no longer exist. */
   sweep() {
     for (const id of this.#extras.keys())
-      if (!this.runner.info(id)) this.#extras.delete(id)
+      if (!this.runner.hasCheckpoint(id)) this.#extras.delete(id)
   }
 
   /** The files that this run has read, or looked for. */

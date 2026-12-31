@@ -22,6 +22,28 @@ export function inputStackOf(host: HostSavedState): InputPosition[] {
   return stack
 }
 
+// Versions are immutable. Compare their bytes backwards once, even if
+// every page of a shifted document reaches a candidate and rejects it.
+const common = new WeakMap<SourceVersion, WeakMap<SourceVersion, number>>()
+function sharedBytes(a: SourceVersion, b: SourceVersion) {
+  let matches = common.get(a)
+  if (!matches) common.set(a, (matches = new WeakMap()))
+  let count = matches.get(b)
+  if (count === undefined) {
+    count = 0
+    const x = a.bytes,
+      y = b.bytes
+    while (
+      count < x.length &&
+      count < y.length &&
+      x[x.length - count - 1] === y[y.length - count - 1]
+    )
+      count++
+    matches.set(b, count)
+  }
+  return count
+}
+
 /** A shift in the prefix is harmless here. Reads of line numbers are
  * separate dependencies. The suspended streams must have identical tails. */
 export function sameInput(
@@ -36,10 +58,10 @@ export function sameInput(
       if (file === next) return true
       const a = file.starts[line]!,
         b = next.starts[at]!
-      if (file.bytes.length - a !== next.bytes.length - b) return false
-      for (let i = a; i < file.bytes.length; i++)
-        if (file.bytes[i] !== next.bytes[b + i - a]) return false
-      return true
+      const length = file.bytes.length - a
+      return (
+        length === next.bytes.length - b && length <= sharedBytes(file, next)
+      )
     })
   )
 }

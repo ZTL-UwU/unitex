@@ -1,8 +1,8 @@
+import { Suffix } from "./suffix.ts"
 import {
   inputStackOf,
   sameInput,
   closingKeys,
-  rewindReads,
   changedWrites,
   type InputPosition,
 } from "./comparison.ts"
@@ -34,7 +34,7 @@ interface KeyHistory {
   changes: { page: number; val: bigint }[]
 }
 
-function boundaryKeyOf(record: RecordEvent): string {
+export function boundaryKeyOf(record: RecordEvent): string {
   const b = record.boundary
   return b ? JSON.stringify([b.lo, b.hi, record.streams]) : ""
 }
@@ -107,6 +107,8 @@ export function reconstructAuxiliary(
  */
 export interface ReusePolicy {
   readonly auditedLuaAndCallbacks: boolean
+  /** Nonstop mode, normal end, reviewed error hooks and retained messages. */
+  readonly recoveredErrors?: boolean
 }
 type Project = ReadonlyMap<string, SourceVersion>
 function recorded(page: PageEvent, record: RecordEvent, allowed: number) {
@@ -117,6 +119,7 @@ function recorded(page: PageEvent, record: RecordEvent, allowed: number) {
     !!record.auxLines &&
     Number.isInteger(record.risks) &&
     !(record.risks & ~allowed) &&
+    (!(record.risks & 524288) || Number.isInteger(record.errors)) &&
     !page.unsupported.length
   )
 }
@@ -143,6 +146,11 @@ export class OnlineStopIndex {
     this.build()
     const close = (pages.length + 1) * 4 + 1
     for (const key of closingKeys(tail)) this.getOrCreate(key).uses.push(close)
+  }
+
+  #suffix?: Suffix
+  get suffix() {
+    return (this.#suffix ??= new Suffix(this.pages, this.tail))
   }
 
   private getOrCreate(key: StateKey): KeyHistory {
@@ -304,6 +312,8 @@ export class OnlineStopSession {
   private readonly oldVals = new Map<StateKey, bigint>()
   private readonly newVals = new Map<StateKey, bigint>()
   private readonly diff = new Map<StateKey, number>()
+  private readonly pendingOld: WriteEvent[] = []
+  private readonly pendingNew: WriteEvent[] = []
   private readonly changedOutputs = new Set<string>()
   private readonly changedFiles = new Set<string>()
   private readonly alwaysNew = new Set<StateKey>()
@@ -311,6 +321,7 @@ export class OnlineStopSession {
   private readonly allowed: number
   private valid: boolean
   private expected: number
+  private oldNumber: number
   constructor(
     index: OnlineStopIndex,
     resumedPage: number,
@@ -320,14 +331,21 @@ export class OnlineStopSession {
     this.index = index
     this.resumedPage = resumedPage
     this.expected = resumedPage + 1
-    this.allowed = policy.auditedLuaAndCallbacks ? 3 : 0
+    this.oldNumber = resumedPage
+    this.allowed =
+      (policy.auditedLuaAndCallbacks ? 3 : 0) |
+      (policy.recoveredErrors && policy.auditedLuaAndCallbacks ? 524288 : 0)
     const tail = index.tail
     this.valid =
       index.exit.reason === "end" &&
-      index.exit.status === 0 &&
+      (index.exit.status === 0 ||
+        (index.exit.status === 1 &&
+          !!policy.recoveredErrors &&
+          (tail?.close?.errors ?? 0) > 0)) &&
       !!tail?.close?.keys &&
       Number.isInteger(tail.close.risks) &&
       !(tail.close.risks & ~this.allowed) &&
+      (!(tail.close.risks & 524288) || Number.isInteger(tail.close.errors)) &&
       !!tail.missing &&
       !!tail.reads &&
       !!tail.auxLines &&
@@ -376,7 +394,7 @@ export class OnlineStopSession {
 
   /**
    * Feeds the newly shipped page `pageNum` into the online comparison and
-   * decides whether execution can stop here and keep `old.pages[pageNum..]`.
+   * decides whether execution can stop here and keep `old.pages[onto..]`.
    *
    * `eligible`: caller confirms the edited source region has been passed.
    */
@@ -385,7 +403,9 @@ export class OnlineStopSession {
     newPage: PageEvent,
     newRecord: RecordEvent,
     stack: readonly InputPosition[],
-    eligible: boolean
+    eligible: boolean,
+    // When the number of pages changes the two streams advance independently.
+    onto: number = pageNum
   ): StopDecision {
     if (
       pageNum !== this.expected++ ||
@@ -395,19 +415,19 @@ export class OnlineStopSession {
       this.valid = false
     if (!this.valid)
       return { stop: false, blocker: "incomplete or unsafe run", differing: [] }
-    const oldPage = this.index.pages[pageNum - 1]
-    if (!oldPage || oldPage.number !== pageNum) {
-      return {
-        stop: false,
-        blocker: "page-out-of-range",
-        differing: [],
-      }
+    if (onto < this.oldNumber || onto > this.index.pages.length) {
+      this.valid = false
+      return { stop: false, blocker: "page-out-of-range", differing: [] }
     }
-
-    changedWrites(oldPage.page.writes, newPage.writes, this.changedOutputs)
-    // Apply old page rows for this page.
-    if (oldPage.record.rows) {
-      for (const r of oldPage.record.rows) {
+    const oldPage = this.index.pages[onto - 1]
+    // Unmatched pages can split the same sequence of writes differently.
+    // Compare the whole interval once the streams meet again. This also
+    // covers prefix pages replayed from an interrupted run.
+    for (const write of newPage.writes) this.pendingNew.push(write)
+    while (this.oldNumber < onto) {
+      const old = this.index.pages[this.oldNumber++]!
+      for (const write of old.page.writes) this.pendingOld.push(write)
+      for (const r of old.record.rows ?? []) {
         if ((r.flags & 4) !== 0) {
           this.oldVals.set(r.key, digest64(r.lo, r.hi))
           this.syncDiff(r.key, r.flags)
@@ -427,14 +447,14 @@ export class OnlineStopSession {
     }
 
     // Must stop strictly before the last page so at least one page is kept.
-    if (!eligible) {
+    if (!eligible || !oldPage) {
       return {
         stop: false,
         blocker: "before-edit",
         differing: [],
       }
     }
-    if (pageNum >= this.index.pages.length) {
+    if (onto >= this.index.pages.length) {
       return {
         stop: false,
         blocker: "last-page",
@@ -452,12 +472,15 @@ export class OnlineStopSession {
       }
     }
 
+    changedWrites(this.pendingOld, this.pendingNew, this.changedOutputs)
+    this.pendingOld.length = this.pendingNew.length = 0
+
     for (const [key, flags] of this.diff) {
       if (
         (flags & 8) !== 0 ||
         this.index.isAlways(key) ||
         this.alwaysNew.has(key) ||
-        this.index.isLiveAfter(key, pageNum)
+        this.index.isLiveAfter(key, onto)
       ) {
         return {
           stop: false,
@@ -472,34 +495,18 @@ export class OnlineStopSession {
       blocker,
       differing: [],
     })
-    const tail = this.index.tail
-    const lineShift = [...this.diff.keys()].some(
-      (k) => typeof k === "number" && k >= 0x80030000 && k < 0x80040000
-    )
-    const reads = new Set<StateKey>()
-    const close = new Set<StateKey>(closingKeys(tail))
-    const files = new Set(tail?.reads)
-    for (const stream of newRecord.streams)
-      if (stream.readAt !== undefined) files.add(stream.path)
-    for (let i = this.index.pages.length - 1; i >= pageNum; i--) {
-      const p = this.index.pages[i]!
-      for (const path of p.page.reads ?? []) files.add(path)
-      if (lineShift) {
-        rewindReads(reads, p.record, p.page)
-        rewindReads(close, p.record)
-        // Reuse requires exact files as well as pages. Defer
-        // joining until the last line-dependent write has passed.
-        for (const write of p.record.auxLines ?? [])
-          if (this.diff.has(write.key)) return reject("line write")
-      }
+    const suffix = this.index.suffix
+    for (const key of this.diff.keys()) {
+      if ((suffix.lastWrite.get(key) ?? 0) > onto) return reject("line write")
+      if (suffix.usesLine(onto, key)) return reject("shift")
     }
+    const readAgain = (path: string) =>
+      (suffix.lastRead.get(path) ?? 0) > onto ||
+      newRecord.streams.some((s) => s.readAt !== undefined && s.path === path)
     for (const path of this.changedOutputs)
-      if (files.has(path)) return reject("readback")
+      if (readAgain(path)) return reject("readback " + path)
     for (const path of this.changedFiles)
-      if (files.has(path)) return reject("readback")
-    if (lineShift)
-      for (const key of this.diff.keys())
-        if (reads.has(key) || close.has(key)) return reject("shift")
+      if (readAgain(path)) return reject("readback " + path)
     const differing: DifferingName[] = []
     for (const [key, flags] of this.diff) {
       differing.push({
@@ -507,7 +514,7 @@ export class OnlineStopSession {
         flags,
         before: this.getOld(key),
         after: this.getNew(key),
-        until: this.index.nextAssignment(key, pageNum),
+        until: this.index.nextAssignment(key, onto),
       })
     }
     return {

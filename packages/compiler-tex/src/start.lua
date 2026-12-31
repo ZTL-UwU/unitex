@@ -22,3 +22,7 @@ kpse.find_file = function(name, ...)
 end
 dofile("pages.lua")
 dofile, kpse.find_file = run, find
+local states = package.loaded["unitex.states"]
+if states then
+  luatexbase.add_to_callback("pre_shipout_filter", states, "unitex.states")
+end
