@@ -335,6 +335,7 @@ export class TexSession {
   }
 
   #drop() {
+    this.#live.reset()
     this.#engine?.dispose()
     this.#engine = null
   }
@@ -449,6 +450,32 @@ export class TexSession {
         engine = this.#start(build)
     }
     this.#isNew = false
+    const view = work.request?.viewport
+    if (view && id !== null && this.#live.kept && !work.request?.fullPreview) {
+      try {
+        const preview = await this.#live.kept.preview(
+          engine,
+          engine.sources(inputs),
+          view,
+          engine.runner.info(id)!.pageNumber,
+          this.#pages,
+          () => this.#turn()
+        )
+        if (preview) {
+          this.#live.stats.jumps++
+          this.#jumps = null
+          this.#send(work, preview)
+          await this.#turn()
+        }
+      } catch (error) {
+        if (error instanceof Cancelled) throw error
+        if (engine.isLost) {
+          engine = this.#start(build)
+          this.#isNew = false
+          id = null
+        }
+      }
+    }
     if (id !== null) engine.restore(id, engine.sources(inputs))
     engine.begin(Math.max(left, 1000), work.signal, drafts)
     let failure: Finished["failure"] = null
@@ -456,7 +483,7 @@ export class TexSession {
     try {
       if (id !== null) {
         pages = engine.runner.info(id)!.pageNumber
-        if (isShown) engine.runner.cutTimeline(id)
+        if (isShown) engine.runner.cutTimeline(id, this.#live.reserve(pages))
       }
       if (isShown) {
         this.#pages.begin(pages)
@@ -469,7 +496,7 @@ export class TexSession {
       for (;;) {
         const outcome = engine.step(slice, {
           save: isShown,
-          savePage: savesPage(pages + 1, isFirst),
+          savePage: savesPage(pages + 1, isFirst, this.#live.focus),
         })
         for (const page of outcome.pages) {
           pages = page.number

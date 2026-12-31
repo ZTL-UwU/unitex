@@ -51,9 +51,9 @@ export const isOver = ({ result }: StepOutcome) => result.reason === "end"
  * auxiliary files yet, so another one follows from the start of the document.
  * Only an edit during this run can use its checkpoints.
  */
-export function savesPage(page: number, isFirst: boolean): boolean {
+export function savesPage(page: number, isFirst: boolean, focus = 0): boolean {
   if (isFirst) return page % 8 === 0
-  return page <= 24 || page % 2 === 0
+  return page <= 24 || page % 2 === 0 || Math.abs(page - focus) <= 2
 }
 
 export interface Edit {

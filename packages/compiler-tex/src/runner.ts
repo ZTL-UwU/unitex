@@ -577,7 +577,8 @@ export class CheckpointRunner {
   spliceTimeline(
     prefixIds: readonly CheckpointId[],
     keptSuffixIds: readonly CheckpointId[],
-    join?: JoinInput
+    join?: JoinInput,
+    reserve: readonly CheckpointId[] = []
   ): { joinRecord?: JoinRecord; reclaimedBytes: number } {
     const byId = new Map<CheckpointId, TimelineEntry>()
     for (const e of this.timeline) byId.set(e.id, e)
@@ -619,6 +620,7 @@ export class CheckpointRunner {
 
     this.timeline = nextTimeline
     const keepIds = new Set<CheckpointId>(nextTimeline.map((e) => e.id))
+    for (const id of reserve) keepIds.add(id)
     if (this.cursorCheckpointId !== null) keepIds.add(this.cursorCheckpointId)
     const reclaimedBytes = this.store.pruneDead(keepIds)
     for (const id of this.linesReadByCheckpoint.keys()) {
@@ -670,9 +672,18 @@ export class CheckpointRunner {
   }
 
   /** Forgets every checkpoint after this one, for a run that goes on there. */
-  cutTimeline(id: CheckpointId): void {
+  cutTimeline(id: CheckpointId, reserve?: readonly CheckpointId[]): void {
     const ids = this.timeline.map((entry) => entry.id)
-    this.spliceTimeline(ids.slice(0, ids.indexOf(id) + 1), [])
+    this.spliceTimeline(
+      ids.slice(0, ids.indexOf(id) + 1),
+      [],
+      undefined,
+      reserve
+    )
+  }
+
+  keepBranch(join: JoinInput) {
+    this.store.recordJoin(join)
   }
 
   /** Ask for the cursor checkpoint in the ordinary forward run. This keeps

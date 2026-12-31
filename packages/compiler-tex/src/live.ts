@@ -8,6 +8,7 @@ import {
   type IndexedPage,
   type OnlineStopSession,
 } from "./live-stop.ts"
+import { KeptCheckpoints } from "./kept.ts"
 import type { Refusal } from "./lua/policy.ts"
 import type { Pages } from "./pages.ts"
 import { editsBetween, type Edit } from "./plan.ts"
@@ -44,6 +45,7 @@ export interface Stop {
 
 /** Internal evidence for the replay tests. Never sent in compile events. */
 export class LiveStats {
+  jumps = 0
   stops = 0
   checked = 0
   differences = 0
@@ -127,6 +129,20 @@ export class LiveEdits {
   /** One-based, zero if the changed paragraph is not known. */
   focus = 0
   #complete?: Complete
+  kept?: KeptCheckpoints
+
+  reset() {
+    this.kept = undefined
+    this.#complete = undefined
+    this.#comparison = undefined
+    this.#checking = undefined
+    this.#prefix = []
+  }
+
+  reserve(count: number) {
+    return this.#complete?.entries.slice(count).map((p) => p.checkpointId)
+  }
+
   #prefix: Entry[] = []
   #comparison?: Comparison
   #checking?: {
@@ -137,6 +153,7 @@ export class LiveEdits {
   #exit?: StepResult
 
   begin(engine: Engine, count: number) {
+    this.kept = undefined
     this.#exit = undefined
     this.#comparison = undefined
     this.#checking = undefined
@@ -279,6 +296,8 @@ export class LiveEdits {
       first: page.number + 1,
       closing: previous.index.closingWrites,
     }
+    if (id !== undefined && engine.runner.info(id))
+      this.kept = new KeptCheckpoints(engine, entry, old, kept, decision)
     this.stats.stops++
     this.stats.last = { after: page.number, onto, kept: kept.length, errors }
     pages.keep(
@@ -288,6 +307,7 @@ export class LiveEdits {
   }
 
   finish(engine: Engine, count: number, fatal: boolean) {
+    this.kept = undefined
     const exit = this.#exit
     if (this.#checking) {
       const { entries, first, closing } = this.#checking

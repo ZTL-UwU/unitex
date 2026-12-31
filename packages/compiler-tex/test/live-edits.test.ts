@@ -75,9 +75,11 @@ test("a new edit interrupts a stop and the next run includes both edits", async 
     }
   }
   expect(events.at(-1)?.type).toBe("cancelled")
-  const result = await bench.compile({}, { fullPreview: true })
+  const result = await bench.compile({}, { viewport: { first: 19, last: 19 } })
   expect(result.last).toEqual(done(true))
-  const pages = result.previews.flatMap((p) => p.pages)
+  expect(result.previews[0]!.pages.map((p) => p.page)).toEqual([19])
+  const full = await bench.compile({}, { fullPreview: true })
+  const pages = full.previews.flatMap((p) => p.pages)
   expect(lettersOf(pages.find((p) => p.page === 2)!)).toContain("Three")
   expect(lettersOf(pages.find((p) => p.page === 19)!)).toContain("Twenty")
   expect((await session.export("pdf")).data?.length).toBeGreaterThan(0)
