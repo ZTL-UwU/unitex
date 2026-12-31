@@ -82,3 +82,50 @@ test("a new edit interrupts a stop and the next run includes both edits", async 
   expect(lettersOf(pages.find((p) => p.page === 19)!)).toContain("Twenty")
   expect((await session.export("pdf")).data?.length).toBeGreaterThan(0)
 })
+
+test("keeps a picture until the PDF with the new text is ready", async ({
+  open,
+}) => {
+  const source = article(
+    String.raw`Text.
+\begin{tikzpicture}\draw (0,0) circle (1);\end{tikzpicture}
+\newpage
+Next page.`,
+    "\\usepackage{tikz}"
+  )
+  const bench = await open({ "main.tex": source })
+  const initial = await bench.compile()
+  expect(initial.previews.some((o) => o.pdf)).toBe(true)
+  const result = await bench.compile(
+    { "main.tex": source.replace("Text.", "Edited.") },
+    { viewport: { first: 0, last: 0 } }
+  )
+  expect(result.previews[0]).toMatchObject({
+    complete: false,
+    incomplete: true,
+  })
+  expect(result.previews[0]!.pages.some((p) => p.page === 0)).toBe(false)
+  expect(result.previews.at(-1)).toMatchObject({
+    complete: true,
+    incomplete: false,
+  })
+  expect(
+    result.previews.some((o) => o.pdf && o.pages.some((p) => p.pdf?.page === 0))
+  ).toBe(true)
+  expect(result.last).toEqual(done(true))
+})
+
+test("a change in view goes out before the other visible page", async ({
+  open,
+}) => {
+  const source = long("")
+  const bench = await open({ "main.tex": source })
+  await bench.compile()
+  const result = await bench.compile(
+    { "main.tex": source.replace("Page 5.", "Visible.") },
+    { viewport: { first: 4, last: 5 } }
+  )
+  expect(result.previews[0]!.pages.map((p) => p.page)).toEqual([4])
+  expect(lettersOf(result.previews[0]!.pages[0]!)).toContain("Visible")
+  expect(result.last).toEqual(done(true))
+})

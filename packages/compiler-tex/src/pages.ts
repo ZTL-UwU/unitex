@@ -56,6 +56,7 @@ export class Pages {
   #pdf: { data: Uint8Array<ArrayBuffer>; hash: string } | null = null
   #isRunning = false
   #kept = false
+  #pendingPdf = false
   #lastVersion = 0
   #sent = this.#nothing()
   /** The next preview has to be complete in itself. */
@@ -118,6 +119,7 @@ export class Pages {
     this.#reached = count
     this.#isRunning = true
     this.#kept = false
+    this.#pendingPdf = false
   }
 
   /** Reattach a provisional suffix. The real execution stays at the join. */
@@ -180,6 +182,7 @@ export class Pages {
     pdf: () => Uint8Array<ArrayBuffer> | null
   ) {
     this.#isRunning = false
+    this.#pendingPdf = false
     if (!keeps) this.#pages.length = Math.min(this.#pages.length, this.#reached)
     for (const page of this.#pages) await this.#look(page)
     if (this.#pages.every(({ isDrawn }) => isDrawn)) {
@@ -247,7 +250,13 @@ export class Pages {
     for (let i = 0; i < end; i++) {
       if (!this.#isWaiting(i)) continue
       await this.#look(this.#pages[i]!)
-      if (this.#isRunning && !this.#pages[i]!.isDrawn) continue
+      if (this.#isRunning && !this.#pages[i]!.isDrawn) {
+        // The list gives neither a picture identity nor safe boxes for
+        // arbitrary drawings. Keep the viewer's previous PDF page intact.
+        if (i >= first && i <= last && this.#sent.fromPdf.has(i))
+          this.#pendingPdf = true
+        continue
+      }
       numbers.push(i)
     }
     const inView = numbers.filter((page) => page >= first && page <= last)
@@ -283,7 +292,9 @@ export class Pages {
     return {
       ...this.#preview(isAll),
       full,
-      incomplete: pages.some(({ pdf, parts }) => !pdf && parts.length === 0),
+      incomplete:
+        this.#pendingPdf ||
+        pages.some(({ pdf, parts }) => !pdf && parts.length === 0),
       fonts: [...fonts.values()].map((font) => ({
         ...font,
         data: font.data.slice(),
@@ -319,7 +330,7 @@ export class Pages {
       kind: "drawn-pages",
       full: false,
       complete: isComplete,
-      incomplete: false,
+      incomplete: this.#pendingPdf,
       pageCount: this.count,
       fonts: [],
       images: [],
