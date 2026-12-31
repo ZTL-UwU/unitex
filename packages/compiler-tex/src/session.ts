@@ -20,14 +20,14 @@ import {
   takeOver,
 } from "./build.ts"
 import { commandsIn, packagesIn } from "./commands.ts"
-import { readLog, says } from "./diagnostics.ts"
+import { prepareParagraph } from "./cursor.ts"
+import { diagnose, says } from "./diagnostics.ts"
 import {
   Engine,
   type EngineParts,
   folder,
   NotLines,
   RunError,
-  type Exceeded,
 } from "./engine.ts"
 import { awake, type Heart } from "./heartbeat.ts"
 import { Jumps } from "./jumps.ts"
@@ -95,6 +95,7 @@ export class TexSession {
   readonly #live = new LiveEdits()
   readonly stats = this.#live.stats
   #wake?: () => void
+  #preparation = 0
   #time: number
   #engine: Engine | null = null
   /** The engine has not begun yet. */
@@ -135,6 +136,7 @@ export class TexSession {
   // What the page asks for.
 
   update(changes: FileChange[]) {
+    this.#preparation++
     this.#pending.push(...changes)
   }
 
@@ -152,12 +154,36 @@ export class TexSession {
     }
   }
 
+  async prepareAt({ path, line }: SourceLocation) {
+    const engine = this.#engine
+    const { last, isCurrent } = this.#build
+    if (
+      !engine ||
+      engine.isLost ||
+      !isCurrent ||
+      !last ||
+      last.isFatal ||
+      this.#pending.length
+    )
+      return
+    const token = ++this.#preparation
+    await prepareParagraph(
+      engine,
+      folder + path,
+      line,
+      last.isDraft,
+      this.#tools.turn,
+      () => this.#preparation !== token
+    )
+  }
+
   async compile(
     request: CompileRequest,
     signal: () => boolean,
     emit: Work["emit"]
   ): Promise<void> {
     const { revision } = request
+    this.#preparation++
     this.#isCancelled = false
     this.#revision = revision
     const isRepeated = this.#pending.length === 0
@@ -194,6 +220,7 @@ export class TexSession {
    * auxiliary files of the build, and has more runs only if they change.
    */
   async export(signal: () => boolean): Promise<ExportResult> {
+    this.#preparation++
     this.#isCancelled = false
     const { last, isCurrent, inputs } = this.#build
     const isSettled = isCurrent && last && !last.failure && !last.isFatal
@@ -334,7 +361,12 @@ export class TexSession {
         build.isCurrent = true
       }
       const { last } = build
-      const items = this.#diagnose(last)
+      const items = diagnose(
+        last,
+        this.#project.files.keys(),
+        this.#name,
+        this.#timeoutMs
+      )
       if (last.failure) {
         // The same again would only take as long, unless the network is back.
         build.isCurrent = last.failure.exceeded !== "network"
@@ -506,34 +538,6 @@ export class TexSession {
     return data ? new TextDecoder().decode(data) : engine.output
   }
 
-  #diagnose({ log, failure, written, isFatal }: Finished): Diagnostic[] {
-    const items = readLog(log, this.#project.files.keys())
-    // Also if the project has a .bbl, because that can be old.
-    if (written.has(`${this.#name}.bcf`))
-      items.push(says("warning", text.needsBibliography("Biber")))
-    const why = failure && this.#limit(failure.exceeded)
-    if (why) items.unshift(says("error", why))
-    else if ((failure || isFatal) && !items.some(isError))
-      items.unshift(says("error", text.stopped))
-    return items
-  }
-
-  /** What ended the run, if it was not the document. */
-  #limit(exceeded: Exceeded | null): string | null {
-    switch (exceeded) {
-      case "time":
-        return text.outOfTime(Math.round((this.#timeoutMs * share) / 1000))
-      case "memory":
-        return text.outOfMemory
-      case "storage":
-        return text.outOfStorage
-      case "network":
-        return text.unreachable
-      default:
-        return null
-    }
-  }
-
   // Wait with the engine still at the join. Cancellation wakes it immediately.
   async #pause(work: Work) {
     const view = work.request!.viewport ?? firstPages
@@ -563,7 +567,13 @@ export class TexSession {
     const { viewport: view = firstPages, fullPreview } = work.request!
     const isEmpty = !this.#hasEarlierPages || fullPreview
     const isPast = this.#pages.reached > view.last
-    if (!work.hasPreview && !isEmpty && this.#pages.reached <= view.first)
+    if (
+      !work.hasPreview &&
+      !isEmpty &&
+      !isPast &&
+      (this.#pages.reached <= view.first ||
+        this.#pages.reached !== this.#live.focus)
+    )
       return
     const isInView = this.#pages.reached <= view.last + 1
     const isDue =

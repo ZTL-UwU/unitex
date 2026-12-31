@@ -36,6 +36,7 @@ export interface Calls {
   /** Sends `event`s until the last one, and then the reply. */
   compile: { input: CompileInput; output: null }
   export: { input: { signal: string }; output: ExportResult }
+  prepare: { input: SourceLocation; output: null }
   sourceToPage: { input: SourceLocation; output: PageBox[] }
   pageToSource: { input: PageLocation; output: SourceLocation | null }
   commands: { input: null; output: CommandInfo[] }

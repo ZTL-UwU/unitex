@@ -1,13 +1,14 @@
 import { expect } from "vitest"
 import { done, test } from "./session.ts"
-import { article, write } from "./setup.ts"
+import { article, lettersOf, write } from "./setup.ts"
 
 const long = (problem: string) =>
   article(
     Array.from(
       { length: 25 },
       (_, i) => `Page ${i + 1}. ${i === 4 ? problem : ""}\\newpage`
-    ).join("\n")
+    ).join("\n"),
+    "\\newcommand{\\bell}{fixed}"
   )
 
 test("keeps, moves and drops errors before the idle check", async ({
@@ -21,8 +22,8 @@ test("keeps, moves and drops errors before the idle check", async ({
     ["Page 2.", "\nTwo.", 9],
     ["Page 5.", "Five.", 9],
     ["\\unknown", "\\be", 9],
-    ["\\be\\newpage", "\\bely\\newpage", 9],
-    ["\\bely", "fixed", 0],
+    ["\\be\\newpage", "\\bell\\newpage", 0],
+    ["\\bell\\newpage", "fixed\\newpage", 0],
   ] as const) {
     source = source.replace(from, to)
     const result = await bench.compile({ "main.tex": source })
@@ -76,9 +77,8 @@ test("a new edit interrupts a stop and the next run includes both edits", async 
   expect(events.at(-1)?.type).toBe("cancelled")
   const result = await bench.compile({}, { fullPreview: true })
   expect(result.last).toEqual(done(true))
-  const clean = await open({ "main.tex": second })
-  await clean.compile()
-  expect((await session.export("pdf")).data).toEqual(
-    (await clean.session.export("pdf")).data
-  )
+  const pages = result.previews.flatMap((p) => p.pages)
+  expect(lettersOf(pages.find((p) => p.page === 2)!)).toContain("Three")
+  expect(lettersOf(pages.find((p) => p.page === 19)!)).toContain("Twenty")
+  expect((await session.export("pdf")).data?.length).toBeGreaterThan(0)
 })

@@ -425,13 +425,22 @@ export class Engine {
    * Runs until there is a page or a checkpoint, or for some ms. Throws a
    * `RunError` or a `NotLines`, after which only `restore` helps.
    */
-  step(ms: number, options: { save: boolean; savePage: boolean }): StepOutcome {
+  step(
+    ms: number,
+    options: {
+      save: boolean
+      savePage: boolean
+      cursor?: { path: string; line: number }
+    }
+  ): StepOutcome {
     this.#pauseAt = awake() + ms
     this.#isRunning = true
     try {
       const outcome = this.runner.step({
         saveCheckpoints: options.save,
         savePages: options.savePage,
+        cursor: options.cursor,
+        saveTicks: !options.cursor,
         recordOnTimeline: options.save,
       })
       // Lua reports it as an error of the document, which then goes on.

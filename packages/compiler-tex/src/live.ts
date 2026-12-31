@@ -124,6 +124,8 @@ function samePage(a: PageEvent, b: PageEvent) {
  */
 export class LiveEdits {
   readonly stats = new LiveStats()
+  /** One-based, zero if the changed paragraph is not known. */
+  focus = 0
   #complete?: Complete
   #prefix: Entry[] = []
   #comparison?: Comparison
@@ -146,7 +148,19 @@ export class LiveEdits {
     const { runner } = engine
     const edits =
       previous && editsBetween(previous.index.project, runner.sources)
-    runner.watchParagraph(edits?.[0]?.path, edits?.[0]?.first)
+    const edit = edits?.[0]
+    this.focus = 0
+    if (edit && previous) {
+      this.focus =
+        1 +
+        previous.entries.findIndex((p) => {
+          const range = p.lines.get(edit.path)
+          return (
+            range && range.minLine <= edit.first && edit.first <= range.maxLine
+          )
+        })
+    }
+    runner.watchParagraph(edit?.path, edit?.first)
     if (!previous || !edits?.length || count !== this.#prefix.length) return
     let common = 0
     while (common < count && previous.entries[common] === this.#prefix[common])

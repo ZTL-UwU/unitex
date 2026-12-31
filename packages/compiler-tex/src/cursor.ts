@@ -1,3 +1,4 @@
+import type { Engine } from "./engine.ts"
 import type { SourceVersion } from "./types.ts"
 
 /**
@@ -34,4 +35,45 @@ export function targetLine(
     l--
   }
   return Math.max(0, line - 1)
+}
+
+/** Replay the same input on a short branch. Saving through Engine.step
+ * includes the driver state (PDF position, Lua policy, output and file use).
+ * As in prepareCursor, save only if the outer command has not overshot. */
+export async function prepareParagraph(
+  engine: Engine,
+  path: string,
+  line: number,
+  draft: boolean,
+  turn: () => Promise<void>,
+  interrupted: () => boolean
+) {
+  const { runner } = engine
+  const sources = new Map(runner.sources)
+  const file = sources.get(path)
+  if (!file || file.byteInput || line > file.starts.length) return
+  const target = targetLine(path, line, "paragraph", sources)
+  if (!target) return
+  const id = runner.findCheckpointBefore(path, target + 1, sources)
+  if (id === null || (!draft && engine.isDraft(id))) return
+  try {
+    engine.restore(id, sources)
+    if (runner.hasDelivered(path, target)) return
+    engine.begin(2000, interrupted, draft)
+    runner.watchParagraph(path, line)
+    while (!interrupted()) {
+      const out = engine.step(20, {
+        save: true,
+        savePage: false,
+        cursor: { path, line },
+      })
+      if (out.result.reason === "end" || runner.hasDelivered(path, target))
+        return
+      await turn()
+    }
+  } catch {
+    // Preparation is optional. The next compile restores the original branch.
+  } finally {
+    if (!interrupted()) runner.watchParagraph()
+  }
 }

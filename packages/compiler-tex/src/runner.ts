@@ -371,6 +371,7 @@ export class CheckpointRunner {
    */
   step(options?: {
     saveCheckpoints?: boolean
+    cursor?: { path: string; line: number }
     savePages?: boolean
     saveTicks?: boolean
     recordOnTimeline?: boolean
@@ -464,7 +465,10 @@ export class CheckpointRunner {
       const hasTick = result.reasons.includes("tick") && this.tickSaves
 
       let kind: CheckpointKind | null = null
-      if (hasPage) kind = options?.savePages === false ? null : "page"
+      if (options?.cursor) {
+        const { path, line } = options.cursor
+        if (hasLine && !this.hasDelivered(path, line)) kind = "line"
+      } else if (hasPage) kind = options?.savePages === false ? null : "page"
       else if (hasPara) kind = "paragraph"
       else if (hasLine) kind = "line"
       else if (hasTick && saveTicks) kind = "tick"
@@ -492,6 +496,7 @@ export class CheckpointRunner {
         if (checkpoint.saved && checkpoint.id !== undefined) {
           this.assigned.clear()
           this.lastCheckpointAt = this.now()
+          if (kind === "line") this.store.setFocus(checkpoint.id)
           if (kind === "page") this.ticksSincePage = 0
           else if (kind === "tick") this.ticksSincePage++
           const linesRead =

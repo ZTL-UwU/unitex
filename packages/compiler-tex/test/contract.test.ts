@@ -25,7 +25,7 @@ describe("the driver contract", () => {
     createDriver: () => Promise.resolve(createDriver()),
     project: projectOf({ "main.tex": main, [path]: second }),
     broken: { changes: write({ [path]: broken }), at: { path, line: 3 } },
-    methods: ["sourceToPage", "pageToSource", "commands"],
+    methods: ["sourceToPage", "pageToSource", "commands", "prepare"],
     visible: { path: projectPath("main.tex"), line: 5 },
     command: "greeting",
   })

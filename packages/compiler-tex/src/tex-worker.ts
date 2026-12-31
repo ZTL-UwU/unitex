@@ -144,6 +144,9 @@ async function answer(
     }
     case "export":
       return session.export(() => isStopped(request.input.signal))
+    case "prepare":
+      await session.prepareAt(request.input)
+      return null
     case "sourceToPage":
       return session.sourceToPage(request.input)
     case "pageToSource":
