@@ -316,15 +316,12 @@ export const englishOfHistory = {
     [`${baseName(path)}: ${sentence}`, when].filter(Boolean).join(", "),
 
   // Tags
-  addATag: "Add a tag",
-  nameNow: "Keeps the text and the pictures as they are now.",
-  nameThen: (moment: string) => `Tags the project as it was ${moment}.`,
-  everyoneSees: "Everyone in the project sees the tag.",
+  addATag: "Add tag",
+  nameThen: (moment: string) => `The project as it was ${moment}.`,
   name: "Name",
-  nameHint: "Such as “Sent to the editor”",
   nameMissing: "Enter a name.",
   nameTooLong: "This is too long.",
-  renameTag: "Rename this tag",
+  renameTag: "Rename tag",
   deleteTag: (name: string) => `Delete “${name}”?`,
   deleteTagDetail:
     "Only the tag goes. What was written then stays in the history.",

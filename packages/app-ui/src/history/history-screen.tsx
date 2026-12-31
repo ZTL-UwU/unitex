@@ -982,7 +982,6 @@ function OpenHistory({
             ? null
             : timeline.whenWas(naming.about.moment)
         }
-        isForOthers={names.isShown}
         value={naming.about?.version?.name}
         onSave={saveName}
         onClose={closeNaming}

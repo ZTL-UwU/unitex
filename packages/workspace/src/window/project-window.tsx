@@ -685,7 +685,6 @@ function OpenProject({
       {!isReadOnly && (
         <NameVersionDialog
           open={naming.open}
-          isForOthers={!!server}
           onClose={naming.close}
           onSave={async (name) => {
             const problem = await versionAction(
