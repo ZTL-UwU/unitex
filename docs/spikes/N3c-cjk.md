@@ -103,16 +103,34 @@ ran through all four. All matched the independent clean runs.
 Lu Xun's [吶喊, Project Gutenberg 27166](https://www.gutenberg.org/ebooks/27166)
 is public domain in the US. The transcription credits Han Huei Haung.
 Keep the text outside the repository. Strip the Gutenberg wrapper, trim
-lines, join single hard wraps, retain paragraph breaks and replace a
-stray closing brace with full-width punctuation. The plain text in
-`ctexbook` at 32 em by 37 em produced 106 pages.
+lines, and replace a stray closing brace with full-width punctuation.
+Treat one empty line as a hard wrap and two as a paragraph boundary.
+This leaves an unusually long paragraph of 61,811 characters in the
+latter half of the book. Keep this 106-page version as a stress case.
+For the typing test also insert a paragraph break where a physical line
+ends in 。！？…」 or ”. This gives 128 pages. Both use `ctexbook` with
+a text area of 32 em by 37 em.
 
 For 100 cumulative edits, select evenly spaced long lines beginning
 with Han characters between 15% and 90% of the source. Replace the first
 character with 人, or 天 if it is already 人. Prepare each location and
 let the driver finish checking the retained pages after every edit.
+All 100 edits stopped in each version. The 128-page book checked
+6,059 pages and the stress case checked 4,981, with no differences.
 This checks against continued typesetting from the stop. The independent
 clean comparisons above cover the generated documents.
+
+### Three-book replay
+
+The [N3b sequences](N3b-live-edits.md#checks) used the same 555 edits
+per book and the same cancellation deadlines. All 9,322 pages checked
+on idle matched. Running the three books together, FPGA stopped 450
+times and HoTT 496 times, at exactly the same edits as before. The
+thesis stopped 507 times, down from 509. Formula edits 510 and 519
+(zero-based) at location nine were cancelled after 387 and 385 ms
+with key 333314 still live. In N3b both had reached page 32 from page 25
+after 490 and 482 ms. This was also the pair that varied between runs
+in N3b. No deadline was extended.
 
 ## Engine and survey
 
