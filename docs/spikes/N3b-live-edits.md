@@ -2,7 +2,8 @@
 
 The driver in `packages/compiler-tex` can now stop on a changed page, keep
 later pages and check them after a pause. It was built with
-`@unitex/tex-engine` 0.2.0, and uses 0.3.0 since [N5](N5-drawings.md#the-driver).
+`@unitex/tex-engine` 0.2.0. The driver moved to 0.3.0 for
+[N5](N5-drawings.md#the-driver) and 0.4.0 for [N3c](N3c-engine.md).
 In the three-book replay, 1,455 of 1,665 updates stopped early.
 Only 53 stops had time for the idle check. Their 9,322 pages matched.
 We also sampled 72 stops for comparison with clean runs before idle and

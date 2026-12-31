@@ -1,6 +1,91 @@
 # N3c. Live edits in Chinese and Japanese
 
-**Engine 0.4.0 clears the recording barriers in the original survey.**
+**Horizontal Chinese and Japanese documents can keep later pages after
+an edit.** An ordinary edit in both `ctexart` and `ltjsarticle` kept the
+three remaining pages. A global spacing change prevented that stop.
+
+## What can stop
+
+The policy adds 21 pinned files and 190 exact command hashes,
+three family lookups and a numeric math-font assignment for
+horizontal ctex with Fandol and LuaTeX-ja with Haranoaji. A changed
+function number or a different font setup can require a full run. Only
+the previously reviewed conversions can vary without affecting the
+ordered digest. A matching load history alone cannot authorize reuse.
+For example, the skip scanners can get a different dimension directly
+from TeX without parsing any new code.
+
+The [driver notes](../../packages/compiler-tex/src/lua/README.md#luatex-ja-and-ctex)
+describe the four instrumented modules. Both original and observed bytes
+are pinned. The replacement is present only for the next synchronous
+module load. A fresh run from the first checkpoint repeats this process.
+The new observers use the same dirty signal as the kernel. They compare
+the values at shipout, including saved parent levels, the initial
+dictionary and subsequent writes. A copied level inherits the dictionary
+and the set of keys to read. This avoids hashing the whole kinsoku
+dictionary on every page. A box marker can still refer to an apparently
+unused group, so comparison includes every surviving level. A difference
+can outlive the group until the next group replaces it.
+
+The font and glyph caches are derived from pinned inputs and the engine's
+font records. The policy checks the origins and contents of generated
+constant tables and pins compiled loads separately. The observers also
+compare the assigned metric size indices, family lookups including
+misses, encodings, and pending selection. The order of iterated keys can
+reach TeX, so it counts too. Setup for character ranges, math letters,
+callbacks and line spacing is in the ordered digest. Line preprocessing
+uses the current line, TeX settings and character ranges. It has no
+previous-line state to restore.
+
+Ruby, vertical Japanese, alternate font mappings, unreviewed programs
+and Lua-valued whatsits remain on full runs. Keep Korean separate.
+Its small number of direct calls hides callback switches and boxes
+retained for emphasis and ruby. Reviewing their lifetimes is the next
+step before admitting that module.
+
+## Correctness checks
+
+Run the fixed cases with the full bundle and matching engine build.
+
+```sh
+node packages/compiler-tex/test/prove-driver.ts ENGINE_DIR BUNDLE_DIR cjk
+```
+
+Each horizontal example edits page one, changes a global skip read again
+on page three, edits before the class and edits page one again. The
+preamble change exercises the first checkpoint. The vertical class, mixed-direction boxes and
+ruby examples must finish without a stop. All compare the finished
+preview with a fresh run.
+
+For the larger generated check, each row uses 11 versions of a 13-page
+document. Change page 10 after nine explicit page breaks and leave three
+more pages. Starting at version zero, take the multiples of steps 1 to 10
+modulo 11, returning to zero between steps and stopping at 100 edits.
+Capture the complete page sequence at the instant the driver keeps a
+suffix, before it can check or replace any page. Compare page data,
+links and destinations with a separate clean run per distinct input,
+with the kernel and package observers disabled. Also compare the settled
+viewer after every edit, even if there was no stop.
+
+### Chinese book
+
+Lu Xun's [吶喊, Project Gutenberg 27166](https://www.gutenberg.org/ebooks/27166)
+is public domain in the US. The transcription credits Han Huei Haung.
+Keep the text outside the repository. Strip the Gutenberg wrapper, trim
+lines, join single hard wraps, retain paragraph breaks and replace a
+stray closing brace with full-width punctuation. The plain text in
+`ctexbook` at 32 em by 37 em produced 106 pages.
+
+For 100 cumulative edits, select evenly spaced long lines beginning
+with Han characters between 15% and 90% of the source. Replace the first
+character with 人, or 天 if it is already 人. Prepare each location and
+let the driver finish checking the retained pages after every edit.
+This checks against continued typesetting from the stop. The independent
+clean comparisons above cover the generated documents.
+
+## Engine and survey
+
+Engine 0.4.0 clears the recording barriers in the original survey.
 The diagnostic run accepts all Lua loads and never reuses a page.
 A risk mask of 3 means Lua and callbacks still require a driver review.
 
@@ -94,9 +179,7 @@ comes mostly from initializing character properties. For example,
 
 ## State inventory
 
-This is a list of what a review must cover, not permission to trust any
-of it. Registered functions can scan arguments without another parser
-event. Even a fixed call can change a later page.
+Registered functions can scan arguments without another parser event. Even a fixed call can change a later page.
 
 | State | Writers, including registered commands and callbacks | Later use |
 | --- | --- | --- |
