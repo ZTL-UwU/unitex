@@ -18,7 +18,7 @@
     "@/texmf-dist/tex/luatex/luatexja/ltj-lineskip.lua": "0434b234161a06d0c6e9169e9b7da9d6e52739fdfa1d4bf0650a0bfc192c3183",
     "@/texmf-dist/tex/luatex/luatexja/ltj-jfont-20251230.lua": "0307da55198f521dd4934dc2bc8c5b4164e8670178e32718dad255a5550c9255",
     "@/texmf-dist/tex/luatex/luatexja/ltj-inputbuf.lua": "6f94fefbb6c503659f8954a4dddcbac35b5a076b45ce0ba488b9c39a54b576cb",
-    "@/texmf-dist/tex/luatex/luatexja/ltj-pretreat.lua": "1ab27ce07d18762037c00a5b2316226b78ef840ba420ab4ad455b3c0129b5618",
+    "@/texmf-dist/tex/luatex/luatexja/ltj-pretreat.lua": "2e1af2cbadd4d4fd163fd29b193d0c77b2d5c035836b54b8d0ae758f9fd09a26",
     "@/texmf-dist/tex/luatex/luatexja/ltj-setwidth-20251230.lua": "1307ab84ab349653907dfa73bbc76fd67ed9bca3457fef268e8bbca01523a829",
     "@/texmf-dist/tex/luatex/luatexja/ltj-jfmglue.lua": "fa8412ca74914039e86e90bbd8a3415ed9a9417412ce3698677b588dff4df22a",
     "@/texmf-dist/tex/luatex/luatexja/ltj-math.lua": "272dc585c78538d38f65ece2ed36a5044d0a0e91a5d10b64bd480ea0be4bc700",

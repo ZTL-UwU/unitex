@@ -4,16 +4,29 @@ import { differences } from "./driver-oracle.ts"
 import { Bench, type Tools } from "./node-session.ts"
 
 export async function proveCjk(tools: Tools, names: string[]) {
-  for (const name of ["ctexart", "ltjsarticle", "ltjtarticle", "ruby"]) {
+  for (const name of [
+    "ctexart",
+    "ltjsarticle",
+    "ltjtarticle",
+    "ruby",
+    "tate",
+    "dtou",
+  ]) {
     if (names.length && !names.includes(name)) continue
     const ruby = name === "ruby"
-    const excluded = ruby || name === "ltjtarticle"
+    const box = name === "tate" || name === "dtou"
+    const excluded = ruby || box || name === "ltjtarticle"
+    const example = ruby
+      ? "\\ruby{日本}{にほん}"
+      : box
+        ? `\\hbox{\\${name} 日本語}`
+        : "日本語"
     const doc = (
       word: string,
       skip: number,
       header = ""
     ) => String.raw`${header}
-\documentclass{${ruby ? "ltjarticle" : name}}
+\documentclass{${ruby || box ? "ltjarticle" : name}}
 ${ruby ? "\\usepackage{luatexja-ruby}" : ""}
 \begin{document}
 \ltjglobalsetparameter{kanjiskip=${skip}pt}
@@ -22,7 +35,7 @@ ${word}中文
 \newpage
 Middle.
 \newpage
-${ruby ? "\\ruby{日本}{にほん}" : "日本語"}。\ltjgetparameter{kanjiskip}
+${example}。\ltjgetparameter{kanjiskip}
 \newpage
 End.
 \end{document}

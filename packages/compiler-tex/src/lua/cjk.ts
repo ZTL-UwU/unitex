@@ -48,6 +48,7 @@ const hooks: Record<string, [keyof typeof review.original, Hook[]]> = {
     [
       [141, 'local vertical=package.loaded["unitex.unsupported"]'],
       [163, "vertical()"],
+      [173, "if ltjs.list_dir and ltjs.list_dir~=4 then vertical() end"],
     ],
   ],
   "ltj-lineskip.lua": [
