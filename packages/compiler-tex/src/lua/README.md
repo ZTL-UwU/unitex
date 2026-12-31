@@ -123,3 +123,10 @@ shipping command. No join is possible until a fresh digest arrives. This
 also covers an absent first callback. Invalid indices or digest failures
 refuse reuse. The host restores the last digest or dirty marker with the
 checkpoint. A new named state must register its digest and mark every write.
+
+The lists of saved boxes in `forms` of `page-list-drawings.lua` are such state
+too, but have no digest here. The engine's record covers them. A page that uses a
+box asks LuaTeX about it with `tex.host_form_state`, which is a read of the box:
+its content, attributes, resources and size, and whether it is as it was saved.
+If the box differs in the present run, the old page cannot be kept. A box that no
+later page uses may differ.
