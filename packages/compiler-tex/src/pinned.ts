@@ -6,13 +6,13 @@
  */
 
 /** The version of `@unitex/tex-engine`. */
-export const engineVersion = "0.2.0"
+export const engineVersion = "0.3.0"
 /** The hash of its luatex.wasm. */
 export const engineHash =
-  "2b6694cf4371d9cc55863de0a7839f3d7d11284ea769e4dde8b14fbdca85c007"
+  "cd3c24b89e5494e54a0924a7cdb5f619832dd8051ef5f09fff4ceb250e511b0a"
 /** The hash of the format of LuaLaTeX, which is not in the package. */
 export const formatHash =
-  "9bc3c9cfd4615457032c492b5509cc8722c74bf8c1d24e4afb7e44ac7252521b"
+  "15eef6b32063ee4841e7e1d8c1fb89b3660bb859696c74897ce49cde83367d10"
 /** The hash of the manifest of the TeX Live files. */
 export const texliveVersion =
   "77fda76f861349c08c08e4b0f3874f6eb277adf9525fe95321f26cd925ba8b2d"

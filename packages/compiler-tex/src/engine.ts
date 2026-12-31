@@ -110,6 +110,7 @@ const quoted = (text: string) =>
 const startText = (main: string) =>
   [
     String.raw`\relax`,
+    String.raw`\directlua{dofile("${own}start.lua")}`,
     // The last moment before LaTeX reads the .aux file.
     String.raw`\AddToHook{begindocument/before}{\directlua{tex.host_wait()}}`,
     String.raw`\AddToHook{begindocument/end}{\directlua{dofile("${own}start.lua")}}`,
