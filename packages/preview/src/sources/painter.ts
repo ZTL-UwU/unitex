@@ -79,7 +79,7 @@ interface Mask {
   readonly place: Matrix
   readonly box: PixelBox
   /** What it lets through, when something has needed it. */
-  canvas?: HTMLCanvasElement
+  canvas?: HTMLCanvasElement | undefined
 }
 interface Layer {
   readonly context: CanvasRenderingContext2D
@@ -149,7 +149,11 @@ export class Painter {
     for (const item of items) this.item(item)
     for (let i = this.saved.length; i > depth; i--) context.restore()
     // At once, and not when the browser gets to it.
-    for (const { canvas } of this.masks.splice(0)) if (canvas) canvas.width = 0
+    for (const mask of this.masks.splice(0)) {
+      if (mask.canvas) mask.canvas.width = 0
+      // A mask that is still open can be needed again, by a line.
+      mask.canvas = undefined
+    }
   }
 
   private item(item: Item): void {

@@ -1,0 +1,58 @@
+\documentclass{article}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,shapes,decorations.pathmorphing,shadings,fadings,shadows,patterns}
+\begin{document}
+\noindent Lines, shapes and turned text:
+
+\begin{tikzpicture}[>=Stealth]
+  \draw[->] (0,0) -- (4,0) node[right] {$x$};
+  \draw[->] (0,0) -- (0,3) node[above] {$y$};
+  \draw[thick,blue,dashed] plot[domain=0:3,samples=40] (\x,{\x*\x/4});
+  \filldraw[fill=red!30,draw=red,line width=2pt,line join=round] (1,1) rectangle (2,2);
+  \node[draw,ellipse,fill=yellow,rotate=30] at (3,1) {turned $e^x$};
+  \draw[decorate,decoration=snake,line cap=round] (0,-1) -- (4,-1);
+  \fill[even odd rule] (6,1) circle (1) circle (.5);
+  \begin{scope}
+    \clip (6,-1) circle (.8);
+    \fill[green] (5.5,-1.5) rectangle (7,0);
+    \node[blue] at (6,-1) {clipped};
+  \end{scope}
+  \draw[double,double distance=2pt] (0,-2) .. controls (1,-3) and (2,-1) .. (4,-2);
+  \draw[->,very thick] (8,0) to[bend left] (9,2);
+\end{tikzpicture}
+
+\noindent Gradients:
+
+\begin{tikzpicture}
+  \shade[left color=red,right color=blue] (0,0) rectangle (3,2);
+  \shade[ball color=green] (5,1) circle (1);
+  \shade[inner color=white,outer color=orange] (7,0) rectangle (9,2);
+\end{tikzpicture}
+
+\newpage
+\noindent What is seen through:
+
+\begin{tikzpicture}
+  \fill[red,opacity=.5] (0,0) circle (1);
+  \fill[blue,fill opacity=.5] (1,0) circle (1);
+  \draw[draw opacity=.3,line width=5pt] (-1,-1) -- (2,1);
+  \begin{scope}[xshift=4cm,opacity=.5,transparency group]
+    \fill[red] (0,0) circle (1);
+    \fill[blue] (1,0) circle (1);
+  \end{scope}
+  \fill[blend mode=multiply,yellow] (4.5,1) circle (1);
+\end{tikzpicture}
+
+\begin{tikzpicture}
+  \fill[blue,path fading=north] (0,0) rectangle (3,2);
+  \node[drop shadow,fill=white,draw] at (5,1) {Shadow};
+  \node[circular drop shadow,fill=white,draw,circle] at (7,1) {S};
+\end{tikzpicture}
+
+\newpage
+\noindent A pattern, which only the PDF shows:
+
+\begin{tikzpicture}
+  \fill[pattern=bricks] (0,0) rectangle (3,2);
+\end{tikzpicture}
+\end{document}
