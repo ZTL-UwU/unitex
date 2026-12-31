@@ -3,6 +3,9 @@
 **Horizontal Chinese and Japanese documents can keep later pages after
 an edit.** An ordinary edit in both `ctexart` and `ltjsarticle` kept the
 three remaining pages. A global spacing change prevented that stop.
+Across 1,624 generated edits, 1,032 early stops kept 3,096 pages.
+All matched clean runs before idle checking. All 1,624 settled previews
+matched too.
 
 ## What can stop
 
@@ -53,7 +56,8 @@ node packages/compiler-tex/test/prove-driver.ts ENGINE_DIR BUNDLE_DIR cjk
 
 Each horizontal example edits page one, changes a global skip read again
 on page three, edits before the class and edits page one again. The
-preamble change exercises the first checkpoint. The vertical class, mixed-direction boxes and
+preamble change exercises the first checkpoint. The vertical class,
+mixed-direction boxes and
 ruby examples must finish without a stop. All compare the finished
 preview with a fresh run.
 
@@ -66,6 +70,33 @@ suffix, before it can check or replace any page. Compare page data,
 links and destinations with a separate clean run per distinct input,
 with the kernel and package observers disabled. Also compare the settled
 viewer after every edit, even if there was no stop.
+
+| Document | Change | Stops in 100 edits |
+| --- | --- | ---: |
+| `ctexart` | Punctuation before a physical newline, mixed Latin text | 100 |
+| `ltjsarticle` | Grouped `kanjiskip` | 100 |
+| `ctexrep` | Global `kanjiskip` | 0 |
+| `ltjarticle` | Global pre-break penalty inside a group | 0 |
+| `ctexbook` | Five sizes in a group | 14 |
+| `ltjsbook` | Roman and sans serif in a group | 50 |
+| `ctexart` | Section heading | 100 |
+| `ltjreport` | Footnote | 100 |
+| `ctexbook` | Inline math | 100 |
+| `ltjbook` | Grouped `xkanjiskip` with stretch | 0 |
+
+A further four documents used 13 versions each, all 156 ordered changes
+between different versions. Edit pages five to eight respectively,
+again with three later pages. Vary the number, punctuation before a
+newline, Latin letters and inline math together. Both `ctexrep` and
+`ltjsreport` stopped on every change. With a grouped `xkanjiskip` that
+also changes width and uses infinite stretch, `ctexart` stopped 156
+times and `ltjarticle` never stopped. A global change has to persist.
+A local change can also inhibit reuse because surviving levels, font
+assignments and the ordered setup history all have to agree.
+
+In four-page package checks, `ctex`, `luatexja` and `luatexja-fontspec`
+with `article` each kept three pages. `ctexbeamer` kept two. Korean
+ran through all four. All matched the independent clean runs.
 
 ### Chinese book
 
