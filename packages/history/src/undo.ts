@@ -82,6 +82,23 @@ export interface Today {
   after: Places
 }
 
+/** Whether the text to insert is there already, apart from spaces. */
+export function isBeside(text: string, { at, insert }: TextEdit): boolean {
+  const wanted = insert.trim()
+  const room = 2 * insert.length + 10
+  return (
+    wanted !== "" &&
+    (text
+      .slice(Math.max(0, at - room), at)
+      .trimEnd()
+      .endsWith(wanted) ||
+      text
+        .slice(at, at + room)
+        .trimStart()
+        .startsWith(wanted))
+  )
+}
+
 type Undo =
   /** `isWhole` if all is still there that has to go. */
   | { state: "possible"; edit: TextEdit; isWhole: boolean }
@@ -165,6 +182,14 @@ export function undoOne(
     at !== null &&
     (last === next || (start <= at && at <= end && isAllowed(at)))
   const last = previous === null ? null : previous + 1
+  /** The nearest one with ink that is still there, as a place in `text`. */
+  function nearest(places: Places, of: string, at: number, by: 1 | -1) {
+    while (places.of(at) === null || !of[at]?.trim()) {
+      if (of[at] === undefined) return null
+      at += by
+    }
+    return places.of(at)
+  }
   /**
    * Text that someone put back can look like other text beside it, so that its
    * characters are not all found. Then it is enough that it stands between what
@@ -172,15 +197,33 @@ export function undoOne(
    */
   function isBetween(old: string, a0: number, a1: number): boolean {
     if (countWords(old) < FEW_WORDS) return false
-    let i = a0 - 1
-    while (i >= 0 && today.before.of(i) === null) i--
-    let k = a1
-    while (k < before.length && today.before.of(k) === null) k++
-    const from = i < 0 ? 0 : today.before.of(i)! + 1
-    const to = k < before.length ? today.before.of(k)! : text.length
-    return text
-      .slice(Math.max(start, from), Math.min(end, to))
-      .includes(old.trim())
+    // It can also be on the other side of the line break beside its place.
+    const from = Math.max(
+      nearest(today.before, before, a0 - 1, -1) ?? -1,
+      nearest(today.after, after, b0 - 1, -1) ?? -1
+    )
+    const to = Math.min(
+      nearest(today.before, before, a1, 1) ?? text.length,
+      nearest(today.after, after, b1, 1) ?? text.length
+    )
+    return text.slice(from + 1, to).includes(old.trim())
+  }
+  /**
+   * The same for a few words, which can be there by chance: only as a line of
+   * their own, and as often as before.
+   */
+  function isLineBack(): boolean {
+    if (!isLines) return false
+    const wanted = old.trim()
+    const from = nearest(today.after, after, b0 - 1, -1)
+    const to = nearest(today.after, after, b1, 1)
+    const then = from === null ? 0 : today.before.from(from)
+    const thenTo = to === null ? before.length : today.before.from(to)
+    if (!wanted || then === null || thenTo === null) return false
+    const count = (part: string) =>
+      part.split("\n").filter((line) => line.trim() === wanted).length
+    const now = count(text.slice(from ?? 0, to ?? text.length))
+    return now > 0 && now >= count(before.slice(then, thenTo))
   }
 
   // A neighbour that was put back is found by its text, which can also be
@@ -199,6 +242,17 @@ export function undoOne(
     return { state: "changed-since" }
   }
   const edit = { at, remove: 0, insert: old }
+  // A few words can be there by chance, but not right where they were.
+  // Unless the same words were there twice.
+  const around = () => before.slice(0, a0) + before.slice(a1)
+  if (
+    isLineBack() ||
+    (isBeside(text, edit) &&
+      !isBeside(after, { ...edit, at: b0 }) &&
+      !isBeside(around(), { ...edit, at: a0 }))
+  ) {
+    return { state: "done" }
+  }
   return { state: "possible", edit, isWhole: true }
 }
 

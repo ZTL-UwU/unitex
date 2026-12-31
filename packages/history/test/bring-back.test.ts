@@ -740,6 +740,20 @@ test.each([
     "Alpha\nGamma\nBeta\n",
   ],
   [
+    "text that is back before the line break at their start",
+    "Alpha\nBeta\nGamma\n",
+    "Beta\n",
+    ["\nBeta", 5],
+    "Alpha\nBeta\nGamma\n",
+  ],
+  [
+    "text that is back after the line break at their end",
+    "Alpha\nGamma\nBeta\nZeta\n",
+    "\nBeta",
+    ["Beta\n", 12],
+    "Alpha\nGamma\n\nBeta\nZeta\n",
+  ],
+  [
     "later text at their start",
     "Alpha\nBeta\nGamma\n",
     "Beta\n",
@@ -772,8 +786,10 @@ test.each([
     )
     const ids = changesOf(later.old).map(({ id }) => id)
     expect(ids.length).toBeGreaterThan(1)
-    const project = desk.copy()
-    later.history.revert(project, later.old, ids)
-    expect(project.textOf(project.view.main!.id)).toBe(result)
+    for (const order of [ids, ids.toReversed()]) {
+      const project = desk.copy()
+      later.history.revert(project, later.old, order)
+      expect(project.textOf(project.view.main!.id)).toBe(result)
+    }
   }
 )

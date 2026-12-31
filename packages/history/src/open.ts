@@ -44,6 +44,7 @@ import {
   Places,
   shortest,
   together,
+  isBeside,
   undoOne,
   type TextEdit,
   type Today,
@@ -973,23 +974,6 @@ function isGoneWhereMoved(
   return false
 }
 
-/** Whether the text to insert is there already, apart from spaces. */
-function isBeside(text: string, { at, insert }: TextEdit): boolean {
-  const wanted = insert.trim()
-  const room = 2 * insert.length + 10
-  return (
-    wanted !== "" &&
-    (text
-      .slice(Math.max(0, at - room), at)
-      .trimEnd()
-      .endsWith(wanted) ||
-      text
-        .slice(at, at + room)
-        .trimStart()
-        .startsWith(wanted))
-  )
-}
-
 function textIn(project: Project, id: FileId): string | null {
   const file = project.file(id)
   return file?.kind === "text" ? file.text.toString() : null
@@ -1033,14 +1017,16 @@ function undoPassage(
   const start = edits[0]!.b0
   const end = edits.at(-1)!.b1
   const { length } = pair.b.text
-  const from = Math.max(0, start - 1)
-  const to = Math.min(length, end + 1)
+  // Someone can also have written before the line break in front of it.
+  const from = Math.max(0, pair.b.text.slice(0, start).trimEnd().length - 1)
+  const rest = pair.b.text.slice(end)
+  const to = Math.min(length, length - rest.trimStart().length + 1)
   const kept = file.after.within(from, to)
   if (
     kept?.count !== to - from ||
     kept.end - kept.at !== kept.count ||
-    (start === 0 && kept.at !== 0) ||
-    (end === length && kept.end !== text.length)
+    (from === 0 && kept.at !== 0) ||
+    (to === length && kept.end !== text.length)
   ) {
     return null
   }
