@@ -1,5 +1,6 @@
 import {
   badUrls,
+  chinesePdf,
   helveticaPdf,
   hostilePdf,
   hostileSvg,
@@ -429,6 +430,31 @@ test("a PDF without its fonts gets ours", async ({ openPreview }) => {
     "LiberationSans-BoldItalic",
     "LiberationSans-Italic",
     "LiberationSans-Regular",
+  ])
+})
+
+test("a PDF gets the files that PDF.js needs for it", async ({
+  openPreview,
+}) => {
+  const preview = await openPreview("pdf")
+  const { page } = preview
+  const files = new Set<string>()
+  page.on("response", (response) => {
+    const file = /([^/]+)-[\w-]{8}\.(?:bcmap|pfb)$/.exec(response.url())
+    if (file && response.ok()) files.add(file[1]!)
+  })
+  await page.evaluate(
+    (data) =>
+      samplePreview.preview.show({ kind: "pdf", data: new Uint8Array(data) }),
+    chinesePdf()
+  )
+  await expect(preview.pages.getByText("投币")).toHaveCount(1)
+  await expect(preview.pages.getByText("αβγ")).toHaveCount(1)
+  await preview.settled()
+  expect([...files].sort()).toEqual([
+    "Adobe-GB1-UCS2",
+    "FoxitSymbol",
+    "UniGB-UCS2-H",
   ])
 })
 

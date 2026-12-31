@@ -89,6 +89,23 @@ export function helveticaPdf(): number[] {
   ])
 }
 
+/** Chinese and Greek without the fonts, so PDF.js needs files of its own. */
+export function chinesePdf(): number[] {
+  // As UCS-2, and as the codes of the Symbol font.
+  const text =
+    "BT /F1 20 Tf 20 200 Td <62955E01> Tj ET BT /F2 20 Tf 20 100 Td (abg) Tj ET"
+  return pdfOf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 8 0 R >> >> >>",
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    "<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [6 0 R] >>",
+    "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> /FontDescriptor 7 0 R >>",
+    "<< /Type /FontDescriptor /FontName /STSong-Light /Flags 6 /FontBBox [-25 -254 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 880 /StemV 93 >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>",
+  ])
+}
+
 /** Pages with nothing but a box, which is in another place on each. */
 export function plainPdf(count: number): number[] {
   const pages = Array.from({ length: count }, (_, i) => i)

@@ -13,7 +13,9 @@ const urls = import.meta.glob<string>(
     "../../fonts/*.ttf",
     "../../node_modules/pdfjs-dist/wasm/{jbig2,openjpeg,qcms_bg}.wasm",
   ],
-  { query: "?url&no-inline", import: "default", eager: true }
+  // Without `exhaustive`, Vite leaves out what is in node_modules, and does not
+  // tell.
+  { query: "?url&no-inline", import: "default", eager: true, exhaustive: true }
 )
 const byName = new Map(
   Object.entries(urls).map(([path, url]) => [path.split("/").at(-1)!, url])
