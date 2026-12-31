@@ -75,6 +75,10 @@ export type Reveal =
   /** A line that was clicked stays where it is, whatever opens above it. */
   | { type: "keep"; file: FileId; row: number | null; top: number }
 
+/** Heights in pixels of the name of a file, and of a row of its text. */
+const HEADER = 37
+const LINE = 21
+
 /** Lines that are drawn or left out together. */
 const BLOCK = 50
 
@@ -378,6 +382,7 @@ function FoldedLines({
   return (
     <button
       type="button"
+      data-folded
       className="my-0.5 flex h-7 w-full items-center gap-2.5 bg-muted/50 pl-[34px] text-left text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset in-data-phone:h-10 in-data-phone:pl-3.5"
       onClick={onOpen}
     >
@@ -660,6 +665,20 @@ async function loadColours(
 /** How far below the top something is shown that people should look at. */
 const lookAt = (box: HTMLElement) => Math.min(110, box.clientHeight * 0.25)
 
+/** Goes back a little if the name of the file covers half a line. */
+function showWholeLine(box: HTMLElement) {
+  const edge = box.getBoundingClientRect().top + HEADER
+  // Also lines that are not drawn yet, because they will be equally high.
+  for (const part of box.querySelectorAll("[data-lines], [data-folded]")) {
+    const { top, bottom } = part.getBoundingClientRect()
+    if (bottom <= edge) continue
+    const hidden = edge - top
+    if (hidden > 0)
+      box.scrollBy(0, -(part.matches("[data-lines]") ? hidden % LINE : hidden))
+    return
+  }
+}
+
 function useReveal(
   box: RefObject<HTMLElement | null>,
   reveal: Reveal | null,
@@ -676,6 +695,7 @@ function useReveal(
       last.current = reveal
       link.letGo()
       element.scrollBy(0, target.getBoundingClientRect().top - offset)
+      if (reveal.type === "change") showWholeLine(element)
     }
     const top = element.getBoundingClientRect().top
     if (reveal.type === "change") {

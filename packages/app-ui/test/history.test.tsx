@@ -104,6 +104,20 @@ describe("going through the changes", () => {
     expect(hasFocus()).toBe(true)
   })
 
+  test("the name of the file covers no half of a line", async () => {
+    open()
+    await expect.poll(active).toContain("added this")
+    /** How much of the topmost row is below the name. */
+    const rest = () => {
+      const edge = find("[data-source]")!.getBoundingClientRect().top + 37
+      const line = [...document.querySelectorAll("[data-index]")]
+        .map((line) => line.getBoundingClientRect())
+        .find(({ bottom }) => bottom > edge + 1)
+      return line && Math.round(line.bottom - edge) % 21
+    }
+    await expect.poll(rest).toBe(0)
+  })
+
   test("J and K, and F7 with and without Shift", async () => {
     open()
     await expect.element(page.getByText("1 of 13")).toBeVisible()
@@ -1002,7 +1016,9 @@ describe("on a computer that draws late", () => {
     draw()
     await expect.poll(() => find(line)).not.toBeNull()
     await new Promise((resolve) => setTimeout(resolve, 150))
-    expect(Math.abs(below(bar) - 110)).toBeLessThan(2)
+    // It can be a row lower, so that no line above it is cut.
+    expect(below(bar)).toBeGreaterThan(108)
+    expect(below(bar)).toBeLessThan(140)
   })
 })
 
