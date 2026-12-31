@@ -88,7 +88,8 @@ const literal = String.raw`"(?:[^"\\\r\n\0]|\\["'\\abfnrtv0-9])*"`
 const conversions = new RegExp(
   String.raw`^oberdiek\.pdftexcmds\.(?:escapestring\(${literal}\)|strcmp\(${literal},${literal}\)|escapehex\(${literal}, "byte"\)|toks="pdftexcmds@toks"oberdiek\.pdftexcmds\.unescapehex\("[A-F0-9]*", "byte", 0\))$`
 )
-const modified = /^oberdiek\.pdftexcmds\.filemoddate\("[a-zA-Z0-9_./-]+"\)$/
+const modified =
+  /^oberdiek\.pdftexcmds\.filemoddate\("(?:[a-zA-Z0-9_.-]+\.svg|images\/[a-zA-Z0-9_.-]+\.pdf)"\)$/
 const point =
   /^pgfplots\.texSurveyPoint\("[-0-9.Ye+\]]*","[-0-9.Ye+\]]*","",""\)$/
 

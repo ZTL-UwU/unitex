@@ -65,3 +65,20 @@ it("pins the reviewed bibliography queries including their operand", () => {
     expect(policy.trust(query("hott-flat.log"))).toBe(false)
   }
 })
+
+it("limits modification dates to the two image paths the package probes", () => {
+  const probe = (file: string) =>
+    new LuaPolicy("main.tex").trust(
+      chunk(`oberdiek.pdftexcmds.filemoddate("${file}")`)
+    )
+  expect(probe("plot.svg")).toBe(true)
+  expect(probe("images/plot.pdf")).toBe(true)
+  for (const file of [
+    "main.log",
+    "main.pdf",
+    "../plot.svg",
+    "/plot.svg",
+    "images/../main.pdf",
+  ])
+    expect(probe(file)).toBe(false)
+})
