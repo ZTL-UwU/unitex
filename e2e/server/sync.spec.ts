@@ -348,7 +348,7 @@ test("what someone may do changes while they are there", async ({
   await ann.call("DELETE", member)
   await ben.goOnline()
   await expect(
-    page.getByText("Some of your changes did not reach the server.")
+    page.getByText("Some of your changes did not reach the cloud.")
   ).toBeVisible()
   const kept = await downloadedText(page, () =>
     button(page, "Download").click()

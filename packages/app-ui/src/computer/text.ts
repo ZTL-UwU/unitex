@@ -234,7 +234,7 @@ export const englishOfComputer = {
   // Uploading a project
   uploadTitle: (name: string) => `Upload ${name}?`,
   uploadDetail:
-    "The server gets a copy of the project as it is now, without what was deleted from it. Whoever runs the server can read it. The project on this computer stays, and the two do not follow each other. Its history stays on this computer too, and a new one starts on the server.",
+    "The cloud gets a copy of the project as it is now, without what was deleted from it. Whoever runs the server can read it. The local copy stays, and the two do not follow each other. Its history stays on this computer too, and a new one starts in the cloud.",
   server: "Server",
   upload: "Upload",
 
@@ -255,15 +255,15 @@ export const englishOfComputer = {
   serversInTrouble: (names: readonly string[]) =>
     `${new Intl.ListFormat("en").format(names)} cannot be used now`,
   serversInTroubleDetail:
-    "Projects on this computer still work, and so do those that were open here before. Below, each server says what is wrong.",
+    "Local projects still work, and so do those that were open here before. Below, each server says what is wrong.",
   removeServer: "Remove",
   removeServerTitle: (server: string) => `Remove ${server}?`,
   removeServerDetail:
-    "You are signed out, and its projects are deleted from this computer. They stay on the server.",
+    "You are signed out, and its projects are deleted from this device. They stay in the cloud.",
   removeWaitingDetail:
-    "Some changes that others made on this computer were never sent, and are lost too.",
+    "Some changes that others made on this device were never sent, and are lost too.",
   removeUnsentDetail:
-    "Removing the server deletes them from this computer. They are in these projects:",
+    "Removing the server deletes them from this device. They are in these projects:",
   removeAnyway: "Remove anyway",
   serverNotAdded: {
     address: "This is not the address of a server.",

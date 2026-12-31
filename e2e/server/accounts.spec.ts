@@ -21,7 +21,7 @@ async function choose(page: Page, menu: string | RegExp, item: string) {
   await page.getByRole("menuitem", { name: item }).click()
 }
 
-/** On the server, which is where new projects go. */
+/** In the cloud, which is where new projects go. */
 async function createProject(page: Page, name: string) {
   await page.goto("/")
   await button(page, "New project").click()
@@ -82,7 +82,7 @@ test("signing out hides what is on the server, and signing in shows it", async (
   await createProject(page, "Budget")
   const address = page.url()
   await page.goto("/")
-  await expect(project(page, "Budget")).toContainText("On the server · Owner")
+  await expect(project(page, "Budget")).toContainText("Cloud · Owner")
 
   await choose(page, /account of/, "Sign out")
   await expect(button(page, "Sign in")).toBeVisible()

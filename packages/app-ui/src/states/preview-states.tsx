@@ -14,9 +14,14 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
-import { type EngineOption, placeText } from "../build/engine-picker.tsx"
+import {
+  type EngineOption,
+  placeKind,
+  placeText,
+} from "../build/engine-picker.tsx"
 import { MatchLabel } from "../build/match-label.tsx"
 import { useFrame } from "../frame/frame-context.ts"
+import { PlaceIcon } from "../place-icon.tsx"
 import { useText } from "../text.ts"
 import { Message, type MessageLayout } from "./message.tsx"
 
@@ -220,7 +225,8 @@ function OfferedEngine({ engine }: { engine: EngineOption }) {
     <p className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
       {engine.name}
       <MatchLabel match={engine.match} />
-      <span className="text-muted-foreground">
+      <span className="inline-flex items-center gap-1 text-muted-foreground">
+        <PlaceIcon kind={placeKind(engine.place)} className="size-3.5" />
         {placeText(engine.place, text)}
       </span>
     </p>

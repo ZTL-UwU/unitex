@@ -169,8 +169,7 @@ test("goes on writing while the server is away, and sends it later", async ({
   await joinServer(page, server, "ann")
   await button(page, "New project").click()
   await field(page, "Name").fill("Paper")
-  await page.getByRole("combobox", { name: "Where" }).click()
-  await page.getByRole("option", { name: hostOf(server) }).click()
+  await button(page, hostOf(server)).click()
   await button(page, "Create").click()
   await waitForEditor(page)
 
@@ -213,7 +212,7 @@ test("goes on writing while the server is away, and sends it later", async ({
   await goHome(page)
   const remove = () => act(page, `Actions for ${hostOf(server)}`, "Remove")
   await remove()
-  const unsent = page.getByRole("alertdialog", { name: "not on the server" })
+  const unsent = page.getByRole("alertdialog", { name: "not in the cloud" })
   await expect(unsent).toContainText("Paper")
   await unsent.getByRole("button", { name: "Cancel" }).click()
 

@@ -271,11 +271,11 @@ for (const [what, buffer, why] of [
 test("says so when there is no such project or page", async ({ page }) => {
   await page.goto("/projects/0b0e7a52-6b0f-4c63-9b0a-0d1f3a2b4c5d")
   await expect(
-    page.getByText("This project is not in this browser")
+    page.getByText("This project is not stored locally")
   ).toBeVisible()
   await page.goto("/projects/nonsense")
   await expect(
-    page.getByText("This project is not in this browser")
+    page.getByText("This project is not stored locally")
   ).toBeVisible()
   await page.goto("/nowhere")
   await expect(page.getByText("There is nothing at this address")).toBeVisible()

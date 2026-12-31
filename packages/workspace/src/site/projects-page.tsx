@@ -159,13 +159,15 @@ export function ProjectsPage({
   const isLocalFirst = sites.length === 0 || sites.some(({ name }) => name)
   const localPlace: ProjectPlace = {
     id: HERE,
-    name: text.inThisBrowser,
-    detail: text.whereDetail.browser,
+    name: text.local,
+    detail: text.whereDetail.local,
+    kind: "local",
   }
   const serverPlaces = signedIn.map((site) => ({
     id: placeOf(site),
-    name: site.name ?? text.onTheServer,
-    detail: text.whereDetail.server,
+    name: site.name ?? text.cloud,
+    detail: text.whereDetail.cloud,
+    kind: "cloud" as const,
   }))
   const places = isLocalFirst
     ? [localPlace, ...serverPlaces]
@@ -276,7 +278,7 @@ export function ProjectsPage({
         const { missing } = copy
         if (missing.length === 0) return copied.show({ project, site })
         onReport({
-          title: text.incompleteServerCopy(project.name, site.name),
+          title: text.incompleteCloudCopy(project.name, site.name),
           detail: `${text.incompleteCopyDetail} ${missing.join(", ")}.`,
         })
       } catch (error) {
@@ -453,11 +455,11 @@ export function ProjectsPage({
       <ConfirmDialog
         open={copied.open}
         destructive
-        title={text.copiedToServer(
+        title={text.copiedToCloud(
           copied.about?.project.name ?? "",
           copied.about?.site.name
         )}
-        detail={text.copiedToServerDetail}
+        detail={text.copiedToCloudDetail}
         confirm={text.deleteOriginal}
         cancel={text.keepBoth}
         onConfirm={() => {
