@@ -1,7 +1,8 @@
-import type { DiffRow, FileComparison, Piece } from "@unitex/history"
+import type { Change, DiffRow, FileComparison, Piece } from "@unitex/history"
 import { describe, expect, test } from "vitest"
 
 import {
+  cardsIn,
   hasMarks,
   type Item,
   layOut,
@@ -13,18 +14,49 @@ import {
 } from "./rows.ts"
 
 const same = (text: string): Piece => ({ text, state: "same" })
-/** Letters are rows: `.` stays, `a` was added and `r` removed. */
+/** Letters are rows: `.` stays, a space too but is empty, `r` was removed, and others added. */
 function rowsFrom(letters: string): DiffRow[] {
   let line = 0
   let lineBefore = 0
   return [...letters].map((letter) => ({
-    kind: letter === "a" ? "added" : letter === "r" ? "removed" : "same",
+    kind:
+      letter === "." || letter === " "
+        ? "same"
+        : letter === "r"
+          ? "removed"
+          : "added",
     line: letter === "r" ? null : ++line,
-    lineBefore: letter === "a" ? null : ++lineBefore,
-    pieces: [same("text")],
-    change: letter === "." ? null : letter,
+    lineBefore: /[.r ]/.test(letter) ? ++lineBefore : null,
+    pieces: [same(letter === " " ? "" : "text")],
+    change: /[. ]/.test(letter) ? null : letter,
   }))
 }
+const changeWith = (id: string, more: Partial<Change> = {}): Change => ({
+  id,
+  file: "file" as Change["file"],
+  kind: id === "r" ? "removed" : "added",
+  authors: [],
+  start: 0,
+  end: 0,
+  place: { type: "heading", text: "" },
+  added: "",
+  removed: "",
+  twin: null,
+  was: null,
+  revert: "possible",
+  ...more,
+})
+/** Each letter is one change. */
+const fileFrom = (
+  letters: string,
+  more: Record<string, Partial<Change>> = {}
+) => ({
+  status: "changed" as const,
+  rows: rowsFrom(letters),
+  changes: [...new Set(letters.replaceAll(/[. ]/g, ""))].map((id) =>
+    changeWith(id, more[id])
+  ),
+})
 const closed = { open: new Set<string>(), isFull: false }
 const show = (items: Item[]) =>
   items.map((item) =>
@@ -32,62 +64,112 @@ const show = (items: Item[]) =>
       ? `${item.start}-${item.end}`
       : "count" in item
         ? `${item.type} ${item.count}`
-        : item.type
+        : item.type === "changes"
+          ? item.changes.map(({ id }) => id).join("+")
+          : item.type
   )
 
 describe("what is drawn", () => {
-  const file = { status: "changed" as const, rows: rowsFrom("......a......") }
+  const file = fileFrom("......a......")
 
   test("unchanged lines are folded, but not next to a change", () => {
-    expect(show(layOut(file, "a", null, closed))).toEqual([
+    expect(show(layOut(file, null, closed))).toEqual([
       "skipped 4",
-      "4-6",
-      "change",
-      "6-9",
+      "a",
+      "4-9",
       "skipped 4",
     ])
   })
   test("a fold opens alone, or all of them", () => {
-    const [first] = layOut(file, null, null, closed)
+    const [first] = layOut(file, null, closed)
     const open = new Set([(first as { key: string }).key])
-    expect(show(layOut(file, null, null, { open, isFull: false }))).toEqual([
-      "0-9",
+    expect(show(layOut(file, null, { open, isFull: false }))).toEqual([
+      "0-4",
+      "a",
+      "4-9",
       "skipped 4",
     ])
-    expect(show(layOut(file, null, null, { ...closed, isFull: true }))).toEqual(
-      ["0-13"]
-    )
-  })
-  test("three lines are not worth a fold", () => {
-    const rows = rowsFrom("a.......a")
-    expect(
-      show(layOut({ status: "changed", rows }, null, null, closed))
-    ).toEqual(["0-9"])
-  })
-  test("of a long deletion, the first lines are there", () => {
-    const rows = rowsFrom("r".repeat(11))
-    expect(
-      show(layOut({ status: "changed", rows }, null, null, closed))
-    ).toEqual(["0-3", "rest 8"])
-  })
-  test("of a long new file too", () => {
-    const rows = rowsFrom("a".repeat(13))
-    expect(show(layOut({ status: "new", rows }, null, null, closed))).toEqual([
-      "0-8",
-      "rest 5",
+    expect(show(layOut(file, null, { ...closed, isFull: true }))).toEqual([
+      "0-4",
+      "a",
+      "4-13",
     ])
   })
+  test("three lines are not worth a fold", () => {
+    expect(show(layOut(fileFrom("a.......b"), null, closed))).toEqual([
+      "a",
+      "0-6",
+      "b",
+      "6-9",
+    ])
+  })
+  test("of a long deletion, the first lines are there", () => {
+    expect(show(layOut(fileFrom("r".repeat(11)), null, closed))).toEqual([
+      "r",
+      "0-3",
+      "rest 8",
+    ])
+  })
+  test("of a long new file too", () => {
+    const file = { ...fileFrom("a".repeat(13)), status: "new" as const }
+    expect(show(layOut(file, null, closed))).toEqual(["0-8", "rest 5"])
+  })
   test("what was reverted has its place, also at the end", () => {
-    const rows = rowsFrom("........")
-    expect(show(layOut({ status: "changed", rows }, null, 6, closed))).toEqual([
+    const file = fileFrom("........")
+    expect(show(layOut(file, 6, closed))).toEqual([
       "skipped 4",
       "4-6",
       "done",
       "6-8",
     ])
-    expect(
-      show(layOut({ status: "changed", rows }, null, 8, closed)).at(-1)
-    ).toBe("done")
+    expect(show(layOut(file, 8, closed)).at(-1)).toBe("done")
+  })
+})
+
+describe("cards", () => {
+  const cards = (...file: Parameters<typeof fileFrom>) =>
+    show(layOut(fileFrom(...file), null, { ...closed, isFull: true })).filter(
+      (item) => /^[a-z+]+$/.test(item)
+    )
+  const minutes = (count: number) => ({
+    start: count * 60_000,
+    end: count * 60_000,
+  })
+
+  test("changes with nothing between them share one", () => {
+    expect(cards("..arb..")).toEqual(["a+r+b"])
+    // An empty line is nothing.
+    expect(cards("..a b..")).toEqual(["a+b"])
+    expect(cards("..a.b..")).toEqual(["a", "b"])
+  })
+  test("not if they are of other times", () => {
+    expect(cards("ab", { b: minutes(29) })).toEqual(["a+b"])
+    expect(cards("ab", { b: minutes(31) })).toEqual(["a", "b"])
+    // Each is near the one before it, but not all are near each other.
+    expect(cards("abc", { b: minutes(20), c: minutes(40) })).toEqual([
+      "a+b",
+      "c",
+    ])
+  })
+  test("not if one has something of its own to say", () => {
+    for (const kind of ["moved-here", "reflowed"] as const)
+      expect(cards("abc", { b: { kind } })).toEqual(["a", "b", "c"])
+  })
+  test("a change in several places has one, at its first", () => {
+    expect(cards("a..a..b")).toEqual(["a", "b"])
+  })
+  test("a file has those about itself first", () => {
+    const file = {
+      ...fileFrom("a.b"),
+      id: "file",
+    } as unknown as FileComparison
+    const renamed = changeWith("name", { kind: "renamed" })
+    const all = cardsIn({ ...file, changes: [renamed, ...file.changes] })
+    expect(all.map((card) => card.map(({ id }) => id))).toEqual([
+      ["name"],
+      ["a"],
+      ["b"],
+    ])
   })
 })
 

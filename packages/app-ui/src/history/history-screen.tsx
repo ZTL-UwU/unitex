@@ -42,15 +42,18 @@ import { useFrameSize } from "../frame/use-frame-size.ts"
 import { WindowBar } from "../frame/window-bar.tsx"
 import { IconButton } from "../icon-button.tsx"
 import { MoreMenu } from "../menu.tsx"
+import { baseName } from "../files/file-name.tsx"
 import { initials } from "../people/person-avatar.tsx"
 import { Segmented } from "../segmented.tsx"
 import { Message } from "../states/message.tsx"
 import { useText } from "../text.ts"
 import { useNow } from "../use-now.ts"
+import { aboutCard } from "./about-card.ts"
 import { useFocusNext, useKeepFocus } from "./focus.ts"
 import { type HistoryContextValue, HistoryProvider } from "./history-context.ts"
 import {
   isAllowed,
+  isNewSinceVisit,
   makeNames,
   makeTimeline,
   onlyVersions,
@@ -59,7 +62,7 @@ import {
 } from "./moments.ts"
 import { NameVersionDialog } from "./name-dialog.tsx"
 import { RestoreDialog, type RestoreTarget } from "./restore-dialog.tsx"
-import { firstChange, isOfFile, placeOf } from "./rows.ts"
+import { cardsIn, firstChange, isOfFile, placeOf } from "./rows.ts"
 import {
   type Done,
   type Reveal,
@@ -396,6 +399,10 @@ function OpenHistory({
   const comparison = shown?.comparison ?? null
   const isCurrent = shown !== null && sameRange(shown.range, range)
   const changes = useMemo(() => changesOf(comparison), [comparison])
+  const cards = useMemo(
+    () => (comparison?.files ?? []).map(cardsIn),
+    [comparison]
+  )
 
   const [selection, setSelection] = useState<Selection>({
     change: null,
@@ -425,8 +432,7 @@ function OpenHistory({
   const isThere = changes.some(({ id }) => id === selection.change)
   const done = canEdit ? selection.done : null
   const active = isThere || done ? selection.change : choose()
-  const index = changes.findIndex(({ id }) => id === active)
-  const activeChange = changes[index] ?? null
+  const activeChange = changes.find(({ id }) => id === active) ?? null
 
   const root = useRef<HTMLDivElement>(null)
   const [link] = useState(makeSourceLink)
@@ -445,7 +451,12 @@ function OpenHistory({
 
   // Which row of the list it is
   const computedRow = (): RowKey | null => {
-    if (canEdit && range.to === null && range.from === history.lastVisit?.seq)
+    if (
+      canEdit &&
+      range.to === null &&
+      range.from === history.lastVisit?.seq &&
+      isNewSinceVisit(history)
+    )
       return sinceRow
     const version = range.to === null && timeline.versionAt(range.from)
     if (version) return versionRow(version.id)
@@ -484,23 +495,28 @@ function OpenHistory({
   }
   const select = (change: string, reveal: Reveal = { type: "change" }) =>
     setSelection({ change, done: null, reveal })
+  /** From where the reader is, also after they scrolled there. */
   const step = (by: 1 | -1) => {
-    if (changes.length === 0) return
-    const at = index < 0 ? 0 : (index + by + changes.length) % changes.length
-    const change = changes[at]!
-    select(change.id)
-    const { path } = fileOf(change)!
+    const all = cards.flat()
+    if (all.length === 0) return
+    const view = link.cardInView()
+    const here = view ? view.change : active
+    const index = all.findIndex((card) => card.some(({ id }) => id === here))
+    const isBack = by < 0 && view?.isPast
+    const next = isBack ? index : Math.max(index, by < 0 ? 0 : -1) + by
+    const at = (next + all.length) % all.length
+    const card = all[at]!
+    const first = card[0]!
+    select(first.id)
+    const twin = changes.find(({ id }) => id === first.twin)
+    const other = twin ? baseName(fileOf(twin)!.path) : null
+    const { who, when, note } = aboutCard(card, other, context)
+    const noted = note && [note, other].filter(Boolean).join(" ")
     say(
       text.announce(
-        path,
-        text.sentence(
-          change,
-          names.isShown ? names.say(change.authors) : null,
-          null
-        ),
-        canEdit
-          ? text.period(new Date(change.start), new Date(change.end), now)
-          : ""
+        fileOf(first)!.path,
+        [who, when, noted].filter((part) => part !== null),
+        text.countOf(at + 1, all.length)
       )
     )
   }
@@ -515,12 +531,16 @@ function OpenHistory({
       back: { range: HistoryRange; change: string | null } | null
     }[]
   >([])
-  const revert = (change: Change) => {
+  const revert = (changes: readonly Change[]) => {
     if (offline) return say(text.changesOffline)
+    const change = changes[0]!
     const file = fileOf(change)
     // What is in view can still be of other moments.
     if (!comparison || !file || !isCurrent) return
-    const answer = onRevert(comparison, change.id)
+    const answer = onRevert(
+      comparison,
+      changes.map(({ id }) => id)
+    )
     if (!answer.ok) {
       const why = text.whyNot(answer.reason, range.to === null)
       setNotice({ type: "problem", text: why })
@@ -668,14 +688,13 @@ function OpenHistory({
     onRevert: revert,
     onUndo: undo,
     onPassage: showPassage,
-    onCompareWithNow: () => show({ range: { from: viewed.from, to: null } }),
     onOpenFile: (file) => {
-      const isLinePresent = viewed.to === null && activeChange?.file === file
+      const here = link.cardInView()?.change ?? active
       const row =
-        isLinePresent &&
-        fileOf(activeChange)?.rows?.find(
-          ({ change, line }) => change === activeChange.id && line !== null
-        )
+        viewed.to === null &&
+        comparison?.files
+          .find(({ id }) => id === file)
+          ?.rows?.find(({ change, line }) => change === here && line !== null)
       onOpenFile(file, row ? row.line! : undefined)
     },
     onOnlyFile: (file) => {
@@ -993,7 +1012,7 @@ function OpenHistory({
                   show({ range })
                 }}
                 comparison={comparison}
-                index={index}
+                cards={cards}
                 onStep={step}
                 onChooseFile={(id) => {
                   const file = comparison?.files.find((file) => file.id === id)
@@ -1010,7 +1029,7 @@ function OpenHistory({
             </main>
           </div>
         )}
-        <p role="status" className="sr-only">
+        <p data-said role="status" className="sr-only">
           {said}
         </p>
       </div>
@@ -1078,11 +1097,10 @@ function useLatest(handlers: SourceActions): SourceActions {
   })
   return useMemo(
     () => ({
-      onChoose: (...args) => latest.current.onChoose(...args),
-      onRevert: (change) => latest.current.onRevert(change),
+      onChoose: (change) => latest.current.onChoose(change),
+      onRevert: (changes) => latest.current.onRevert(changes),
       onUndo: () => latest.current.onUndo(),
       onPassage: (change) => latest.current.onPassage(change),
-      onCompareWithNow: () => latest.current.onCompareWithNow(),
       onOpenFile: (file) => latest.current.onOpenFile(file),
       onOnlyFile: (file) => latest.current.onOnlyFile(file),
       onRestoreFile: (file) => latest.current.onRestoreFile(file),

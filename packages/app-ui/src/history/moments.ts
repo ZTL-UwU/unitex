@@ -9,18 +9,24 @@ const RECENT_DAYS = 14
 export const sameRange = (a: HistoryRange, b: HistoryRange) =>
   a.from === b.from && a.to === b.to
 
+/** Whether anything was written since the last visit. */
+export const isNewSinceVisit = ({
+  sittings,
+  lastVisit,
+}: Pick<HistoryData, "sittings" | "lastVisit">) =>
+  lastVisit !== null && sittings.some(({ to }) => to > lastVisit.seq)
+
 /** What the history opens with, or null if there is nothing to compare. */
 export function startingRange(
-  history: Pick<HistoryData, "sittings" | "versions" | "lastVisit" | "latest">,
+  history: Pick<HistoryData, "sittings" | "versions" | "lastVisit">,
   access: "edit" | "read"
 ): HistoryRange | null {
   if (access === "read") {
     const version = newestVersion(history.versions)
     return version ? { from: version.seq, to: null } : null
   }
-  const { lastVisit, latest } = history
-  if (lastVisit && lastVisit.seq < latest)
-    return { from: lastVisit.seq, to: null }
+  if (isNewSinceVisit(history))
+    return { from: history.lastVisit!.seq, to: null }
   const sitting = history.sittings.at(-1)
   return sitting ? { from: sitting.from, to: null } : null
 }

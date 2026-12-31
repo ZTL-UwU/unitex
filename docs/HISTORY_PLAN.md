@@ -8,11 +8,11 @@ People can see what changed in a project between any two moments, by whom and wh
 
 The history has a window of its own in place of the editor, opened with the button to the right of Share or with Ctrl+Shift+H. If others changed the project since the last visit, the button has a dot and its label says who ("Ana changed this since Sunday").
 
-- **On the left** the list of times: Since your last visit, Tags, and the sittings by day for two weeks and by month before that. A sitting is named after the section where most of it happened. Filters are a person, a file and a day.
+- **On the left** the list of times: Since your last visit (only if anything changed since), Tags, and the sittings by day for two weeks and by month before that. A sitting is named after the section where most of it happened. Filters are a person, a file and a day.
 - **One bar** says from when to when, has the files with changes, and steps through the changes.
 - **The source** is one scroll through all changed files, in the order in which the document includes them. Removed text stands inside the later text. Unchanged lines are folded. The text is read-only, and each file can be opened in the editor.
 - **The pages** beside the source are those of the later moment, or of the earlier one with Before, with marks on the words that changed. They scroll together with the source. A phone shows one of the two at a time.
-- **Each change** says who changed it and when, and has Revert and the history of its passage. Only moves, new names and new line breaks have words of their own, because the colours do not show them. Reverting always changes today's text, and nothing else in it.
+- **A card above each change** says who changed it and when, and has Revert and the history of its passage. Changes of the same half hour with no text between them share one card, and Revert takes back all of them. Nothing can be selected: the arrows go to the next card from wherever the reader is. Only moves, new names and new line breaks have words of their own, because the colours do not show them. Reverting always changes today's text, and nothing else in it.
 - **Restore project** lists what happens to each file, lets people leave files out, and warns if a file would then be missing. It keeps the present state with the tag "Before restoring", and it can be undone.
 
 | | Owner, editor | Commenter, viewer |

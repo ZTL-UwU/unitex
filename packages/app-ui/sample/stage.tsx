@@ -167,9 +167,9 @@ export function Stage({
           changed()
           return null
         }}
-        onRevert={(comparison, change) => {
-          log("revert", change)
-          const answer = weave.revert(comparison, change)
+        onRevert={(comparison, changes) => {
+          log("revert", ...changes)
+          const answer = weave.revert(comparison, changes)
           if (!answer.ok) return answer
           changed()
           return { ok: true, undo: undoing(answer.undo, changed) }
