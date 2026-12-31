@@ -4,7 +4,7 @@ Realtime collaborative LaTeX and Typst editor: a web app and an Electron app fro
 
 ## Commands
 
-Needs the Bun version from `packageManager` in `package.json` and the Node version from `.node-version`. Bun installs packages, checks types, lints and formats, all set up in `bunfig.toml`. Node runs the rest: Vite, Playwright, the server in development, and Vitest, whose browser mode `bun test` does not have. The server's container runs it with Bun, so its code has to work in both.
+Needs the Bun version from `packageManager` in `package.json` and the Node version from `.node-version`. Bun installs packages, checks types, lints and formats, all set up in `bunfig.toml`. Node runs the rest: Vite, Playwright, and Vitest, whose browser mode `bun test` does not have. The server runs only with Bun, also in development and in its tests.
 
 | Command                                     | Does                                                                    |
 | ------------------------------------------- | ----------------------------------------------------------------------- |
@@ -16,6 +16,7 @@ Needs the Bun version from `packageManager` in `package.json` and the Node versi
 | `bun lint --fix`                            | Lint, and fix what can be fixed                                         |
 | `bun run check`                             | Types of every package. `bun check` in a package checks only that one   |
 | `bun run test --project @unitex/ui`         | Unit tests of one package                                               |
+| `bun run test:server`                       | Unit tests of the server, with Bun. `bun run test` leaves them out      |
 | `bun run test:e2e`                          | Playwright against the last `bun run build`; downloads Chromium once    |
 | `bun run test:multi-user`                   | Browser tests against isolated Docker Compose containers                |
 | `bun run licences`                          | Check production dependencies and the last shell builds                 |
@@ -76,7 +77,7 @@ tooling/tex-engine        builds our own TeX engine, needs nothing of tooling/rt
 - **Dependencies:** `bun add --filter @unitex/<package> --catalog <name>`. The exact version goes into `catalog` in the root `package.json`, and the package refers to it as `catalog:`. Never write `^` or `~`. Tools used everywhere (Vite, Vitest, Playwright) are installed at the root only. Install scripts of packages never run.
 - **TypeScript:** extend `tsconfig.browser.json` for browser code, or `tsconfig.base.json` otherwise, which has no DOM or Node types. Relative imports include the extension: `./file.ts`.
 - **Unit tests** sit beside the code as `*.test.ts`, or in the package's `test/`. A package that needs a real browser adds its own `vitest.config.ts`.
-- **Server tests** use PGlite, a Postgres inside the test process. Set `UNITEX_TEST_DATABASE_URL` to run them on a real server, as CI does. Only that shows races. CI also runs them with Bun: `bun --bun vitest run --project @unitex/server`.
+- **Server tests** use PGlite, a Postgres inside the test process. Set `UNITEX_TEST_DATABASE_URL` to run them on a real server, as CI does. Only that shows races. `bun run test:server` runs them.
 - **Tests of `packages/project-folder`** also run on Windows and macOS, for pull requests that change it. Set `UNITEX_FOLDER_RACE_SECONDS` and `UNITEX_FOLDER_SEEDS` for longer races and more random runs.
 - **Server routes** are declared in `packages/server-api/src/routes.ts`, each with who may call it. `apps/server/test/permissions.test.ts` needs a line for every route.
 - **End-to-end tests** import `test` from `e2e/fixtures.ts`, which fails a test on any request to another origin. Those in `e2e/desktop` start the desktop app instead, with `test` from `e2e/desktop/desktop.ts`. They open no window on Linux.

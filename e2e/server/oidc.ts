@@ -2,6 +2,7 @@ import { createSign, generateKeyPairSync, randomUUID } from "node:crypto"
 import { once } from "node:events"
 import { createServer, type IncomingMessage } from "node:http"
 import type { AddressInfo } from "node:net"
+import { join } from "node:path"
 import { text } from "node:stream/consumers"
 
 const encode = (value: object) =>
@@ -87,14 +88,13 @@ export async function startProvider(person: { name: string; email: string }) {
   http.listen(0, "127.0.0.1")
   await once(http, "listening")
   const issuer = `http://127.0.0.1:${(http.address() as AddressInfo).port}`
-  const preload = new URL("./google-discovery.ts", import.meta.url)
-  preload.searchParams.set("issuer", issuer)
   return {
     issuer,
     google: {
       UNITEX_GOOGLE_CLIENT_ID: clientId,
       UNITEX_GOOGLE_CLIENT_SECRET: "only-for-this-test",
-      NODE_OPTIONS: `--import=${preload.href}`,
+      BUN_OPTIONS: `--preload=${join(import.meta.dirname, "google-discovery.ts")}`,
+      TEST_GOOGLE_ISSUER: issuer,
     },
     /** For the server. */
     settings: {

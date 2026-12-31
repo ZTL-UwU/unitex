@@ -122,11 +122,7 @@ if (import.meta.main) {
   if (mode === "unit") {
     // These run on runners of their own. A full run names no folders, so
     // that it has every other project, wherever that is.
-    const others = [
-      "@unitex/server",
-      "@unitex/compiler-rtex",
-      "@unitex/compiler-tex",
-    ]
+    const others = ["@unitex/compiler-rtex", "@unitex/compiler-tex"]
     const units = JSON.parse(process.env.UNITS!) as string[]
     run(
       "run",
@@ -151,6 +147,7 @@ if (import.meta.main) {
       run("lint")
       run("run", "check")
       run("run", "test", "tooling/", ...plan.units)
+      if (plan.server) run("run", "test:server")
       for (const script of ["build", "licences", "licences:off"])
         run("run", script)
       if (plan.desktop) run("run", "--cwd", "apps/desktop", "install-electron")

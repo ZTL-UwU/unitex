@@ -17,6 +17,8 @@ export default defineConfig({
   test: {
     projects: [
       "apps/*",
+      // The server runs only with Bun, and so do its tests: `test:server`.
+      ...(process.versions.bun ? [] : ["!apps/server"]),
       "packages/*",
       // Those of their tests that need no browser.
       "packages/monaco-yjs/vitest.unit.config.ts",
