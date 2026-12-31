@@ -451,16 +451,17 @@
  Copyright 2006-2012 Taco Hoekwater <taco@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++This file is part of LuaTeX. Changed by unitex on 2026-12-31.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
-@@ -35,6 +35,25 @@
+@@ -35,6 +35,28 @@
  
  static int next_lang_id = 0;
  
-+/* Patterns and exceptions are fixed by the format. Mutations set
-+   risk_patterns. The other parameters can change and change back. */
++/* The patterns of a language follow from all that was loaded and cleared, in
++   that order. Its exceptions are a table, so their digest is a sum over the
++   entries, which does not depend on the order. */
 +void record_languages(void)
 +{
 +    record_word(next_lang_id);
@@ -474,6 +475,8 @@
 +        record_word(lang->pre_exhyphen_char);
 +        record_word(lang->post_exhyphen_char);
 +        record_word(lang->hyphenation_min);
++        record_digest(lang->patterns_digest);
++        record_digest(lang->exceptions_digest);
 +    }
 +    record_word(-1);
 +}
@@ -481,38 +484,79 @@
  struct tex_language *new_language(int n)
  {
      struct tex_language *lang;
-@@ -162,6 +181,7 @@
- 
- void load_patterns(struct tex_language *lang, const unsigned char *buff)
+@@ -55,6 +77,8 @@
+         lang->id = (int) l;
+         lang->exceptions = 0;
+         lang->patterns = NULL;
++        lang->patterns_digest = 0;
++        lang->exceptions_digest = 0;
+         lang->pre_hyphen_char = '-';
+         lang->post_hyphen_char = 0;
+         lang->pre_exhyphen_char = 0;
+@@ -164,6 +188,8 @@
  {
-+    if (record_flags) host_risks |= risk_patterns;
      if (lang == NULL || buff == NULL || strlen((const char *) buff) == 0)
          return;
++    lang->patterns_digest = record_mix(lang->patterns_digest, (const char *) buff,
++        strlen((const char *) buff) + 1);
      if (lang->patterns == NULL) {
-@@ -172,6 +192,7 @@
- 
- void clear_patterns(struct tex_language *lang)
- {
-+    if (record_flags) host_risks |= risk_patterns;
+         lang->patterns = hnj_hyphen_new();
+     }
+@@ -175,6 +201,8 @@
      if (lang == NULL)
          return;
      if (lang->patterns != NULL) {
-@@ -280,6 +301,7 @@
++        /* Lua can tell this from a language that never had any. */
++        lang->patterns_digest = 1;
+         hnj_hyphen_clear(lang->patterns);
+     }
+ }
+@@ -278,6 +306,11 @@
+     return s;
+ }
  
++static uint64_t exception_digest(const char *word, const char *value, size_t n)
++{
++    return record_mix(record_mix(1, word, strlen(word) + 1), value, n);
++}
++
  void load_hyphenation(struct tex_language *lang, const unsigned char *buff)
  {
-+    if (record_flags) host_risks |= risk_patterns;
      const char *s;
-     const char *value;
-     char *cleaned;
-@@ -319,6 +341,7 @@
- 
- void clear_hyphenation(struct tex_language *lang)
- {
-+    if (record_flags) host_risks |= risk_patterns;
+@@ -286,7 +319,7 @@
+     int id ;
      if (lang == NULL)
          return;
+-    lua_checkstack(Luas, 3);
++    lua_checkstack(Luas, 4);
+     if (lang->exceptions == 0) {
+         lua_newtable(Luas);
+         lang->exceptions = luaL_ref(Luas, LUA_REGISTRYINDEX);
+@@ -302,6 +335,16 @@
+             s = clean_hyphenation(id, s, &cleaned);
+             if (cleaned != NULL) {
+                 if ((s - value) > 0) {
++                    size_t n;
++                    const char *old;
++                    lua_pushstring(Luas, cleaned);
++                    lua_rawget(Luas, -2);
++                    old = lua_tolstring(Luas, -1, &n);
++                    if (old)
++                        lang->exceptions_digest -= exception_digest(cleaned, old, n);
++                    lua_pop(Luas, 1);
++                    lang->exceptions_digest += exception_digest(cleaned, value,
++                        (size_t) (s - value));
+                     lua_pushstring(Luas, cleaned);
+                     lua_pushlstring(Luas, value, (size_t) (s - value));
+                     lua_rawset(Luas, -3);
+@@ -321,6 +364,7 @@
+ {
+     if (lang == NULL)
+         return;
++    lang->exceptions_digest = 0;
      if (lang->exceptions != 0) {
+         luaL_unref(Luas, LUA_REGISTRYINDEX, lang->exceptions);
+         lang->exceptions = 0;
 --- a/texk/web2c/luatexdir/lua/lcallbacklib.c
 +++ b/texk/web2c/luatexdir/lua/lcallbacklib.c
 @@ -2,7 +2,7 @@
@@ -608,11 +652,56 @@
      Copyright 2006-2013 Taco Hoekwater <taco@luatex.org>
  
 -    This file is part of LuaTeX.
-+    This file is part of LuaTeX. Changed by unitex on 2026-12-30.
++    This file is part of LuaTeX. Changed by unitex on 2026-12-31.
  
      LuaTeX is free software; you can redistribute it and/or modify it under
      the terms of the GNU General Public License as published by the Free
-@@ -1566,7 +1566,7 @@
+@@ -530,11 +530,20 @@
+     return 1;
+ }
+ 
++/* The fields of a whatsit mean something else in one of another subtype. */
++
++static void set_subtype(halfword n, int t)
++{
++    if (type(n) == whatsit_node && subtype(n) != (quarterword) t)
++        host_risks |= risk_user_node;
++    subtype(n) = (quarterword) t;
++}
++
+ static int lua_nodelib_direct_setsubtype(lua_State * L)
+ {
+     halfword n = lua_tointeger(L, 1);
+     if ((n) && (lua_type(L,2) == LUA_TNUMBER)) {
+-        subtype(n) = (halfword) lua_tointeger(L, 2);
++        set_subtype(n, lua_tointeger(L, 2));
+     }
+     return 0;
+ }
+@@ -1500,6 +1509,22 @@
+         return 1;
+     }
+ 
++/* A record compares the value that the type names. A value from before the type
++   changed is another kind of thing, unless both are numbers. */
++
++static int is_user_number(int t)
++{
++    return t != 'a' && t != 'l' && t != 'n' && t != 's' && t != 't';
++}
++
++static void set_user_node_type(halfword n, int t)
++{
++    if (user_node_value(n) && t != user_node_type(n)
++        && !(is_user_number(t) && is_user_number(user_node_type(n))))
++        host_risks |= risk_user_node;
++    user_node_type(n) = t;
++}
++
+ /* node.direct.getdata */
+ /* node.direct.setdata */
+ 
+@@ -1566,7 +1591,7 @@
  #define get_pdf_literal_direct_value(L,n) do {                  \
      if (pdf_literal_type(n) == lua_refid_literal) {             \
          lua_rawgeti(L, LUA_REGISTRYINDEX, pdf_literal_data(n)); \
@@ -621,7 +710,43 @@
          tokenlist_to_luastring(L, pdf_literal_data(n));         \
      }                                                           \
  } while (0)
-@@ -8716,6 +8716,7 @@
+@@ -6606,7 +6631,7 @@
+         if (lua_key_eq(s, user_id)) {
+             user_node_id(n) = (halfword) lua_tointeger(L, 3);
+         } else if (lua_key_eq(s, type)) {
+-            user_node_type(n) = (halfword) lua_tointeger(L, 3);
++            set_user_node_type(n, (halfword) lua_tointeger(L, 3));
+         } else if (lua_key_eq(s, value)) {
+             switch (user_node_type(n)) {
+                 case 'a':
+@@ -7017,7 +7042,7 @@
+         }
+     } else if (t == whatsit_node) {
+         if (lua_key_eq(s, subtype)) {
+-            subtype(n) = (quarterword) lua_tointeger(L, 3);
++            set_subtype(n, lua_tointeger(L, 3));
+         } else {
+             lua_nodelib_setfield_whatsit(L, n, s);
+         }
+@@ -7387,7 +7412,7 @@
+         if (lua_key_eq(s, user_id)) {
+             user_node_id(n) = (halfword) lua_tointeger(L, 3);
+         } else if (lua_key_eq(s, type)) {
+-            user_node_type(n) = (halfword) lua_tointeger(L, 3);
++            set_user_node_type(n, (halfword) lua_tointeger(L, 3));
+         } else if (lua_key_eq(s, value)) {
+             set_user_node_direct_value(L, n, 3);
+         } else {
+@@ -7839,7 +7864,7 @@
+         }
+     } else if (t == whatsit_node) {
+         if (lua_key_eq(s, subtype)) {
+-            subtype(n) = (quarterword) lua_tointeger(L, 3);
++            set_subtype(n, lua_tointeger(L, 3));
+         } else {
+             lua_nodelib_direct_setfield_whatsit(L, n, s);
+         }
+@@ -8716,6 +8741,7 @@
  {
      halfword n = lua_tointeger(L, 1);
      if (n != null) {
@@ -2043,11 +2168,11 @@
     Copyright 2009 Taco Hoekwater <taco@luatex.org>
  
 -   This file is part of LuaTeX.
-+   This file is part of LuaTeX. Changed by unitex on 2026-12-30.
++   This file is part of LuaTeX. Changed by unitex on 2026-12-31.
  
     LuaTeX is free software; you can redistribute it and/or modify it under
     the terms of the GNU General Public License as published by the Free
-@@ -379,6 +379,98 @@
+@@ -379,6 +379,100 @@
  #  define eqtb_size (scaled_base+biggest_reg)                           /* largest subscript of |eqtb| */
  
  extern memory_word *eqtb;
@@ -2090,6 +2215,8 @@
 +extern halfword in_obj_macro_token_list;
 +extern void record_table(unsigned, sa_tree, int);
 +extern void record_word(int);
++extern void record_digest(uint64_t);
++extern uint64_t record_mix(uint64_t, const char *, size_t);
 +extern void record_string(const char *);
 +extern void record_form(int, int);
 +extern void form_save(int);
@@ -2099,7 +2226,7 @@
 +extern void record_annotation(int);
 +enum {
 +    risk_pending_lua = 32, risk_user_node = 64, risk_thread = 128,
-+    risk_math = 256, risk_patterns = 512, risk_object = 1024,
++    risk_math = 256, risk_object = 1024,
 +    risk_node = 2048, risk_whatsit = 4096, risk_alignment = 8192,
 +    risk_image = 16384, risk_save = 32768, risk_synctex = 65536,
 +    risk_lua_refused = 131072, risk_lua_include = 262144, risk_error = 524288
@@ -2146,7 +2273,7 @@
  
  extern halfword eqtb_top;                                               /* maximum of the |eqtb| */
  
-@@ -389,9 +481,9 @@
+@@ -389,9 +483,9 @@
  #  define eq_type_field(A) (A).hh.b0
  #  define equiv_field(A) (A).hh.rh
  
@@ -2159,7 +2286,7 @@
  
  #  define set_eq_level(A,B) eq_level((A)) = (B)
  #  define set_eq_type(A,B) eq_type((A)) = (B)
-@@ -455,8 +547,8 @@
+@@ -455,8 +549,8 @@
  
  extern void print_save_stack(void);
  
@@ -3594,3 +3721,24 @@
      int stack_size;             /* initial stack size   */
      int stack_step;             /* increment stack step */
      int stack_type;
+--- a/texk/web2c/luatexdir/lang/texlang.h
++++ b/texk/web2c/luatexdir/lang/texlang.h
+@@ -2,7 +2,7 @@
+ 
+    Copyright 2009 Taco Hoekwater <taco@luatex.org>
+ 
+-   This file is part of LuaTeX.
++   This file is part of LuaTeX. Changed by unitex on 2026-12-31.
+ 
+    LuaTeX is free software; you can redistribute it and/or modify it under
+    the terms of the GNU General Public License as published by the Free
+@@ -38,6 +38,9 @@
+     int pre_exhyphen_char;
+     int post_exhyphen_char;
+     int hyphenation_min;
++    /* What a record compares. */
++    uint64_t patterns_digest;
++    uint64_t exceptions_digest;
+ };
+ 
+ #  define MAX_WORD_LEN 65536      /* in chars */

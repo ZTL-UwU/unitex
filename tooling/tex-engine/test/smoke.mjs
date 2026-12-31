@@ -470,12 +470,11 @@ for (const code of [tex`\openin1=`, tex`\immediate\openout1=`]) {
 for (const [body, flag] of [
   [tex`\setbox1=\hbox{\latelua{a=1}}`, 32],
   [
-    tex`\setbox1=\hbox{}\directlua{tex.box[1].list=node.new("whatsit","user_defined")}`,
+    tex`\setbox1=\hbox{}\directlua{local n = node.new("whatsit","user_defined") n.type=108 n.value={} tex.box[1].list=n}`,
     64,
   ],
   [tex`\setbox1=\hbox{\pdfextension thread name {a}}`, 128],
   [tex`\setbox1=\hbox{}\directlua{tex.box[1].list=node.new("noad")}`, 256],
-  [tex`\hyphenation{ex-am-ple}`, 512],
   [tex`\pdfextension obj file {external.dat}`, 1024],
 ]) {
   const j = job(body + "\n" + page)
@@ -583,15 +582,17 @@ assert.throws(() => move(lines("a\nb"), lines("a\nbc"), 2), /buffered/)
     ["a\\\r\nb", "ab"],
   ])
     assert.equal(uri(input).links[0].to.url, expected)
-  for (const extra of [
-    "/Next<</S/JavaScript>>",
-    "/IsMap true",
-    "/URI(other)",
-    "/Type/Action",
+  for (const [extra, other] of [
+    ["/Next<</S/JavaScript>>", "unfollowed"],
+    ["/IsMap true", "unfollowed"],
+    ["/URI(other)", "unfollowed"],
+    ["/Type/Action", "unfollowed"],
+    ["/Next 3 0 R", "unsupported"],
+    ["/Next[3 0 R]", "unsupported"],
   ]) {
     const p = uri("https://example.org", extra)
     assert.equal(p.links.length, 0)
-    assert.equal(p.unsupported.length, 1)
+    assert.equal(p[other].length, 1)
   }
 }
 
