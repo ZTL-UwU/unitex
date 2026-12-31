@@ -311,7 +311,7 @@ have stopped early.
 | --- | --- | --- |
 | Small documents (13), and the three books opened | Pages, images, links, destinations, exported PDF | No differences |
 | 100 updates in each book, looked at after 50 and 100 | The same without the export | No differences |
-| 14 families of small documents, 100 edits each | Pages, images and errors, after each early stop and at the end | No differences in 1,400 edits with 725 early stops |
+| 14 families of small documents, 100 edits each | Pages, images and errors, after each early stop and at the end | No differences in 1,400 edits with 725 early stops, also with only 75 or 90 MB for checkpoints and no file |
 | Drawn pages of the 15 documents of part A against the PDF | Pixels, Chromium | As in part A, no pixel that differs |
 | All 930 pages of the three books against the PDF, from their lists | Pixels, Chromium | FPGA 29 pages, thesis 12 and HoTT 22 have some that differ, at most as many on a page as in part A |
 
@@ -379,7 +379,7 @@ In a normal window its peak is 1,097 MiB.
 The three books were measured again on the final driver, while other work ran on
 the computer. **The thesis is close to the goal of 2 GB,** without the editor and
 the drawings of the viewer. Its visits had between 1,862 and 2,000 MiB. A smaller limit for what checkpoints keep in memory there would
-help, and make edits slower.
+help. See [below](#edits-in-private-windows).
 
 - **Messages.** Each image is sent once: 9.5 MB for the FPGA book, 48.7 MB for the
   thesis and 1.2 MB for HoTT. A message ends after 8 MB of new images or 20
@@ -397,15 +397,61 @@ help, and make edits slower.
   10 MB image, during edits on several pages, the checkpoints hold 2 of them, and
   none after it is deleted and the text edited once more.
 
-**In a private window, edits in FPGA can take seconds.** The book needs almost
-exactly the memory that its checkpoints may have. Small changes decide whether it
-keeps those near the cursor. The median of an edit was 0.3 s in N3b's visit, 2.0 s
-in a later one and 7.3 s in the last. The thesis and HoTT keep theirs near the
-first place of the test (163 and 220 to 277 ms), and lose some near the second
-(2.0 and 1.0 s). The store should keep a checkpoint near the cursor before others.
-That is not done yet, and it matters before the engine becomes the default.
+### Edits in private windows
 
-These visits also found a mistake of N3b: a second run from the first checkpoint
+**Each further edit near the cursor now takes at most 0.42 s in a private window,**
+median of a place, where it took up to 7.4 s. A visit has 65 typed edits at two
+places. The first edit at a new place can still take seconds, because its
+checkpoint has to be made.
+
+| Typing, median ms | Private before, place 1 / 2 | Private now | Normal before | Normal now | Private peak before / now, MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FPGA | 7,406 / 2,720 | 248 / 218 | 85 / 97 | 83 / 92 | 1,924 / 1,798 |
+| FPGA, second visit | 6,430 / 1,903 | 237 / 223 | 98 / 102 | 85 / 93 | 1,933 / 1,849 |
+| HoTT | 220 / 1,002 | 200 / 129 | 43 / 112 | 48 / 74 | 1,853 / 1,865 |
+| Thesis | 163 / 1,986 | 142 / 422 | 127 / 326 | 115 / 238 | 1,880 / 1,850 |
+
+Early stops are the same in all visits: 16 in FPGA, 59 in the thesis and 57 in
+HoTT. Other work ran on the computer during the visits.
+
+**The cause** was not the size of the limit. Two states of a book from far
+places have little in common, and each takes about half of the room. So there is
+room for the first checkpoint, one place and little else.
+
+- The store protected the checkpoint of the last cursor until a new one was
+  saved. After a jump, the old one took the room that the new one needed, so
+  the new one was never saved.
+- It also kept that checkpoint when an edit before it had made it useless. Then
+  even edits at the same place began at page 1.
+- If the protected one was gone, distances counted from the start of the document.
+- A page that takes long to typeset counted more than one near the cursor.
+
+**Now the store knows the page of the cursor,** and the one before the last jump.
+Pages up to two before the cursor go last, those before the last place second to
+last. A new checkpoint cannot take the room of one that matters more, except on
+the way to the cursor. The cursor is where the newest edit is, and it stays known
+in the runs for references and after somebody else has changed an earlier page.
+
+Jumping back is fast if the place comes before the last edit and there is room.
+An edit before a place makes its checkpoints useless, in any window.
+
+A private window stays slower because all its checkpoints have to be compressed
+or read through another process. While someone types without a pause of 0.3 s, a
+run to a new place can get stuck at a page that takes longer than that. This
+happened before too. It goes on at the next pause.
+
+**A lower limit would do now.** In Node, with the same 256 MB for the file:
+
+| Memory for checkpoints | FPGA, further edits begin | Thesis, further edits begin |
+| --- | --- | --- |
+| 224 MB, as now | On the page of the cursor or the one before | On the same page |
+| 176 MB | The same | The same |
+| 144 MB | The same | Up to 12 pages before (2.0 s) |
+
+Pages late in a book need more, and HoTT was not tried. So 192 MB is the
+proposal if the peak has to go down, by about 32 MB. The limit has not changed.
+
+The visits before that also found a mistake of N3b: a second run from the first checkpoint
 read the kernel's Lua code without the lines that watch its state, and no edit
 after it stopped early. Private windows did this most. It is fixed, and all books
 stop as often as in a normal window.
