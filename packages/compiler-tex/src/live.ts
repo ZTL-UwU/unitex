@@ -1,5 +1,5 @@
 import type { Diagnostic } from "@unitex/compiler-api"
-import { changedWrites, sameInput } from "./comparison.ts"
+import { changedWrites } from "./comparison.ts"
 import { readLog } from "./diagnostics.ts"
 import { folder, type Engine } from "./engine.ts"
 import {
@@ -11,7 +11,7 @@ import {
 import { KeptCheckpoints } from "./kept.ts"
 import type { Refusal } from "./lua/policy.ts"
 import type { Pages } from "./pages.ts"
-import { editsBetween, type Edit } from "./plan.ts"
+import { candidate, editsBetween, firstEligible, type Edit } from "./plan.ts"
 import type { LineRange, StepOutcome } from "./runner.ts"
 import type { PageEvent, StepResult, WriteEvent } from "./types.ts"
 
@@ -53,18 +53,6 @@ export class LiveStats {
   last?: Stop
   refused?: Refusal
   blocker?: string
-}
-
-function passed(entries: readonly Entry[], edits: Edit[]) {
-  let first = 0
-  for (const { path, oldEnd } of edits) {
-    const at = entries.findIndex(
-      (p) => (p.lines.get(path)?.maxLine ?? 0) >= oldEnd
-    )
-    if (at < 0) return Infinity
-    first = Math.max(first, at + 1)
-  }
-  return first
 }
 
 function move(lines: Entry["lines"], edits: Edit[]) {
@@ -201,7 +189,7 @@ export class LiveEdits {
       check,
       edits,
       onto: common,
-      earliest: passed(previous.entries, edits),
+      earliest: firstEligible(previous.entries, edits),
     }
     // Replay just the records of work interrupted by earlier edits. The
     // original source stack may refer to an intermediate version here.
@@ -250,52 +238,26 @@ export class LiveEdits {
     if (!comparison || result.reason === "end") return null
     const { check, previous, edits, earliest } = comparison
     const { entries } = previous
-    const eligible =
-      engine.isDrafting === previous.draft &&
-      edits.every((e) => engine.runner.hasDelivered(e.path, e.end))
-    let blocker =
+    const match =
       engine.isDrafting !== previous.draft
-        ? "output mode"
-        : !eligible
-          ? "before-edit"
+        ? { blocker: "output mode" }
+        : !edits.every((e) => engine.runner.hasDelivered(e.path, e.end))
+          ? { blocker: "before-edit" }
           : !Number.isFinite(earliest)
-            ? "unseen source"
-            : "input"
-    let match = false
-    if (eligible) {
-      for (
-        let i = Math.max(comparison.onto, earliest - 1);
-        i < entries.length - 1;
-        i++
-      ) {
-        const p = entries[i]!
-        if (!sameInput(p.openStack, entry.openStack)) continue
-        if (p.lua !== entry.lua) {
-          blocker = "Lua"
-          continue
-        }
-        blocker = "boundary"
-        if (
-          p.record.boundary?.lo === record.boundary?.lo &&
-          p.record.boundary?.hi === record.boundary?.hi
-        ) {
-          comparison.onto = i + 1
-          match = true
-          break
-        }
-      }
-    }
+            ? { blocker: "unseen source" }
+            : candidate(entries, Math.max(comparison.onto, earliest - 1), entry)
+    if (match.onto !== undefined) comparison.onto = match.onto
     const { onto } = comparison
     const decision = check.observePage(
       page.number,
       page,
       record,
       entry.openStack,
-      match,
+      match.onto !== undefined,
       onto
     )
     this.stats.blocker =
-      decision.blocker === "before-edit" ? blocker : decision.blocker
+      decision.blocker === "before-edit" ? match.blocker : decision.blocker
     if (!decision.stop) return null
 
     const old = entries[onto - 1]!

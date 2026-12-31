@@ -1,11 +1,12 @@
-import type { CheckpointRunner, StepOutcome } from "./runner.ts"
+import { sameInput } from "./comparison.ts"
+import type { IndexedPage } from "./live-stop.ts"
+import type { CheckpointRunner, LineRange, StepOutcome } from "./runner.ts"
 import type { CheckpointId, SourceVersion } from "./types.ts"
 
 /**
  * The one place that decides where a run begins after a change, which checkpoints
- * it saves, and when it may stop. A run starts
- * at the last checkpoint that has read nothing that changed. Only a complete
- * run can settle the document.
+ * it saves, and when it may stop. A run starts at the last checkpoint that
+ * has read nothing that changed. Only a complete run can settle the document.
  */
 
 type Sources = ReadonlyMap<string, SourceVersion>
@@ -97,4 +98,48 @@ export function editsBetween(before: Sources, after: Sources): Edit[] | null {
     })
   }
   return edits
+}
+
+interface ComparablePage extends IndexedPage {
+  readonly lines: ReadonlyMap<string, LineRange>
+  readonly lua: string
+}
+
+/** First page in the old run that had read every edited region. */
+export function firstEligible(
+  entries: readonly ComparablePage[],
+  edits: Edit[]
+) {
+  let first = 0
+  for (const { path, oldEnd } of edits) {
+    const at = entries.findIndex(
+      (p) => (p.lines.get(path)?.maxLine ?? 0) >= oldEnd
+    )
+    if (at < 0) return Infinity
+    first = Math.max(first, at + 1)
+  }
+  return first
+}
+
+/** A candidate needs the same unread input and the same boundary. The
+ * index must still prove that no later read can observe a difference. */
+export function candidate(
+  entries: readonly ComparablePage[],
+  from: number,
+  current: ComparablePage
+) {
+  let blocker = "input"
+  for (let i = from; i < entries.length - 1; i++) {
+    const old = entries[i]!
+    if (!sameInput(old.openStack, current.openStack)) continue
+    if (old.lua !== current.lua) {
+      blocker = "Lua"
+      continue
+    }
+    blocker = "boundary"
+    const a = old.record.boundary,
+      b = current.record.boundary
+    if (a && b && a.lo === b.lo && a.hi === b.hi) return { onto: i + 1 }
+  }
+  return { blocker }
 }
