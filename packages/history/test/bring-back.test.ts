@@ -807,6 +807,8 @@ test.each([
   ["the start of a word", "It is not good.\n", "not ", "good", "notable"],
   ["a longer command", "A.\n\\par\nB.\n", "\\par\n", "B.", "\\paragraph{B}"],
   ["a comment", "Alpha\nBeta\nEnd.\n", "Beta\n", "Alpha", "Alpha % no Beta"],
+  ["the end of the line above", "foo\nbar\nqux\n", "bar\n", "foo", "foobar"],
+  ["the start of the line below", "foo\nbar\nqux\n", "bar\n", "qux", "bar qux"],
   ["a brace before it", "\\b{o} % old\n}\nB\n", "}\n", " % old", ""],
 ])("takes back what is not there, with %s", (_, text, gone, from, to) => {
   const desk = deskOf({ "main.tex": text })
@@ -817,4 +819,18 @@ test.each([
   )
   const [change] = changesOf(later.old)
   expect(change!.revert).toBe("possible")
+})
+
+test("text is not back because an equal line is left and another begins alike", () => {
+  const desk = deskOf({ "main.tex": "Alpha\n\\item\n\\item\n" })
+  const later = seenLater(
+    desk,
+    () => {
+      desk.write(ana, "main.tex", "\\item\n\\item\n", "\\item\n")
+      desk.write(ben, "main.tex", "\\item\n", "\\item\n\\par ")
+    },
+    () => {}
+  )
+  const removed = changesOf(later.old).find(({ kind }) => kind === "removed")
+  expect(removed!.revert).not.toBe("done")
 })

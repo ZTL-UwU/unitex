@@ -204,20 +204,24 @@ export function undoOne(
       return false
     }
     const count = (part: string) => part.split("\n").filter(isWanted).length
-    /** Such a place in today's text and the one before, or both ends. */
+    /** The end of such a line above, or the start of one below. */
     const fixed = (at: number, by: 1 | -1): [now: number, then: number] => {
+      const edge = by < 0 ? endOfLine : startOfLine
       for (; after[at] !== undefined; at += by) {
         const now = after[at]!.trim() ? today.after.of(at) : null
-        const then = now === null ? null : today.before.from(now)
+        const then = now === null ? null : today.surelyBefore.from(now)
         if (now === null || then === null) continue
-        if (!isWanted(lineAt(after, at))) return [now, then]
+        const isOutside = by < 0 ? then < a0 : then >= a1
+        if (isOutside && !isWanted(lineAt(after, at))) {
+          return [edge(text, now), edge(before, then)]
+        }
       }
-      return by < 0 ? [-1, -1] : [text.length, before.length]
+      return by < 0 ? [0, 0] : [text.length, before.length]
     }
     const [from, fromThen] = fixed(b0 - 1, -1)
     const [to, toThen] = fixed(b1, 1)
-    const now = count(text.slice(from + 1, to))
-    return now > 0 && now >= count(before.slice(fromThen + 1, toThen))
+    const now = count(text.slice(from, to))
+    return now > 0 && now >= count(before.slice(fromThen, toThen))
   }
 
   // A neighbour that was put back is found by its text, which can also be
