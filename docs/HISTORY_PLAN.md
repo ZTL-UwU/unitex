@@ -6,7 +6,7 @@ People can see what changed in a project between any two moments, by whom and wh
 
 ## What it looks like
 
-The history has a window of its own in place of the editor, opened from a notice in the top bar ("Ana changed this since Sunday"), from File > Project history, or with Ctrl+Shift+H.
+The history has a window of its own in place of the editor, opened with the button to the right of Share or with Ctrl+Shift+H. If others changed the project since the last visit, the button has a dot and its label says who ("Ana changed this since Sunday").
 
 - **On the left** the list of times: Since your last visit, Deleted text, Tags, and the sittings by day for two weeks and by month before that. A sitting is named after the section where most of it happened. Filters are a person, a file and a day.
 - **One bar** says from when to when, has the files with changes, and steps through the changes.
@@ -98,7 +98,7 @@ Histories for the limit, simulated without named versions. Someone types 60 char
 
 - **After a number:** updates that are not merged yet are gathered from there on. If a merged window contains the number, the whole window comes, and replaces what the client had for it.
 - `people` has everyone who wrote in the project or named a version, also those who have left it. It is empty for commenters and viewers, as is `changedBy`, and their versions have no `createdBy`. Their `lastVisit` is null. They always get all parts, whatever `:after` says.
-- `changedBy` lists who else changed the project since the last visit. It is enough for the notice, so the app doesn't load the history for it.
+- `changedBy` lists who else changed the project since the last visit. It is enough for the button, so the app doesn't load the history for it.
 - **Last visit:** a visit ends when the last connection of an account to the project closes. One that begins within 30 minutes continues the visit before.
 - Naming a moment inside a merged window names the end of that window.
 
@@ -130,7 +130,7 @@ Measured on 2026-12-29 with Node, on a book of 1.53 MB in 40 files that three pe
 
 **H4 is done when** the states of the prototype can be shown from sample data in both themes and at phone width, everything works with the keyboard, and the accessibility checks pass.
 
-**H5 is done when** end-to-end tests with two people cover: the notice, comparing, putting a passage back, undoing it, restoring while the other one writes, naming a version, a viewer, and a project on this computer.
+**H5 is done when** end-to-end tests with two people cover: the button, comparing, putting a passage back, undoing it, restoring while the other one writes, naming a version, a viewer, and a project on this computer.
 
 In Chromium on the H3 book, opening the model and working out the sittings in batches took 979 ms. The longest measured interval between yields was 83 ms. Comparing all 7,412 changes took 137 ms, the last month 21 ms. These times exclude the network and drawing the screen. Opening in one turn took 652 ms. The apps yield after about 160 parts, always at the end of a window, and gather live edits for half a second before refreshing. While history is open they also check for names from other windows every ten seconds.
 

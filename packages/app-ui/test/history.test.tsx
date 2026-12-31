@@ -7,7 +7,7 @@ import { commands, page, userEvent } from "vitest/browser"
 import "../sample/sample.css"
 import {
   type HistoryData,
-  HistoryNotice,
+  HistoryButton,
   type HistoryRange,
   type HistoryScreenProps,
   PagesDoNotBuild,
@@ -1006,34 +1006,39 @@ describe("on a computer that draws late", () => {
   })
 })
 
-describe("the notice in the editor", () => {
+describe("the button in the editor", () => {
   test("opens the history", async () => {
-    open("notice")
-    await button(/^Tom Reyes and Aiko Tanaka changed this/).click()
+    open("button")
+    await button(/: Tom Reyes and Aiko Tanaka changed this/).click()
     await expect.poll(current).toContain("Since your last visit")
   })
   test("says the names of many, also with spaces around them", async () => {
     const names = [" Ana Ruiz", "Tom Reyes ", "Ana Weber"]
     const onOpen = vi.fn()
     root.render(
-      <HistoryNotice
-        people={names.map((name) => ({ id: name, name, color: 1 }))}
-        since={new Date(now - 60 * 60_000)}
+      <HistoryButton
+        changes={{
+          people: names.map((name) => ({ id: name, name, color: 1 })),
+          since: new Date(now - 60 * 60_000),
+        }}
         onOpen={onOpen}
       />
     )
-    const notice = button(
-      "Ana Ruiz, Tom and Ana Weber changed this since 13:20"
+    const history = button(
+      "Project history: Ana Ruiz, Tom and Ana Weber changed this since 13:20"
     )
-    await notice.click()
+    await history.click()
     expect(onOpen).toHaveBeenCalled()
   })
-  test("is not there if nobody changed anything", async () => {
+  test("has no dot if nobody changed anything", async () => {
     root.render(
-      <HistoryNotice people={[]} since={new Date(now)} onOpen={() => {}} />
+      <HistoryButton
+        changes={{ people: [], since: new Date(now) }}
+        onOpen={() => {}}
+      />
     )
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(box.childElementCount).toBe(0)
+    await expect.element(button("Project history")).toBeVisible()
+    expect(find("[data-dot]")).toBeNull()
   })
 })
 

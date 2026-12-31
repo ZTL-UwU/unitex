@@ -5,7 +5,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react"
 
 import {
   type HistoryData,
-  HistoryNotice,
+  HistoryButton,
   type HistoryPagesProps,
   type HistoryRange,
   HistoryScreen,
@@ -27,7 +27,7 @@ export const scenarios = {
   blocked: "Something is in the way",
   slow: "Comparing takes two seconds",
   noPages: "Without pages",
-  notice: "The notice in the editor",
+  button: "The button in the editor",
   empty: "No history yet",
   noVersions: "Viewer, no tags",
   loading: "Loading",
@@ -85,7 +85,7 @@ export function Stage({
   const [status, setStatus] = useState(scenario as string)
   const [meanwhile, setMeanwhile] = useState<readonly WrittenMeanwhile[]>([])
   const [isRestoring, setRestoring] = useState(false)
-  const [isOpen, setOpen] = useState(scenario !== "notice")
+  const [isOpen, setOpen] = useState(scenario !== "button")
 
   const tomWrites = () => {
     const text = " We checked this twice."
@@ -102,18 +102,15 @@ export function Stage({
   if (!isOpen) {
     const { lastVisit } = history
     const others = people.filter(({ id }) => lastVisit!.changedBy.includes(id))
-    const notice = {
-      people: others,
-      since: new Date(lastVisit!.at),
-      onOpen: () => setOpen(true),
-    }
     return (
       <main className="flex h-full flex-col gap-4 bg-sidebar p-2">
         <h1 className="sr-only">Editor</h1>
         <div className="flex">
-          <HistoryNotice {...notice} />
+          <HistoryButton
+            changes={{ people: others, since: new Date(lastVisit!.at) }}
+            onOpen={() => setOpen(true)}
+          />
         </div>
-        <HistoryNotice {...notice} layout="bar" />
       </main>
     )
   }
@@ -150,7 +147,7 @@ export function Stage({
         }}
         onClose={() => {
           log("close")
-          if (scenario === "notice") setOpen(false)
+          if (scenario === "button") setOpen(false)
         }}
         onOpenFile={(file, line) => log("open", file, line)}
         onNameVersion={(name, moment) => {

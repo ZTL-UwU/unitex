@@ -35,7 +35,7 @@ export function IconButton({
       </TooltipTrigger>
       <TooltipContent side={side}>
         {label}
-        {hint && <Kbd>{hint}</Kbd>}
+        {hint && <Kbd className="shrink-0">{hint}</Kbd>}
       </TooltipContent>
     </Tooltip>
   )

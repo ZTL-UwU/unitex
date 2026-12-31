@@ -28,6 +28,7 @@ export function TopBar({
   engine,
   people,
   onShare,
+  history,
   account,
   app,
   file,
@@ -52,6 +53,8 @@ export function TopBar({
   people?: ReactNode
   /** Without it there is no share button. */
   onShare?: () => void
+  /** `HistoryButton`. */
+  history?: ReactNode
   /** `AccountMenu`. */
   account?: ReactNode
   /** For the menus. */
@@ -127,6 +130,7 @@ export function TopBar({
           {engine}
           {!narrow && people}
           {!narrow && share}
+          {!narrow && history}
           {account}
           {narrow && <MenuButton menus={menus} />}
         </>
@@ -147,6 +151,7 @@ export function TopBar({
           />
           {people}
           {share}
+          {history}
         </div>
       )}
     </WindowBar>
