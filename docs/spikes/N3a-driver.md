@@ -248,7 +248,7 @@ still needs of the engine. Then no page has to wait for the PDF.
 **N6, the app.** It needs:
 
 - The format on our server. It is not in the engine's package. Its name is its
-  SHA-256, `27c57976…`, and it only fits `luatex.wasm` with `b464069e…`. Both
+  SHA-256, and it only fits one `luatex.wasm`. Both hashes
   are in `pinned.ts`. Give it to `formatUrl` on the app's origin, with a name
   that never changes its meaning, and cache it for good. It has 5.6 MB.
 - `apps/web/src/load-tex.ts`, a switch for the build, and the engine's source
