@@ -1,0 +1,84 @@
+import { expect } from "vitest"
+import { done, test } from "./session.ts"
+import { article, write } from "./setup.ts"
+
+const long = (problem: string) =>
+  article(
+    Array.from(
+      { length: 25 },
+      (_, i) => `Page ${i + 1}. ${i === 4 ? problem : ""}\\newpage`
+    ).join("\n")
+  )
+
+test("keeps, moves and drops errors before the idle check", async ({
+  open,
+}) => {
+  let source = long("\\unknown")
+  const bench = await open({ "main.tex": source })
+  expect((await bench.compile()).last).toEqual(done(false))
+  for (const [from, to, line] of [
+    ["Page 20.", "Twenty.", 8],
+    ["Page 2.", "\nTwo.", 9],
+    ["Page 5.", "Five.", 9],
+    ["\\unknown", "\\be", 9],
+    ["\\be\\newpage", "\\bely\\newpage", 9],
+    ["\\bely", "fixed", 0],
+  ] as const) {
+    source = source.replace(from, to)
+    const result = await bench.compile({ "main.tex": source })
+    const messages = result.events.flatMap((e) =>
+      e.type === "diagnostics"
+        ? [
+            e.items
+              .filter((i) => i.severity === "error")
+              .map((i) => i.range?.line),
+          ]
+        : []
+    )
+    const expected = line ? [line] : []
+    expect(messages, from).toEqual([expected, expected])
+    expect(result.previews[0]?.complete).toBe(false)
+    expect(result.last).toEqual(done(!line))
+  }
+})
+
+test("refuses an unreviewed load even after the edited page", async ({
+  open,
+}) => {
+  const source = long(String.raw`\directlua{x=42}`)
+  const bench = await open({ "main.tex": source })
+  await bench.compile()
+  const result = await bench.compile({
+    "main.tex": source.replace("Page 2.", "Two."),
+  })
+  expect(result.events.filter((e) => e.type === "diagnostics")).toHaveLength(1)
+  expect(result.last).toEqual(done(true))
+})
+
+test("a new edit interrupts a stop and the next run includes both edits", async ({
+  open,
+}) => {
+  const initial = long("")
+  const bench = await open({ "main.tex": initial })
+  await bench.compile()
+  const first = initial.replace("Page 3.", "Three.")
+  const second = first.replace("Page 20.", "Twenty.")
+  const { session } = bench
+  session.update(write({ "main.tex": first }))
+  const events = []
+  for await (const e of session.compile({ revision: 1 })) {
+    events.push(e)
+    if (e.type === "diagnostics") {
+      session.update(write({ "main.tex": second }))
+      session.cancel()
+    }
+  }
+  expect(events.at(-1)?.type).toBe("cancelled")
+  const result = await bench.compile({}, { fullPreview: true })
+  expect(result.last).toEqual(done(true))
+  const clean = await open({ "main.tex": second })
+  await clean.compile()
+  expect((await session.export("pdf")).data).toEqual(
+    (await clean.session.export("pdf")).data
+  )
+})

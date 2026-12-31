@@ -3,9 +3,9 @@ import type { CheckpointId, SourceVersion } from "./types.ts"
 
 /**
  * The one place that decides where a run begins after a change, which checkpoints
- * it saves, and when it may stop. For now it is right and not fast: a run starts
- * at the last checkpoint that has read nothing that changed, and goes on to the
- * end of the document.
+ * it saves, and when it may stop. A run starts
+ * at the last checkpoint that has read nothing that changed. Only a complete
+ * run can settle the document.
  */
 
 type Sources = ReadonlyMap<string, SourceVersion>
@@ -54,4 +54,47 @@ export const isOver = ({ result }: StepOutcome) => result.reason === "end"
 export function savesPage(page: number, isFirst: boolean): boolean {
   if (isFirst) return page % 8 === 0
   return page <= 24 || page % 2 === 0
+}
+
+export interface Edit {
+  path: string
+  first: number
+  oldEnd: number
+  end: number
+}
+
+/** The changed lines of each file, including any intervening unchanged text.
+ * Byte inputs and changes to the set of files need a complete replay. */
+export function editsBetween(before: Sources, after: Sources): Edit[] | null {
+  if (before.size !== after.size) return null
+  const edits: Edit[] = []
+  for (const [path, old] of before) {
+    const next = after.get(path)
+    if (old === next) continue
+    if (!next) return null
+    const a = old.bytes,
+      b = next.bytes
+    let i = 0
+    while (i < a.length && a[i] === b[i]) i++
+    if (i === a.length && i === b.length) continue
+    if (old.byteInput || next.byteInput) return null
+    let j = a.length,
+      k = b.length
+    while (j > i && k > i && a[j - 1] === b[k - 1]) {
+      j--
+      k--
+    }
+    const line = (v: SourceVersion, pos: number) => {
+      let n = 1
+      while (n < v.starts.length && v.starts[n]! <= pos) n++
+      return n
+    }
+    edits.push({
+      path,
+      first: line(next, i),
+      oldEnd: line(old, j),
+      end: line(next, k),
+    })
+  }
+  return edits
 }

@@ -107,6 +107,8 @@ export function reconstructAuxiliary(
  */
 export interface ReusePolicy {
   readonly auditedLuaAndCallbacks: boolean
+  /** Nonstop mode, normal end, reviewed error hooks and retained messages. */
+  readonly recoveredErrors?: boolean
 }
 type Project = ReadonlyMap<string, SourceVersion>
 function recorded(page: PageEvent, record: RecordEvent, allowed: number) {
@@ -117,6 +119,7 @@ function recorded(page: PageEvent, record: RecordEvent, allowed: number) {
     !!record.auxLines &&
     Number.isInteger(record.risks) &&
     !(record.risks & ~allowed) &&
+    (!(record.risks & 524288) || Number.isInteger(record.errors)) &&
     !page.unsupported.length
   )
 }
@@ -311,6 +314,7 @@ export class OnlineStopSession {
   private readonly allowed: number
   private valid: boolean
   private expected: number
+  private oldNumber: number
   constructor(
     index: OnlineStopIndex,
     resumedPage: number,
@@ -320,14 +324,21 @@ export class OnlineStopSession {
     this.index = index
     this.resumedPage = resumedPage
     this.expected = resumedPage + 1
-    this.allowed = policy.auditedLuaAndCallbacks ? 3 : 0
+    this.oldNumber = resumedPage
+    this.allowed =
+      (policy.auditedLuaAndCallbacks ? 3 : 0) |
+      (policy.recoveredErrors && policy.auditedLuaAndCallbacks ? 524288 : 0)
     const tail = index.tail
     this.valid =
       index.exit.reason === "end" &&
-      index.exit.status === 0 &&
+      (index.exit.status === 0 ||
+        (index.exit.status === 1 &&
+          !!policy.recoveredErrors &&
+          (tail?.close?.errors ?? 0) > 0)) &&
       !!tail?.close?.keys &&
       Number.isInteger(tail.close.risks) &&
       !(tail.close.risks & ~this.allowed) &&
+      (!(tail.close.risks & 524288) || Number.isInteger(tail.close.errors)) &&
       !!tail.missing &&
       !!tail.reads &&
       !!tail.auxLines &&
@@ -376,7 +387,7 @@ export class OnlineStopSession {
 
   /**
    * Feeds the newly shipped page `pageNum` into the online comparison and
-   * decides whether execution can stop here and keep `old.pages[pageNum..]`.
+   * decides whether execution can stop here and keep `old.pages[onto..]`.
    *
    * `eligible`: caller confirms the edited source region has been passed.
    */
@@ -385,7 +396,9 @@ export class OnlineStopSession {
     newPage: PageEvent,
     newRecord: RecordEvent,
     stack: readonly InputPosition[],
-    eligible: boolean
+    eligible: boolean,
+    // When the number of pages changes the two streams advance independently.
+    onto: number = pageNum
   ): StopDecision {
     if (
       pageNum !== this.expected++ ||
@@ -395,19 +408,21 @@ export class OnlineStopSession {
       this.valid = false
     if (!this.valid)
       return { stop: false, blocker: "incomplete or unsafe run", differing: [] }
-    const oldPage = this.index.pages[pageNum - 1]
-    if (!oldPage || oldPage.number !== pageNum) {
-      return {
-        stop: false,
-        blocker: "page-out-of-range",
-        differing: [],
-      }
+    if (onto < this.oldNumber || onto > this.index.pages.length) {
+      this.valid = false
+      return { stop: false, blocker: "page-out-of-range", differing: [] }
     }
-
-    changedWrites(oldPage.page.writes, newPage.writes, this.changedOutputs)
-    // Apply old page rows for this page.
-    if (oldPage.record.rows) {
-      for (const r of oldPage.record.rows) {
+    const oldPage = this.index.pages[onto - 1]
+    changedWrites(
+      onto > this.oldNumber ? oldPage!.page.writes : [],
+      newPage.writes,
+      this.changedOutputs
+    )
+    while (this.oldNumber < onto) {
+      const old = this.index.pages[this.oldNumber++]!
+      if (old !== oldPage)
+        changedWrites(old.page.writes, [], this.changedOutputs)
+      for (const r of old.record.rows ?? []) {
         if ((r.flags & 4) !== 0) {
           this.oldVals.set(r.key, digest64(r.lo, r.hi))
           this.syncDiff(r.key, r.flags)
@@ -427,14 +442,14 @@ export class OnlineStopSession {
     }
 
     // Must stop strictly before the last page so at least one page is kept.
-    if (!eligible) {
+    if (!eligible || !oldPage) {
       return {
         stop: false,
         blocker: "before-edit",
         differing: [],
       }
     }
-    if (pageNum >= this.index.pages.length) {
+    if (onto >= this.index.pages.length) {
       return {
         stop: false,
         blocker: "last-page",
@@ -457,7 +472,7 @@ export class OnlineStopSession {
         (flags & 8) !== 0 ||
         this.index.isAlways(key) ||
         this.alwaysNew.has(key) ||
-        this.index.isLiveAfter(key, pageNum)
+        this.index.isLiveAfter(key, onto)
       ) {
         return {
           stop: false,
@@ -481,7 +496,7 @@ export class OnlineStopSession {
     const files = new Set(tail?.reads)
     for (const stream of newRecord.streams)
       if (stream.readAt !== undefined) files.add(stream.path)
-    for (let i = this.index.pages.length - 1; i >= pageNum; i--) {
+    for (let i = this.index.pages.length - 1; i >= onto; i--) {
       const p = this.index.pages[i]!
       for (const path of p.page.reads ?? []) files.add(path)
       if (lineShift) {
@@ -507,7 +522,7 @@ export class OnlineStopSession {
         flags,
         before: this.getOld(key),
         after: this.getNew(key),
-        until: this.index.nextAssignment(key, pageNum),
+        until: this.index.nextAssignment(key, onto),
       })
     }
     return {

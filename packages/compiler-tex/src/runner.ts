@@ -1,3 +1,4 @@
+import { targetLine } from "./cursor.ts"
 import { CheckpointStore } from "./store.ts"
 import type {
   AttachOptions,
@@ -494,10 +495,10 @@ export class CheckpointRunner {
           if (kind === "page") this.ticksSincePage = 0
           else if (kind === "tick") this.ticksSincePage++
           const linesRead =
-            kind === "tick"
+            kind === "tick" || kind === "line"
               ? new Map([...this.pendingLines].map(([k, v]) => [k, { ...v }]))
               : this.pendingLines
-          if (kind !== "tick") this.pendingLines = new Map()
+          if (kind !== "tick" && kind !== "line") this.pendingLines = new Map()
           this.linesReadByCheckpoint.set(checkpoint.id, linesRead)
 
           if (kind === "page") {
@@ -553,7 +554,9 @@ export class CheckpointRunner {
     this.started = true
     this.currentPageNumber = info.pageNumber
     // The page that a tick interrupted has read these already.
-    const lines = info.kind === "tick" && this.linesReadByCheckpoint.get(id)
+    const lines =
+      (info.kind === "tick" || info.kind === "line") &&
+      this.linesReadByCheckpoint.get(id)
     this.pendingLines = new Map(
       lines ? [...lines].map(([path, range]) => [path, { ...range }]) : []
     )
@@ -667,40 +670,18 @@ export class CheckpointRunner {
     this.spliceTimeline(ids.slice(0, ids.indexOf(id) + 1), [])
   }
 
-  /**
-   * Computes the target line to stop AFTER so the checkpoint lies directly
-   * before `line` (or before the paragraph containing `line`).
-   * Returning `0` means stop before line 1 is read (use the prior checkpoint).
-   */
-  private computeTargetDeliveredLine(
-    path: string,
-    line: number,
-    mode: "line" | "paragraph",
-    sources: ReadonlyMap<string, SourceVersion>
-  ): number {
-    if (line <= 1) return 0
-    if (mode === "line") return line - 1
-
-    const src = sources.get(path)
-    if (!src) return line - 1
-    // Scan backwards from line - 1 to find the blank line starting the paragraph.
-    const { bytes, starts } = src
-    let l = Math.min(line - 1, starts.length - 1)
-    while (l >= 1) {
-      const s = starts[l - 1]!
-      const e = starts[l]!
-      let blank = true
-      for (let i = s; i < e; i++) {
-        const b = bytes[i]!
-        if (b !== 32 && b !== 9 && b !== 10 && b !== 13) {
-          blank = false
-          break
-        }
-      }
-      if (blank) return l
-      l--
+  /** Ask for the cursor checkpoint in the ordinary forward run. This keeps
+   * the PDF and all other host state in step with the saved TeX state. */
+  watchParagraph(path?: string, line = 1) {
+    this.lineWatch = null
+    if (!path) return
+    const target = targetLine(path, line, "paragraph", this.sources)
+    if (!target || this.hasDelivered(path, target)) return
+    this.lineWatch = (p, n) => {
+      if (p !== path || n < target) return false
+      this.lineWatch = null
+      return true
     }
-    return Math.max(0, line - 1)
   }
 
   /**
@@ -723,7 +704,7 @@ export class CheckpointRunner {
       this.store.setFocus(null)
     }
 
-    const targetDelivered = this.computeTargetDeliveredLine(
+    const targetDelivered = targetLine(
       options.path,
       options.line,
       mode,
@@ -770,12 +751,7 @@ export class CheckpointRunner {
     // entire paragraph. Never replay the page a second time.
     const paragraph =
       mode === "line"
-        ? this.computeTargetDeliveredLine(
-            options.path,
-            options.line,
-            "paragraph",
-            sources
-          )
+        ? targetLine(options.path, options.line, "paragraph", sources)
         : targetDelivered
     let fallback: { id: number; line: number } | undefined
     const attemptReplay = (

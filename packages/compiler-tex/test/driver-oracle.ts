@@ -11,6 +11,7 @@ import {
   readDisplayList,
 } from "@unitex/compiler-api/display-list"
 
+import { readLog } from "../src/diagnostics.ts"
 import { Engine, type EngineParts, folder, NotLines } from "../src/engine.ts"
 import type { References } from "../src/references.ts"
 import type { PageEvent, SourceVersion } from "../src/types.ts"
@@ -28,6 +29,7 @@ const bytesOf = (content: string | Uint8Array) =>
   typeof content === "string" ? new TextEncoder().encode(content) : content
 
 export interface Clean {
+  errors: string[]
   runs: number
   isSettled: boolean
   pages: PageEvent[]
@@ -113,7 +115,15 @@ export async function runClean(
     }
     const pdf = engine.pdf()
     engine.dispose()
-    if (isSettled || runs === 8) return { runs, isSettled, pages, pdf }
+    if (isSettled || runs === 8) {
+      const errors = readLog(
+        new TextDecoder().decode(log ?? undefined),
+        project.keys()
+      )
+        .filter((item) => item.severity === "error")
+        .map((item) => item.message)
+      return { runs, isSettled, pages, pdf, errors }
+    }
   }
 }
 

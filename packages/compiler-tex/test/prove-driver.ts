@@ -47,6 +47,7 @@ async function open(name: string, files: Files, main: string) {
   const pages = `${clean.pages.length} pages in ${seconds} s,`
   check(`${name}: ${pages}`, found)
   if (data) console.log(compareText(bench.viewer, clean, data as Uint8Array))
+  bench.close()
 }
 
 /** The files of a book, without what its own runs write. */
@@ -122,13 +123,19 @@ async function edit(
     )
     const { end } = bench.viewer
     ends[end] = (ends[end] ?? 0) + 1
-    if (isLast)
-      check(
-        `${name} after ${i} updates:`,
-        differences(bench.viewer, await bench.clean())
-      )
+    if (isLast) {
+      const clean = await bench.clean()
+      const found = differences(bench.viewer, clean, {
+        hasErrors: !!clean.errors.length,
+      })
+      if (JSON.stringify(clean.errors) !== JSON.stringify(bench.viewer.errors))
+        found.push("errors differ from clean run")
+      if (bench.session.stats.differences) found.push("idle check differed")
+      check(`${name} after ${i} updates:`, found)
+    }
   }
-  console.log(ends)
+  console.log(ends, bench.session.stats)
+  bench.close()
 }
 
 if (mode === "documents") {

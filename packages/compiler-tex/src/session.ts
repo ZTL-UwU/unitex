@@ -31,6 +31,7 @@ import {
 } from "./engine.ts"
 import { awake, type Heart } from "./heartbeat.ts"
 import { Jumps } from "./jumps.ts"
+import { LiveEdits } from "./live.ts"
 import { maxRuns, share } from "./limits.ts"
 import type { OpenInput } from "./messages.ts"
 import { batch, Pages } from "./pages.ts"
@@ -91,6 +92,9 @@ export class TexSession {
   readonly #project: ProjectFiles
   readonly #pages: Pages
   readonly #build = newBuild()
+  readonly #live = new LiveEdits()
+  readonly stats = this.#live.stats
+  #wake?: () => void
   #time: number
   #engine: Engine | null = null
   /** The engine has not begun yet. */
@@ -221,6 +225,7 @@ export class TexSession {
 
   cancel() {
     this.#isCancelled = true
+    this.#wake?.()
   }
 
   sourceToPage = (location: SourceLocation): PageBox[] =>
@@ -423,6 +428,7 @@ export class TexSession {
       }
       if (isShown) {
         this.#pages.begin(pages)
+        this.#live.begin(engine, pages)
         this.#jumps = null
         // The fonts of the project are in the engine's files now.
         if (!this.#hasFonts) this.#pages.forgetFonts()
@@ -437,7 +443,20 @@ export class TexSession {
           pages = page.number
           if (isShown) this.#pages.add(page, outcome.pageLines ?? new Map())
         }
+        const kept = isShown
+          ? this.#live.observe(
+              engine,
+              outcome,
+              this.#pages,
+              this.#project.files.keys()
+            )
+          : null
         if (isOver(outcome)) break
+        if (kept) {
+          this.#jumps = null
+          work.emit({ type: "diagnostics", items: kept })
+          await this.#pause(work)
+        }
         if (isShown) await this.#showSome(work, outcome)
         await this.#turn()
       }
@@ -451,6 +470,7 @@ export class TexSession {
     const log = this.#readLog(engine)
     const isFatal = failure !== null || fatal.test(log)
     if (isShown) {
+      this.#live.finish(engine, pages, isFatal)
       await this.#pages.end(
         isFatal && this.#pages.count > pages,
         engine.isDrafting && !isFatal,
@@ -514,6 +534,24 @@ export class TexSession {
     }
   }
 
+  // Wait with the engine still at the join. Cancellation wakes it immediately.
+  async #pause(work: Work) {
+    const view = work.request!.viewport ?? firstPages
+    const output = await this.#pages.next(view, false)
+    if (output || !work.hasPreview)
+      this.#send(work, output ?? this.#pages.nothingNew(false))
+    await this.#turn()
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 150)
+      this.#wake = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+    })
+    this.#wake = undefined
+    await this.#turn()
+  }
+
   // What the page gets.
 
   /**
@@ -525,7 +563,8 @@ export class TexSession {
     const { viewport: view = firstPages, fullPreview } = work.request!
     const isEmpty = !this.#hasEarlierPages || fullPreview
     const isPast = this.#pages.reached > view.last
-    if (!work.hasPreview && !isEmpty && !isPast) return
+    if (!work.hasPreview && !isEmpty && this.#pages.reached <= view.first)
+      return
     const isInView = this.#pages.reached <= view.last + 1
     const isDue =
       this.#pages.waiting >= batch || awake() - work.sentAt > patience

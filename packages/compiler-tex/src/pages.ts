@@ -55,6 +55,7 @@ export class Pages {
   /** Of the last run that ended. Pages that need it wait for the next one. */
   #pdf: { data: Uint8Array<ArrayBuffer>; hash: string } | null = null
   #isRunning = false
+  #kept = false
   #lastVersion = 0
   #sent = this.#nothing()
   /** The next preview has to be complete in itself. */
@@ -116,12 +117,33 @@ export class Pages {
   begin(count: number) {
     this.#reached = count
     this.#isRunning = true
+    this.#kept = false
+  }
+
+  /** Reattach a provisional suffix. The real execution stays at the join. */
+  keep(
+    suffix: readonly {
+      event: PageEvent
+      lines: ReadonlyMap<string, LineRange>
+    }[]
+  ) {
+    const reached = this.#reached
+    for (const { event, lines } of suffix)
+      this.add({ ...event, number: this.#reached + 1 }, lines)
+    this.#pages.length = this.#reached
+    this.#reached = reached
+    this.#kept = true
   }
 
   /** Takes a page that the run has just finished. */
   add(event: PageEvent, lines: ReadonlyMap<string, LineRange>) {
     const number = event.number - 1
     this.#reached = event.number
+    const current = this.#pages[number]
+    if (current && current.list === event.bytes) {
+      current.lines = lines
+      return
+    }
     const next = {
       list: (event.bytes ?? new Uint8Array(0)) as Uint8Array<ArrayBuffer>,
       links: event.links.map(({ box, to }) => ({
@@ -221,7 +243,7 @@ export class Pages {
   ): Promise<DrawnPreview | null> {
     const numbers: number[] = []
     // During a run, pages after this one can still change.
-    const end = this.#isRunning ? this.#reached : this.count
+    const end = this.#isRunning && !this.#kept ? this.#reached : this.count
     for (let i = 0; i < end; i++) {
       if (!this.#isWaiting(i)) continue
       await this.#look(this.#pages[i]!)
