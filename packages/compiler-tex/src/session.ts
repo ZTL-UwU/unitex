@@ -516,8 +516,11 @@ export class TexSession {
       if (error.exceeded === "cancel") throw new Cancelled()
       failure = { exceeded: error.exceeded }
       if (error.exceeded === null) engine.output += `\n${error.message}\n`
+    } finally {
+      // A new edit normally cancels the compile. Discard host snapshots
+      // for pruned checkpoints even when TeX never reaches the end.
+      engine.sweep()
     }
-    engine.sweep()
     const log = this.#readLog(engine)
     const isFatal = failure !== null || fatal.test(log)
     if (isShown) {

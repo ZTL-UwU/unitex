@@ -154,6 +154,9 @@ export class LiveEdits {
     const { runner } = engine
     const edits =
       previous && editsBetween(previous.index.project, runner.sources)
+    // A pass with different binary inputs (usually the new auxiliary
+    // files) cannot join this reference. Release its histories now.
+    if (edits === null) this.#complete = undefined
     const edit = edits?.[0]
     this.focus = 0
     if (edit && previous) {
@@ -295,6 +298,7 @@ export class LiveEdits {
 
   finish(engine: Engine, count: number, fatal: boolean) {
     this.kept = undefined
+    this.#comparison = undefined
     const exit = this.#exit
     if (this.#checking) {
       const { entries, first, closing } = this.#checking
@@ -305,6 +309,7 @@ export class LiveEdits {
       )
         this.stats.differences++
     }
+    this.#checking = undefined
     if (
       fatal ||
       !exit?.tail?.close ||

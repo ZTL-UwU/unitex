@@ -907,6 +907,10 @@ export class CheckpointRunner {
     return this.store.checkStaleReads(checkpointId, input)
   }
 
+  hasCheckpoint(id: CheckpointId) {
+    return this.store.has(id)
+  }
+
   info(id: CheckpointId): CheckpointInfo | undefined {
     return this.store.info(id)
   }

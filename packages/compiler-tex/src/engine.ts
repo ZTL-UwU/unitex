@@ -487,7 +487,7 @@ export class Engine {
   /** Forgets checkpoints that no longer exist. */
   sweep() {
     for (const id of this.#extras.keys())
-      if (!this.runner.info(id)) this.#extras.delete(id)
+      if (!this.runner.hasCheckpoint(id)) this.#extras.delete(id)
   }
 
   /** The files that this run has read, or looked for. */

@@ -74,6 +74,7 @@ export async function prepareParagraph(
   } catch {
     // Preparation is optional. The next compile restores the original branch.
   } finally {
+    engine.sweep()
     if (!interrupted()) runner.watchParagraph()
   }
 }
