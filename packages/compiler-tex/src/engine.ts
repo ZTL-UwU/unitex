@@ -61,7 +61,8 @@ export interface EngineParts {
   /** Our Lua files and those of the engine, by name. */
   lua: ReadonlyMap<string, Uint8Array>
   texlive: Texlive
-  scratch: { file: StoreOptions["file"]; room: number }
+  /** `memory` is for the checkpoints that find no room in the file. */
+  scratch: { file: StoreOptions["file"]; room: number; memory?: number }
   /** Called while the engine is at work. */
   onTick(): void
 }
@@ -242,7 +243,7 @@ export class Engine {
         return true
       },
       store: {
-        budgetBytes: checkpointMemory,
+        budgetBytes: parts.scratch.memory ?? checkpointMemory,
         file: parts.scratch.file,
         maxFileBytes: Math.min(checkpointFile, parts.scratch.room),
       },

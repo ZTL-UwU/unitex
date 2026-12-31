@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest"
+import { startOf } from "./plan.ts"
 import { createCheckpointRunner } from "./runner.ts"
 import type {
   AttachOptions,
@@ -16,8 +17,9 @@ const BLOCK = 256
 const FLAG_START = 4
 const FLAG_END = 8
 
-function createScriptedEngine(scriptText: string) {
-  const heap = new Uint8Array(32 * 1024)
+/** `noise`: bytes that each page writes, over those of the tenth page before. */
+function createScriptedEngine(scriptText: string, noise = 0) {
+  const heap = new Uint8Array(noise ? 256 * 1024 : 32 * 1024)
   const sources = new Map<string, SourceVersion>()
   const bytes = new TextEncoder().encode(scriptText)
   const starts = [0]
@@ -145,6 +147,12 @@ function createScriptedEngine(scriptText: string) {
         // Ship a page every 5 lines
         if (curLine % 5 === 0) {
           curPage++
+          const start = 64 * BLOCK + (curPage % 10) * noise
+          for (let i = 0, x = curLine; i < noise; i++) {
+            x = (Math.imul(x, 1664525) + 1013904223) >>> 0
+            heap[start + i] = x >>> 24
+          }
+          if (noise) markBytes(start, noise)
           attachOpts.onPage?.({
             number: curPage,
             bytes: new Uint8Array([curPage]),
@@ -590,4 +598,69 @@ test("a kept page remembers new prefix probes and refuses new reads of stale fil
   reads = ["/doc/late.aux"]
   expect(runner.step().stale?.file).toBe("/doc/late.aux")
   expect(() => runner.step()).toThrow(/Restore/)
+})
+
+describe("with little room for checkpoints", () => {
+  /** A document of 60 pages with 5 lines each. Far pages have nothing in common. */
+  function openLarge(states: number) {
+    const lines = Array.from({ length: 300 }, (_, i) => (i % 5 ? "text" : ""))
+    const open = (budgetBytes: number) => {
+      const eng = createScriptedEngine(lines.join("\n") + "\n", 16 * 1024)
+      const store = {
+        flagStartBlock: FLAG_START,
+        flagEndBlock: FLAG_END,
+        budgetBytes,
+      }
+      const options = { args: [], slowPageIntervalMs: 0, now: eng.now, store }
+      return createCheckpointRunner(eng.m, eng.bindings, eng.sources, options)
+    }
+    const { scratchBytes } = open(1e9).stats()
+    const runner = open(scratchBytes + states * 160 * 1024)
+    const finish = () => {
+      while (runner.step().result.reason !== "end");
+    }
+    /** Types on a page, and says after which page the run began. */
+    const edit = (page: number) => {
+      lines[page * 5 - 3] += "x"
+      const bytes = new TextEncoder().encode(lines.join("\n") + "\n")
+      const starts = [0]
+      for (const line of lines) starts.push(starts.at(-1)! + line.length + 1)
+      const sources = new Map([["/doc/main.tex", { bytes, starts }]])
+      const id = startOf(runner, sources)!
+      runner.restore(id, { sources })
+      runner.cutTimeline(id)
+      runner.setPlace(page)
+      runner.watchParagraph("/doc/main.tex", page * 5 - 2)
+      const start = runner.info(id)!.pageNumber
+      finish()
+      return start
+    }
+    finish()
+    return { runner, edit }
+  }
+
+  test("each further edit at a place starts just before it", () => {
+    const { runner, edit } = openLarge(2.5)
+    for (const page of [40, 12, 50]) {
+      edit(page)
+      for (let i = 0; i < 5; i++)
+        expect(page - edit(page)).toBeLessThanOrEqual(2)
+      // On the page before, and there again.
+      edit(page - 1)
+      expect(page - edit(page)).toBeLessThanOrEqual(2)
+    }
+    const { totalBytes, budgetBytes, thinnedCount } = runner.stats()
+    expect(totalBytes).toBeLessThanOrEqual(budgetBytes)
+    expect(thinnedCount).toBeGreaterThan(0)
+    runner.dispose()
+  })
+
+  test("an edit at the place before the last one starts just before it", () => {
+    const { runner, edit } = openLarge(3.5)
+    edit(12)
+    edit(40)
+    expect(40 - edit(40)).toBeLessThanOrEqual(2)
+    expect(12 - edit(12)).toBeLessThanOrEqual(2)
+    runner.dispose()
+  })
 })

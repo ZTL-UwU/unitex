@@ -105,7 +105,12 @@ export class Bench {
   readonly #tools: Tools
   readonly #scratch = openScratch()
 
-  constructor(tools: Tools, files: Files, main: string) {
+  constructor(
+    tools: Tools,
+    files: Files,
+    main: string,
+    { room = 4e9, memory }: { room?: number; memory?: number } = {}
+  ) {
     this.#tools = tools
     this.files = files
     this.main = main
@@ -122,7 +127,8 @@ export class Bench {
                 writeSync(scratch, data, 0, data.length, at),
               truncate: (length) => ftruncateSync(scratch, length),
             },
-            room: 4e9,
+            room,
+            memory,
           },
         },
         references: tools.makeReferences(),

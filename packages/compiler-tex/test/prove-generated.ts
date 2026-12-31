@@ -3,7 +3,8 @@
 //
 //   node prove-generated.ts ENGINE TEXLIVE [family...]
 //
-// ENGINE has the format, and TEXLIVE the bundle as the server has it.
+// ENGINE has the format, and TEXLIVE the bundle as the server has it. With
+// UNITEX_CHECKPOINT_MB, checkpoints have only so much memory, and no file.
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
@@ -147,6 +148,8 @@ if (!engineDir || !texliveDir) {
   console.log("SKIP prove-generated: supply the engine and TeX Live")
   process.exit(0)
 }
+const megabytes = Number(process.env.UNITEX_CHECKPOINT_MB)
+const space = megabytes ? { room: 0, memory: megabytes * 2 ** 20 } : {}
 const tools = loadTools(
   texliveDir,
   readFileSync(join(texliveDir, "version"), "utf8").trim(),
@@ -167,7 +170,8 @@ for (const name of chosen.length > 0 ? chosen : Object.keys(families)) {
   const bench = new Bench(
     tools,
     new Map(Object.entries(content(0))),
-    "main.tex"
+    "main.tex",
+    space
   )
   await bench.compile()
   const cleans = new Map<number, Clean>()

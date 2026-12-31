@@ -552,6 +552,8 @@ export class CheckpointRunner {
       this.refreshSources()
     )
     this.blocked = false
+    // The run that found no room may have been long past the cursor.
+    this.savesAgainAt = 0
     this.assigned.clear()
     this.delivered = this.store.consumedAt(id, !!options?.sources)
     for (const [path, line] of positions)
@@ -684,6 +686,11 @@ export class CheckpointRunner {
 
   keepBranch(join: JoinInput) {
     this.store.recordJoin(join)
+  }
+
+  /** The checkpoints just before this page stay before all others. */
+  setPlace(page: number) {
+    this.store.setPlace(page)
   }
 
   /** Ask for the cursor checkpoint in the ordinary forward run. This keeps
