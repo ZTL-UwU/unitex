@@ -116,7 +116,7 @@ LuaTeX tells Lua too little for this, so `tex` has six more functions. They are 
 
 - `tex.host_form(f)` calls `f` with each saved box while its nodes are still there, with its index, box, type, margin, attributes and resources. `f` may only look. An error in it is dropped, and the PDF shows the pages with that box.
 - `tex.host_form_state(index)` returns whether a saved box looks in the PDF as it did when it was saved, and whether it is written yet. LuaTeX writes most boxes only with the first page that uses them, and takes `xformattr`, `xformresources` and the colours of that moment. A page that uses a box depends on this and on what the box has in it.
-- `tex.host_image(index)` returns the file, page, type, page box and attributes of an image, and whether its colours change on the way into the PDF. That depends on `\pdfimageapplygamma`, so a page with an image has that register among its reads.
+- `tex.host_image(index)` returns the file, page, type, page box and attributes of an image, and whether its colours change on the way into the PDF. LuaTeX fixes `\pdfimageapplygamma` when it begins the PDF. Before that, asking counts as a read of the register.
 - `tex.host_macro(name)` returns the body of a macro. PGF names its objects there. It counts as a read of the page. Anything that is no macro gives `nil`, and the name stays undefined if it was.
 - `tex.host_page()` returns the resources of the pages, and their attributes from `pageattr` and from `pagesattr`.
 - `tex.host_color(stack)` returns how a colour stack writes, whether each page starts with it, what it starts with in a form, and all that is on it now.

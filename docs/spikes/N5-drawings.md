@@ -194,13 +194,15 @@ colours one by one.
 
 ## The record of what a page reads
 
-Every record is the same as with 0.2.0, except on pages with images. They
-have one more read, of `\pdfimageapplygamma`: the engine has to know whether the
-PDF shows the file as it is. Another value there changes the page. That is 67
-pages of the FPGA book, 28 of the thesis and 2 of the HoTT book. A changed picture
-changes the list, because its operators are in it. A changed image file with the
-same name does not, so the driver has to look at the file, which is among the
-files that the page read.
+What each page of the books reads is the same as with 0.2.0, except for one page of
+the thesis: it uses transparency, so it reads the macro in which PGF names its
+settings. The digest of the PDF's objects has other values, because it now covers
+what a saved box looks like. The FPGA book has such boxes.
+
+A changed picture changes the list, because its operators are in it. A changed
+image file with the same name does not, so the driver has to look at the file,
+which is among the files that the page read. Whether the PDF changes the colours of
+images (`\pdfimageapplygamma`) is fixed when the PDF begins. The record has that.
 
 ## Measurements
 
