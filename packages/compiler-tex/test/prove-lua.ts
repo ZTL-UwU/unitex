@@ -32,6 +32,8 @@ const cases: Record<string, [preamble: string, first?: string, last?: string]> =
       "\\begin{tcolorbox}Box\\end{tcolorbox}",
     ],
     plain: ["\\setbeamertemplate{navigation symbols}{}"],
+    beamer: [""],
+    madrid: ["\\usetheme{Madrid}"],
   }
 const refused: typeof cases = {
   math: [
@@ -44,8 +46,6 @@ const refused: typeof cases = {
   polyglossia: ["\\usepackage{polyglossia}\\setdefaultlanguage{german}"],
   minted: ["\\usepackage{minted}"],
   luacode: ["\\usepackage{luacode}"],
-  beamer: [""],
-  madrid: ["\\usetheme{Madrid}"],
 }
 
 export async function proveLua(tools: Tools, names: string[]) {
@@ -99,9 +99,7 @@ ${body}
         }
       } else {
         assert.equal(stats.stops, 0, name)
-        if (slides)
-          assert.equal(stats.blocker, "incomplete or unsafe run", name)
-        else assert.ok(stats.refused, name)
+        assert.ok(stats.refused, name)
       }
     } finally {
       bench.close()
