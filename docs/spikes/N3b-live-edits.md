@@ -2,9 +2,10 @@
 
 The driver in `packages/compiler-tex` can now stop on a changed page, keep
 later pages and check them after a pause. It uses `@unitex/tex-engine` 0.2.0.
-In the original three-book replay, 1,448 of 1,665 updates stopped early.
+In the three-book replay, 1,455 of 1,665 updates stopped early.
 Only 53 stops had time for the idle check. Their 9,322 pages matched.
-Another comparison sampled 72 stops against clean runs before idle.
+We also sampled 72 stops for comparison with clean runs before idle and
+checked all seven stops gained since the first replay.
 The review covers the exact Lua used by these books. Other documents
 can be refused. The app does not load this driver yet.
 
@@ -148,9 +149,10 @@ Beamer's `GoToPage`, `GoBack` and `Find` actions appear in
 `page.unsupported`. The recorded page risk mask here was 3, with no Lua
 refusal. Disabling navigation symbols allowed a stop. The font probes
 also stopped with `\addfontfeature` and with Fira Sans first loaded on
-page three after TeX Gyre Termes. For Latin Modern Math, selecting by
-family name happened to use an existing reviewed query and stopped.
-That does not cover the package generally.
+page three after TeX Gyre Termes. Changing the letter spacing and replacing
+that late font with Source Serif Pro both matched clean runs. For Latin
+Modern Math, selecting by family name used an existing reviewed query
+and stopped. That does not cover the package generally.
 
 ### Long documents without a stop
 
@@ -180,6 +182,16 @@ a stop, 300 ms after the first preview or after six seconds, whichever came
 first. The first stop and final edit at each of nine locations could finish
 to give the idle check work and leave a current reference for the next
 location. No compilation result was used to select the locations.
+Typing and deletion accounted for 1,053 of the 1,665 updates.
+
+Before the review fixes the three books stopped 450, 496 and 502 times
+respectively, for 1,448 stops. The repeat lost no stops. Seven more
+formula edits in the thesis reached a valid boundary before cancellation.
+At location six, five runs reached page 93 after restoring page 89.
+The previous runs were cancelled before consuming all the edits. At
+location nine, two runs reached page 32 from page 25. Previously the last
+comparison still saw a live key. These counts depend on the cancellation
+deadline and machine load.
 
 | Action | FPGA | HoTT | Thesis |
 | --- | ---: | ---: | ---: |
@@ -187,12 +199,13 @@ location. No compilation result was used to select the locations.
 | Delete | 97/108 | 108/108 | 106/108 |
 | Add a paragraph | 3/27 | 0/27 | 11/27 |
 | Remove a paragraph | 23/27 | 24/27 | 25/27 |
-| Edit a formula | 98/126 | 113/126 | 113/126 |
+| Edit a formula | 98/126 | 113/126 | 120/126 |
 | Add a page break | 0/9 | 0/9 | 0/9 |
 | Remove a page break | 5/9 | 5/9 | 5/9 |
 | Change the preamble | 2/6 | 3/6 | 3/6 |
-| **Stops** | **450/555** | **496/555** | **502/555** |
+| **Stops** | **450/555** | **496/555** | **509/555** |
 | Pages from restore to stop, median / p95 | 2 / 3 | 1 / 3 | 1 / 4 |
+| Stops checked on idle | 17 | 18 | 18 |
 | Pages checked on idle | 2,384 | 5,170 | 1,768 |
 
 For the [N1b sample](N1-engine-build.md#original-sample) within those
@@ -202,19 +215,21 @@ stops. It scored the distance from the last changed page on complete pairs
 of runs with settled inputs, including a review of closing code specific
 to the books. Here typing can interrupt replay well before that page, and
 the reference is the last complete pass. Five of the 20 paragraph misses
-returned exactly to its inputs. Seven still had different open inputs, two
-had different boundaries, three had a live PDF layout, two had writes that
+returned exactly to its inputs. Eight still had different open inputs, one
+had a different boundary, three had a live PDF layout, two had writes that
 depended on line numbers and one had a changed file read back. HoTT has 490
 pages in the driver's project and 462 in the pre-settled engine fixture.
 
 For every stop the harness saved the page lists, links and destinations
 as digests before the idle pass, together with the actual starting
 auxiliary bytes. It chose 24 stops spaced evenly through each book's
-successful stops, including the first and last. A fresh engine without
-recording or checkpoints ran from line one in the same mode, with the
-same job clock and those starting files. All 6,312 FPGA, 11,760 HoTT and
-4,248 thesis pages matched, including links and destinations. No reference
-exceptions were needed for that comparison. It tests equality in that
+successful stops, including the first and last. A fresh engine with the
+original TeX Live kernel, no recording and no checkpoints ran from line
+one in the same mode, with the same job clock and those starting files.
+All 6,312 FPGA, 11,760 HoTT and 4,248 thesis pages matched, including
+links and destinations. The seven additional thesis comparisons covered
+another 1,239 pages, all equal.
+No reference exceptions were needed for that comparison. It tests equality in that
 pass. A reference can still change on a later pass.
 
 ### What prevented an early stop
@@ -224,14 +239,14 @@ page could still qualify after a miss.
 
 | Reason | FPGA | HoTT | Thesis |
 | --- | ---: | ---: | ---: |
-| Input stack or remaining source differs | 41 | 15 | 8 |
-| Boundary differs | 32 | 3 | 10 |
-| Changed region still ahead | 17 | 3 | 8 |
+| Input stack or remaining source differs | 59 | 15 | 8 |
+| Boundary differs | 14 | 1 | 9 |
+| Changed region still ahead | 17 | 3 | 3 |
 | Same inputs again | 7 | 7 | 6 |
 | Changed binary or set of inputs | 1 | 0 | 0 |
-| Live PDF object layout | 4 | 10 | 13 |
-| Another live key | 0 | 3 | 7 |
-| Readback | 3 | 8 | 1 |
+| Live PDF object layout | 4 | 10 | 14 |
+| Another live key | 0 | 3 | 5 |
+| Readback | 3 | 10 | 1 |
 | Write depends on a line number | 0 | 9 | 0 |
 | Different Lua sequence | 0 | 1 | 0 |
 
@@ -288,7 +303,8 @@ list entries or bookmark source lines.
 
 ## Chromium
 
-These browser measurements predate the review fixes. One cold visit per configuration, with the driver in its worker and files
+These browser measurements predate the review fixes. One cold visit per
+configuration, with the driver in its worker and files
 on the same origin, without the editor and viewer. Times include opening
 the session. N3a and compiler-rtex are the first-visit results from
 [the baseline](N3a-driver.md). The control used this driver's code with
