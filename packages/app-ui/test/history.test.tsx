@@ -1068,7 +1068,7 @@ describe("states", () => {
     await press("{Enter}")
     await button(/^Today/).click()
     await expect
-      .element(page.getByText("The project is the same at both times."))
+      .element(page.getByRole("status").getByText("No changes"))
       .toBeVisible()
     expect(hasFocus()).toBe(true)
   })

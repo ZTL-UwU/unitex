@@ -744,11 +744,7 @@ function OpenHistory({
                 role="status"
                 className="size-full outline-none"
               >
-                <Message
-                  icon={<EqualIcon />}
-                  title={text.noChanges}
-                  detail={text.noChangesDetail}
-                />
+                <Message icon={<EqualIcon />} title={text.noChanges} />
               </div>
             ) : (
               <SourceView

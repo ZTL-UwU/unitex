@@ -122,19 +122,16 @@ export const englishOfHistory = {
   loading: "Loading the history",
   comparing: "Comparing",
   failed: "The history could not be loaded",
-  failedDetail: "Nothing is lost. Check your connection and try again.",
+  failedDetail: "Check your connection.",
   offline: "The history needs a connection",
   changesOffline:
     "Offline. You can still compare, but changes need a connection.",
   offlineDetail: "It opens as soon as there is one.",
   empty: "No history yet",
-  emptyDetail:
-    "From now on, everything that is written or deleted here can be found again. You don’t have to save anything.",
+  emptyDetail: "What is written or deleted from now on can be found here.",
   noTags: "No tags yet",
-  noTagsDetail:
-    "Whoever edits this project can tag a moment. You can then compare it here.",
+  noTagsDetail: "Whoever edits this project can add them.",
   noChanges: "No changes",
-  noChangesDetail: "The project is the same at both times.",
 
   // Times
   clock,
