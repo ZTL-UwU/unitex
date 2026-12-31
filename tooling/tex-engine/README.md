@@ -137,7 +137,7 @@ The adapter detaches completed event data before invoking a consumer. Callbacks 
 
 ### Links that lead elsewhere
 
-A page may have links that a preview can't follow: to the next page (`/Named`, as in the navigation symbols of beamer), to another file (`/GoToR`, `/Launch`), to a page by its number, or to a script. `page.unfollowed` has them as `{box, action}`, with the box as in `links`. `action` is the text of a `user` action, or for others what the document asked LuaTeX for, such as `goto file{a.pdf} page 2 {/Fit}`. The list is missing on a page without such links. They don't keep a run from stopping: the text is constant, the boundary compares it as long as it waits in a box, and `record.links` compares it on its page.
+A page may have links that a preview can't follow: to the next page (`/Named`, as in the navigation symbols of beamer), to another file (`/GoToR`, `/Launch`), to a page by its number, or to a script. Fields of forms are among them too. `page.unfollowed` has them as `{box, action}`, with the box as in `links`. `action` is the text of a `user` action, or for others what the document asked LuaTeX for, such as `goto file{a.pdf} page 2 {/Fit}`. The list is missing on a page without such links. They don't keep a run from stopping: the text is constant, the boundary compares it as long as it waits in a box, and `record.links` compares it on its page.
 
 `page.unsupported` has the actions whose text doesn't say all: those with a reference to an object, such as `/JS 12 0 R`, and those with a comment or without a closing parenthesis, which the adapter doesn't read. No record compares what is in the object, so refuse to reuse a page with one. Actions of article threads set risk 8 instead.
 
