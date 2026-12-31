@@ -656,7 +656,29 @@
  
      LuaTeX is free software; you can redistribute it and/or modify it under
      the terms of the GNU General Public License as published by the Free
-@@ -1500,6 +1500,22 @@
+@@ -530,11 +530,20 @@
+     return 1;
+ }
+ 
++/* The fields of a whatsit mean something else in one of another subtype. */
++
++static void set_subtype(halfword n, int t)
++{
++    if (type(n) == whatsit_node && subtype(n) != (quarterword) t)
++        host_risks |= risk_user_node;
++    subtype(n) = (quarterword) t;
++}
++
+ static int lua_nodelib_direct_setsubtype(lua_State * L)
+ {
+     halfword n = lua_tointeger(L, 1);
+     if ((n) && (lua_type(L,2) == LUA_TNUMBER)) {
+-        subtype(n) = (halfword) lua_tointeger(L, 2);
++        set_subtype(n, lua_tointeger(L, 2));
+     }
+     return 0;
+ }
+@@ -1500,6 +1509,22 @@
          return 1;
      }
  
@@ -679,7 +701,7 @@
  /* node.direct.getdata */
  /* node.direct.setdata */
  
-@@ -1566,7 +1582,7 @@
+@@ -1566,7 +1591,7 @@
  #define get_pdf_literal_direct_value(L,n) do {                  \
      if (pdf_literal_type(n) == lua_refid_literal) {             \
          lua_rawgeti(L, LUA_REGISTRYINDEX, pdf_literal_data(n)); \
@@ -688,7 +710,7 @@
          tokenlist_to_luastring(L, pdf_literal_data(n));         \
      }                                                           \
  } while (0)
-@@ -6606,7 +6622,7 @@
+@@ -6606,7 +6631,7 @@
          if (lua_key_eq(s, user_id)) {
              user_node_id(n) = (halfword) lua_tointeger(L, 3);
          } else if (lua_key_eq(s, type)) {
@@ -697,7 +719,16 @@
          } else if (lua_key_eq(s, value)) {
              switch (user_node_type(n)) {
                  case 'a':
-@@ -7387,7 +7403,7 @@
+@@ -7017,7 +7042,7 @@
+         }
+     } else if (t == whatsit_node) {
+         if (lua_key_eq(s, subtype)) {
+-            subtype(n) = (quarterword) lua_tointeger(L, 3);
++            set_subtype(n, lua_tointeger(L, 3));
+         } else {
+             lua_nodelib_setfield_whatsit(L, n, s);
+         }
+@@ -7387,7 +7412,7 @@
          if (lua_key_eq(s, user_id)) {
              user_node_id(n) = (halfword) lua_tointeger(L, 3);
          } else if (lua_key_eq(s, type)) {
@@ -706,7 +737,16 @@
          } else if (lua_key_eq(s, value)) {
              set_user_node_direct_value(L, n, 3);
          } else {
-@@ -8716,6 +8732,7 @@
+@@ -7839,7 +7864,7 @@
+         }
+     } else if (t == whatsit_node) {
+         if (lua_key_eq(s, subtype)) {
+-            subtype(n) = (quarterword) lua_tointeger(L, 3);
++            set_subtype(n, lua_tointeger(L, 3));
+         } else {
+             lua_nodelib_direct_setfield_whatsit(L, n, s);
+         }
+@@ -8716,6 +8741,7 @@
  {
      halfword n = lua_tointeger(L, 1);
      if (n != null) {

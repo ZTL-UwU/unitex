@@ -35,6 +35,14 @@ const start = tex`\catcode35=6 \catcode37=12 \def\ship#1{\shipout\hbox{\vrule wi
     end
     return n.attr
   end
+  function levels(count, value)
+    for i = 1, count do value = user{1, 110, value} end
+    return value
+  end
+  function boxes(count, value)
+    for i = 1, count do value = (nodes.hpack(value)) end
+    return value
+  end
   function user(t)
     local n = nodes.new("whatsit", "user_defined")
     n.user_id = t[1] n.type = t[2]
@@ -72,11 +80,11 @@ const start = tex`\catcode35=6 \catcode37=12 \def\ship#1{\shipout\hbox{\vrule wi
       for i = 97, 122 do all[i] = { width = 9, height = 9, depth = 0 } end
       return all
     end)() })
-  function breaks(word)
+  function breaks(word, language)
     local letters = {}
     for i = 1, \string#word do
       local g = nodes.new("glyph")
-      g.font = letters_font g.char = word:byte(i) g.lang = 0 g.subtype = 1
+      g.font = letters_font g.char = word:byte(i) g.lang = language or 0 g.subtype = 1
       g.left = 1 g.right = 1 g.uchyph = 1
       letters[i] = g
     end
@@ -162,6 +170,9 @@ const values = [
   ["7, 97, attributes(1, 2)", "7, 97, attributes(1, 3)"],
   ["7, 97, attributes(1, 2)", "7, 97, attributes(2, 2)"],
   ["7, 97", "7, 97, attributes(1, 2)"],
+  // As deep as a list may be.
+  ["7, 110, levels(63, rule(1))", "7, 110, levels(63, rule(2))"],
+  ["7, 110, boxes(500, rule(1))", "7, 110, boxes(500, rule(2))"],
 ]
 const box = tex`\show{text(tex.box[1])}`
 const clear = { clear: tex`\setbox1=\box2 ` }
@@ -223,6 +234,69 @@ for (const body of [
   cases++
 }
 
+// Lists that Lua broke or that are too deep. TeX walks none of them here. The
+// record says so, and doesn't hang or fail.
+const saved = tex`\setbox1=\hbox{\user{7, 110, list(rule(5), rule(6))}}`
+const plain = tex`\setbox1=\hbox{\hbox{\vrule}}`
+const change = (code) => tex`\directlua{local n = tex.box[1].list ${code}}`
+for (const body of [
+  saved + change("node.free(n.value.next)"),
+  saved + change("node.free(n.value)"),
+  saved + change("n.value.next = n.value"),
+  saved + change("n.value.next.next = n.value"),
+  tex`\setbox1=\hbox{\user{7, 110, boxes(1, rule(5))}}` +
+    change("n.value.list = n.value"),
+  tex`\setbox1=\hbox{\user{7, 97, attributes(1, 2)}}` +
+    change("local a = n.value.next a.next = a"),
+  tex`\setbox1=\hbox{\user{7, 97, attributes(1, 2)}}` +
+    change("node.free(n.value.next)"),
+  tex`\setbox1=\hbox{\user{7, 110, levels(64, rule(1))}}`,
+  tex`\setbox1=\hbox{\user{7, 110, boxes(2000, rule(1))}}`,
+  // Neither does it walk others that wait.
+  plain + change("n.next = n"),
+  plain + change("n.list = n"),
+  plain + change("n.next = n.list n.next.next = n"),
+  plain +
+    change("node.set_attribute(n, 1, 2) local a = n.attr.next a.next = a"),
+  // Another whatsit turns into a user-defined one.
+  ...[
+    `node.direct.setsubtype(node.direct.todirect(n), new)`,
+    `node.direct.setsubtype(node.direct.todirect(n), new + 65536)`,
+    `node.direct.setfield(node.direct.todirect(n), "subtype", new)`,
+    `node.setfield(n, "subtype", new)`,
+    `n.subtype = new`,
+  ].map(
+    (code) =>
+      tex`\setbox1=\hbox{\pdfextension literal{q Q}}` +
+      change(`local new = node.subtype("user_defined") ${code}`)
+  ),
+]) {
+  const { records } = runJob(tex`${start}${body}\ship{}\ship{}`)
+  assert.deepEqual(
+    records.map(({ risks }) => risks & ~3),
+    [64, 64],
+    body
+  )
+  cases++
+}
+// Length alone is no reason, also not of a list that many nodes share.
+{
+  const { records } = runJob(tex`${start}\setbox1=\hbox{\directlua{
+    local last = rule(1) node.set_attribute(last, 1, 2)
+    local head = last
+    for i = 1, 100000 do
+      local n = node.copy(last)
+      last.next = n n.prev = last last = n
+    end
+    node.write(user{7, 110, head})
+  }}\ship{}\ship{}`)
+  assert.deepEqual(
+    records.map(({ risks }) => risks & ~3),
+    [0, 0]
+  )
+  cases++
+}
+
 // Hyphenation. Lua hyphenates a word on the later page.
 const word = tex`\show{breaks("example") .. breaks("words") .. breaks("eample")}`
 const exceptions = (v) => tex`\hyphenation{${v}}`
@@ -256,8 +330,42 @@ for (const [make, a, b] of [
     "clear_patterns",
     "id",
   ],
+  [(v) => tex`\directlua{lang.patterns(lang.new(0), "${v}")}`, "a1m", "m1p"],
+  [
+    (v) => tex`${codes}\directlua{local l = lang.new(0)
+      lang.sethjcode(l, 88, ${v}) lang.hyphenation(l, "X-ample")
+      lang.sethjcode(l, 88, 0)}`,
+    "101",
+    "102",
+  ],
+  // The code itself, with an exception for the word that it leads to.
+  [
+    (v) => tex`${codes}${exceptions("ey-ample")}\directlua{
+      lang.sethjcode(lang.new(0), 120, ${v})}`,
+    "121",
+    "122",
+  ],
 ])
   seen(make, a, b, word)
+// Two languages that Lua makes.
+for (const [a, b] of [
+  ["first", "second"],
+  ["second", "id"],
+])
+  for (const make of [
+    (v) => `lang.hyphenation(${v}, "ex-ample")`,
+    (v) => `lang.patterns(${v}, "a1m")`,
+  ])
+    seen(
+      (v) => tex`\directlua{first = lang.new() second = lang.new()
+        for i = 97, 122 do
+          lang.sethjcode(first, i) lang.sethjcode(second, i)
+        end
+        ${v === "id" ? "" : make(v)}}`,
+      a,
+      b,
+      tex`\show{breaks("example", lang.id(first)) .. " " .. breaks("example", lang.id(second))}`
+    )
 // Minima are numbers of TeX, so a page that reads one says so itself.
 seen(
   (v) => tex`${patterns("x1a m1p")}\lefthyphenmin=${v} `,
@@ -294,6 +402,17 @@ for (const [make, a, b] of [
   [link, "goto file{a.pdf} page 2 {/Fit}", "goto file{b.pdf} page 2 {/Fit}"],
   [link, "goto page 2 {/Fit}", "goto page 3 {/Fit}"],
   [link, "goto num 2", "goto num 3"],
+  [
+    link,
+    "goto file{a.pdf} name{b} newwindow",
+    "goto file{a.pdf} name{b} nonewwindow",
+  ],
+  [link, "goto file{a.pdf} name{b} newwindow", "goto file{a.pdf} name{b}"],
+  [
+    link,
+    "goto file{a.pdf} struct {(a)} name{b}",
+    "goto file{a.pdf} struct {(b)} name{b}",
+  ],
 ])
   // An open destination stays in the boundary.
   seen(make, a, b, ship, a.startsWith("goto num") ? {} : clear)
@@ -309,8 +428,25 @@ for (const [make, a, b] of [
     "goto file{a.pdf} name{b}",
     "goto page 2 {/Fit}",
     "goto num 3",
-  ])
-    assert.equal(at(action).unfollowed[0].action, action)
+    "goto file{a.pdf} page 2 {/Fit} newwindow",
+    "goto file{a.pdf} struct {(s)} name{b} nonewwindow",
+    "goto struct name{s} page 2 {/Fit}",
+    "goto struct num 4 num 3",
+    // In a string nothing is a reference or a comment.
+    "goto file{a 12 0 R.pdf} name{50% (12 0 R}",
+  ]) {
+    const { unfollowed, unsupported } = at(action)
+    assert.deepEqual([unfollowed[0].action, unsupported], [action, []])
+  }
+  // LuaTeX writes these tokens as they are.
+  for (const [action, raw] of [
+    ["goto page 1 {/XYZ 12 0 R}", "/XYZ 12 0 R"],
+    ["goto file{a.pdf} page 2 {/Fit%}", "/Fit%"],
+    ["goto file{a.pdf} struct {12 0 R} name{b}", "12 0 R"],
+  ]) {
+    const { unfollowed, unsupported } = at(action)
+    assert.deepEqual([unfollowed[0].action, unsupported], [action, [raw]])
+  }
   // A link that can be followed is in no other list.
   const { links, unfollowed } = of("/S/URI/URI(https://example.org)")
   assert.deepEqual([links.length, unfollowed], [1, undefined])
@@ -328,6 +464,28 @@ for (const [make, a, b] of [
       text
     )
   }
+  cases++
+}
+// Fields of an action that don't fit together, which only Lua can set.
+for (const [action, code, page] of [
+  [`goto page 1 {/Fit${" ".repeat(200)}}`, "named_id = 1", ship],
+  [`goto file{a.pdf} page 1 {/Fit${" x".repeat(200)}}`, "named_id = 1", ship],
+  // LuaTeX itself can't write these.
+  ["goto num 2000000000", "named_id = 1"],
+  ["goto file{a.pdf} name{b}", "struct_id = 2000000000"],
+]) {
+  const { records, pages } = runJob(
+    start +
+      link(action) +
+      change(`n.action.${code}`) +
+      tex`\ship{}${page ?? tex`\ship{}`}`
+  )
+  assert.deepEqual(
+    records.map(({ risks }) => risks & ~3),
+    [64, 64],
+    action
+  )
+  assert.equal(pages[1].unfollowed, undefined)
   cases++
 }
 process.exitCode = 0

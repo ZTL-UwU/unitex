@@ -405,6 +405,11 @@ export function attach(
         else page.unsupported.push(value)
         break
       }
+      case 15:
+        // Text that an action of kind 14 has in it as it is.
+        if (!isConstant(heap.subarray(p, p + n)))
+          page.unsupported.push(string())
+        break
       case 6:
         page.destinations.push({ name: string(), x: a * bp, y: b * bp })
         break

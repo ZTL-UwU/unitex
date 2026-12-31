@@ -16,12 +16,12 @@ says what a host may rely on.
 
 | Checked | Result |
 | --- | --- |
-| Small documents over two runs, [saved.mjs](../../tooling/tex-engine/test/saved.mjs) | 59 cases pass |
+| Small documents over two runs, [saved.mjs](../../tooling/tex-engine/test/saved.mjs) | 94 cases pass |
 | The 902 pages of the three books | Lists, links, destinations, PDFs and auxiliary files as with 0.3.0 |
 | Their records | Only the boundary differs. Without the two new digests of each language it is the same too |
 | Risks of the books | 3 on every page, as before |
 | 334 restores at random places in each book | No write to memory was missed, and all output is the same byte by byte |
-| Time of a run | At most 0.1 % more instructions. In seconds no difference beyond noise |
+| Time of a run | At most 0.4 % more instructions, 0.1 % between the fastest runs. In seconds no difference beyond noise |
 | Two builds | The same bytes |
 
 ## User-defined whatsits
@@ -47,9 +47,19 @@ A box that a page only changes is compared again at its end, because
 
 **What still sets bit 64.** A Lua value, because it can be anything. A type that
 was changed while the node had a value: a list can then hide behind a number, and
-come back later. An attribute list that is none, a node that was freed, and more
-than 64 whatsits inside each other, which a list in itself has. Ruby of
-`luatexja` keeps a Lua value and stays a risk.
+come back later. Another whatsit that gets this subtype, which leaves the fields
+of the old one. More than 64 whatsits inside each other. Ruby of `luatexja` keeps
+a Lua value and stays a risk.
+
+**Lists that Lua broke.** Lua can free a node that a list still leads to, or
+make a list lead back into itself. TeX hangs or fails too when it typesets such a
+list, but it never walks one that only waits, nor any list of attributes at
+shipout. The record does, and the host can't interrupt it there. So it checks each
+node, stops at 1,000 lists inside each other, and visits at most four times
+as many nodes as TeX's memory has words. A real list stays far below. At a bound it
+sets bit 64 and walks nothing more in this run. This holds for every list that
+waits, not only for those in user-defined whatsits, because it costs
+[next to nothing](#time).
 
 ## Hyphenation
 
@@ -116,6 +126,13 @@ the adapter refused what it could not turn into a link. Now such a page has
 What an object has in it can change while the action stays the same, so a
 reference is still refused. The adapter looks for one outside of strings, and
 refuses text with a comment or an open string, which it might read wrongly.
+Of a `goto`, LuaTeX writes the tokens after `page N`, and after `struct` with a
+file, into the PDF as they are. The adapter looks for a reference in these only,
+because the names are strings. `unfollowed` has all that LuaTeX read, also
+`struct` and `newwindow`. A link that can be followed has only its destination.
+Lua can set each field of an action by itself. If they don't fit together, such
+as a number where a name should be, the record sets bit 64 and sends no text.
+
 `goto num` leaves an open destination, which the boundary compares until the end.
 
 ## Tests
@@ -125,11 +142,14 @@ refuses text with a comment or an open string, which it might read wrongly.
 pages 1 to 3 have to be the same, page 4 has to differ, and once the state is
 gone a stop has to be possible. It covers each type of value, an empty list, a
 number and a dimension in nested lists, five places where a node can wait, a
-change two pages after a box was saved, exceptions, patterns and nine pairs of
-actions. Other cases reach the same state in two ways, or have to set bit 64.
+change two pages after a box was saved, exceptions, patterns, two languages that
+Lua makes, and twelve pairs of actions. Other cases reach the same state in two
+ways, or have to set bit 64: lists that Lua broke in eleven ways, too many levels, five
+ways to change a subtype, and actions whose fields don't fit. A list of 100,000 nodes
+must not set it.
 
 To see that the tests notice what they are for, I took comparisons out.
-Without the digests of languages, 9 cases fail. Without the values of whatsits
+Of the first 59 cases, 9 fail without the digests of languages. Without the values of whatsits
 too, all cases that change only an ID or a value fail as well. 0.3.0 fails with
 the first case.
 
@@ -142,24 +162,29 @@ times for each engine.
 
 | Median | FPGA | Thesis | HoTT |
 | --- | ---: | ---: | ---: |
-| Instructions, 0.3.0, billions | 184.27 | 362.93 | 216.87 |
-| Instructions, 0.4.0, billions | 184.44 | 362.73 | 216.98 |
-| Difference | +0.10 % | −0.06 % | +0.05 % |
-| Difference in seconds | −0.9 % | −0.3 % | −1.0 % |
-| Difference in seconds, fastest runs | +1.5 % | +0.7 % | −1.8 % |
+| Instructions, 0.3.0, billions | 184.29 | 362.89 | 216.27 |
+| Instructions, 0.4.0, billions | 184.57 | 362.82 | 217.09 |
+| Difference | +0.15 % | −0.02 % | +0.38 % |
+| Difference, fastest runs | +0.07 % | −0.02 % | +0.12 % |
+| Difference in seconds | +1.8 % | −7.6 % | −2.9 % |
+| Difference in seconds, fastest runs | +0.8 % | +0.6 % | −1.6 % |
 
-The books load no patterns. I did not time a document that does.
+The check of every node is part of this. The books load no patterns. I did not time a document that does.
 
 ## What is still a risk
 
 - **Lua itself.** Bits 1 and 2 are as before. The state of `luatexja` and `ctex` in
   Lua tables is not in any record. The survey lists it.
   Neither are the properties that Lua can give a node.
+- **The `attr` of a link.** LuaTeX writes these tokens into the PDF, and only the
+  boundary compares them. This is as in 0.3.0. A preview shows nothing of them, and an
+  export is a whole run.
 - **A reference that Lua keeps.** If Lua changes a node in a saved box without
   asking for the box on that page, no row shows it. This is so for every kind of
   node. `luatexja` asks for the box each time.
 - **Tagged PDF.** `\DocumentMetadata` sets bit 32, because Lua code waits in the
-  page.
+  page, and now bit 64 too. Its Lua code turns whatsits that refer to an object into others
+  for a while and back, and in between no record compares the object.
 - **Ruby and vertical text.** Ruby keeps a Lua value (bit 64). I tested no vertical
   document.
 

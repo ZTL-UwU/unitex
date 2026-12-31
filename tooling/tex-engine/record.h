@@ -644,6 +644,48 @@ static void glue_value(int p) {
 }
 static uint64_t links;
 
+/* Lua can set what a list leads to. One that is broken, never ends or is too
+   deep would hang the run here, where nothing can interrupt it. A record visits
+   far fewer nodes than this unless it goes in circles. */
+static int nodes_left;
+enum { max_node_depth = 1000, max_user_depth = 64 };
+
+/* `valid_node`, but in this file, because it runs for every node. */
+static inline int is_node(int p) {
+  extern char *varmem_sizes;
+  return p > 0 && p < var_mem_max && varmem_sizes[p] > 0;
+}
+
+static void begin_nodes(void) {
+  nodes_left = host_risks & risk_user_node ? 0
+               : var_mem_max < INT_MAX / 4 ? 4 * var_mem_max
+                                           : INT_MAX;
+}
+
+/* No later record counts, so nothing more is compared. */
+static void broken_nodes(void) {
+  host_risks |= risk_user_node;
+  nodes_left = 0;
+}
+
+static void attributes(int p) {
+  if (!p)
+    return;
+  if (!is_node(p) || type(p) != attribute_list_node) {
+    broken_nodes();
+    return;
+  }
+  int left = var_mem_max;
+  for (int a = vlink(p); a; a = vlink(a)) {
+    if (left-- == 0 || !is_node(a) || type(a) != attribute_node) {
+      broken_nodes();
+      return;
+    }
+    mix64(attribute_id(a));
+    mix64(attribute_value(a));
+  }
+}
+
 static void store_obj_content(int k, uint64_t d) {
   if (k <= 0)
     return;
@@ -663,10 +705,29 @@ static uint64_t get_obj_content(int k) {
   return (k > 0 && k < obj_content_cap) ? obj_content[k] : 0;
 }
 
+/* Whether the fields of an action fit together. Lua can set each of them, also
+   a number where the others announce tokens. */
+static int is_tokens(int p) { return p >= 0 && p <= (int)fix_mem_end; }
+static int is_action(int a) {
+  if (!is_node(a) || type(a) != whatsit_node || subtype(a) != pdf_action_node)
+    return 0;
+  int kind = pdf_action_type(a), named = pdf_action_named_id(a);
+  return is_tokens(pdf_action_file(a)) && is_tokens(pdf_action_tokens(a)) &&
+         (!(named & 1) ||
+          (is_tokens(pdf_action_id(a)) &&
+           (kind == pdf_action_goto || kind == pdf_action_thread))) &&
+         (named & 2 ? is_tokens(pdf_action_struct_id(a))
+                    : !pdf_action_file(a) || !pdf_action_struct_id(a));
+}
+
 static void action_value(int a) {
   mix64(!!a);
   if (!a)
     return;
+  if (!is_action(a)) {
+    broken_nodes();
+    return;
+  }
   mix64(pdf_action_type(a));
   mix64(pdf_action_new_window(a));
   mix64(pdf_action_named_id(a));
@@ -715,32 +776,72 @@ static void send_tokens(int kind, int p, int x, int y, int w, int h) {
   xfree(s);
 }
 
-/* A link to another file, a page or a number, as TeX wrote it. */
-static void send_action(int a, int x, int y, int w, int h) {
-  int is_page = pdf_action_type(a) == pdf_action_page;
-  int is_name = pdf_action_named_id(a) & 1;
-  char *file = pdf_action_file(a)
-                   ? tokenlist_to_cstring(pdf_action_file(a), true, NULL)
-                   : NULL;
-  char *to = is_page   ? tokenlist_to_cstring(pdf_action_tokens(a), true, NULL)
-             : is_name ? tokenlist_to_cstring(pdf_action_id(a), true, NULL)
-                       : NULL;
-  size_t size = (file ? strlen(file) : 0) + (to ? strlen(to) : 0) + 64;
-  char *s = xmalloc(size);
-  int n = snprintf(s, size, "goto");
-  if (file)
-    n += snprintf(s + n, size - n, " file{%s}", file);
-  if (is_name)
-    n += snprintf(s + n, size - n, " name{%s}", to);
-  else
-    n += snprintf(s + n, size - n, " %s %d", is_page ? "page" : "num",
-                  (int)pdf_action_id(a));
-  if (is_page)
-    n += snprintf(s + n, size - n, " {%s}", to);
-  host_event(14, s, n, x, y, w, h);
+/* Adds text and tokens to what `send_action` sends. */
+static char *action_text;
+static size_t action_size;
+static void add_text(const char *s) {
+  size_t n = strlen(s);
+  action_text = xrealloc(action_text, action_size + n + 1);
+  memcpy(action_text + action_size, s, n + 1);
+  action_size += n;
+}
+static void add_number(int n) {
+  char s[16];
+  snprintf(s, sizeof s, "%d", n);
+  add_text(s);
+}
+/* Those that LuaTeX writes into the PDF as they are can refer to an object. The
+   host checks them. In a string they can't. */
+static void add_tokens(int p, int is_raw) {
+  int length;
+  char *s = tokenlist_to_cstring(p, true, &length);
+  add_text("{");
+  if (s)
+    add_text(s);
+  add_text("}");
+  if (s && is_raw)
+    host_event(15, s, length, 0, 0, 0, 0);
   xfree(s);
-  xfree(file);
-  xfree(to);
+}
+
+/* A link to another file, a page or a number, as TeX reads it. */
+static void send_action(int a, int x, int y, int w, int h) {
+  int file = pdf_action_file(a), structure = pdf_action_struct_id(a);
+  action_size = 0;
+  add_text("goto");
+  if (file) {
+    add_text(" file");
+    add_tokens(file, 0);
+  }
+  if (structure) {
+    add_text(" struct ");
+    if (file)
+      add_tokens(structure, 1);
+    else if (pdf_action_named_id(a) & 2) {
+      add_text("name");
+      add_tokens(structure, 0);
+    } else {
+      add_text("num ");
+      add_number(structure);
+    }
+  }
+  if (pdf_action_type(a) == pdf_action_page) {
+    add_text(" page ");
+    add_number(pdf_action_id(a));
+    add_text(" ");
+    add_tokens(pdf_action_tokens(a), 1);
+  } else if (pdf_action_named_id(a) & 1) {
+    add_text(" name");
+    add_tokens(pdf_action_id(a), 0);
+  } else {
+    add_text(" num ");
+    add_number(pdf_action_id(a));
+  }
+  if (pdf_action_new_window(a) == pdf_window_new)
+    add_text(" newwindow");
+  else if (pdf_action_new_window(a) != pdf_window_notset)
+    add_text(" nonewwindow");
+  host_event(14, action_text, action_size, x, y, w, h);
 }
 
 void record_link(int p) {
@@ -756,8 +857,10 @@ void record_link(int p) {
     top += dy;
     dy = -dy;
   }
-  if (pdf_action_type(a) == pdf_action_goto && !pdf_action_file(a) &&
-      (pdf_action_named_id(a) & 1))
+  if (!is_action(a))
+    broken_nodes();
+  else if (pdf_action_type(a) == pdf_action_goto && !pdf_action_file(a) &&
+           (pdf_action_named_id(a) & 1))
     send_tokens(4, pdf_action_id(a), x - m, top - m, dx + 2 * m, dy + 2 * m);
   else if (pdf_action_type(a) == pdf_action_user)
     send_tokens(5, pdf_action_tokens(a), x - m, top - m, dx + 2 * m,
@@ -815,20 +918,17 @@ static void image_value(int index) {
 
 static void nodes(int p);
 
-/* Values are what Lua gets when it asks for them. Once the risk is set, no
-   later record counts, and a value can be anything. */
+/* Values are what Lua gets when it asks for them. */
 static void user_value(int p) {
   static int depth;
   int t = user_node_type(p), v = user_node_value(p);
   mix64(-1); /* after the attributes */
   mix64(user_node_id(p));
   mix64(t);
-  if (t == 'l' || depth == 64 ||
-      (v && (t == 'n' || t == 'a') && !valid_node(v)) ||
-      (v && t == 'a' && type(v) != attribute_list_node))
-    host_risks |= risk_user_node;
-  if (host_risks & risk_user_node)
+  if (t == 'l' || depth == max_user_depth) {
+    broken_nodes();
     return;
+  }
   depth++;
   switch (t) {
   case 'n':
@@ -836,10 +936,7 @@ static void user_value(int p) {
     break;
   case 'a':
     mix64(!!v);
-    for (int a = v ? vlink(v) : 0; a; a = vlink(a)) {
-      mix64(attribute_id(a));
-      mix64(attribute_value(a));
-    }
+    attributes(v);
     mix64(-1);
     break;
   case 's':
@@ -857,17 +954,21 @@ static void user_value(int p) {
 }
 
 static void nodes(int p) {
+  static int depth;
+  if (p && depth == max_node_depth)
+    broken_nodes();
+  depth++;
   for (; p; p = vlink(p)) {
+    if (nodes_left <= 0 || !is_node(p)) {
+      broken_nodes();
+      break;
+    }
+    nodes_left--;
     mix64(type(p));
     mix64(subtype(p));
     int kind = type(p);
-    if (nodetype_has_attributes(kind) && node_attr(p)) {
-      int attr = node_attr(p);
-      for (int a = vlink(attr); a; a = vlink(a)) {
-        mix64(attribute_id(a));
-        mix64(attribute_value(a));
-      }
-    }
+    if (nodetype_has_attributes(kind))
+      attributes(node_attr(p));
     switch (type(p)) {
     case glyph_node:
       mix64(font(p));
@@ -1080,6 +1181,7 @@ static void nodes(int p) {
     }
   }
   mix64(-2);
+  depth--;
 }
 static void logical(int p, memory_word w, int level) {
   if (p >= int_base && p <= eqtb_size) {
@@ -1175,6 +1277,7 @@ void record_form(int k, int p) {
   toks_value(obj_xform_resources(pdf, k));
   // A list has what all forms get too, which no later page needs to read.
   mix64(form_outside());
+  begin_nodes();
   nodes(p);
   store_obj_content(k, digest);
 }
@@ -1232,8 +1335,10 @@ static void page_builder(void) {
   mix64(least_page_cost);
   if (least_page_cost < awful_bad) {
     mix64(best_size);
-    for (int p = vlink(page_head); p; p = vlink(p))
+    for (int p = vlink(page_head); p && nodes_left > 0; p = vlink(p)) {
+      nodes_left--;
       mix64(p == best_page_break);
+    }
   }
   mix64(last_penalty);
   mix64(last_kern);
@@ -1430,11 +1535,7 @@ static void boundary(void) {
     } else if (k == saved_math) {
       host_risks |= risk_math;
     } else if (k == saved_attrlist || k == saved_boxattr) {
-      int attr = save_value(i);
-      for (int a = attr ? vlink(attr) : 0; a; a = vlink(a)) {
-        mix64(attribute_id(a));
-        mix64(attribute_value(a));
-      }
+      attributes(save_value(i));
       mix64(-1);
     } else if (k != saved_line) {
       if (k == level_boundary)
@@ -1472,7 +1573,8 @@ static void boundary(void) {
   }
   nodes(vlink(page_head));
   nodes(vlink(hold_head));
-  for (int p = vlink(page_ins_head); p && p != page_ins_head; p = vlink(p)) {
+  for (int p = vlink(page_ins_head); p && p != page_ins_head && nodes_left > 0;
+       p = vlink(p)) {
     mix64(type(p));
     mix64(subtype(p));
     mix64(height(p));
@@ -1871,6 +1973,7 @@ void record_page(void) {
     pending_obj_macro = 0;
   }
   count = 0;
+  begin_nodes();
   for (int i = 0; i < used; i++) {
     int p = ids[i], f = flags[p] & 3;
     uint16_t lt = line_taint[p];

@@ -37,6 +37,8 @@ const stats = run(h, Infinity, ({ page, writes }) => {
   }
   if (!page) return
   const targets = [page.links, page.destinations, page.unsupported]
+  // Only where there is one, so the other pages keep their hash.
+  if (page.unfollowed) targets.push(page.unfollowed)
   const digests = [page.bytes, JSON.stringify(targets)].map((x) =>
     hash(x).slice(0, 16)
   )
