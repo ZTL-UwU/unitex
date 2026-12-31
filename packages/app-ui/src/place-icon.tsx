@@ -1,7 +1,7 @@
-import { AppWindowIcon, CloudIcon, HardDriveIcon } from "lucide-react"
+import { CloudIcon, HardDriveIcon } from "lucide-react"
 
-/** Where something is: in this app, on this device, or in the cloud. */
-export type PlaceKind = "app" | "local" | "cloud"
+/** Where a project is stored: locally on this device, or in the cloud. */
+export type PlaceKind = "local" | "cloud"
 
 /** The icon of a place. Nothing, where the place has no kind. */
 export function PlaceIcon({
@@ -15,7 +15,5 @@ export function PlaceIcon({
     <CloudIcon className={className} />
   ) : kind === "local" ? (
     <HardDriveIcon className={className} />
-  ) : kind === "app" ? (
-    <AppWindowIcon className={className} />
   ) : null
 }

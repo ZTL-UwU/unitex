@@ -151,7 +151,9 @@ export const english = {
   exact: "Exact",
   approximate: "Approximate",
   projectNeeds: (target: string) => `Project needs ${target}`,
-  inApp: "In this app",
+  inBrowser: "In the browser",
+  onComputer: "On this computer",
+  onServer: "On the server",
   local: "Local",
   cloud: "Cloud",
   engineMissing: "Not installed",
@@ -736,6 +738,7 @@ export type Text = Omit<typeof english, "editorFailedDetail"> & {
 export const englishOnDesktop: Text = {
   ...english,
   editorFailedDetail: null,
+  inBrowser: "Part of this app",
   notSavedDetail: {
     ...english.notSavedDetail,
     full: "There is no space left. Free some space, or download the project now. Closing this window loses the changes.",

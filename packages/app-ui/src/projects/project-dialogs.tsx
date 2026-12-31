@@ -41,7 +41,7 @@ export interface ProjectPlace {
   /** What it means for a project to be there. */
   detail: string
   /** Local or in the cloud, for its icon. */
-  kind?: Exclude<PlaceKind, "app">
+  kind?: PlaceKind
 }
 
 /** The name of a server can take a whole line. */

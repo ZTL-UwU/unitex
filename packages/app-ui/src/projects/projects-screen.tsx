@@ -463,16 +463,10 @@ function ImportMenu({
         />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto max-w-72 min-w-44">
-        {places.map(({ id, name, kind }) => (
+        {places.map(({ id, name }) => (
           <DropdownMenuGroup key={id}>
             {places.length > 1 && (
-              <DropdownMenuLabel className="flex items-center gap-2">
-                <PlaceIcon
-                  kind={kind}
-                  className="size-4 shrink-0 text-muted-foreground"
-                />
-                <span className="truncate">{name}</span>
-              </DropdownMenuLabel>
+              <DropdownMenuLabel className="truncate">{name}</DropdownMenuLabel>
             )}
             <DropdownMenuItem onClick={() => onImport("folder", id)}>
               <FolderIcon />

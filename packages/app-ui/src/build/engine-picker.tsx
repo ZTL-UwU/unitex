@@ -13,7 +13,6 @@ import {
 } from "@unitex/ui/components/dropdown-menu"
 import { ChevronDownIcon, CircleSlashIcon } from "lucide-react"
 
-import { PlaceIcon, type PlaceKind } from "../place-icon.tsx"
 import { type Text, useText } from "../text.ts"
 import { type Match, MatchLabel } from "./match-label.tsx"
 
@@ -33,20 +32,10 @@ export interface EngineOption {
 
 export function placeText(place: EngineOption["place"], text: Text): string {
   return {
-    browser: text.inApp,
-    local: text.local,
-    server: text.cloud,
+    browser: text.inBrowser,
+    local: text.onComputer,
+    server: text.onServer,
   }[place]
-}
-
-const placeKinds: Record<EngineOption["place"], PlaceKind> = {
-  browser: "app",
-  local: "local",
-  server: "cloud",
-}
-
-export function placeKind(place: EngineOption["place"]): PlaceKind {
-  return placeKinds[place]
 }
 
 /** Shows the engine in use, and lets this person choose another. */
@@ -116,15 +105,9 @@ export function EnginePicker({
               >
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate">{engine.name}</span>
-                  <span className="flex items-center gap-1 text-xs text-muted-foreground!">
-                    <PlaceIcon
-                      kind={placeKind(engine.place)}
-                      className="size-3.5 shrink-0"
-                    />
-                    <span className="truncate">
-                      {placeText(engine.place, text)}
-                      {engine.unavailable && `: ${engine.unavailable}`}
-                    </span>
+                  <span className="text-xs text-muted-foreground!">
+                    {placeText(engine.place, text)}
+                    {engine.unavailable && `: ${engine.unavailable}`}
                   </span>
                 </span>
                 {engine.unavailable === undefined && (
