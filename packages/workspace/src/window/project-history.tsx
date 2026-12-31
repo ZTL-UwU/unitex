@@ -311,6 +311,7 @@ export function ProjectHistoryWindow({
         return (
           blob && (
             <BinaryView
+              isFlush
               file={{
                 kind: "binary",
                 id: file.id,

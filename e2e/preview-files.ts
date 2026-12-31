@@ -89,6 +89,22 @@ export function helveticaPdf(): number[] {
   ])
 }
 
+/** Pages with nothing but a box, which is in another place on each. */
+export function plainPdf(count: number): number[] {
+  const pages = Array.from({ length: count }, (_, i) => i)
+  return pdfOf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${pages.map((i) => `${3 + 2 * i} 0 R`).join(" ")}] /Count ${count} >>`,
+    ...pages.flatMap((i) => {
+      const box = `${20 + 40 * i} 20 30 60 re f`
+      return [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents ${4 + 2 * i} 0 R >>`,
+        `<< /Length ${box.length} >>\nstream\n${box}\nendstream`,
+      ]
+    }),
+  ])
+}
+
 function pdfOf(objects: string[]): number[] {
   let file = "%PDF-1.7\n"
   const offsets = objects.map((object, i) => {

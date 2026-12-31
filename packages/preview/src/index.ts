@@ -1,5 +1,6 @@
 /** Shows what a compiler makes: SVG, bitmap, Typst vector and PDF pages. */
 export * from "./notices.tsx"
+export * from "./pdf-picture.tsx"
 export * from "./text.ts"
 export * from "./toolbar.tsx"
 export * from "./viewer.tsx"

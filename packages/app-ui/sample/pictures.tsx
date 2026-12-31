@@ -7,7 +7,7 @@ export function SamplePicture({ name }: { name: string }) {
       aria-label={
         name === "map" ? "Map of the six stations" : "Three curves of salinity"
       }
-      className="block w-full bg-white p-2.5 text-[10px]"
+      className="block w-full bg-white text-[10px]"
       fill="none"
       stroke="#111"
     >
