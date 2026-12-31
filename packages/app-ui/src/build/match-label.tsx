@@ -29,9 +29,23 @@ export function MatchLabel({
     >
       {/* Also in a menu, which gives its own colour to what has the focus. */}
       <Icon className="text-inherit!" aria-hidden />
-      <span data-label className="text-inherit!">
-        {text[match]}
-      </span>
+      <span className="text-inherit!">{text[match]}</span>
     </Badge>
+  )
+}
+
+/**
+ * Only a sign where a build is not exact, because an exact one is what people
+ * expect. Screen readers hear both.
+ */
+export function MatchSign({ match }: { match: Match }) {
+  const text = useText()
+  return (
+    <>
+      {match === "approximate" && (
+        <EqualApproximatelyIcon aria-hidden className="text-approximate" />
+      )}
+      <span className="sr-only">{text[match]}</span>
+    </>
   )
 }

@@ -131,6 +131,7 @@ export const english = {
   infos: (count: number) => (count === 1 ? "1 note" : `${count} notes`),
 
   // Build
+  build: "Build",
   notBuilt: "Not built",
   queued: "Waiting for the server",
   loading: "Loading engine",

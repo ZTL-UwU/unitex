@@ -1,4 +1,5 @@
 import { Button } from "@unitex/ui/components/button"
+import { ButtonGroup } from "@unitex/ui/components/button-group"
 import {
   ArrowLeftIcon,
   EyeIcon,
@@ -126,8 +127,12 @@ export function TopBar({
       end={
         <>
           {narrow && status}
-          {build}
-          {engine}
+          {(build || engine) && (
+            <ButtonGroup aria-label={text.build}>
+              {build}
+              {engine}
+            </ButtonGroup>
+          )}
           {!narrow && people}
           {!narrow && share}
           {!narrow && history}

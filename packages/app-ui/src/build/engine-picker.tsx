@@ -14,7 +14,7 @@ import {
 import { ChevronDownIcon, CircleSlashIcon } from "lucide-react"
 
 import { type Text, useText } from "../text.ts"
-import { type Match, MatchLabel } from "./match-label.tsx"
+import { type Match, MatchLabel, MatchSign } from "./match-label.tsx"
 
 export interface EngineOption {
   /**
@@ -69,20 +69,19 @@ export function EnginePicker({
       <DropdownMenuTrigger
         render={
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
-            className="px-2 max-md:[&_[data-label]]:sr-only"
+            className="min-w-7 gap-1.5 pr-2 pl-2.5 max-sm:gap-0.5 max-sm:px-1.5"
           />
         }
       >
         <span className="sr-only">{text.engine}</span>
-        <span className="max-sm:sr-only">{name}</span>
-        {active ? (
-          <MatchLabel match={active.match} />
-        ) : (
-          <CircleSlashIcon className="sm:hidden" />
-        )}
-        <ChevronDownIcon className="text-muted-foreground max-sm:hidden" />
+        <span className="max-w-32 truncate max-sm:sr-only" title={name}>
+          {name}
+        </span>
+        {active && <MatchSign match={active.match} />}
+        {!active && <CircleSlashIcon className="sm:hidden" />}
+        <ChevronDownIcon className="text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80 max-w-[92vw]">
         <DropdownMenuGroup>
@@ -130,5 +129,21 @@ export function EnginePicker({
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/** Keeps the place of `EnginePicker` until the engines are known. */
+export function EnginePickerPlace() {
+  const text = useText()
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled
+      aria-label={text.engine}
+      className="min-w-7 justify-end pr-2 max-sm:justify-center max-sm:px-1.5 sm:w-20"
+    >
+      <ChevronDownIcon />
+    </Button>
   )
 }
