@@ -375,7 +375,7 @@ function FoldedLines({
 }
 
 const cardStyle =
-  "m-2 flex min-h-10 flex-wrap items-center gap-2 rounded-xl border bg-muted/60 py-1 pr-1.5 pl-2.5 text-sm select-none"
+  "m-2 flex min-h-10 in-data-phone:min-h-11.5 flex-wrap items-center gap-2 rounded-xl border bg-muted/60 py-1 pr-1.5 pl-2.5 text-sm select-none"
 
 /** Who made a change, when, and what can be done about it. */
 function ChangeCard({
@@ -401,16 +401,20 @@ function ChangeCard({
   const first = changes[0]!
   const { twin } = first
   const { authors, who, when, note } = aboutCard(changes, otherFile, context)
-  const stuck = useMemo(
-    () =>
-      changes.length === 1
-        ? changes[0]!.revert
-        : history.canRevert(
-            comparison,
-            changes.map(({ id }) => id)
-          ),
-    [history, comparison, changes]
-  )
+  const box = useRef<HTMLDivElement>(null)
+  const isNear = useIsNear(box) || isActive
+  // It stays from then on, so that it never takes the focus with it.
+  const [isDrawn, setDrawn] = useState(isNear)
+  if (isNear && !isDrawn) setDrawn(true)
+  const stuck = useMemo(() => {
+    if (!isDrawn) return "possible"
+    return changes.length === 1
+      ? changes[0]!.revert
+      : history.canRevert(
+          comparison,
+          changes.map(({ id }) => id)
+        )
+  }, [isDrawn, history, comparison, changes])
   const parts = [
     who && <span className="font-medium text-foreground">{who}</span>,
     when,
@@ -433,6 +437,7 @@ function ChangeCard({
     ),
   ].filter(Boolean)
   const own = {
+    ref: box,
     "data-change": first.id,
     "data-bar": true,
     "data-active": isActive || undefined,
@@ -440,6 +445,8 @@ function ChangeCard({
   // Whoever only reads gets to know neither who nor when. The keys still go
   // from one to the next.
   if (parts.length === 0) return <div {...own} />
+  // There can be thousands.
+  if (!isDrawn) return <div {...own} className={cardStyle} />
   return (
     <div {...own} className={cardStyle}>
       <Authors authors={authors} />
