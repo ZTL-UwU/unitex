@@ -368,17 +368,17 @@ TeX's, for the page after the cursor.
 | --- | ---: | ---: | ---: |
 | Mixed | 2.94 / 7.08 | 1,048 | |
 | Photos | 2.61 / 4.04 | 1,257 | |
-| FPGA | 3.14 / 55.6 | 1,885 | 1,850 |
-| Thesis | 3.46 / 141.5 | 2,000 | 1,901 |
-| HoTT | 3.62 / 123.2 | 1,858 | 1,826 |
+| FPGA | 3.20 / 57.8 | 1,924 | 1,850 |
+| Thesis | 3.27 / 145.0 | 1,880 | 1,901 |
+| HoTT | 7.19 / 138.4 | 1,853 | 1,826 |
 
 "Photos" has 40 pages with a JPEG each, 125 MB together. The page of this
 measurement keeps the images, as the viewer does, but does not draw them.
 In a normal window its peak is 1,097 MiB.
 
-**The thesis is right at the goal of 2 GB,** without the editor and the drawings
-of the viewer. Other visits had 1,985 MiB, and 1,862 before the last changes to
-checkpoints. A smaller limit for what checkpoints keep in memory there would
+The three books were measured again on the final driver, while other work ran on
+the computer. **The thesis is close to the goal of 2 GB,** without the editor and
+the drawings of the viewer. Its visits had between 1,862 and 2,000 MiB. A smaller limit for what checkpoints keep in memory there would
 help, and make edits slower.
 
 - **Messages.** Each image is sent once: 9.5 MB for the FPGA book, 48.7 MB for the
@@ -397,11 +397,18 @@ help, and make edits slower.
   10 MB image, during edits on several pages, the checkpoints hold 2 of them, and
   none after it is deleted and the text edited once more.
 
-FPGA in a private window needs almost exactly the memory that its
-checkpoints may have. Small changes decide whether it keeps those near the
-cursor, and without them an edit takes seconds: 2.0 s in the median of the last
-visit, and up to 6 s. In N3b's visit it was 0.3 s. The old driver loses its
-checkpoints at the same limit after a few more or fewer edits.
+**In a private window, edits in FPGA can take seconds.** The book needs almost
+exactly the memory that its checkpoints may have. Small changes decide whether it
+keeps those near the cursor. The median of an edit was 0.3 s in N3b's visit, 2.0 s
+in a later one and 7.3 s in the last. The thesis and HoTT keep theirs near the
+first place of the test (163 and 220 to 277 ms), and lose some near the second
+(2.0 and 1.0 s). The store should keep a checkpoint near the cursor before others.
+That is not done yet, and it matters before the engine becomes the default.
+
+These visits also found a mistake of N3b: a second run from the first checkpoint
+read the kernel's Lua code without the lines that watch its state, and no edit
+after it stopped early. Private windows did this most. It is fixed, and all books
+stop as often as in a normal window.
 
 **Live edits (N3b):** lists of paragraphs have drawings too, but a paragraph
 does not know where the page's corner is. Operators that count from there make
