@@ -1,4 +1,4 @@
-import type { Comparison, Moment } from "@unitex/history"
+import type { Change, Comparison, Moment } from "@unitex/history"
 import type { FileId } from "@unitex/project-model"
 import { Button } from "@unitex/ui/components/button"
 import {
@@ -22,7 +22,7 @@ import { Fragment, useRef, useState } from "react"
 import { IconButton } from "../icon-button.tsx"
 import { DayPopover } from "./day-picker.tsx"
 import { useHistory } from "./history-context.ts"
-import { orderedRange } from "./moments.ts"
+import { isNewSinceVisit, orderedRange } from "./moments.ts"
 import type { HistoryRange } from "./types.ts"
 
 /** Above the comparison: from when to when, which files, and which change. */
@@ -30,7 +30,7 @@ export function ToolBar({
   range,
   onRangeChange,
   comparison,
-  index,
+  cards,
   onStep,
   onChooseFile,
   isFull,
@@ -39,8 +39,8 @@ export function ToolBar({
   range: HistoryRange
   onRangeChange: (range: HistoryRange) => void
   comparison: Comparison | null
-  /** Of the chosen change, or -1. */
-  index: number
+  /** Of each file, in the order of `comparison`. */
+  cards: readonly (readonly Change[][])[]
   onStep: (by: 1 | -1) => void
   onChooseFile: (file: FileId) => void
   isFull: boolean
@@ -48,7 +48,7 @@ export function ToolBar({
 }) {
   const { text, history } = useHistory()
   const files = comparison?.files ?? []
-  const count = files.reduce((sum, { changes }) => sum + changes.length, 0)
+  const count = cards.flat().length
   const { latest } = history
   return (
     <div
@@ -91,7 +91,7 @@ export function ToolBar({
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-auto max-w-80 min-w-52">
             <DropdownMenuGroup>
-              {files.map(({ id, path, status, changes }) => (
+              {files.map(({ id, path, status }, index) => (
                 <DropdownMenuItem
                   key={id}
                   title={path}
@@ -103,7 +103,7 @@ export function ToolBar({
                       ? text.newFile
                       : status === "deleted"
                         ? text.fileGone
-                        : changes.length}
+                        : cards[index]!.length}
                   </span>
                 </DropdownMenuItem>
               ))}
@@ -133,10 +133,8 @@ export function ToolBar({
             >
               <ChevronUpIcon />
             </IconButton>
-            <span className="min-w-14 text-center text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-              {index < 0
-                ? text.changeCount(count)
-                : text.countOf(index + 1, count)}
+            <span className="px-1 text-center text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+              {text.changeCount(count)}
             </span>
             <IconButton
               label={text.nextChange}
@@ -193,7 +191,7 @@ function MomentMenu({
     side === "to"
       ? [[{ label: text.now, moment: null }], versions]
       : [
-          lastVisit && canEdit
+          lastVisit && canEdit && isNewSinceVisit(history)
             ? [
                 {
                   label: text.yourLastVisit,

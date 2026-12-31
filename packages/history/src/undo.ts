@@ -165,6 +165,14 @@ export function undoOne(
     at !== null &&
     (last === next || (start <= at && at <= end && isAllowed(at)))
   const last = previous === null ? null : previous + 1
+  /** The nearest one with ink that is still there, as a place in `text`. */
+  function nearest(places: Places, of: string, at: number, by: 1 | -1) {
+    while (places.of(at) === null || !of[at]?.trim()) {
+      if (of[at] === undefined) return null
+      at += by
+    }
+    return places.of(at)
+  }
   /**
    * Text that someone put back can look like other text beside it, so that its
    * characters are not all found. Then it is enough that it stands between what
@@ -172,15 +180,48 @@ export function undoOne(
    */
   function isBetween(old: string, a0: number, a1: number): boolean {
     if (countWords(old) < FEW_WORDS) return false
-    let i = a0 - 1
-    while (i >= 0 && today.before.of(i) === null) i--
-    let k = a1
-    while (k < before.length && today.before.of(k) === null) k++
-    const from = i < 0 ? 0 : today.before.of(i)! + 1
-    const to = k < before.length ? today.before.of(k)! : text.length
-    return text
-      .slice(Math.max(start, from), Math.min(end, to))
-      .includes(old.trim())
+    // It can also be on the other side of the line break beside its place.
+    const from = Math.max(
+      nearest(today.before, before, a0 - 1, -1) ?? -1,
+      nearest(today.after, after, b0 - 1, -1) ?? -1
+    )
+    const to = Math.min(
+      nearest(today.before, before, a1, 1) ?? text.length,
+      nearest(today.after, after, b1, 1) ?? text.length
+    )
+    return text.slice(from + 1, to).includes(old.trim())
+  }
+  /**
+   * The same for a few words, which can be there by chance: only as a line of
+   * their own, and as often as before between two places that never changed.
+   */
+  function isLineBack(): boolean {
+    const wanted = old.trim()
+    const isWanted = (line: string) => line.trim() === wanted
+    const lineAt = (text: string, at: number) =>
+      text.slice(startOfLine(text, at), endOfLine(text, at))
+    if (!wanted || !isWanted(lineAt(before, a0 + old.indexOf(wanted)))) {
+      return false
+    }
+    const count = (part: string) => part.split("\n").filter(isWanted).length
+    /** The end of such a line above, or the start of one below. */
+    const fixed = (at: number, by: 1 | -1): [now: number, then: number] => {
+      const edge = by < 0 ? endOfLine : startOfLine
+      for (; after[at] !== undefined; at += by) {
+        const now = after[at]!.trim() ? today.after.of(at) : null
+        const then = now === null ? null : today.surelyBefore.from(now)
+        if (now === null || then === null) continue
+        const isOutside = by < 0 ? then < a0 : then >= a1
+        if (isOutside && !isWanted(lineAt(after, at))) {
+          return [edge(text, now), edge(before, then)]
+        }
+      }
+      return by < 0 ? [0, 0] : [text.length, before.length]
+    }
+    const [from, fromThen] = fixed(b0 - 1, -1)
+    const [to, toThen] = fixed(b1, 1)
+    const now = count(text.slice(from, to))
+    return now > 0 && now >= count(before.slice(fromThen, toThen))
   }
 
   // A neighbour that was put back is found by its text, which can also be
@@ -199,6 +240,7 @@ export function undoOne(
     return { state: "changed-since" }
   }
   const edit = { at, remove: 0, insert: old }
+  if (isLineBack()) return { state: "done" }
   return { state: "possible", edit, isWhole: true }
 }
 

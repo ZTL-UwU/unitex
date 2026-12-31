@@ -54,10 +54,14 @@ function open(
   )
 }
 const press = (keys: string) => userEvent.keyboard(keys)
-const button = (name: string | RegExp) => page.getByRole("button", { name })
+const button = (name: string | RegExp, exact = false) =>
+  page.getByRole("button", { name, exact })
 const find = (selector: string) => document.querySelector<HTMLElement>(selector)
 const textIn = (selector: string) => () => find(selector)?.textContent ?? ""
+/** The card that was brought into view. */
 const active = textIn("[data-bar][data-active]")
+/** For screen readers. */
+const said = textIn("[data-said]")
 const current = textIn("[data-times] [aria-current=true]")
 const done = textIn("[data-done]")
 const tomWrites = () => find("[data-tom]")!.click()
@@ -99,37 +103,36 @@ describe("going through the changes", () => {
     open()
     await expect.poll(current).toContain("Since your last visit")
     expect(current()).toContain("Aiko and Tom")
-    await expect.poll(active).toContain("Aiko Tanaka changed this")
-    await expect.element(page.getByText("1 of 13")).toBeVisible()
+    await expect.poll(active).toContain("Aiko Tanaka · Today, 08:50")
+    await expect.element(page.getByText("9 changes")).toBeVisible()
     expect(hasFocus()).toBe(true)
   })
 
   test("the name of the file covers no half of a line", async () => {
     open()
-    await expect.poll(active).toContain("changed this")
-    /** How much of the topmost row is below the name. */
-    const rest = () => {
+    await expect.poll(active).toContain("Revert")
+    const covered = () => {
       const edge = find("[data-source]")!.getBoundingClientRect().top + 37
       const line = [...document.querySelectorAll("[data-index]")]
         .map((line) => line.getBoundingClientRect())
         .find(({ bottom }) => bottom > edge + 1)
-      return line && Math.round(line.bottom - edge) % 21
+      return line && Math.max(0, Math.round(edge - line.top))
     }
-    await expect.poll(rest).toBe(0)
+    await expect.poll(covered).toBe(0)
   })
 
   test("J and K, and F7 with and without Shift", async () => {
     open()
-    await expect.element(page.getByText("1 of 13")).toBeVisible()
+    await expect.poll(active).toContain("Aiko")
     await press("jj")
-    await expect.element(page.getByText("3 of 13")).toBeVisible()
+    await expect.poll(said).toContain("(3 of 9)")
     await press("k{F7}{F7}")
-    await expect.element(page.getByText("4 of 13")).toBeVisible()
+    await expect.poll(said).toContain("(4 of 9)")
     await press("{Shift>}{F7}{/Shift}")
-    await expect.element(page.getByText("3 of 13")).toBeVisible()
+    await expect.poll(said).toContain("(3 of 9)")
     // From the first to the last one.
     await press("kkk")
-    await expect.element(page.getByText("13 of 13")).toBeVisible()
+    await expect.poll(said).toContain("(9 of 9)")
     await expect
       .poll(() => {
         const bar = find("[data-bar][data-active]")!.getBoundingClientRect()
@@ -139,13 +142,80 @@ describe("going through the changes", () => {
       .toBe(true)
   })
 
-  test("screen readers are told what was chosen", async () => {
+  test("the next change is that after what someone scrolled to", async () => {
     open()
-    await expect.element(page.getByText("1 of 13")).toBeVisible()
+    await expect.poll(active).toContain("Aiko")
+    const source = find("[data-source]")!
+    const cards = [...document.querySelectorAll("[data-bar]")]
+    const topOf = (card: Element) =>
+      card.getBoundingClientRect().top - source.getBoundingClientRect().top
+    // The fifth card is out of view, and what follows it is not.
+    const goPast = () => (source.scrollTop += topOf(cards[4]!) + 60)
+    goPast()
+    await press("j")
+    await expect.poll(said).toContain("(6 of 9)")
+    goPast()
+    await press("k")
+    await expect.poll(said).toContain("(5 of 9)")
+    // Now it is in view.
+    await press("k")
+    await expect.poll(said).toContain("(4 of 9)")
+    source.scrollTop = 0
+    await press("j")
+    await expect.poll(said).toContain("(2 of 9)")
+  })
+
+  test("after a revert, the next change is the one that followed", async () => {
+    open()
+    await expect.poll(active).toContain("Aiko")
+    await press("jj")
+    await expect.poll(said).toContain("(3 of 9)")
+    const about = async (keys: string) => {
+      await press(keys)
+      await expect.poll(said).toContain(" of ")
+      return said()
+    }
+    const after = (await about("j")).replace(/ \(.*/, "")
+    await press("k")
+    await expect.poll(said).toContain("(3 of 9)")
+    find("[data-bar][data-active] [data-revert]")!.click()
+    await expect.poll(done).toContain("Reverted")
+    expect(await about("j")).toBe(`${after} (3 of 8)`)
+    await press("k")
+    await expect.poll(said).toContain("(2 of 8)")
+  })
+
+  test("a click on a line chooses nothing", async () => {
+    open()
+    await expect.poll(active).toContain("Aiko")
+    const first = active()
+    const source = find("[data-source]")!
+    const top = source.scrollTop
+    const line = "[data-file=results] [data-index][data-change]"
+    await expect.poll(() => find(line)).not.toBeNull()
+    find(line)!.click()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(active()).toBe(first)
+    expect(source.scrollTop).toBe(top)
+  })
+
+  test("screen readers are told what is in view", async () => {
+    open()
+    await expect.poll(active).toContain("Aiko")
     await press("j")
     await expect
-      .element(page.getByText(/^introduction\.tex: Tom Reyes changed only/))
-      .toBeInTheDocument()
+      .poll(said)
+      .toBe(
+        "introduction.tex: Tom Reyes, Yesterday, 15:05, only line breaks (2 of 9)"
+      )
+  })
+
+  test("a moved text leads to its other end", async () => {
+    open()
+    await button("discussion.tex", true).click()
+    await expect.poll(active).toContain("moved from results.tex")
+    await button("results.tex", true).click()
+    await expect.poll(active).toContain("moved to discussion.tex")
   })
 
   test("the pages are beside the source, and B chooses their state", async () => {
@@ -159,13 +229,13 @@ describe("going through the changes", () => {
 
   test("without pages there is only the source", async () => {
     open("noPages")
-    await expect.poll(active).toContain("changed this")
+    await expect.poll(active).toContain("Revert")
     expect(page.getByRole("region", { name: "Pages" }).query()).toBeNull()
   })
 
   test("F6 goes through the parts of the window", async () => {
     open()
-    await expect.poll(active).toContain("changed this")
+    await expect.poll(active).toContain("Revert")
     const seen = new Set<Element | null>()
     for (let i = 0; i < 5; i++) {
       await press("{F6}")
@@ -178,7 +248,7 @@ describe("going through the changes", () => {
 
   test("the editor opens at the line of the change", async () => {
     open()
-    await expect.poll(active).toContain("changed this")
+    await expect.poll(active).toContain("Revert")
     await button("More for introduction.tex").click()
     await page.getByRole("menuitem", { name: "Open in the editor" }).click()
     expect(log).toHaveBeenCalledWith("open", "intro", 8)
@@ -186,7 +256,7 @@ describe("going through the changes", () => {
 
   test("Esc goes back one step at a time", async () => {
     open()
-    await expect.poll(active).toContain("changed this")
+    await expect.poll(active).toContain("Revert")
     await button("History of this passage").first().click()
     const heading = (name: string) => page.getByRole("heading", { name })
     await expect.element(heading("This passage")).toBeVisible()
@@ -207,11 +277,11 @@ describe("going through the changes", () => {
 describe("the times", () => {
   test("the old comparison stays until the new one is there", async () => {
     open("slow")
-    await expect.poll(active).toContain("Aiko Tanaka changed this")
+    await expect.poll(active).toContain("Aiko Tanaka · ")
     await button(/^Submitted to JGR/).click()
     await expect.poll(current).toContain("Submitted to JGR")
-    expect(active()).toContain("Aiko Tanaka changed this")
-    await expect.poll(active).toContain("You changed this")
+    expect(active()).toContain("Aiko Tanaka · ")
+    await expect.poll(active).toContain("You · ")
   })
 
   test("a sitting shows what was done in it", async () => {
@@ -235,7 +305,7 @@ describe("the times", () => {
     await button(/^Text deleted in/)
       .first()
       .click()
-    await expect.poll(active).toContain("changed this")
+    await expect.poll(active).toContain("Revert")
     const deleted = () =>
       [...document.querySelectorAll("[data-source] del")].map(
         ({ textContent }) => textContent
@@ -272,7 +342,7 @@ describe("the times", () => {
     await expect.element(first).toBeVisible()
     expect(first.element().querySelector("ins, del")).toBeNull()
     await button(/^Tom.*12 May/).click()
-    await expect.poll(active).toContain("Tom Reyes changed this 12 May")
+    await expect.poll(active).toContain("Tom Reyes · 12 May")
   })
 
   test("a version gets a name, another one, and none", async () => {
@@ -302,6 +372,30 @@ describe("the times", () => {
 })
 
 describe("bringing back", () => {
+  test("a card takes back all that is under it, and Undo all of that", async () => {
+    open()
+    const text = () => find("[data-source]")!.textContent
+    const card = () =>
+      [...document.querySelectorAll("[data-bar]")].find((card) =>
+        card.textContent.includes("Aiko and Tom")
+      )
+    await expect.poll(card).toBeTruthy()
+    const all = [
+      "while the tidal range",
+      "The head of the estuary shows no such jump",
+      "Near the bed, dissipation",
+      "The step falls on the same tide",
+    ]
+    for (const part of all) expect(text()).toContain(part)
+    card()!.querySelector<HTMLElement>("[data-revert]")!.click()
+    await expect.poll(done).toContain("Reverted")
+    expect(log.mock.calls.find(([what]) => what === "revert")).toHaveLength(6)
+    for (const part of all) expect(text()).not.toContain(part)
+    await button("Undo").click()
+    await expect.poll(card).toBeTruthy()
+    for (const part of all) expect(text()).toContain(part)
+  })
+
   test("a change goes and comes back with Ctrl+Z", async () => {
     open()
     await button("Revert").first().click()
@@ -311,7 +405,7 @@ describe("bringing back", () => {
       "Recent work shows"
     )
     await press("{Control>}z{/Control}")
-    await expect.poll(active).toContain("Aiko Tanaka changed this")
+    await expect.poll(active).toContain("Aiko Tanaka · ")
     expect(find("[data-source]")!.textContent).toContain("Recent work shows")
     expect(hasFocus()).toBe(true)
   })
@@ -733,8 +827,12 @@ describe("what cannot be brought back", () => {
 
   test("a change of now that is mixed with others", async () => {
     open("blocked")
-    await expect.poll(active).toContain("Mixed with other changes")
-    expect(active()).not.toContain("Compare with now")
+    await expect.poll(active).toContain("Revert")
+    const revert = button("Revert").first()
+    await expect.element(revert).toBeDisabled()
+    await expect
+      .element(revert)
+      .toHaveAccessibleDescription("Mixed with other changes")
   })
 })
 
@@ -753,7 +851,7 @@ describe("while other moments are on their way", () => {
   test("what is done is done with what is in view", async () => {
     const onRevert = vi.fn()
     loading({ onRevert })
-    await expect.poll(active).toContain("Aiko Tanaka changed this")
+    await expect.poll(active).toContain("Aiko Tanaka · ")
     await expect
       .element(page.getByRole("region", { name: "Pages" }))
       .toMatchTextContent(/48 to now/)
@@ -768,43 +866,17 @@ describe("while other moments are on their way", () => {
       .element(page.getByRole("dialog"))
       .toMatchTextContent(/Restore introduction\.tex to “Your last visit”/)
   })
-
-  test("a comparison with now starts where the one in view does", async () => {
-    const weave = new Weave()
-    const range = { from: 30, to: 31 }
-    const comparison = weave.compare(30, 31)
-    const files = comparison.files.map((file) => ({
-      ...file,
-      changes: file.changes.map((change) => ({
-        ...change,
-        revert: "changed-since" as const,
-      })),
-    }))
-    const onRangeChange = vi.fn()
-    open("ready", {
-      status: {
-        type: "ready",
-        history: weave.view(),
-        range: { from: 24, to: 31 },
-        shown: { range, comparison: { ...comparison, files } },
-      },
-      onRangeChange,
-    })
-    await button("Compare with now").first().click()
-    expect(onRangeChange).toHaveBeenCalledWith({ from: 30, to: null })
-  })
 })
 
 test("a chosen change that is gone makes room for another", async () => {
   const weave = new Weave()
   open("ready", ready({}, undefined, weave))
-  await expect.element(page.getByText("1 of 13")).toBeVisible()
+  await expect.element(page.getByText("9 changes")).toBeVisible()
   const comparison = weave.compare(48, weave.latest)
-  expect(weave.revert(comparison, comparison.files[0]!.changes[0]!.id).ok).toBe(
-    true
-  )
+  const { id } = comparison.files[0]!.changes[0]!
+  expect(weave.revert(comparison, [id]).ok).toBe(true)
   open("ready", ready({}, undefined, weave))
-  await expect.element(page.getByText("1 of 12")).toBeVisible()
+  await expect.element(page.getByText("8 changes")).toBeVisible()
   await expect.poll(active).toContain("Tom Reyes")
 })
 
@@ -927,7 +999,7 @@ describe("choosing moments", () => {
       })
     )
     for (const role of [0, 1]) {
-      await button("Filter").click()
+      await button("Filter", true).click()
       const choice = page.getByRole("menuitemradio", { name: "results.tex" })
       await choice.nth(role).click()
     }
@@ -941,7 +1013,7 @@ describe("choosing moments", () => {
 
 test("the source and the pages scroll together", async () => {
   open()
-  await expect.poll(active).toContain("changed this")
+  await expect.poll(active).toContain("Revert")
   const link = log.mock.calls.findLast(
     ([what]) => what === "source"
   )![1] as SourceLink
@@ -1002,7 +1074,7 @@ describe("on a computer that draws late", () => {
   /** The pages ask for a line that is not drawn. */
   async function follow() {
     open()
-    await expect.poll(active).toContain("changed this")
+    await expect.poll(active).toContain("Revert")
     const link = log.mock.calls.findLast(
       ([what]) => what === "source"
     )![1] as SourceLink
@@ -1073,13 +1145,32 @@ describe("states", () => {
   test("viewers see tags, no names and no actions", async () => {
     open("viewer")
     await expect.poll(current).toContain("After first review")
-    await expect.poll(active).toContain("Changed this")
+    await expect.poll(() => find("[data-bar]")).not.toBeNull()
     expect(document.body.textContent).not.toMatch(/Aiko|Tom Reyes|Restore/)
     expect(find("[data-revert]")).toBeNull()
+    // Their keys still go from one change to the next.
+    await press("j")
+    await expect.poll(said).toMatch(/^\S+\.\w+(: [A-Z][^:]*)? \(2 of \d+\)$/)
+  })
+  test("without anything new, the last visit is not offered", async () => {
+    const { latest, lastVisit } = new Weave().view()
+    const seen = { ...lastVisit!, seq: latest, changedBy: [] }
+    open("ready", ready({ lastVisit: seen }, { from: 47, to: 48 }))
+    await expect.element(button(/^Submitted to JGR/)).toBeVisible()
+    await expect
+      .element(button(/^Since your last visit/))
+      .not.toBeInTheDocument()
+    await button(/^From:/).click()
+    await expect
+      .element(page.getByRole("menuitem", { name: "Start of today" }))
+      .toBeVisible()
+    await expect
+      .element(page.getByRole("menuitem", { name: /^Your last visit/ }))
+      .not.toBeInTheDocument()
   })
   test("one person sees their avatar and no names", async () => {
     open("alone")
-    await expect.poll(active).toContain("Changed this")
+    await expect.poll(active).toMatch(/^IMToday, 08:50/)
     expect(document.body.textContent).not.toMatch(/Ines|You\b/)
     const avatars = (of: string) =>
       [...document.querySelectorAll(`${of} [data-slot=avatar]`)].map(
@@ -1105,19 +1196,19 @@ describe("states", () => {
   test("loading again after a failure", async () => {
     open("failed")
     await button("Try again").click()
-    await expect.poll(active).toContain("changed this")
+    await expect.poll(active).toContain("Revert")
     await expect.poll(hasFocus).toBe(true)
   })
   test("without a connection nothing can be changed", async () => {
     open("cutOff")
-    await expect.poll(active).toContain("changed this")
+    await expect.poll(active).toContain("Revert")
     await expect
       .element(page.getByText("Offline", { exact: true }))
       .toBeVisible()
     for (const name of ["Add tag", "Restore project…", "Revert"])
       await expect.element(button(name).first()).toBeDisabled()
     await button(/^Submitted to JGR/).click()
-    await expect.poll(active).toContain("You changed this")
+    await expect.poll(active).toContain("You · ")
   })
   test("two moments with the same text", async () => {
     open()
@@ -1134,7 +1225,7 @@ describe("states", () => {
 
 test("thousands of lines are only drawn where someone looks", async () => {
   open("long")
-  await expect.poll(active).toContain("changed this")
+  await expect.poll(active).toContain("Revert")
   const source = find("[data-source]")!
   await button(/^6 files/).click()
   await page
@@ -1166,11 +1257,11 @@ describe("on a phone", () => {
 
   test("the times have the whole screen", async () => {
     open()
-    await expect.poll(active).toContain("changed this")
+    await expect.poll(active).toContain("Revert")
     expect(find("[data-times]")).toBeNull()
     await button(/^Your last visit → Now/).click()
     await button(/^Submitted to JGR/).click()
-    await expect.poll(active).toContain("You changed this")
+    await expect.poll(active).toContain("You · ")
     expect(find("[data-times]")).toBeNull()
     expect(document.documentElement.scrollWidth).toBe(390)
     await expect.poll(hasFocus).toBe(true)
@@ -1179,7 +1270,7 @@ describe("on a phone", () => {
     open()
     await button("History of this passage").first().click()
     await button(/^Tom.*12 May/).click()
-    await expect.poll(active).toContain("Tom Reyes changed this 12 May")
+    await expect.poll(active).toContain("Tom Reyes · 12 May")
     await press("{Escape}")
     expect(log).toHaveBeenCalledWith("close")
   })
@@ -1208,7 +1299,7 @@ describe("accessibility", () => {
       document.documentElement.classList.toggle("dark", theme === "dark")
       open()
       await button(/^Submitted to JGR/).click()
-      await expect.poll(active).toContain("You changed this")
+      await expect.poll(active).toContain("You · ")
       await expect.poll(() => find("[data-line] [style]")).not.toBeNull()
       const source = find("[data-source]")!
       for (let i = 0; i < 4; i++) {

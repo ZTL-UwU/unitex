@@ -39,7 +39,6 @@ export const DiffLines = memo(function DiffLines({
   start,
   end,
   changes,
-  active,
   isWanted,
   colourOf,
 }: {
@@ -47,8 +46,6 @@ export const DiffLines = memo(function DiffLines({
   start: number
   end: number
   changes: ReadonlyMap<string, Change>
-  /** Only if one of these lines belongs to it. */
-  active: string | null
   /** They are about to be scrolled to, so they are drawn at once. */
   isWanted: boolean
   colourOf: ColourOf
@@ -70,7 +67,6 @@ export const DiffLines = memo(function DiffLines({
               index={start + index}
               row={row}
               change={row.change ? changes.get(row.change) : undefined}
-              isActive={row.change !== null && row.change === active}
               colours={colourOf(row)}
             />
           ))
@@ -84,13 +80,11 @@ const Line = memo(function Line({
   index,
   row,
   change,
-  isActive,
   colours,
 }: {
   index: number
   row: DiffRow
   change: Change | undefined
-  isActive: boolean
   colours: readonly ColouredPiece[] | undefined
 }) {
   const { names } = useHistory()
@@ -109,14 +103,11 @@ const Line = memo(function Line({
       className={cn(
         lineText,
         "relative min-h-[21px] before:absolute before:left-0 before:w-[34px] before:text-right before:text-muted-foreground before:content-[attr(data-number)] after:absolute after:top-0 after:left-[46px] after:text-muted-foreground after:content-[attr(data-sign)] in-data-phone:before:content-none in-data-phone:after:left-5",
-        row.change && "cursor-pointer",
         row.kind === "mixed" || (isMoved && row.kind !== "same")
           ? "bg-muted/50"
           : row.kind === "added"
             ? "bg-inserted-line"
-            : row.kind === "removed" && "bg-removed-line",
-        isActive &&
-          "shadow-[inset_0_0_0_100vmax_color-mix(in_oklab,var(--foreground)_4%,transparent)]"
+            : row.kind === "removed" && "bg-removed-line"
       )}
     >
       {authors.length > 0 && (

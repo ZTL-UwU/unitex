@@ -350,12 +350,12 @@ export function ProjectHistoryWindow({
             : storage.documents.deleteVersion(id, version as VersionId)
         )
       }
-      onRevert={(comparison, change) => {
+      onRevert={(comparison, changes) => {
         const current = model.current
         if (!mayEdit() || !current || !edits.current)
           return { ok: false, reason: "changed-since" }
         return edits.current.edit(() =>
-          current.revert(project, comparison, change)
+          current.revert(project, comparison, changes)
         )
       }}
       meanwhile={meanwhile}

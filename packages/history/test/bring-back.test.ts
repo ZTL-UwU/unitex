@@ -1,5 +1,6 @@
 import type { ContentHash, FileId } from "@unitex/project-model"
 import { expect, test } from "vitest"
+import * as Y from "yjs"
 
 import type { Comparison, ProjectHistory } from "../src/index.ts"
 import {
@@ -660,4 +661,176 @@ test("two pieces come back only with the line break between them", () => {
   )
   expect(changesOf(later.old)).toHaveLength(1)
   expectRefused(desk, later, changesOf(later.old)[0]!.kind)
+})
+
+test.each([
+  ["as they were left", "", "", ""],
+  [
+    "beside a later change",
+    "The efficiency",
+    "Later, the efficiency",
+    "The efficiency",
+  ],
+  // What others wrote later stays.
+  [
+    "after a later change among them",
+    "nine stations",
+    "nine old stations",
+    "all stations",
+  ],
+])("takes back changes beside each other at once, %s", (_, from, to, was) => {
+  const text = [
+    "The efficiency changed by a factor of three.",
+    "Most of this change happened quickly.",
+    "We see no sign of such a jump.",
+    "The step was the same at all stations.",
+    "",
+  ].join("\n")
+  const desk = deskOf({ "main.tex": text })
+  desk.wait(DAY)
+  const write = (user: string, old: string, wanted: string) =>
+    desk.write(user, "main.tex", old, wanted)
+  write(ana, "happened quickly", "took two days")
+  write(ben, "We see no sign of such a jump.\n", "")
+  write(ana, "The step was", "A new line stands here.\nThe step was")
+  write(ben, "at all stations", "at nine stations")
+  const { seq } = desk
+  desk.wait(DAY)
+  if (from) write(chi, from, to)
+  const history = desk.open()
+  const old = history.compare(1, seq)
+  const ids = changesOf(old).map(({ id }) => id)
+  expect(ids.length).toBeGreaterThan(2)
+  expect(history.canRevert(old, ids)).toBe("possible")
+  for (const order of [ids, ids.toReversed()]) {
+    const project = desk.copy()
+    const main = project.view.main!.id
+    const now = project.textOf(main)
+    // As the app does it, for one undo.
+    const manager = new Y.UndoManager(project.doc, {
+      trackedOrigins: new Set(["undo"]),
+    })
+    const result = project.doc.transact(
+      () => history.revert(project, old, order),
+      "undo"
+    )
+    expect(result).toEqual({ ok: true })
+    expect(project.textOf(main)).toBe(
+      text.replace(was, to.replace("nine", "all"))
+    )
+    manager.undo()
+    expect(project.textOf(main)).toBe(now)
+  }
+})
+
+// Text and where it was put later, as an index in the text after the changes.
+test.each([
+  [
+    "text at their start that is back",
+    "Alpha\nBeta\nGamma\n",
+    "Beta\n",
+    ["Beta\n", 6],
+    "Alpha\nBeta\nGamma\n",
+  ],
+  [
+    "text at their end that is back",
+    "Alpha\nGamma\nBeta\n",
+    "Beta\n",
+    ["Beta\n", 12],
+    "Alpha\nGamma\nBeta\n",
+  ],
+  [
+    "text that is back before the line break at their start",
+    "Alpha\nBeta\nGamma\n",
+    "Beta\n",
+    ["\nBeta", 5],
+    "Alpha\nBeta\nGamma\n",
+  ],
+  [
+    "text that is back after the line break at their end",
+    "Alpha\nGamma\nBeta\nZeta\n",
+    "\nBeta",
+    ["Beta\n", 12],
+    "Alpha\nGamma\n\nBeta\nZeta\n",
+  ],
+  [
+    "one of two equal lines that is back",
+    "Alpha\n}\n}\nGamma\n",
+    "}\n",
+    ["\n}", 5],
+    "Alpha\n}\n}\nGamma\n",
+  ],
+  [
+    "later text at their start",
+    "Alpha\nBeta\nGamma\n",
+    "Beta\n",
+    ["Chi ", 6],
+    "Alpha\nBeta\nChi Gamma\n",
+  ],
+  [
+    "later text at their end",
+    "Alpha\nGamma\nBeta",
+    "\nBeta",
+    [" and more", 11],
+    // The line that was deleted is in the way of the rest.
+    "Alpha\nGamma\n and more",
+  ],
+] as const)(
+  "changes beside each other leave %s alone",
+  (_, text, removed, [inserted, at], result) => {
+    const desk = deskOf({ "main.tex": text })
+    const later = seenLater(
+      desk,
+      () => {
+        desk.write(ana, "main.tex", removed, "")
+        desk.write(ben, "main.tex", "Gamma", "Delta")
+      },
+      () =>
+        desk.do(chi, (project) => {
+          const file = project.file(idOf(project, "main.tex"))
+          if (file?.kind === "text") file.text.insert(at, inserted)
+        })
+    )
+    const ids = changesOf(later.old).map(({ id }) => id)
+    expect(ids.length).toBeGreaterThan(1)
+    for (const order of [ids, ids.toReversed()]) {
+      const project = desk.copy()
+      later.history.revert(project, later.old, order)
+      expect(project.textOf(project.view.main!.id)).toBe(result)
+    }
+  }
+)
+
+// Not said to be back already, only because it looks like it.
+test.each([
+  ["a part of a word", "we went in there\n", "in ", "went", "win"],
+  ["the start of a word", "It is not good.\n", "not ", "good", "notable"],
+  ["a longer command", "A.\n\\par\nB.\n", "\\par\n", "B.", "\\paragraph{B}"],
+  ["a comment", "Alpha\nBeta\nEnd.\n", "Beta\n", "Alpha", "Alpha % no Beta"],
+  ["the end of the line above", "foo\nbar\nqux\n", "bar\n", "foo", "foobar"],
+  ["the start of the line below", "foo\nbar\nqux\n", "bar\n", "qux", "bar qux"],
+  ["a brace before it", "\\b{o} % old\n}\nB\n", "}\n", " % old", ""],
+])("takes back what is not there, with %s", (_, text, gone, from, to) => {
+  const desk = deskOf({ "main.tex": text })
+  const later = seenLater(
+    desk,
+    () => desk.write(ben, "main.tex", gone, ""),
+    () => desk.write(chi, "main.tex", from, to)
+  )
+  const [change] = changesOf(later.old)
+  expect(change!.revert).toBe("possible")
+})
+
+test("text is not back because an equal line is left and another begins alike", () => {
+  const desk = deskOf({ "main.tex": "Alpha\n\\item\n\\item\n" })
+  const later = seenLater(
+    desk,
+    () => {
+      desk.write(ana, "main.tex", "\\item\n\\item\n", "\\item\n")
+      desk.write(ben, "main.tex", "\\item\n", "\\item\n\\par ")
+    },
+    () => {}
+  )
+  const removed = changesOf(later.old).find(({ kind }) => kind === "removed")
+  expect(removed!.revert).not.toBe("done")
 })
