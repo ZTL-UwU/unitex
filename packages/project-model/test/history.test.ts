@@ -2,7 +2,10 @@ import { expect, test } from "vitest"
 import * as Y from "yjs"
 
 import {
+  decodeFramedParts,
   decodeParts,
+  encodeFramedParts,
+  encodeFramedPartsStart,
   encodeParts,
   filesInUpdates,
   foldParts,
@@ -302,4 +305,34 @@ test("encodes parts, and refuses anything else", () => {
   expect(() => decodeParts(damaged)).toThrow()
   const inverted = encodeParts([{ ...parts[0]!, first: 9 }])
   expect(() => decodeParts(inverted)).toThrow()
+})
+
+test("encodes framed parts with metadata, and refuses cut-off data", () => {
+  const log = record()
+  log.edit(ana, 1000, (text) => text.insert(0, "Hello"))
+  const parts = gatherParts(log.updates)
+  const meta = { latest: 1, label: "v1" }
+  const bytes = encodeFramedParts(meta, parts)
+  expect(decodeFramedParts(bytes)).toEqual({ meta, parts })
+  expect(decodeFramedParts(encodeFramedParts(meta, []))).toEqual({
+    meta,
+    parts: [],
+  })
+  const start = encodeFramedPartsStart(
+    meta,
+    parts.map(({ update, ...part }) => ({ ...part, bytes: update.length }))
+  )
+  const combined = new Uint8Array(
+    start.length + parts.reduce((sum, p) => sum + p.update.length, 0)
+  )
+  combined.set(start)
+  let at = start.length
+  for (const { update } of parts) {
+    combined.set(update, at)
+    at += update.length
+  }
+  expect(decodeFramedParts(combined)).toEqual({ meta, parts })
+  expect(() => decodeFramedParts(bytes.subarray(0, -1))).toThrow()
+  expect(() => decodeFramedParts(bytes.subarray(0, 6))).toThrow()
+  expect(() => decodeFramedParts(new Uint8Array(2))).toThrow()
 })

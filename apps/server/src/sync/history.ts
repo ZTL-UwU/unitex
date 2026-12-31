@@ -1,7 +1,6 @@
 import { setImmediate } from "node:timers/promises"
 
 import {
-  encodePartsStart,
   filesInUpdates,
   foldPartsInTurns,
   gatherParts,
@@ -14,31 +13,21 @@ import {
   type NamedVersion,
   type PartInfo,
   sizeOfParts,
+  type TimedUpdate,
   type VersionId,
   whereToFold,
 } from "@unitex/project-model"
-import type { ProjectHistory } from "@unitex/server-api"
 import {
-  and,
-  asc,
-  count,
-  eq,
-  gt,
-  gte,
-  inArray,
-  lte,
-  max,
-  or,
-  sql,
-  sum,
-} from "drizzle-orm"
+  encodeHistoryPartsStart,
+  type ProjectHistory,
+} from "@unitex/server-api"
+import { and, asc, count, eq, gt, gte, lte, sql, sum } from "drizzle-orm"
 
 import { logError, patiently, type Database } from "../database.ts"
 import { noProject, RequestError } from "../http.ts"
 import {
   document,
   documentPart,
-  documentUpdate,
   documentVersion,
   project,
   user,
@@ -50,7 +39,8 @@ import {
   isPart,
   isVersion,
   loadUpdates,
-  stopsOf,
+  MAX_QUERY_BYTES,
+  MAX_QUERY_ROWS,
   type DocumentKey,
 } from "./documents.ts"
 import { applyWithin, TooSlow } from "./yjs.ts"
@@ -93,6 +83,17 @@ const MAX_KEPT_BYTES = 8 * 1024 * 1024
 /** A part in the database. */
 interface StoredPart extends PartInfo {
   index: number
+}
+
+/** A part from the snapshot query, with its update when the history is small. */
+interface SnapshotPart extends StoredPart {
+  update: Bytes | null
+}
+
+/** Who is asking for a history, or null for people who only read or comment. */
+export interface HistoryReader {
+  account: string
+  lastVisit: ProjectHistory["lastVisit"]
 }
 
 /** Something else changed the parts while they were being read. */
@@ -180,13 +181,6 @@ async function* readParts(
   }
 }
 
-const versionsOf = (db: Database, key: DocumentKey) =>
-  db
-    .select()
-    .from(documentVersion)
-    .where(isVersion(key))
-    .orderBy(asc(documentVersion.seq), asc(documentVersion.createdAt))
-
 const toVersion = (row: typeof documentVersion.$inferSelect): NamedVersion => ({
   id: row.id as string as VersionId,
   seq: row.seq,
@@ -195,119 +189,280 @@ const toVersion = (row: typeof documentVersion.$inferSelect): NamedVersion => ({
   createdBy: row.createdBy,
 })
 
-/** So that several queries see the same moment. */
-const atOneMoment = {
-  isolationLevel: "repeatable read",
-  accessMode: "read only",
-} as const
-
-/** Which accounts there still are of all who wrote something. */
-async function writersOf(
-  db: Database,
-  key: DocumentKey,
-  /** Only those of what came after this moment. */
-  since?: { seq: number; at: number }
-) {
-  const inParts = db
-    .select({ id: documentPart.userId })
-    .from(documentPart)
-    .where(
-      and(
-        isPart(key),
-        since && gt(documentPart.seq, since.seq),
-        // The moment can be in the middle of a window.
-        since && gt(documentPart.endAt, new Date(since.at))
-      )
-    )
-  const inUpdates = db
-    .select({ id: documentUpdate.userId })
-    .from(documentUpdate)
-    .where(
-      and(
-        eq(documentUpdate.projectId, key.project),
-        eq(documentUpdate.kind, key.kind),
-        since && gt(documentUpdate.seq, since.seq)
-      )
-    )
-  const inVersions = db
-    .select({ id: documentVersion.createdBy })
-    .from(documentVersion)
-    .where(isVersion(key))
-  return db
-    .select({ id: user.id, name: user.name })
-    .from(user)
-    .where(
-      or(
-        inArray(user.id, inParts),
-        inArray(user.id, inUpdates),
-        since ? undefined : inArray(user.id, inVersions)
-      )
-    )
-    .orderBy(asc(user.name), asc(user.id))
+interface RawSummary {
+  doc: {
+    seq: number
+    complete_since?: number
+    complete_since_at?: string | null
+  } | null
+  versions: {
+    id: string
+    seq: number
+    name: string
+    created_at: string
+    created_by: string | null
+  }[]
+  people: { id: string; name: string; changed: boolean }[]
 }
 
-/** From when on nothing is missing, with the time of that moment. */
-async function completeSinceOf(
-  db: Database,
-  key: DocumentKey,
-  seq: number
-): Promise<ProjectHistory["completeSince"]> {
-  const isEnd = and(isPart(key), gte(documentPart.seq, seq))
-  const [part] = await db
-    .select({ seq: documentPart.seq, at: max(documentPart.endAt) })
-    .from(documentPart)
-    .where(isEnd)
-    .groupBy(documentPart.seq)
-    .orderBy(asc(documentPart.seq))
-    .limit(1)
-  if (part?.seq === seq) return { seq, at: part.at?.getTime() ?? null }
-  const [update] = await db
-    .select({ at: documentUpdate.at })
-    .from(documentUpdate)
-    .where(
-      and(
-        eq(documentUpdate.projectId, key.project),
-        eq(documentUpdate.kind, key.kind),
-        eq(documentUpdate.seq, seq)
-      )
-    )
-  return { seq, at: update?.at.getTime() ?? null }
+const toMs = (value: Date | string): number =>
+  value instanceof Date ? value.getTime() : Date.parse(value)
+
+const toBytes = (value: Uint8Array): Bytes =>
+  new Uint8Array(value.buffer, value.byteOffset, value.byteLength) as Bytes
+
+const rowsOf = <T>(result: unknown): T[] => (result as { rows: T[] }).rows
+
+function summaryFragments(key: DocumentKey, reader: HistoryReader | null) {
+  const docSql = reader
+    ? sql`(
+        select row_to_json(d) from (
+          select
+            seq,
+            complete_since,
+            case when complete_since > 0 then coalesce(
+              (select max(end_at) from document_part
+               where project_id = ${key.project} and kind = ${key.kind}
+                 and seq = document.complete_since),
+              (select at from document_update
+               where project_id = ${key.project} and kind = ${key.kind}
+                 and seq = document.complete_since)
+            ) end as complete_since_at
+          from document
+          where project_id = ${key.project} and kind = ${key.kind}
+        ) d
+      )`
+    : sql`(
+        select row_to_json(d) from (
+          select seq
+          from document
+          where project_id = ${key.project} and kind = ${key.kind}
+        ) d
+      )`
+
+  const versionsSql = reader
+    ? sql`coalesce((
+        select json_agg(v) from (
+          select id, seq, name, created_at, created_by
+          from document_version
+          where project_id = ${key.project} and kind = ${key.kind}
+          order by seq asc, created_at asc
+        ) v
+      ), '[]'::json)`
+    : sql`coalesce((
+        select json_agg(v) from (
+          select id, seq, name, created_at, null::uuid as created_by
+          from document_version
+          where project_id = ${key.project} and kind = ${key.kind}
+          order by seq asc, created_at asc
+        ) v
+      ), '[]'::json)`
+
+  const changedSql = reader?.lastVisit
+    ? sql`coalesce((
+        id in (
+          select user_id from document_part
+          where project_id = ${key.project} and kind = ${key.kind}
+            and seq > ${reader.lastVisit.seq}
+            and end_at > ${new Date(reader.lastVisit.at).toISOString()}::timestamptz
+        )
+        or id in (
+          select user_id from document_update
+          where project_id = ${key.project} and kind = ${key.kind}
+            and seq > ${reader.lastVisit.seq}
+        )
+      ), false)`
+    : sql`false`
+
+  const peopleSql = reader
+    ? sql`coalesce((
+        select json_agg(p) from (
+          select id, name, ${changedSql} as changed
+          from "user"
+          where id in (select user_id from document_part where project_id = ${key.project} and kind = ${key.kind})
+             or id in (select user_id from document_update where project_id = ${key.project} and kind = ${key.kind})
+             or id in (select created_by from document_version where project_id = ${key.project} and kind = ${key.kind})
+          order by name asc, id asc
+        ) p
+      ), '[]'::json)`
+    : sql`'[]'::json`
+
+  return { docSql, versionsSql, peopleSql }
 }
 
-/** What `getHistory` answers. `reader` is null for those who only read. */
-export const describeHistory = (
-  db: Database,
-  key: DocumentKey,
-  reader: { account: string; lastVisit: ProjectHistory["lastVisit"] } | null
-): Promise<ProjectHistory> =>
-  db.transaction(async (tx) => {
-    const [row] = await tx
-      .select({ seq: document.seq, completeSince: document.completeSince })
-      .from(document)
-      .where(isDocument(key))
-    const versions = (await versionsOf(tx, key)).map(toVersion)
-    const latest = row?.seq ?? 0
-    if (!reader) {
-      return {
-        latest,
-        versions: versions.map((version) => ({ ...version, createdBy: null })),
-        people: [],
-        lastVisit: null,
-        changedBy: [],
-        completeSince: null,
-      }
-    }
-    const { account, lastVisit } = reader
-    const changed = lastVisit ? await writersOf(tx, key, lastVisit) : []
+function parseSummary(
+  raw: RawSummary,
+  reader: HistoryReader | null
+): ProjectHistory {
+  const latest = Number(raw.doc?.seq ?? 0)
+  const versions: NamedVersion[] = raw.versions.map((v) => ({
+    id: v.id as VersionId,
+    seq: Number(v.seq),
+    name: v.name,
+    createdAt: Date.parse(v.created_at),
+    createdBy: reader ? v.created_by : null,
+  }))
+  if (!reader) {
     return {
       latest,
       versions,
-      people: await writersOf(tx, key),
-      lastVisit,
-      changedBy: changed.map(({ id }) => id).filter((id) => id !== account),
-      completeSince: await completeSinceOf(tx, key, row?.completeSince ?? 0),
+      people: [],
+      lastVisit: null,
+      changedBy: [],
+      completeSince: null,
     }
-  }, atOneMoment)
+  }
+  const completeSeq = Number(raw.doc?.complete_since ?? 0)
+  const completeAt = raw.doc?.complete_since_at
+    ? Date.parse(raw.doc.complete_since_at)
+    : null
+  return {
+    latest,
+    versions,
+    people: raw.people.map(({ id, name }) => ({ id, name })),
+    lastVisit: reader.lastVisit,
+    changedBy: raw.people
+      .filter(({ id, changed }) => changed && id !== reader.account)
+      .map(({ id }) => id),
+    completeSince: { seq: completeSeq, at: completeAt },
+  }
+}
+
+/** What `getHistory` answers. `reader` is null for those who only read. */
+export async function describeHistory(
+  db: Database,
+  key: DocumentKey,
+  reader: HistoryReader | null
+): Promise<ProjectHistory> {
+  const { docSql, versionsSql, peopleSql } = summaryFragments(key, reader)
+  const result = await db.execute(
+    sql`select ${docSql} as doc, ${versionsSql} as versions, ${peopleSql} as people`
+  )
+  const [row] = rowsOf<RawSummary>(result)
+  return parseSummary(row!, reader)
+}
+
+interface SnapshotRow {
+  row_kind: number
+  summary: RawSummary | string | null
+  first: number | string | null
+  seq: number | string | null
+  index: number | string | null
+  start_at: Date | string | null
+  end_at: Date | string | null
+  user_id: string | null
+  bytes: number | string | null
+  update: Uint8Array | null
+}
+
+/**
+ * Reads the summary, merged parts after `after` (including their updates when
+ * small enough to fit in one query), and unmerged updates after `after`, all
+ * from one consistent snapshot in a single round trip.
+ */
+async function readHistorySnapshot(
+  db: Database,
+  key: DocumentKey,
+  after: number,
+  reader: HistoryReader | null
+): Promise<{
+  summary: ProjectHistory
+  infos: SnapshotPart[]
+  updates: TimedUpdate[]
+}> {
+  const { docSql, versionsSql, peopleSql } = summaryFragments(key, reader)
+  const result = await db.execute(sql`
+    with totals as materialized (
+      select
+        coalesce(sum(octet_length(update)), 0) as total_bytes,
+        count(*) as total_rows
+      from document_part
+      where project_id = ${key.project} and kind = ${key.kind} and seq > ${after}
+    )
+    select
+      0 as row_kind,
+      json_build_object(
+        'doc', ${docSql},
+        'versions', ${versionsSql},
+        'people', ${peopleSql}
+      ) as summary,
+      null::bigint as first,
+      null::bigint as seq,
+      null::integer as index,
+      null::timestamptz as start_at,
+      null::timestamptz as end_at,
+      null::uuid as user_id,
+      null::integer as bytes,
+      null::bytea as update
+    union all
+    select
+      1 as row_kind,
+      null::json as summary,
+      dp.first,
+      dp.seq,
+      dp.index,
+      dp.start_at,
+      dp.end_at,
+      u.id as user_id,
+      octet_length(dp.update) as bytes,
+      case
+        when t.total_bytes <= ${MAX_QUERY_BYTES} and t.total_rows <= ${MAX_QUERY_ROWS}
+        then dp.update
+        else null
+      end as update
+    from document_part dp
+    cross join totals t
+    left join "user" u on u.id = dp.user_id
+    where dp.project_id = ${key.project} and dp.kind = ${key.kind} and dp.seq > ${after}
+    union all
+    select
+      2 as row_kind,
+      null::json as summary,
+      null::bigint as first,
+      du.seq,
+      null::integer as index,
+      du.at as start_at,
+      null::timestamptz as end_at,
+      du.user_id,
+      null::integer as bytes,
+      du.update
+    from document_update du
+    where du.project_id = ${key.project} and du.kind = ${key.kind} and du.seq > ${after}
+    order by row_kind asc, seq asc, index asc
+  `)
+
+  let rawSummary: RawSummary | undefined
+  const infos: SnapshotPart[] = []
+  const updates: TimedUpdate[] = []
+  for (const row of rowsOf<SnapshotRow>(result)) {
+    const kind = Number(row.row_kind)
+    if (kind === 0) {
+      rawSummary =
+        typeof row.summary === "string"
+          ? (JSON.parse(row.summary) as RawSummary)
+          : (row.summary as RawSummary)
+    } else if (kind === 1) {
+      infos.push({
+        first: Number(row.first),
+        seq: Number(row.seq),
+        index: Number(row.index),
+        start: toMs(row.start_at!),
+        end: toMs(row.end_at!),
+        user: row.user_id,
+        bytes: Number(row.bytes),
+        update: row.update ? toBytes(row.update) : null,
+      })
+    } else {
+      updates.push({
+        seq: Number(row.seq),
+        at: toMs(row.start_at!),
+        user: row.user_id,
+        update: toBytes(row.update!),
+      })
+    }
+  }
+  return { summary: parseSummary(rawSummary!, reader), infos, updates }
+}
 
 const noVersion = () =>
   new RequestError("not-found", "The project has no such version")
@@ -553,23 +708,29 @@ export function createHistoryKeeper(
 
   /** Everything, folded to the named versions and now, without times. */
   async function foldForReaders(key: DocumentKey, onWork: OnWork) {
-    const { infos, updates, versions } = await db.transaction(
-      async (tx) => ({
-        infos: await listParts(tx, key),
-        updates: await loadUpdates(tx, key),
-        versions: await versionsOf(tx, key),
-      }),
-      atOneMoment
+    const { summary, infos, updates } = await readHistorySnapshot(
+      db,
+      key,
+      0,
+      null
     )
-    const latest = updates.at(-1)?.seq ?? infos.at(-1)?.seq ?? 0
-    const stops = [...new Set([...versions.map(({ seq }) => seq), latest])]
+    const stops = [
+      ...new Set([...summary.versions.map(({ seq }) => seq), summary.latest]),
+    ]
     const of = JSON.stringify([key.project, key.kind, stops])
-    if (kept?.of === of) return kept.folded
+    if (kept?.of === of) return { summary, folded: kept.folded }
     // Someone else may have found out while this waited for its turn.
     if (isSlow(key, ANSWER_AGAIN_MS)) throw new TooSlow()
 
+    const hasInline = infos.every((info) => info.update !== null)
     async function* parts() {
-      yield* readParts(db, key, infos)
+      if (hasInline) {
+        for (const { index: _, bytes: __, update, ...part } of infos) {
+          yield { ...part, update: update! }
+        }
+      } else {
+        yield* readParts(db, key, infos)
+      }
       yield* timed(onWork, () => gatherParts(updates, stops))
     }
     const folded = await fold(key, parts(), stops, onWork)
@@ -583,7 +744,7 @@ export function createHistoryKeeper(
       const timer = setTimeout(() => (kept = undefined), KEEP_FOLDED_MS).unref()
       kept = { of, folded, timer }
     }
-    return folded
+    return { summary, folded }
   }
 
   return {
@@ -610,34 +771,46 @@ export function createHistoryKeeper(
     },
 
     /**
-     * The parts after a number, with times and authors. Reads them while they
-     * are sent. The answer breaks off if they are folded meanwhile, which
-     * happens too rarely to do more about it.
+     * The summary and parts after a number, with times and authors. Reads
+     * large histories in batches while they are sent. The answer breaks off if
+     * they are folded meanwhile, which happens too rarely to do more about it.
      */
     async parts(
       key: DocumentKey,
       after: number,
+      reader: HistoryReader,
       onWork: OnWork = () => {}
     ): Promise<HistoryAnswer> {
-      const { infos, rest } = await db.transaction(async (tx) => {
-        const infos = await listParts(tx, key, { after })
-        const updates = await loadUpdates(tx, key, after)
-        const stops = await stopsOf(tx, key)
-        const known = await writersOf(tx, key)
-        const ids = new Set(known.map(({ id }) => id))
-        const rest = timed(onWork, () => gatherParts(updates, stops)).map(
-          (part) => ({
-            ...part,
-            user: part.user !== null && ids.has(part.user) ? part.user : null,
-          })
-        )
-        return { infos, rest }
-      }, atOneMoment)
-      const all = [...infos, ...sizesOf(rest)]
-      const start = encodePartsStart(all)
+      const { summary, infos, updates } = await readHistorySnapshot(
+        db,
+        key,
+        after,
+        reader
+      )
+      const stops = [
+        ...summary.versions.map(({ seq }) => seq),
+        ...(summary.completeSince ? [summary.completeSince.seq] : []),
+      ]
+      const ids = new Set(summary.people.map(({ id }) => id))
+      const rest = timed(onWork, () => gatherParts(updates, stops)).map(
+        (part) => ({
+          ...part,
+          user: part.user !== null && ids.has(part.user) ? part.user : null,
+        })
+      )
+      const all: PartInfo[] = [
+        ...infos.map(({ update: _, index: __, ...part }) => part),
+        ...sizesOf(rest),
+      ]
+      const start = encodeHistoryPartsStart(summary, all)
+      const hasInline = infos.every((info) => info.update !== null)
       async function* pieces() {
         yield start
-        for await (const { update } of readParts(db, key, infos)) yield update
+        if (hasInline) {
+          for (const info of infos) yield info.update!
+        } else {
+          for await (const { update } of readParts(db, key, infos)) yield update
+        }
         for (const { update } of rest) yield update
       }
       return { body: streamOf(pieces()), bytes: lengthOf(start, all) }
@@ -650,19 +823,19 @@ export function createHistoryKeeper(
       key: DocumentKey,
       onWork: OnWork = () => {}
     ): Promise<HistoryAnswer> {
-      const folded = await oneAtATime(() => foldForReaders(key, onWork)).catch(
-        (error: unknown) => {
-          if (error instanceof TooSlow) {
-            throw new RequestError("too-large", "This history takes too long")
-          }
-          if (error instanceof Stopped || error instanceof HistoryChanged) {
-            throw new RequestError("storage-unavailable", "Try again")
-          }
-          throw error
+      const { summary, folded } = await oneAtATime(() =>
+        foldForReaders(key, onWork)
+      ).catch((error: unknown) => {
+        if (error instanceof TooSlow) {
+          throw new RequestError("too-large", "This history takes too long")
         }
-      )
+        if (error instanceof Stopped || error instanceof HistoryChanged) {
+          throw new RequestError("storage-unavailable", "Try again")
+        }
+        throw error
+      })
       const all = sizesOf(folded)
-      const start = encodePartsStart(all)
+      const start = encodeHistoryPartsStart(summary, all)
       function* pieces() {
         yield start
         for (const { update } of folded) yield update

@@ -20,7 +20,7 @@ import { createHistoryRoutes } from "./history-routes.ts"
 import { clientAddress, errorResponse, RequestError } from "./http.ts"
 import { createPackageRoutes, type Packages } from "./package-routes.ts"
 import { createProjectRoutes } from "./project-routes.ts"
-import { requireAccess } from "./projects.ts"
+import { requireMembership } from "./projects.ts"
 import type { Sync } from "./sync/sync.ts"
 import { createTexliveRoute, TEXLIVE_CACHE } from "./texlive.ts"
 import { createWebApp } from "./web-app.ts"
@@ -78,7 +78,7 @@ const createGuard = ({ config, db, auth }: Parts): Guard => ({
   accountOf: async (headers) =>
     (await sessionOf(auth, headers))?.account ?? null,
   requireAccess: (project, account, action) =>
-    requireAccess(db, project, account.id, action),
+    requireMembership(db, project, account.id, action),
 })
 
 /** Everything that answers HTTP requests. */

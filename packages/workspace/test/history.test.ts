@@ -1,22 +1,37 @@
 import {
   createProject,
-  encodeParts,
   type HistoryPart,
   type ContentHash,
   type NamedVersion,
   type ProjectId,
 } from "@unitex/project-model"
-import type { Client } from "@unitex/server-api"
+import {
+  encodeHistoryParts,
+  type Client,
+  type ProjectHistory as Summary,
+} from "@unitex/server-api"
 import { expect, test, vi } from "vitest"
 import * as Y from "yjs"
 
 import {
   historyEdits,
   historyReader,
+  openInBatches,
   readParts,
+  startHistoryPolling,
   watchRestore,
 } from "../src/window/history.ts"
 import type { Workbench } from "../src/workbench.ts"
+
+const summaryOf = (overrides: Partial<Summary> = {}): Summary => ({
+  latest: 1,
+  versions: [],
+  people: [],
+  lastVisit: null,
+  changedBy: [],
+  completeSince: { seq: 0, at: null },
+  ...overrides,
+})
 
 function paper() {
   const result = createProject({
@@ -40,11 +55,12 @@ function paper() {
 }
 
 test("a cut off answer is retried, at most twice", async () => {
-  const bytes = encodeParts([paper().part(1)])
+  const bytes = encodeHistoryParts(summaryOf(), [paper().part(1)])
   const read = vi.fn(async () => bytes.slice(0, -1))
+  const getHistory = vi.fn()
   const client = {
     getHistoryParts: read,
-    getHistory: async () => ({ completeSince: { seq: 0 }, versions: [] }),
+    getHistory,
   } as unknown as Client
   const load = () =>
     readParts(
@@ -56,26 +72,63 @@ test("a cut off answer is retried, at most twice", async () => {
     )
   await expect(load()).rejects.toThrow()
   expect(read).toHaveBeenCalledTimes(3)
+  expect(getHistory).not.toHaveBeenCalled()
   read.mockResolvedValueOnce(bytes.slice(0, 2)).mockResolvedValueOnce(bytes)
   expect((await load())?.parts).toHaveLength(1)
+})
+
+test("opening makes one request for editors and viewers", async () => {
+  const { part } = paper()
+  const project = crypto.randomUUID() as ProjectId
+  for (const readOnly of [false, true]) {
+    const summary = summaryOf({
+      completeSince: readOnly ? null : { seq: 0, at: null },
+    })
+    const getHistoryParts = vi.fn(async () =>
+      encodeHistoryParts(summary, [part(1)])
+    )
+    const getHistory = vi.fn(async () => summary)
+    const client = { getHistoryParts, getHistory } as unknown as Client
+    const read = historyReader({ id: project } as Workbench, client, readOnly)
+    const opened = await read(() => false)
+    expect(opened?.data.latest).toBe(1)
+    expect(getHistoryParts).toHaveBeenCalledTimes(1)
+    expect(getHistoryParts).toHaveBeenCalledWith({
+      params: { project, after: 0 },
+    })
+    expect(getHistory).not.toHaveBeenCalled()
+    // A viewer refresh with nothing changed uses a cheap summary look and does
+    // not fetch parts again.
+    if (readOnly) {
+      const again = await read(() => false)
+      expect(again).toBeUndefined()
+      expect(getHistory).toHaveBeenCalledTimes(1)
+      expect(getHistoryParts).toHaveBeenCalledTimes(1)
+    }
+  }
+})
+
+test("openInBatches skips sittings when withSittings is false", async () => {
+  const { part } = paper()
+  const history = await openInBatches([part(1)], 0, () => false, false)
+  expect(history?.latest).toBe(1)
 })
 
 test("a growing window replaces its previous parts", async () => {
   const { file, part } = paper()
   let latest = 1
-  const getHistoryParts = vi.fn(async () => encodeParts([part(latest)]))
+  const getHistoryParts = vi.fn(async () =>
+    encodeHistoryParts(summaryOf({ latest }), [part(latest)])
+  )
+  const getHistory = vi.fn()
   const client = {
     getHistoryParts,
-    getHistory: async () => ({
-      latest,
-      versions: [],
-      people: [],
-      completeSince: { seq: 0, at: null },
-    }),
+    getHistory,
   } as unknown as Client
   const project = crypto.randomUUID() as ProjectId
   const read = historyReader({ id: project } as Workbench, client, false)
   const first = await read(() => false)
+  expect(getHistory).not.toHaveBeenCalled()
   file.text.insert(5, " draft")
   latest++
   const second = await read(() => false)
@@ -85,6 +138,48 @@ test("a growing window replaces its previous parts", async () => {
   expect(second?.model).toBe(first?.model)
   expect(second?.data.sittings).toMatchObject([{ from: 0, to: 2 }])
   expect(second?.model.projectAt(2).textOf(file.id)).toBe("First draft")
+})
+
+test("polling skips ticks while the tab is hidden and checks once when visible", () => {
+  vi.useFakeTimers()
+  try {
+    let hidden = false
+    const listeners = new Set<() => void>()
+    const target = {
+      get hidden() {
+        return hidden
+      },
+      addEventListener(_event: string, listener: () => void) {
+        listeners.add(listener)
+      },
+      removeEventListener(_event: string, listener: () => void) {
+        listeners.delete(listener)
+      },
+    }
+    const onCheck = vi.fn()
+    const stop = startHistoryPolling(onCheck, 10_000, target as never)
+
+    vi.advanceTimersByTime(10_000)
+    expect(onCheck).toHaveBeenCalledTimes(1)
+
+    hidden = true
+    vi.advanceTimersByTime(30_000)
+    expect(onCheck).toHaveBeenCalledTimes(1)
+
+    hidden = false
+    for (const listener of listeners) listener()
+    expect(onCheck).toHaveBeenCalledTimes(2)
+
+    vi.advanceTimersByTime(10_000)
+    expect(onCheck).toHaveBeenCalledTimes(3)
+
+    stop()
+    for (const listener of listeners) listener()
+    vi.advanceTimersByTime(20_000)
+    expect(onCheck).toHaveBeenCalledTimes(3)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test("an undo leaves later writing at the same place alone", () => {
@@ -193,22 +288,39 @@ test.each([true, false])(
   "a fold during loading refreshes both answers (cut off: %s)",
   async (cutOff) => {
     const { part } = paper()
+    const version = {
+      id: crypto.randomUUID(),
+      seq: 2,
+      name: "New",
+      createdAt: 1000,
+      createdBy: null,
+    } as NamedVersion
     let folded = 0
     const getHistoryParts = vi.fn(async () => {
-      const bytes = encodeParts([part(2)])
       if (folded === 0) {
         folded = 1
-        if (cutOff) return bytes.slice(0, -1)
+        const bytes = encodeHistoryParts(
+          summaryOf({
+            latest: 2,
+            completeSince: { seq: 1, at: null },
+            versions: [version],
+          }),
+          [part(2)]
+        )
+        return cutOff ? bytes.slice(0, -1) : bytes
       }
-      return bytes
+      return encodeHistoryParts(
+        summaryOf({
+          latest: 2,
+          completeSince: { seq: 1, at: null },
+          versions: [version],
+        }),
+        [part(2)]
+      )
     })
     const client = {
       getHistoryParts,
-      getHistory: async () => ({
-        latest: 2,
-        completeSince: { seq: folded },
-        versions: folded ? [{ name: "New" }] : [],
-      }),
+      getHistory: vi.fn(),
     } as unknown as Client
     const project = crypto.randomUUID() as ProjectId
     const result = await readParts(

@@ -385,3 +385,50 @@ export function decodeParts(bytes: Uint8Array): HistoryPart[] {
   if (at !== bytes.length) throw new Error("The history is cut off")
   return parts
 }
+
+/**
+ * Like `encodePartsStart`, with a JSON value (such as a summary) prefixed by
+ * its 4-byte length. The updates follow after this prefix.
+ */
+export function encodeFramedPartsStart(
+  meta: unknown,
+  parts: readonly PartInfo[]
+): Bytes {
+  const head = encodeUtf8(JSON.stringify(meta))
+  const start = encodePartsStart(parts)
+  const bytes = new Uint8Array(4 + head.length + start.length)
+  new DataView(bytes.buffer).setUint32(0, head.length)
+  bytes.set(head, 4)
+  bytes.set(start, 4 + head.length)
+  return bytes
+}
+
+/** Like `encodeParts`, with a JSON value prefixed by its 4-byte length. */
+export function encodeFramedParts(
+  meta: unknown,
+  parts: readonly HistoryPart[]
+): Bytes {
+  const head = encodeUtf8(JSON.stringify(meta))
+  const body = encodeParts(parts)
+  const bytes = new Uint8Array(4 + head.length + body.length)
+  new DataView(bytes.buffer).setUint32(0, head.length)
+  bytes.set(head, 4)
+  bytes.set(body, 4 + head.length)
+  return bytes
+}
+
+/** Throws if `bytes` are not from `encodeFramedParts` or are cut off. */
+export function decodeFramedParts(bytes: Uint8Array): {
+  meta: unknown
+  parts: HistoryPart[]
+} {
+  if (bytes.byteLength < 4) throw new Error("The history is cut off")
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const end = 4 + view.getUint32(0)
+  if (end > bytes.byteLength) throw new Error("The history is cut off")
+  const text = decodeUtf8(bytes.subarray(4, end))
+  if (text === null) throw new Error("The history is cut off")
+  const meta: unknown = JSON.parse(text)
+  const parts = decodeParts(bytes.subarray(end))
+  return { meta, parts }
+}

@@ -41,7 +41,7 @@ export class DocumentConflict extends Error {
 
 /** How much goes into the database, or comes out, with one query. */
 export const MAX_QUERY_BYTES = 1024 * 1024
-const MAX_QUERY_ROWS = 1000
+export const MAX_QUERY_ROWS = 1000
 
 export const isDocument = ({ project, kind }: DocumentKey) =>
   and(eq(document.projectId, project), eq(document.kind, kind))

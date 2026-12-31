@@ -91,7 +91,7 @@ Histories for the limit, simulated without named versions. Someone types 60 char
 | Route | Who | Answer |
 |---|---|---|
 | `GET /projects/:project/history` | `read` | `{ latest, versions, people: { id, name }[], lastVisit: { seq, at } or null, changedBy, completeSince: { seq, at } or null }` |
-| `GET /projects/:project/history/parts/:after` | `read` | `encodeParts` of what came after this number. 0 for all. |
+| `GET /projects/:project/history/parts/:after` | `read` | `encodeHistoryParts`: the summary as JSON followed by `encodeParts` of what came after this number (0 for all), both from one moment in the database, streamed with gzip when accepted. |
 | `PUT /projects/:project/versions/:version` | `edit` | `NamedVersion`, from `{ name, seq }` |
 | `PATCH /projects/:project/versions/:version` | `edit` | |
 | `DELETE /projects/:project/versions/:version` | `edit` | |
@@ -132,7 +132,19 @@ Measured on 2026-12-29 with Node, on a book of 1.53 MB in 40 files that three pe
 
 **H5 is done when** end-to-end tests with two people cover: the button, comparing, putting a passage back, undoing it, restoring while the other one writes, naming a version, a viewer, and a project on this computer.
 
-In Chromium on the H3 book, opening the model and working out the sittings in batches took 979 ms. The longest measured interval between yields was 83 ms. Comparing all 7,412 changes took 137 ms, the last month 21 ms. These times exclude the network and drawing the screen. Opening in one turn took 652 ms. The apps yield after about 160 parts, always at the end of a window, and gather live edits for half a second before refreshing. While history is open they also check for names from other windows every ten seconds.
+In Chromium on the H3 book, opening the model and working out the sittings in batches took 979 ms. The longest measured interval between yields was 83 ms. Comparing all 7,412 changes took 137 ms, the last month 21 ms. These times exclude the network and drawing the screen. Opening in one turn took 652 ms. The apps yield after about 160 parts, always at the end of a window, skip computing sittings for viewers, load `@unitex/history` in parallel with the single history request, and gather live edits for half a second before refreshing. While history is open they also check for names from other windows every ten seconds while the tab is visible, and once when it becomes visible again.
+
+Opening the history against the server (measured on 2026-12-31 with PGlite for query counts, payload bytes, server wall time and client decode/open/compare; time to the first comparison is calculated with 60 ms per database round trip and 30 ms per HTTP request, excluding bandwidth transfer):
+
+| Case | Requests | DB round trips (after session) | Wire bytes (gzip level 4) | First comparison (calculated) |
+|---|---|---|---|---|
+| Small project (16 KB, 1 part), editor — before | 3 | 38 (32) | 19.4 KB | 2,401 ms |
+| Small project, editor — after | 1 | 4 (2) | 1.9 KB | 283 ms |
+| Small project, viewer — before / after | 3 → 1 | 26 → 4 (2) | 19.9 KB → 2.8 KB | 279 ms |
+| H3 book (1.53 MB, 2,808 parts), editor — before | 3 | 41 (35) | 2.74 MB | 3,637 ms |
+| H3 book, editor — after | 1 | 8 (6) | 1.02 MB | 1,676 ms |
+| H3 book, viewer — before | 3 | 29 (23) | 2.16 MB | 3,723 ms |
+| H3 book, viewer — after (cold / warm cache) | 1 | 8 / 4 (6 / 2) | 0.91 MB | 1,319 ms / 473 ms |
 
 **H6 is done when** both states of the sample paper show their pages with marks in the browser and with a compiler of the computer, a time that does not build says so and shows the nearest one that does, and only one older state is built at a time.
 

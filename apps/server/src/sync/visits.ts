@@ -8,6 +8,20 @@ import { document, projectMember } from "../schema.ts"
 /** Someone who comes back sooner is still on the same visit. */
 export const SAME_VISIT_MS = 30 * 60_000
 
+/** The columns of `project_member` needed to compute `lastVisit`. */
+export type VisitColumns = Pick<
+  typeof projectMember.$inferSelect,
+  "leftAt" | "leftSeq" | "lastVisitAt" | "lastVisitSeq"
+>
+
+export function lastVisitFrom(row: VisitColumns): ProjectHistory["lastVisit"] {
+  const { leftAt, leftSeq, lastVisitAt, lastVisitSeq } = row
+  const isOver = leftAt && leftAt.getTime() < Date.now() - SAME_VISIT_MS
+  const at = isOver ? leftAt : lastVisitAt
+  const seq = isOver ? leftSeq : lastVisitSeq
+  return at && seq !== null ? { seq, at: at.getTime() } : null
+}
+
 /**
  * When people last had a project open, so that they can see what happened since.
  *
@@ -86,19 +100,17 @@ export function createVisits(db: Database) {
     /** The end of the visit before this one, whether or not it has begun. */
     async last(
       project: ProjectId,
-      account: string
+      account: string,
+      known?: VisitColumns
     ): Promise<ProjectHistory["lastVisit"]> {
-      await writing.get(`${project} ${account}`)
+      const pending = writing.get(`${project} ${account}`)
+      if (!pending && known) return lastVisitFrom(known)
+      await pending
       const [row] = await db
         .select()
         .from(projectMember)
         .where(isMember(project, account))
-      if (!row) return null
-      const { leftAt, leftSeq, lastVisitAt, lastVisitSeq } = row
-      const isOver = leftAt && leftAt.getTime() < Date.now() - SAME_VISIT_MS
-      const at = isOver ? leftAt : lastVisitAt
-      const seq = isOver ? leftSeq : lastVisitSeq
-      return at && seq !== null ? { seq, at: at.getTime() } : null
+      return row ? lastVisitFrom(row) : null
     },
 
     async settled(): Promise<void> {

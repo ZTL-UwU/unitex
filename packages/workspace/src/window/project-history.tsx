@@ -27,6 +27,7 @@ import {
   historyReader,
   nameVersion,
   peopleOf,
+  startHistoryPolling,
   watchRestore,
 } from "./history.ts"
 import { createPagesHub, HistoryPages } from "./history-pages.tsx"
@@ -182,7 +183,7 @@ export function ProjectHistoryWindow({
         else if (model.current || !connected()) return
         failed = true
         model.current = null
-        clearInterval(check)
+        stopPolling()
         clearTimeout(timer)
         setStatus({
           type: "failed",
@@ -210,12 +211,12 @@ export function ProjectHistoryWindow({
       unsent = next
     })
     // Giving a moment a name in another window makes no document edit.
-    const check = setInterval(schedule, 10000)
+    const stopPolling = startHistoryPolling(schedule)
     void load()
     return () => {
       closed = true
       clearTimeout(timer)
-      clearInterval(check)
+      stopPolling()
       stop()
       stopSync?.()
       model.current = null

@@ -314,9 +314,10 @@ export const routes = {
     answer: projectHistorySchema,
   },
   /**
-   * What came after a number, as `encodeParts` of the project model. 0 gives
-   * all. If a merged window contains the number, the whole window comes and
-   * replaces what the client had after the window before it.
+   * The summary (`ProjectHistory`) and what came after a number, both of one
+   * moment in the database, encoded with `encodeHistoryParts`. 0 gives all. If
+   * a merged window contains the number, the whole window comes and replaces
+   * what the client had after the window before it.
    *
    * People who only read or comment always get everything, folded at the named
    * versions and the present, with 0 for all times and without authors.

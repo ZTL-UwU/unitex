@@ -4,11 +4,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { PGlite } from "@electric-sql/pglite"
-import {
-  decodeParts,
-  type ProjectId,
-  type VersionId,
-} from "@unitex/project-model"
+import type { ProjectId, VersionId } from "@unitex/project-model"
+import { decodeHistoryParts } from "@unitex/server-api"
 import { eq, sql } from "drizzle-orm"
 import { drizzle as drizzlePg } from "drizzle-orm/node-postgres"
 import { migrate as migratePg } from "drizzle-orm/node-postgres/migrator"
@@ -89,9 +86,9 @@ async function longHistory(windows: number) {
   log.start(ann.id, at)
   await go(windows)
   const parts = async () =>
-    decodeParts(
+    decodeHistoryParts(
       await ann.client.getHistoryParts({ params: { project: id, after: 0 } })
-    )
+    ).parts
   const name = async (seq: number | null) =>
     ann.client.nameVersion({
       params: { project: id, version: newVersion() },
@@ -179,13 +176,14 @@ test("a window ends where the history begins to be complete", async () => {
   log.edit(ben.id, start + MINUTE, (text) => text.insert(0, "new "))
   await log.store()
   const check = async () => {
-    const parts = decodeParts(
+    const { parts, summary } = decodeHistoryParts(
       await ann.client.getHistoryParts({ params: { project: id, after: 0 } })
     )
     expect(parts.map(({ first, seq }) => [first, seq])).toEqual([
       [1, 2],
       [3, 3],
     ])
+    expect(summary.completeSince).toEqual({ seq: 2, at: start })
     const { completeSince } = await ann.client.getHistory({
       params: { project: id },
     })
@@ -310,10 +308,28 @@ test("nobody can keep any amount of text with versions", async () => {
 })
 
 test("an answer breaks off if the parts change while it is sent", async () => {
-  const { id, key, parts } = await longHistory(20)
+  // Larger than MAX_QUERY_BYTES (1 MiB) so parts are streamed in batches.
+  const { id } = await ann.client.createProject({ body: { name: "Paper" } })
+  const key = sourceOf(id)
+  const log = writer(server.db, id)
+  log.start(ann.id, 1)
+  for (let i = 1; i <= 3; i++) {
+    log.edit(ann.id, i * 11 * MINUTE, (text) => {
+      text.delete(0, text.length)
+      text.insert(0, String(i).repeat(600 * 1024))
+    })
+  }
+  await log.merge()
+  const parts = async () =>
+    decodeHistoryParts(
+      await ann.client.getHistoryParts({ params: { project: id, after: 0 } })
+    ).parts
   const size = bytesOf(await parts())
   const keeper = createHistoryKeeper(server.db)
-  const { body } = await keeper.parts(key, 0)
+  const { body } = await keeper.parts(key, 0, {
+    account: ann.id,
+    lastVisit: null,
+  })
   const reader = body.getReader()
   await fold(key, size - 1)
   const rest = async () => {
@@ -323,6 +339,53 @@ test("an answer breaks off if the parts change while it is sent", async () => {
   // And the next one is whole again.
   expect(replay(await parts()).size).toBeGreaterThan(0)
   expect((await documentIn(server.db, id)).completeSince).toBeGreaterThan(0)
+})
+
+test("a gzip-compressed answer that breaks off is still seen as broken", async () => {
+  const { id } = await ann.client.createProject({ body: { name: "Paper" } })
+  const key = sourceOf(id)
+  const log = writer(server.db, id)
+  log.start(ann.id, 1)
+  for (let i = 1; i <= 3; i++) {
+    log.edit(ann.id, i * 11 * MINUTE, (text) => {
+      text.delete(0, text.length)
+      text.insert(0, String(i).repeat(600 * 1024))
+    })
+  }
+  await log.merge()
+  const size = bytesOf(
+    decodeHistoryParts(
+      await ann.client.getHistoryParts({ params: { project: id, after: 0 } })
+    ).parts
+  )
+  // Trigger a fold right when the first streamed batch is about to be read.
+  const { select } = server.db
+  let folded = false
+  const spy = vi.spyOn(server.db, "select").mockImplementation((...args) => {
+    const query = select.apply(server.db, args as never)
+    if (folded) return query
+    const origFrom = query.from.bind(query)
+    query.from = ((table: unknown) => {
+      const builder = origFrom(table as never)
+      if (table === schema.documentPart && !folded) {
+        folded = true
+        spy.mockRestore()
+        const origOrderBy = builder.orderBy.bind(builder)
+        builder.orderBy = ((...orderArgs: unknown[]) => {
+          const ordered = origOrderBy(...(orderArgs as never[]))
+          return fold(key, size - 1).then(() => ordered) as never
+        }) as never
+      }
+      return builder
+    }) as never
+    return query
+  })
+  const response = await ann.fetch(`/api/v1/projects/${id}/history/parts/0`, {
+    headers: { "accept-encoding": "gzip" },
+  })
+  expect(response.headers.get("content-encoding")).toBe("gzip")
+  await expect(response.arrayBuffer()).rejects.toThrow()
+  expect(folded).toBe(true)
 })
 
 test("sends a history that is larger than one query", async () => {
@@ -337,17 +400,24 @@ test("sends a history that is larger than one query", async () => {
   }
   await log.merge()
   const url = (await server.listen()).replace("ws", "http")
+  const cookie = [...ann.cookies].map((pair) => pair.join("=")).join("; ")
   const response = await fetch(`${url}/api/v1/projects/${id}/history/parts/0`, {
-    headers: {
-      cookie: [...ann.cookies].map((pair) => pair.join("=")).join("; "),
-    },
+    headers: { cookie, "accept-encoding": "identity" },
   })
   const bytes = new Uint8Array(await response.arrayBuffer())
   expect(response.headers.get("content-length")).toBe(String(bytes.length))
-  const texts = replay(decodeParts(bytes))
+  const texts = replay(decodeHistoryParts(bytes).parts)
   expect([...texts]).toEqual([...log.texts].filter(([seq]) => texts.has(seq)))
   expect(texts.size).toBeGreaterThan(3)
-})
+  // Also works compressed over HTTP.
+  const gzipped = await fetch(`${url}/api/v1/projects/${id}/history/parts/0`, {
+    headers: { cookie, "accept-encoding": "gzip" },
+  })
+  expect(gzipped.headers.get("content-encoding")).toBe("gzip")
+  expect(
+    decodeHistoryParts(new Uint8Array(await gzipped.arrayBuffer()))
+  ).toEqual(decodeHistoryParts(bytes))
+}, 15_000)
 
 test("others are served while a history is folded", async () => {
   const { key, parts } = await longHistory(30)
@@ -424,9 +494,12 @@ test("folding that takes too long in all is given up, and nothing is lost", asyn
     code: "too-large",
   })
   expect(await partsIn(server.db, id)).toEqual(before)
-  const { body } = await keeper.parts(key, 0)
+  const { body } = await keeper.parts(key, 0, {
+    account: ann.id,
+    lastVisit: null,
+  })
   const bytes = new Uint8Array(await new Response(body).arrayBuffer())
-  expect(decodeParts(bytes)).toEqual(all)
+  expect(decodeHistoryParts(bytes).parts).toEqual(all)
 })
 
 test("a time limit for one part does not hold for those after it", async () => {
@@ -542,9 +615,9 @@ test("projects from before keep their text and get a first part", async () => {
       await updated.addMember(id, viewer, "viewer")
     }
     const partsOf = async (who: Person, project: ProjectId) =>
-      decodeParts(
+      decodeHistoryParts(
         await who.client.getHistoryParts({ params: { project, after: 0 } })
-      )
+      ).parts
     const start = Date.parse(created)
     const end = Date.parse(changed)
     const first = { first: 1, start, end, user: null }

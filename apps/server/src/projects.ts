@@ -16,6 +16,12 @@ import { noProject, RequestError } from "./http.ts"
 import { createProjectList, toProjectRecord } from "./project-list.ts"
 import { invitation, project, projectMember, user } from "./schema.ts"
 import { isUnfinished } from "./uploads.ts"
+import type { VisitColumns } from "./sync/visits.ts"
+
+export interface Membership {
+  role: Role
+  visit: VisitColumns
+}
 
 const isMembership = (projectId: ProjectId, userId: string) =>
   and(eq(projectMember.projectId, projectId), eq(projectMember.userId, userId))
@@ -31,6 +37,34 @@ export async function roleIn(
     .from(projectMember)
     .where(isMembership(projectId, userId))
   return row?.role ?? null
+}
+
+/**
+ * Like `requireAccess`, and also returns the member's visit columns from the
+ * same row so callers do not need a second look-up of `project_member`.
+ */
+export async function requireMembership(
+  db: Database,
+  projectId: ProjectId,
+  userId: string,
+  action: Action
+): Promise<Membership> {
+  const [row] = await db
+    .select({
+      role: projectMember.role,
+      leftAt: projectMember.leftAt,
+      leftSeq: projectMember.leftSeq,
+      lastVisitAt: projectMember.lastVisitAt,
+      lastVisitSeq: projectMember.lastVisitSeq,
+    })
+    .from(projectMember)
+    .where(isMembership(projectId, userId))
+  if (!row) throw noProject()
+  if (!can(row.role, action)) {
+    throw new RequestError("forbidden", `Your role is ${row.role}`)
+  }
+  const { role, ...visit } = row
+  return { role, visit }
 }
 
 /**
