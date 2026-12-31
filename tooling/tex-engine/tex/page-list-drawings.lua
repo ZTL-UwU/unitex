@@ -135,7 +135,12 @@ end
 -- Its place is the top left corner, and it is stretched to the size.
 function State:form(use, index, x, y, w, h)
   local form = forms[index]
-  if not form or not self:is_as_saved(use, index) then return self:unknown("form") end
+  if not form then
+    -- Another run can have it, so the record has to show that this page wants it.
+    tex.host_form_state(index)
+    return self:unknown("form")
+  end
+  if not self:is_as_saved(use, index) then return self:unknown("form") end
   self.size = self.size + #form.bytes
   if self.size > MAX_BYTES then return self:unknown("form_size") end
   self:bin_rec(0x2B, pack("<Bi4i4i4i4i4i4i4s2", use, x, y, w, h, form.width, form.height, form.margin, form.attributes))

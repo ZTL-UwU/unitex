@@ -148,15 +148,22 @@ pair(
   tex`\pdfextension literal{0 0 5 5 re f}`,
   { from: 5 }
 )
+const mask = (inside, more = "") =>
+  tex`\setbox0\hbox{${inside}}\immediate\saveboxresource attr{${group}${more}}0
+\edef\next{\pdfvariable pageresources{/ExtGState << /soft << /SMask << /S /Luminosity /G \last\space 0 R >> >> >>}}\next
+\ship{\black}${between}\ship{\pdfextension literal{/soft gs}\black}`
 pair(
   "a mask",
-  (
-    inside
-  ) => tex`\setbox0\hbox{${inside}}\immediate\saveboxresource attr{${group}}0
-\edef\next{\pdfvariable pageresources{/ExtGState << /soft << /SMask << /S /Luminosity /G \last\space 0 R >> >> >>}}\next
-\ship{\black}${between}\ship{\pdfextension literal{/soft gs}\black}`,
+  (inside) => mask(inside),
   tex`\black`,
   tex`\pdfextension literal{1 g 0 0 5 5 re f}\black`,
+  { from: 5 }
+)
+pair(
+  "a mask that lists have no room for",
+  (more) => mask(tex`\black`, more),
+  `/X (${("x".repeat(1024) + "%\n").repeat(64)})`,
+  "",
   { from: 5 }
 )
 
