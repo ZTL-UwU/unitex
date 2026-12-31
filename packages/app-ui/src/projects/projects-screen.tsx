@@ -54,6 +54,7 @@ import { type ReactNode, useRef, useState } from "react"
 
 import { Page, PageTitle } from "../frame/page.tsx"
 import { MoreMenu, type MenuItem } from "../menu.tsx"
+import { PlaceIcon } from "../place-icon.tsx"
 import { useText } from "../text.ts"
 import { useNow } from "../use-now.ts"
 import type { ProjectPlace } from "./project-dialogs.tsx"
@@ -132,13 +133,13 @@ export function ProjectsScreen({
   onSignIn?: () => void
   onNew: () => void
   onImport: (from: ImportFrom, place: string) => void
-  /** Only for projects in this browser. Without it, there is no server. */
+  /** Only for local projects. Without it, there is no server. */
   onCopyToServer?: (project: ListedProject) => void
   onRename: (project: ListedProject) => void
   onDelete: (project: ListedProject) => void
-  /** Only for projects in this browser. */
+  /** Only for local projects. */
   onDownload: (project: ListedProject) => void
-  /** Only for projects on the server. */
+  /** Only for projects in the cloud. */
   onShare?: (project: ListedProject) => void
   onLeave?: (project: ListedProject) => void
   /** Below the projects. */
@@ -148,9 +149,8 @@ export function ProjectsScreen({
   const now = useNow()
   const [query, setQuery] = useState("")
   const count = projects?.length ?? 0
-  const placeName =
-    places.length > 1 &&
-    ((id: string) => places.find((place) => place.id === id)?.name)
+  const hasPlaces = places.length > 1
+  const placeOf = (id: string) => places.find((place) => place.id === id)
   const canSearch = count > 0 && (count >= SEARCH_FROM || query !== "")
   const shown = projects?.filter(({ name }) => matches(name, query.trim()))
   const buttons = (
@@ -182,7 +182,7 @@ export function ProjectsScreen({
         ...(onCopyToServer
           ? [
               {
-                label: text.copyToServer,
+                label: text.copyToCloud,
                 icon: <CloudUploadIcon />,
                 onSelect: () => onCopyToServer(project),
               },
@@ -292,25 +292,31 @@ export function ProjectsScreen({
                       project,
                       "truncate font-medium outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50 focus-visible:after:ring-inset"
                     )}
-                    {placeName && (
-                      <span className="truncate text-xs text-muted-foreground">
-                        {project.role
-                          ? [
-                              placeName(project.place) ?? project.place,
-                              project.note === "lost"
-                                ? text.noAccess
-                                : text.role[project.role],
-                              ...(project.note === "unsent"
-                                ? [text.notSent]
-                                : project.note === "only-here"
-                                  ? [text.onlyHere]
-                                  : project.note === "not-here"
-                                    ? [text.notHere]
-                                    : []),
-                            ].join(" · ")
-                          : placeName(project.place)}
-                        <span aria-hidden className="sm:hidden">
-                          {` · ${text.timeAgo(project.changedAt, now)}`}
+                    {hasPlaces && (
+                      <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                        <PlaceIcon
+                          kind={placeOf(project.place)?.kind}
+                          className="size-3.5 shrink-0"
+                        />
+                        <span className="truncate">
+                          {project.role
+                            ? [
+                                placeOf(project.place)?.name ?? project.place,
+                                project.note === "lost"
+                                  ? text.noAccess
+                                  : text.role[project.role],
+                                ...(project.note === "unsent"
+                                  ? [text.notSent]
+                                  : project.note === "only-here"
+                                    ? [text.onlyHere]
+                                    : project.note === "not-here"
+                                      ? [text.notHere]
+                                      : []),
+                              ].join(" · ")
+                            : (placeOf(project.place)?.name ?? project.place)}
+                          <span aria-hidden className="sm:hidden">
+                            {` · ${text.timeAgo(project.changedAt, now)}`}
+                          </span>
                         </span>
                       </span>
                     )}
@@ -319,7 +325,7 @@ export function ProjectsScreen({
                     dateTime={project.changedAt.toISOString()}
                     className={cn(
                       "shrink-0 text-muted-foreground sm:ml-4",
-                      placeName ? "max-sm:sr-only" : "max-sm:text-xs"
+                      hasPlaces ? "max-sm:sr-only" : "max-sm:text-xs"
                     )}
                   >
                     {text.timeAgo(project.changedAt, now)}

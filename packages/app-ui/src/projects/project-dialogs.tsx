@@ -24,6 +24,7 @@ import { useId, useState } from "react"
 
 import { PathList } from "../dialogs/confirm-dialog.tsx"
 import { TextDialog, type Refusal } from "../dialogs/text-dialog.tsx"
+import { PlaceIcon, type PlaceKind } from "../place-icon.tsx"
 import { Segmented } from "../segmented.tsx"
 import { type Text, useText } from "../text.ts"
 
@@ -33,12 +34,14 @@ const languages = [
   { value: "typst", label: "Typst" },
 ] as const
 
-/** Where projects are stored: this device, or a server. */
+/** Where projects are stored: locally, or in the cloud on a server. */
 export interface ProjectPlace {
   id: string
   name: string
   /** What it means for a project to be there. */
   detail: string
+  /** Local or in the cloud, for its icon. */
+  kind?: PlaceKind
 }
 
 /** The name of a server can take a whole line. */
@@ -66,7 +69,11 @@ export function PlaceField({
       {isShort ? (
         <Segmented
           aria-labelledby={id}
-          segments={places.map(({ id, name }) => ({ value: id, label: name }))}
+          segments={places.map(({ id, name, kind }) => ({
+            value: id,
+            label: name,
+            icon: <PlaceIcon kind={kind} />,
+          }))}
           value={value}
           onChange={onChange}
         />
@@ -80,8 +87,9 @@ export function PlaceField({
             <SelectValue />
           </SelectTrigger>
           <SelectContent alignItemWithTrigger={false}>
-            {places.map(({ id, name }) => (
+            {places.map(({ id, name, kind }) => (
               <SelectItem key={id} value={id}>
+                <PlaceIcon kind={kind} />
                 <span className="wrap-anywhere whitespace-normal">{name}</span>
               </SelectItem>
             ))}

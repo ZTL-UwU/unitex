@@ -64,7 +64,7 @@ test("keeps the projects of this computer and of two servers apart", async ({
   ])
 
   // One goes up from here, and one begins there.
-  await act(page, "Actions for Paper", "Upload to a server")
+  await act(page, "Actions for Paper", "Upload to the cloud")
   const upload = page.getByRole("dialog", { name: "Upload Paper?" })
   await upload.getByRole("button", { name: hostOf(b) }).click()
   await upload.getByRole("button", { name: "Upload" }).click()
@@ -84,7 +84,7 @@ test("keeps the projects of this computer and of two servers apart", async ({
   for (const server of [a, b]) await setProjectId(server, id)
   await page.reload()
   const places = {
-    "On this computer": "Words on this computer",
+    Local: "Words on this computer",
     [`${hostOf(a)} · Owner`]: "Words on the first server",
     [`${hostOf(b)} · Owner`]: "Words on this computer",
   }
@@ -105,7 +105,7 @@ test("keeps the projects of this computer and of two servers apart", async ({
   await waitForEditor(page)
   await replaceAll(page, "Words on the second server")
   await goHome(page)
-  await project(page, "On this computer").getByRole("link").click()
+  await project(page, "Local").getByRole("link").click()
   await waitForEditor(page)
   await expect(lines(page)).toHaveText("Words on this computer")
   await app.close()

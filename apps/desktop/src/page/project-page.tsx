@@ -39,7 +39,7 @@ function ProjectPage() {
       projectKey={keyOf(id)}
       home={storage}
       // Without a server there is no other place.
-      place={sites?.length ? text.inThisBrowser : undefined}
+      place={sites?.length ? text.local : undefined}
     />
   ) : (
     <CannotOpen

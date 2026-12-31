@@ -86,8 +86,7 @@ test("what one account allowed does not hold for the next one", async ({
     await joinServer(page, server, "ann")
     await button(page, "New project").click()
     await field(page, "Name").fill("Paper")
-    await page.getByRole("combobox", { name: "Where" }).click()
-    await page.getByRole("option", { name: hostOf(server) }).click()
+    await button(page, hostOf(server)).click()
     await button(page, "Create").click()
     await waitForEditor(page)
     await replaceAll(page, "\\shell\n")
@@ -163,7 +162,7 @@ test("what one account allowed does not hold for the next one", async ({
     await replaceAll(page, "Never sent")
     await goHome(page)
     const actions = `Actions for ${hostOf(server)}`
-    const unsent = page.getByRole("alertdialog", { name: "not on the server" })
+    const unsent = page.getByRole("alertdialog", { name: "not in the cloud" })
     await act(page, actions, "Remove")
     await unsent.getByRole("button", { name: "Cancel" }).click()
     await expect(button(page, actions)).toBeFocused()

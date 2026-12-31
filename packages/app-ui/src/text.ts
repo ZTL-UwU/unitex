@@ -154,6 +154,8 @@ export const english = {
   inBrowser: "In the browser",
   onComputer: "On this computer",
   onServer: "On the server",
+  local: "Local",
+  cloud: "Cloud",
   engineMissing: "Not installed",
   engineLacks: (name: string) => `${name} is not on the server`,
   engineBroken: "Did not start",
@@ -233,7 +235,7 @@ export const english = {
   lostAccessDetail:
     "It was deleted, or you were removed from it. Ask one of its owners for an invitation.",
   lostUnsent:
-    "Some of your changes did not reach the server. They are still here. Download them if you want to keep them.",
+    "Some of your changes did not reach the cloud. They are still here. Download them if you want to keep them.",
   deleteCopy: "Delete from this device",
   notTaken: "Your last changes are not in the project",
   notTakenDetail:
@@ -282,22 +284,22 @@ export const english = {
         : "Reconnect to load these files.",
 
   // Signing out while something is unsent
-  unsentTitle: "Some changes are not on the server yet",
+  unsentTitle: "Some changes are not in the cloud yet",
   unsentDetail:
     "Signing out deletes them from this device. They are in these projects:",
   silentTitle: "Another window did not answer",
   silentDetail:
-    "It may have changes that are not on the server yet, and signing out deletes them. Go to that window first, then sign out again.",
+    "It may have changes that are not in the cloud yet, and signing out deletes them. Go to that window first, then sign out again.",
   silentToo:
     "Another window did not answer and may have more changes. Go to that window first, then sign out again.",
   signOutAnyway: "Sign out anyway",
   unsentWaiting:
-    "Some changes on this device are not on the server yet. They are sent when the person who made them signs in again.",
+    "Some changes on this device are not in the cloud yet. They are sent when the person who made them signs in again.",
 
   // Projects
   projects: "Projects",
   projectsDetail:
-    "Projects are stored only in this browser. Clearing site data deletes them. Download a backup.",
+    "Projects are stored only locally. Clearing site data deletes them. Download a backup.",
   noProjects: "No projects yet",
   import: "Import",
   importFolder: "Folder",
@@ -319,34 +321,34 @@ export const english = {
     "All its files are deleted for good. There is no other copy unless you downloaded one.",
   projectIsOpen: (name: string) => `${name} is open in another window`,
   projectIsOpenDetail: "Close it there, then delete it.",
-  inThisBrowser: "In this browser",
-  onTheServer: "On the server",
   localProjectsDetail:
-    "Clearing site data deletes projects marked “In this browser”. Copy them to the server or download them.",
+    "Clearing site data deletes local projects. Copy them to the cloud or download them.",
   notHere: "Needs a connection",
   notSent: "Changes not sent yet",
   onlyHere: "Changes only on this device",
   noAccess: "No access any more",
-  copyToServer: "Copy to the server",
+  copyToCloud: "Copy to the cloud",
   copying: "Copying",
   /** `server` is its address, where people use several. */
-  incompleteServerCopy: (name: string, server = "the server") =>
-    `${name} is on ${server} now, but not all of its files`,
+  incompleteCloudCopy: (name: string, server?: string) =>
+    server
+      ? `${name} is on ${server} now, but not all of its files`
+      : `${name} is in the cloud now, but not all of its files`,
   copyFailed: "The project was not copied",
-  copiedToServer: (name: string, server = "the server") =>
-    `${name} is on ${server} now`,
-  copiedToServerDetail: "The two copies do not sync.",
-  deleteOriginal: "Delete the one in this browser",
+  copiedToCloud: (name: string, server?: string) =>
+    server ? `${name} is on ${server} now` : `${name} is in the cloud now`,
+  copiedToCloudDetail: "The two copies do not sync.",
+  deleteOriginal: "Delete the local one",
   keepBoth: "Keep both",
   signedOutDetail: (hasLocal: boolean) =>
-    `Sign in to see your projects on the server.${hasLocal ? " Projects below are only in this browser. Clearing site data deletes them." : ""}`,
+    `Sign in to see your projects in the cloud.${hasLocal ? " Projects below are local. Clearing site data deletes them." : ""}`,
   noAccountYet:
     "Nobody has an account on this server yet. The first one becomes its administrator.",
   createFirstAccount: "Create the first account",
   where: "Where",
   whereDetail: {
-    server: "You can share it, and open it on other devices.",
-    browser: "Only you can open it, and only here.",
+    cloud: "You can share it, and open it on other devices.",
+    local: "Only you can open it, and only on this device.",
   },
   nameNotAllowed: "Use a name without line breaks or invisible characters.",
   nameTooLong: (limit: number) =>
@@ -402,9 +404,9 @@ export const english = {
 
   // A project that cannot be opened
   openingProject: "Opening the project",
-  projectNotFound: "This project is not in this browser",
+  projectNotFound: "This project is not stored locally",
   projectNotFoundDetail:
-    "It was deleted, or it is in another browser or on another device.",
+    "It was deleted, or it is in the cloud or on another device.",
   projectDamaged: "This project is damaged",
   projectNewer: "This project needs a newer version of the app",
   projectNewerDetail: "Reload the page to get it.",
@@ -429,7 +431,7 @@ export const english = {
     failed: {
       title: "The browser does not give access to its storage",
       detail:
-        "Projects are stored in the browser. Allow this site to store data, then reload.",
+        "Projects are stored locally. Allow this site to store data, then reload.",
     },
   } satisfies Record<StorageProblem, { title: string; detail: string }>,
   showFile: "Show the file",
@@ -449,18 +451,18 @@ export const english = {
   // The server
   connecting: "Asking the server",
   serverUnreachable: "The server cannot be reached",
-  serverUnreachableDetail:
-    "Check your connection. Projects in this browser still work.",
+  serverUnreachableDetail: "Check your connection. Local projects still work.",
   appOutdated: "This page is older than the server",
-  appOutdatedDetail:
-    "Reload it to sign in. Projects in this browser still work.",
+  appOutdatedDetail: "Reload it to sign in. Local projects still work.",
   serverOutdated: "The server is older than this app",
   serverOutdatedDetail:
-    "Whoever runs it has to update it before you can sign in. Projects in this browser still work.",
+    "Whoever runs it has to update it before you can sign in. Local projects still work.",
   serverUnreachableHere:
     "Check your connection. Projects that were open on this device still work, and your changes are sent later.",
-  serverProjectsFailed: (server = "the server") =>
-    `Your projects on ${server} could not be loaded`,
+  serverProjectsFailed: (server?: string) =>
+    server
+      ? `Your projects on ${server} could not be loaded`
+      : "Your projects in the cloud could not be loaded",
 
   // Why the server refused, in place of its own words
   serverProblem: {
@@ -637,7 +639,7 @@ export const english = {
   notSavedHere: "This device does not store the project",
   notSavedDetail: {
     "on-server":
-      "Your changes are on the server. Without a connection, what you type is lost when this window closes.",
+      "Your changes are in the cloud. Without a connection, what you type is lost when this window closes.",
     full: "There is no space left for this site. Free some space, or download the project now. Closing this window loses the changes.",
     failed:
       "The browser does not store them. Download the project now. Closing this window loses the changes.",
@@ -743,26 +745,20 @@ export const englishOnDesktop: Text = {
     failed:
       "The app cannot store them. Download the project now. Closing this window loses the changes.",
   },
-  projectsDetail: "Projects are stored only on this computer.",
+  projectsDetail: "Projects are stored only locally.",
   unstoredDetail:
     "The app cannot store your changes. Keep this window open until they are sent, or download the project.",
-  inThisBrowser: "On this computer",
   localProjectsDetail:
-    "Projects marked “On this computer” are stored only here. Upload or download them for a backup.",
-  copyToServer: "Upload to a server",
+    "Local projects are stored only here. Upload them to the cloud or download them for a backup.",
+  copyToCloud: "Upload to the cloud",
   copying: "Uploading",
   copyFailed: "The project was not uploaded",
-  deleteOriginal: "Delete the one on this computer",
-  serverUnreachableDetail:
-    "Check your connection. Projects on this computer still work.",
   appOutdated: "This app is older than the server",
   appOutdatedDetail:
-    "Update the app to use this server. Projects on this computer still work.",
+    "Update the app to use this server. Local projects still work.",
   serverOutdatedDetail:
-    "Whoever runs it has to update it before you can use it. Projects on this computer still work.",
+    "Whoever runs it has to update it before you can use it. Local projects still work.",
   notStored: "The app could not store it.",
-  projectNotFound: "This project is not on this computer",
-  projectNotFoundDetail: "It was deleted, or it is on another computer.",
   projectNewerDetail: "Update the app to open it.",
   storageProblem: {
     ...english.storageProblem,

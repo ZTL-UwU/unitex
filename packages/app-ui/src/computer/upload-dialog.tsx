@@ -10,6 +10,7 @@ import {
 } from "@unitex/ui/components/dialog"
 import { useState } from "react"
 
+import { PlaceIcon } from "../place-icon.tsx"
 import { PlaceField, type ProjectPlace } from "../projects/project-dialogs.tsx"
 import { useText } from "../text.ts"
 import { useComputerText } from "./text.ts"
@@ -77,7 +78,10 @@ function UploadForm({
       ) : (
         <p className="text-sm wrap-anywhere">
           <span className="text-muted-foreground">{text.server}</span>{" "}
-          {server?.name}
+          <span className="inline-flex items-center gap-1.5 align-middle">
+            <PlaceIcon kind={server?.kind} className="size-4" />
+            {server?.name}
+          </span>
         </p>
       )}
       <DialogFooter>

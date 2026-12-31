@@ -99,7 +99,7 @@ test("disconnected writers lose permission while two others keep editing", async
   await expect(button(b.page, "Read only")).toBeVisible()
   await expect(lines(b.page)).toContainText("Private")
   await expect(
-    c.page.getByText("Some of your changes did not reach the server.")
+    c.page.getByText("Some of your changes did not reach the cloud.")
   ).toBeVisible()
   await team.write(d)
   await team.fresh(await team.check([a, d]))
