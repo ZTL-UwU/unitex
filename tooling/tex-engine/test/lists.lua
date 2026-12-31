@@ -28,8 +28,7 @@ local function glue(w, st, sto, sh, sho, sub, leader)
 end
 local function shifted(box, by) box.shift = by return box end
 local function what(name, fields) return make("whatsit", name, fields) end
--- LuaTeX gives "data" instead of the text of a literal, unless Lua set it with a format.
-local function literal(mode) return what("pdf_literal", { mode = mode, data = "0 0 m" }) end
+local function literal(mode, data) return what("pdf_literal", { mode = mode, data = data or "0 0 m" }) end
 local function color(command, data, stack)
   return what("pdf_colorstack", { stack = stack or 0, command = command, data = data })
 end
@@ -176,4 +175,24 @@ for _, first in ipairs({ 1, 5 }) do
   end
 end
 for _, name in ipairs(names) do write(name .. "-paragraph", list.paragraph(cases[name]())) end
+-- Boxes that a document saves, and what names in operators stand for.
+pdf.setpageresources("/ExtGState << /half << /ca .5 >> /soft << /SMask << /S /Luminosity /G 2 0 R >> >> >>")
+local inside = pdf.newcolorstack("0 1 0 rg", "direct", false)
+local around = pdf.newcolorstack("/half gs", "page", true)
+local function save(nodes, attributes, resources)
+  return tex.saveboxresource(h(nodes), attributes, resources, false, 0, pt)
+end
+local small = save({ black(3), literal(0, "0 0 1 1 re f") })
+local mask = save({ literal(2, "/Sh sh") }, "/Group << /S /Transparency >>", "/Shading << /Sh << /ShadingType 2 >> >>")
+local large = save({ color(1, "1 0 0 rg", inside), rule(6 * pt, 7 * pt, 0, 1, { index = small }), color(2, "", inside) })
+local function saved()
+  return v({
+    h({ rule(4 * pt, 3 * pt, pt, 1, { index = small }), black(1), rule(9 * pt, 7 * pt, 0, 1, { index = large }) }),
+    rule(2 * pt, 3 * pt, pt, 1, { index = mask }),
+    h({ literal(1, "/half gs"), literal(1, "/half gs"), literal(0, "/soft gs"), literal(1, "/none gs") }),
+    h({ color(1, "0 0 1 rg", around), black(1), color(0, "0 1 1 rg", around), color(2, "", around), color(2, "", around) }),
+  })
+end
+for _, number in ipairs({ 1, 5 }) do write("saved-" .. number, list.page(saved(), number)) end
+write("saved-paragraph", list.paragraph(saved()))
 out:close()
