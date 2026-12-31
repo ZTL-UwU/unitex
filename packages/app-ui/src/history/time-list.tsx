@@ -679,6 +679,32 @@ function FilterMenu({
         align="end"
         className="max-h-[min(var(--available-height),28rem)] w-60"
       >
+        {names.isShown && (
+          <>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{text.people}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                aria-label={text.people}
+                value={filter.person ?? ""}
+                onValueChange={(person: string) =>
+                  onChange({ ...filter, person: person || null })
+                }
+              >
+                <DropdownMenuRadioItem value="" closeOnClick>
+                  {text.everyone}
+                </DropdownMenuRadioItem>
+                {history.people.map(({ id, name }) => (
+                  <DropdownMenuRadioItem key={id} value={id} closeOnClick>
+                    <span className="truncate">
+                      {id === me ? text.you : name}
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuGroup>
           <DropdownMenuLabel>{common.files}</DropdownMenuLabel>
           <DropdownMenuRadioGroup
@@ -708,32 +734,6 @@ function FilterMenu({
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
-        {names.isShown && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>{text.people}</DropdownMenuLabel>
-              <DropdownMenuRadioGroup
-                aria-label={text.people}
-                value={filter.person ?? ""}
-                onValueChange={(person: string) =>
-                  onChange({ ...filter, person: person || null })
-                }
-              >
-                <DropdownMenuRadioItem value="" closeOnClick>
-                  {text.everyone}
-                </DropdownMenuRadioItem>
-                {history.people.map(({ id, name }) => (
-                  <DropdownMenuRadioItem key={id} value={id} closeOnClick>
-                    <span className="truncate">
-                      {id === me ? text.you : name}
-                    </span>
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuGroup>
-          </>
-        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )
