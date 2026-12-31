@@ -67,9 +67,9 @@ MakeIndex and files loaded ahead of time.
   the next run. Nothing is removed twice, so this ends.
 - **After a fatal error,** a change in a file that TeX has not read, such as a
   database, starts without auxiliary files, because one of them may be the cause.
-- **No PDF until one is needed.** The viewer draws from page lists. A list has
-  neither images nor TikZ's own PDF code, so pages with those come from the
-  PDF. The first run never makes a PDF, and later runs only if such a page
+- **No PDF until one is needed.** The viewer draws from page lists. At N3a, lists
+  had neither images nor TikZ's own PDF code, so pages with those came from the
+  PDF. Since [N5](N5-drawings.md#the-driver) few pages do. The first run never makes a PDF, and later runs only if such a page
   exists. This saves about a quarter of a run in a thesis with large images,
   and nothing in the other two books. The pages from the PDF appear at the end.
 - **An edit** goes back to the last checkpoint that has read nothing that is
@@ -219,8 +219,8 @@ for the 69 and 51 such pages of the other books.
 ## What is missing
 
 - **Live edits at N3a.** Every edit ran to the end of the document. See [N3b](N3b-live-edits.md) for the changes.
-- **Images and TikZ** appear only when the document is settled, because page
-  lists do not have them.
+- **Images and TikZ** appeared only when the document was settled, because page
+  lists did not have them. [N5](N5-drawings.md#the-driver) changed this.
 - **Selecting text by lines.** The lists have no lines, so everything is in
   `other`. Jumps use the text of the page instead of exact positions.
 - **Biber, glossaries and nomenclatures** cannot run. The user is told so.
@@ -236,8 +236,8 @@ cannot draw. A changed page that needs that PDF remains provisional until a
 full run supplies it. There are no line boxes for safely replacing just its
 text yet.
 
-**N5, page lists.** Lines, and what images and TikZ draw, are what the viewer
-still needs of the engine. Then no page has to wait for the PDF.
+**[N5, page lists](N5-drawings.md).** Images and what TikZ draws are in the lists
+now, so these pages do not wait for the PDF. Lines are still missing.
 
 **N6, the app.** It needs:
 

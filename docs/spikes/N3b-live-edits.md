@@ -394,10 +394,8 @@ before it.
 
 - **N4** can shorten the wait for changed references. A new section or
   label can still show an old number until the auxiliary passes finish.
-- **N5** can use lists that identify pictures and drawing operations. With
-  0.2.0, a changed image or TikZ page keeps the last PDF and reports a
-  pending preview. The list lacks enough information to cover the previous
-  text safely. The exact page waits for a PDF.
+- **N5** is done. Pages with images and drawings no longer wait for a PDF.
+  [Its report](N5-drawings.md#the-driver) has the new measurements.
 - **N6** needs the format and worker policy described in N3a, the isolated
   loader, build switch and notices. Pass the viewport and cursor through
   the existing interface and keep cancellation active during idle work.
