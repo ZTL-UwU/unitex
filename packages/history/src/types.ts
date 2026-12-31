@@ -240,6 +240,11 @@ export interface ProjectHistory {
     comparison: Comparison,
     changes: string | readonly string[]
   ): RevertResult
+  /** Whether `revert` can take any of these back. Each alone has `revert`. */
+  canRevert(
+    comparison: Comparison,
+    changes: readonly string[]
+  ): Change["revert"]
 
   restorePlan(moment: Moment): RestoreStep[]
   /** If only these files go back. */

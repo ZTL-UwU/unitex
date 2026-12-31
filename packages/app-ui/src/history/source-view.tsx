@@ -165,6 +165,7 @@ export function SourceView({
               // What was unfolded is only so in this comparison.
               key={`${file.id} ${range.from} ${range.to}`}
               file={file}
+              comparison={comparison}
               isPresent={range.to === null}
               active={
                 file.changes.some(({ id }) => id === active) ? active : null
@@ -185,6 +186,7 @@ export function SourceView({
 
 const FileSection = memo(function FileSection({
   file,
+  comparison,
   isPresent,
   active,
   done,
@@ -193,6 +195,7 @@ const FileSection = memo(function FileSection({
   actions,
 }: {
   file: FileComparison
+  comparison: Comparison
   isPresent: boolean
   active: string | null
   done: Done | null
@@ -232,6 +235,7 @@ const FileSection = memo(function FileSection({
         key={id}
         changes={changes}
         isActive={changes.some(({ id }) => id === active)}
+        comparison={comparison}
         isPresent={isPresent}
         otherFile={(twin && twins.get(twin)) ?? null}
         actions={actions}
@@ -377,6 +381,7 @@ const cardStyle =
 function ChangeCard({
   changes,
   isActive,
+  comparison,
   isPresent,
   otherFile,
   actions,
@@ -384,6 +389,7 @@ function ChangeCard({
   /** One, or some that belong together. */
   changes: readonly Change[]
   isActive: boolean
+  comparison: Comparison
   /** Whether it is compared with today's text. */
   isPresent: boolean
   /** Of the other end of a move. */
@@ -391,17 +397,20 @@ function ChangeCard({
   actions: SourceActions
 }) {
   const context = useHistory()
-  const { text, canEdit, offline } = context
+  const { text, canEdit, offline, history } = context
   const first = changes[0]!
   const { twin } = first
   const { authors, who, when, note } = aboutCard(changes, otherFile, context)
-  // Singly, changes beside each other can be in each other's way.
-  const isAnyPossible = changes.some(
-    ({ revert }) =>
-      revert === "possible" ||
-      (isPresent && changes.length > 1 && revert === "changed-since")
+  const stuck = useMemo(
+    () =>
+      changes.length === 1
+        ? changes[0]!.revert
+        : history.canRevert(
+            comparison,
+            changes.map(({ id }) => id)
+          ),
+    [history, comparison, changes]
   )
-  const stuck = isAnyPossible ? "possible" : first.revert
   const parts = [
     who && <span className="font-medium text-foreground">{who}</span>,
     when,

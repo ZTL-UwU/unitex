@@ -12,8 +12,9 @@ export interface SourceLinkOwner {
   /** What was just brought into view is where it should be. */
   rest(): void
   /**
-   * The card that the reader is at, and whether its top is out of view. Null
-   * if nobody scrolled since `rest`, or without the source.
+   * The card that the reader is at, and whether they are past it: its top is out
+   * of view, or what was just reverted follows. Null without the source, or if
+   * nobody scrolled since `rest` and that brought a card into view.
    */
   cardInView(): { change: string | null; isPast: boolean } | null
 }
@@ -67,15 +68,28 @@ export function makeSourceLink(): SourceLinkOwner {
       restAt = box?.scrollTop ?? null
     },
     cardInView: () => {
-      if (!box || restAt === null || Math.abs(box.scrollTop - restAt) < 1)
-        return null
+      if (!box || restAt === null) return null
       const top = rectOf(box).top
-      const card = [
-        ...box.querySelectorAll<HTMLElement>("[data-bar][data-change]"),
-      ].findLast((card) => rectOf(card).top <= top + lookAt(box!) + LINE)
+      const all = [
+        ...box.querySelectorAll<HTMLElement>(
+          "[data-bar][data-change], [data-done]"
+        ),
+      ]
+      const isDone = ({ dataset }: HTMLElement) => dataset.done !== undefined
+      const isResting = Math.abs(box.scrollTop - restAt) < 1
+      const index = isResting
+        ? all.findIndex(isDone)
+        : all.findLastIndex(
+            (card) => rectOf(card).top <= top + lookAt(box!) + LINE
+          )
+      if (isResting && index < 0) return null
+      const here = all[index]
+      const isAfter = here !== undefined && isDone(here)
+      const card = isAfter ? all[index - 1] : here
       return {
         change: card?.dataset.change ?? null,
-        isPast: card !== undefined && rectOf(card).top < top + HEADER,
+        isPast:
+          card !== undefined && (isAfter || rectOf(card).top < top + HEADER),
       }
     },
     attach: (element) => {

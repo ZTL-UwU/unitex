@@ -58,7 +58,7 @@ import {
   type Weave,
 } from "./weave.ts"
 import { passageOf, wordingOf, type Passage } from "./wordings.ts"
-import { countWords, isInsideWord } from "./words.ts"
+import { countWords } from "./words.ts"
 
 /** Without an edit by anyone for this long, a sitting is over. */
 const BREAK_MS = 30 * 60_000
@@ -103,6 +103,11 @@ class History implements ProjectHistory {
   private comparisons: Comparison[] = []
   /** What the changes stand for, which screens need not know. */
   private readonly details = new WeakMap<Comparison, FileDiff[]>()
+  /** Where the texts of a comparison are in the latest one. */
+  private readonly places = new WeakMap<
+    readonly FileDiff[],
+    (id: FileId) => Today | null
+  >()
   private readonly references = new WeakMap<
     Weave,
     Map<Moment | null, References>
@@ -330,6 +335,7 @@ class History implements ProjectHistory {
     const files = diffs.map((diff) => this.present(diffs, diff, today))
     const comparison: Comparison = { from, to, files }
     this.details.set(comparison, diffs)
+    this.places.set(diffs, today)
     this.comparisons.unshift(comparison)
     this.comparisons.length = Math.min(
       this.comparisons.length,
@@ -572,12 +578,9 @@ class History implements ProjectHistory {
     ids: readonly string[]
   ): RevertResult {
     const diffs = this.detailsOf(comparison)
-    for (const diff of diffs) {
-      const own = diff.changes.filter(({ id }) => ids.includes(id))
-      if (own.length < 2 || own.length < ids.length) continue
-      const edits = undoPassage(diff, own, this.todayOf(diffs, project))
-      if (!edits) break
-      apply(project, diff.id, edits)
+    const passage = undoPassage(diffs, ids, this.todayOf(diffs, project))
+    if (passage) {
+      apply(project, passage.file, passage.edits)
       return { ok: true }
     }
 
@@ -600,6 +603,17 @@ class History implements ProjectHistory {
       left = refused
     }
     return isAny || !refusal ? { ok: true } : refusal
+  }
+
+  canRevert(comparison: Comparison, ids: readonly string[]): Change["revert"] {
+    const diffs = this.detailsOf(comparison)
+    const states = comparison.files.flatMap(({ changes }) =>
+      changes.filter(({ id }) => ids.includes(id)).map(({ revert }) => revert)
+    )
+    if (states.includes("possible")) return "possible"
+    return undoPassage(diffs, ids, this.places.get(diffs)!)
+      ? "possible"
+      : together(states)
   }
 
   private revertOne(
@@ -625,7 +639,7 @@ class History implements ProjectHistory {
   ): RevertResult {
     const { files, main } = project.view
     const state = stateOfOwn(kind, diff, files, main, () =>
-      project.textOf(diff.id)
+      textIn(project, diff.id)
     )
     if (state !== "possible") return { ok: false, reason: state }
     const { ok } =
@@ -994,34 +1008,45 @@ function apply(project: Project, id: FileId, edits: readonly TextEdit[]) {
 /**
  * What takes back changes beside each other at once, as edits in today's text.
  * Singly, each could be in the way of the next one. Null if the passage from the
- * first to the last is not as they left it any more.
+ * first to the last is not as they left it any more, or has other text beside
+ * it: that can be what someone put in the place of theirs.
  */
 function undoPassage(
-  { id, then, now, pair }: FileDiff,
-  changes: readonly TextChange[],
+  diffs: readonly FileDiff[],
+  ids: readonly string[],
   today: (id: FileId) => Today | null
-): TextEdit[] | null {
+): { file: FileId; edits: TextEdit[] } | null {
+  const diff = diffs.find(({ changes }) =>
+    changes.some(({ id }) => ids.includes(id))
+  )
+  if (!diff) return null
+  const { id, then, now, pair } = diff
+  const changes = diff.changes.filter(({ id }) => ids.includes(id))
+  if (changes.length < 2 || changes.length < ids.length) return null
+  if (changes.some(({ twin }) => twin !== null)) return null
   const file = today(id)
   if (!file || !pair || !then || !now) return null
-  if (changes.some(({ twin }) => twin !== null)) return null
   const { text } = file
   const edits = changes
     .flatMap((change) => change.edits)
     .sort((x, y) => x.b0 - y.b0 || x.a0 - y.a0)
   const start = edits[0]!.b0
   const end = edits.at(-1)!.b1
-  const kept = file.after.within(start, end)
+  const { length } = pair.b.text
+  const from = Math.max(0, start - 1)
+  const to = Math.min(length, end + 1)
+  const kept = file.after.within(from, to)
   if (
-    !kept ||
-    kept.count !== end - start ||
+    kept?.count !== to - from ||
     kept.end - kept.at !== kept.count ||
-    isInsideWord(text, kept.at) ||
-    isInsideWord(text, kept.end)
+    (start === 0 && kept.at !== 0) ||
+    (end === length && kept.end !== text.length)
   ) {
     return null
   }
+  const at = kept.at + start - from
   const undoing = edits.map((from) => ({
-    at: kept.at + from.b0 - start,
+    at: at + from.b0 - start,
     remove: from.b1 - from.b0,
     insert: pair.a.text.slice(from.a0, from.a1),
     from,
@@ -1031,7 +1056,7 @@ function undoPassage(
     after: { path: now.path, text: pair.b.text },
   }
   if (joinsOthers(undoing, sides, file)) return null
-  return undoing.map((edit) => shortest(edit, text))
+  return { file: id, edits: undoing.map((edit) => shortest(edit, text)) }
 }
 
 /** What takes back a change and its twin, as edits in today's texts. */

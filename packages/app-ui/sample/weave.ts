@@ -816,6 +816,13 @@ export class Weave {
       changedBy: this.options.isAlone ? [] : ["aiko", "tom"],
     },
     wordings: this.wordings,
+    canRevert: (comparison, ids) => {
+      const states = comparison.files
+        .flatMap(({ changes }) => changes)
+        .filter(({ id }) => ids.includes(id))
+        .map(({ revert }) => revert)
+      return states.find((state) => state === "possible") ?? states[0]!
+    },
     restorePlan: this.restorePlan,
     missingAfter: this.missingAfter,
   })

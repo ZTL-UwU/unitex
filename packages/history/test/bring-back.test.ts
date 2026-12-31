@@ -701,6 +701,7 @@ test.each([
   const old = history.compare(1, seq)
   const ids = changesOf(old).map(({ id }) => id)
   expect(ids.length).toBeGreaterThan(2)
+  expect(history.canRevert(old, ids)).toBe("possible")
   for (const order of [ids, ids.toReversed()]) {
     const project = desk.copy()
     const main = project.view.main!.id
@@ -721,3 +722,58 @@ test.each([
     expect(project.textOf(main)).toBe(now)
   }
 })
+
+// Text and where it was put later, as an index in the text after the changes.
+test.each([
+  [
+    "text at their start that is back",
+    "Alpha\nBeta\nGamma\n",
+    "Beta\n",
+    ["Beta\n", 6],
+    "Alpha\nBeta\nGamma\n",
+  ],
+  [
+    "text at their end that is back",
+    "Alpha\nGamma\nBeta\n",
+    "Beta\n",
+    ["Beta\n", 12],
+    "Alpha\nGamma\nBeta\n",
+  ],
+  [
+    "later text at their start",
+    "Alpha\nBeta\nGamma\n",
+    "Beta\n",
+    ["Chi ", 6],
+    "Alpha\nBeta\nChi Gamma\n",
+  ],
+  [
+    "later text at their end",
+    "Alpha\nGamma\nBeta",
+    "\nBeta",
+    [" and more", 11],
+    // The line that was deleted is in the way of the rest.
+    "Alpha\nGamma\n and more",
+  ],
+] as const)(
+  "changes beside each other leave %s alone",
+  (_, text, removed, [inserted, at], result) => {
+    const desk = deskOf({ "main.tex": text })
+    const later = seenLater(
+      desk,
+      () => {
+        desk.write(ana, "main.tex", removed, "")
+        desk.write(ben, "main.tex", "Gamma", "Delta")
+      },
+      () =>
+        desk.do(chi, (project) => {
+          const file = project.file(idOf(project, "main.tex"))
+          if (file?.kind === "text") file.text.insert(at, inserted)
+        })
+    )
+    const ids = changesOf(later.old).map(({ id }) => id)
+    expect(ids.length).toBeGreaterThan(1)
+    const project = desk.copy()
+    later.history.revert(project, later.old, ids)
+    expect(project.textOf(project.view.main!.id)).toBe(result)
+  }
+)

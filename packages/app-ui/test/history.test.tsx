@@ -165,6 +165,26 @@ describe("going through the changes", () => {
     await expect.poll(said).toContain("(2 of 9)")
   })
 
+  test("after a revert, the next change is the one that followed", async () => {
+    open()
+    await expect.poll(active).toContain("Aiko")
+    await press("jj")
+    await expect.poll(said).toContain("(3 of 9)")
+    const about = async (keys: string) => {
+      await press(keys)
+      await expect.poll(said).toContain(" of ")
+      return said()
+    }
+    const after = (await about("j")).replace(/ \(.*/, "")
+    await press("k")
+    await expect.poll(said).toContain("(3 of 9)")
+    find("[data-bar][data-active] [data-revert]")!.click()
+    await expect.poll(done).toContain("Reverted")
+    expect(await about("j")).toBe(`${after} (3 of 8)`)
+    await press("k")
+    await expect.poll(said).toContain("(2 of 8)")
+  })
+
   test("a click on a line chooses nothing", async () => {
     open()
     await expect.poll(active).toContain("Aiko")

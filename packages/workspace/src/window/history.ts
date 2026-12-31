@@ -219,6 +219,7 @@ export function historyReader(
       sittings: readOnly ? [] : model.sittings(),
       files: model.files(),
       wordings: (comparison, id) => model.wordings(comparison, id),
+      canRevert: (comparison, ids) => model.canRevert(comparison, ids),
       restorePlan: (moment) => model.restorePlan(moment),
       missingAfter: (moment, files) => model.missingAfter(moment, files),
     }

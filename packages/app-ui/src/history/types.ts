@@ -49,6 +49,10 @@ export interface HistoryData {
   lastVisit: { seq: Moment; at: number; changedBy: readonly string[] } | null
 
   wordings(comparison: Comparison, change: string): readonly Wording[]
+  canRevert(
+    comparison: Comparison,
+    changes: readonly string[]
+  ): Change["revert"]
   restorePlan(moment: Moment): readonly RestoreStep[]
   missingAfter(
     moment: Moment,
