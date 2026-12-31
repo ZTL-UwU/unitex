@@ -271,3 +271,26 @@ Third.\\newpage
     }
   }, 90000)
 }
+
+test("an integer array can converge after a write in a shipout hook", async () => {
+  const main = article(
+    String.raw`One. \ExplSyntaxOn
+\AddToHookNext{shipout/after}{\intarray_gset:Nnn \g_example_intarray {1} {42}}
+\ExplSyntaxOff\newpage
+Two.\newpage
+Three. \ExplSyntaxOn
+\intarray_item:Nn \g_example_intarray {1}
+\intarray_gzero:N \g_example_intarray
+\ExplSyntaxOff\newpage
+Four.\newpage
+Five.`,
+    String.raw`\ExplSyntaxOn\intarray_new:Nn \g_example_intarray {5}\ExplSyntaxOff`
+  )
+  const bench = open({ "main.tex": main })
+  await bench.compile()
+  await follow(bench, { "main.tex": main.replace("42", "99") })
+  const { last, differences } = bench.session.stats
+  expect(differences).toBe(0)
+  expect(last?.after).toBeGreaterThanOrEqual(3)
+  expect(last?.kept).toBeGreaterThan(0)
+}, 30000)
