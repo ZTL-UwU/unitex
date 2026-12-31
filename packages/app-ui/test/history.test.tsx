@@ -1293,6 +1293,13 @@ describe("accessibility", () => {
       await expect.poll(() => box.textContent).not.toBe("")
       if (find("[data-source]"))
         await expect.poll(() => find("[data-line] [style]")).not.toBeNull()
+      // Half faded in, a text has too little contrast. A spinner never ends.
+      await Promise.all(
+        document
+          .getAnimations()
+          .filter(({ effect }) => effect?.getTiming().iterations !== Infinity)
+          .map(({ finished }) => finished)
+      )
       expect(await commands.findProblems()).toEqual([])
     })
     test(`${theme}: all of a long comparison, and the dialog`, async () => {
