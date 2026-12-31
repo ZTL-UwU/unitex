@@ -229,12 +229,15 @@ export class Pages {
     if (!data) return
     // Two runs of a session give the same bytes, because they have the same time.
     const hash = await hashOf(data)
-    for (const page of this.#pages) page.isInPdf = true
-    if (hash === this.#pdf?.hash) return
-    this.#pdf = { data, hash }
-    // It replaces the one that shows the others.
-    for (const page of this.#pages)
-      if (!page.look!.isDrawn) page.version = ++this.#lastVersion
+    const isNew = hash !== this.#pdf?.hash
+    if (isNew) this.#pdf = { data, hash }
+    for (const [number, page] of this.#pages.entries()) {
+      page.isInPdf = true
+      // A new one replaces the one that shows the others. Without a new one, a
+      // page may still be empty, from a run that had none.
+      if (!page.look!.isDrawn && (isNew || !this.#sent.fromPdf.has(number)))
+        page.version = ++this.#lastVersion
+    }
   }
 
   /** Makes sure that the page has a look, and that it is from the present files. */

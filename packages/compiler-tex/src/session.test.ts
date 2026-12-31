@@ -3,6 +3,7 @@ import type { Diagnostic } from "@unitex/compiler-api"
 import { expect, test, vi } from "vitest"
 
 import { article, follow, open } from "../test/clean-session.ts"
+import type { Bench } from "../test/node-session.ts"
 
 test("an export that is cancelled leaves the PDF of the checkpoints", async () => {
   // The first page is only in the PDF, because a list has no operators for text.
@@ -97,6 +98,16 @@ test("a document lacks something as long as a page is blank or old", async () =>
   expect(first().parts).toHaveLength(1)
   expect(viewer.isIncomplete).toBe(false)
   await follow(bench, { "main.tex": main(onlyPdf("One"), "Last") })
+  // A changed font takes the page away. Then the PDF is the one from before.
+  bench.change({
+    "extra.map": "% New",
+    "main.tex": main(onlyPdf("One"), "\\input{nowhere}"),
+  })
+  await bench.compile()
+  expect(first().pdf).toBeNull()
+  expect(viewer.isIncomplete).toBe(true)
+  await follow(bench, { "main.tex": main(onlyPdf("One"), "Last") })
+  expect(first().pdf).not.toBeNull()
 }, 180_000)
 
 test("a document that forgets our Lua modules still has its pages", async () => {
@@ -111,9 +122,28 @@ test("a document that forgets our Lua modules still has its pages", async () => 
   expect(bench.viewer.pdf).toBeNull()
 }, 180_000)
 
+const warn = (text: string) =>
+  `\\GenericWarning{}{Package sample Warning: ${text}}`
+
+/** Expects the same messages before and after the pages behind a stop are checked. */
+async function compareMessages(bench: Bench, next: Record<string, string>) {
+  const lists: Diagnostic[][] = []
+  const take = vi.spyOn(bench.viewer, "take").mockImplementation((event) => {
+    if (event.type === "diagnostics") lists.push(event.items)
+  })
+  bench.change(next)
+  await bench.compile()
+  take.mockRestore()
+  expect(lists).toHaveLength(2)
+  expect(lists[0]).toEqual(lists[1])
+  return lists[1]!.map(({ message, file, range }) => [
+    message.replace(/ on input line.*/, "").slice(0, 28),
+    file?.in === "project" ? file.path : null,
+    range?.line,
+  ])
+}
+
 test("messages are the same while the pages behind a stop are checked", async () => {
-  const warn = (text: string) =>
-    `\\GenericWarning{}{Package sample Warning: ${text}}`
   const part = (more = "") =>
     `${more}\n\nText ${warn("Same")}\\newpage More \\ref{no}\\newpage\n`
   const files = (first: string, more = "") => ({
@@ -124,33 +154,47 @@ test("messages are the same while the pages behind a stop are checked", async ()
   })
   const bench = open(files("One"))
   await bench.compile()
-  const compare = async (next: Record<string, string>) => {
-    const lists: Diagnostic[][] = []
-    const take = vi.spyOn(bench.viewer, "take").mockImplementation((event) => {
-      if (event.type === "diagnostics") lists.push(event.items)
-    })
-    bench.change(next)
-    await bench.compile()
-    take.mockRestore()
-    expect(lists).toHaveLength(2)
-    expect(lists[0]).toEqual(lists[1])
-    return lists[1]!.map(({ message, file, range }) => [
-      message.replace(/ on input line.*/, "").slice(0, 25),
-      file?.in === "project" ? file.path : null,
-      range?.line,
-    ])
-  }
   const all = (moved: number) => [
-    ["Package sample Warning: Both".slice(0, 25), "main.tex", 2],
-    ["Package sample Warning: Same".slice(0, 25), "one.tex", 3 + moved],
-    ["LaTeX Warning: Reference ", "one.tex", 3 + moved],
-    ["Package sample Warning: Same".slice(0, 25), "two.tex", 3],
-    ["LaTeX Warning: Reference ", "two.tex", 3],
-    ["LaTeX Warning: There were", "main.tex", undefined],
+    ["Package sample Warning: Both", "main.tex", 2],
+    ["Package sample Warning: Same", "one.tex", 3 + moved],
+    ["LaTeX Warning: Reference `no", "one.tex", 3 + moved],
+    ["Package sample Warning: Same", "two.tex", 3],
+    ["LaTeX Warning: Reference `no", "two.tex", 3],
+    ["LaTeX Warning: There were un", "main.tex", undefined],
   ]
-  expect(await compare(files("Other"))).toEqual(all(0))
+  expect(await compareMessages(bench, files("Other"))).toEqual(all(0))
   // Now the stop is within the first of the two files.
-  expect(await compare(files("Other", "\n\nNew."))).toEqual(all(2))
+  const moved = files("Other", "\n\nNew.")
+  expect(await compareMessages(bench, moved)).toEqual(all(2))
+}, 180_000)
+
+test("a message behind a stop has the right file when there are very many", async () => {
+  const many = Array.from({ length: 199 }, (_, i) => warn(`No. ${i}`)).join("")
+  const files = (more: string) => ({
+    "main.tex": article("\\input{one}\\newpage Two\\newpage\\input{two}"),
+    "one.tex": `One\n\n${more}${many}\n`,
+    "two.tex": `Text\n\n${warn("Same")}\n`,
+  })
+  const bench = open(files(warn("Same")))
+  await bench.compile()
+  const all = await compareMessages(bench, files(""))
+  expect(all.filter(([message]) => /Same/.test(String(message)))).toEqual([
+    ["Package sample Warning: Same", "two.tex", 3],
+  ])
+}, 180_000)
+
+test("two files give the same message behind a stop", async () => {
+  const same = "\\PackageWarningNoLine{sample}{Same}"
+  const files = (first: string) => ({
+    "main.tex": article(`\\input{one}${same}End`),
+    "one.tex": `${first}\\typeout{flush}\\newpage Two\\newpage ${same}Three\n`,
+  })
+  const bench = open(files("One"))
+  await bench.compile()
+  expect(await compareMessages(bench, files("Other"))).toEqual([
+    ["Package sample Warning: Same", "one.tex", undefined],
+    ["Package sample Warning: Same", "main.tex", undefined],
+  ])
 }, 180_000)
 
 test("files that nothing writes any more are gone", async () => {

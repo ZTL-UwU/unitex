@@ -26,8 +26,6 @@ interface Complete {
   candidates: Candidates
   entries: readonly Entry[]
   output: string
-  /** All that `output` says. */
-  items: readonly Diagnostic[]
   draft: boolean
 }
 
@@ -72,46 +70,29 @@ function move(lines: Entry["lines"], edits: Edit[]) {
   return moved
 }
 
-/** The last of `all`. What comes before `items` says in which files they are. */
-function locate(items: readonly Diagnostic[], all: readonly Diagnostic[]) {
-  const places = new Map<string, Diagnostic[]>()
-  const key = ({ severity, message }: Diagnostic) => severity + message
-  for (const item of all) {
-    const list = places.get(key(item))
-    if (list) list.push(item)
-    else places.set(key(item), [item])
+/** With the line that it has after the edits. */
+function shift(item: Diagnostic, edits: Edit[]): Diagnostic {
+  const { file, range } = item
+  if (file?.in !== "project" || !range) return item
+  const edit = edits.find((e) => e.path === folder + file.path)
+  if (!edit || range.line < edit.oldEnd) return item
+  const by = edit.end - edit.oldEnd
+  const message = item.message.replace(
+    /(on input line |at lines? )(\d+)(?:--(\d+))?/,
+    (match, place, first, last) =>
+      Number(first) === range.line
+        ? place + (range.line + by) + (last ? "--" + (Number(last) + by) : "")
+        : match
+  )
+  return {
+    ...item,
+    message,
+    range: {
+      ...range,
+      line: range.line + by,
+      ...(range.endLine && { endLine: range.endLine + by }),
+    },
   }
-  return items
-    .toReversed()
-    .map((item) => places.get(key(item))?.pop() ?? { ...item, file: null })
-    .toReversed()
-}
-
-/** With the lines that they have after the edits. */
-function shift(items: readonly Diagnostic[], edits: Edit[]): Diagnostic[] {
-  return items.map((item) => {
-    const { file, range } = item
-    if (file?.in !== "project" || !range) return item
-    const edit = edits.find((e) => e.path === folder + file.path)
-    if (!edit || range.line < edit.oldEnd) return item
-    const by = edit.end - edit.oldEnd
-    const message = item.message.replace(
-      /(on input line |at lines? )(\d+)(?:--(\d+))?/,
-      (match, place, first, last) =>
-        Number(first) === range.line
-          ? place + (range.line + by) + (last ? "--" + (Number(last) + by) : "")
-          : match
-    )
-    return {
-      ...item,
-      message,
-      range: {
-        ...range,
-        line: range.line + by,
-        ...(range.endLine && { endLine: range.endLine + by }),
-      },
-    }
-  })
 }
 
 function sameWrites(a: readonly WriteEvent[], b: readonly WriteEvent[]) {
@@ -298,15 +279,19 @@ export class LiveEdits {
     const errors = (record.errors ?? 0) + suffixErrors
     const project = [...files]
     const prefix = distinct(readAll(engine.output, project))
-    // The console is split where this page ended. The part after it does not
-    // say which files were open, and may begin halfway through a warning.
-    const rest = readAll(previous.output.slice(old.printed), project)
-    const suffix = distinct(shift(locate(rest, previous.items), edits))
+    // Read as one text: the rest alone does not say which files were open, and
+    // may begin halfway through a warning. Only the rest has old lines.
+    const known = new Set(prefix.map((item) => JSON.stringify(item)))
+    const all = distinct(
+      readAll(engine.output + previous.output.slice(old.printed), project)
+    ).map((item) =>
+      known.has(JSON.stringify(item)) ? item : shift(item, edits)
+    )
     // The bounded console may have run out of space, or a diagnostic
     // may straddle a command boundary. Do not guess which error to keep.
     if (
       prefix.filter(isError).length !== (record.errors ?? 0) ||
-      suffix.filter(isError).length !== suffixErrors
+      all.filter(isError).length !== errors
     ) {
       this.stats.blocker = "diagnostics"
       return null
@@ -324,15 +309,10 @@ export class LiveEdits {
     pages.keep(
       kept.map((p) => ({ event: p.page, lines: move(p.lines, edits) }))
     )
-    return distinct([...prefix, ...suffix]).slice(0, limit)
+    return distinct(all).slice(0, limit)
   }
 
-  finish(
-    engine: Engine,
-    count: number,
-    fatal: boolean,
-    files: Iterable<string>
-  ) {
+  finish(engine: Engine, count: number, fatal: boolean) {
     this.kept = undefined
     this.#comparison = undefined
     const exit = this.#exit
@@ -380,7 +360,6 @@ export class LiveEdits {
       candidates: new Candidates(entries),
       entries,
       output: engine.output,
-      items: readAll(engine.output, files),
       draft: engine.isDrafting,
     }
   }
