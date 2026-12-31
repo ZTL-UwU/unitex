@@ -189,18 +189,21 @@ function dateOfRow(row: RowKey, sittings: readonly Sitting[]) {
 const rowStyle =
   "w-full shrink-0 cursor-default rounded-lg px-2 text-left text-sm outline-none select-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=true]:bg-muted"
 
-/** A row of two lines, with something at its start. */
+/** A row of two lines, with something at its start, or of only one. */
 function TimeRow({
   lead,
   title,
   detail,
+  aside,
   isCurrent = false,
   className,
   ...props
 }: Omit<ComponentProps<"button">, "title"> & {
-  lead: ReactNode
+  lead?: ReactNode
   title: ReactNode
   detail?: ReactNode
+  /** A few words at the end of the first line. */
+  aside?: ReactNode
   isCurrent?: boolean
 }) {
   return (
@@ -210,14 +213,19 @@ function TimeRow({
       aria-current={isCurrent}
       className={cn(
         rowStyle,
-        "group/row flex min-h-11 items-center gap-2.5 py-1 in-data-phone:min-h-13",
+        "group/row flex items-center gap-2.5 py-1",
+        lead
+          ? "min-h-11 in-data-phone:min-h-13"
+          : "min-h-8 in-data-phone:min-h-10",
         className
       )}
       {...props}
     >
-      <span className="flex w-8 shrink-0 justify-center text-muted-foreground [&>svg]:size-4">
-        {lead}
-      </span>
+      {lead && (
+        <span className="flex w-8 shrink-0 justify-center text-muted-foreground [&>svg]:size-4">
+          {lead}
+        </span>
+      )}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate group-aria-[current=true]/row:font-medium">
           {title}
@@ -228,6 +236,11 @@ function TimeRow({
           </span>
         )}
       </span>
+      {aside && (
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+          {aside}
+        </span>
+      )}
     </button>
   )
 }
@@ -445,28 +458,30 @@ function SittingRow({
 }) {
   const { text, history, names, now } = useHistory()
   const start = new Date(sitting.start)
+  const row = {
+    title: sitting.title ? text.sittingTitle(sitting.title) : text.nothingLeft,
+    isCurrent,
+    onClick: () =>
+      goTo(rangeOf(sitting, history.latest), { row: sittingRow(sitting.to) }),
+  }
+  if (!names.isShown) {
+    const day = text.capital(text.day(start, now))
+    return <TimeRow {...row} aside={isDayShown ? day : text.clock(start)} />
+  }
   return (
     <TimeRow
+      {...row}
       lead={
-        names.isShown && names.people(sitting.authors).length > 0 ? (
+        names.people(sitting.authors).length > 0 ? (
           <Authors authors={sitting.authors} />
         ) : (
           <HistoryIcon />
         )
       }
-      title={
-        sitting.title ? text.sittingTitle(sitting.title) : text.nothingLeft
-      }
       detail={[
-        ...(names.isShown
-          ? [text.capital(names.sayShort(sitting.authors))]
-          : []),
+        text.capital(names.sayShort(sitting.authors)),
         isDayShown ? text.capital(text.when(start, now)) : text.clock(start),
       ].join(" · ")}
-      isCurrent={isCurrent}
-      onClick={() =>
-        goTo(rangeOf(sitting, history.latest), { row: sittingRow(sitting.to) })
-      }
     />
   )
 }
