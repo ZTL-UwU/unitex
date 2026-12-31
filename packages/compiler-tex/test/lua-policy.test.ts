@@ -54,3 +54,14 @@ it("checks the job path and the provenance of generated code", () => {
   expect(new LuaPolicy("a").trust({ ...main, kind: "string" })).toBe(false)
   expect(new LuaPolicy("a").trust(chunk("return 1", "virtual"))).toBe(false)
 })
+
+it("pins the reviewed bibliography queries including their operand", () => {
+  for (const name of ["filesize", "filemdfivesum"]) {
+    const query = (file: string) =>
+      chunk(`oberdiek.pdftexcmds.${name}("${file}")`)
+    const policy = new LuaPolicy("hott-flat.tex")
+    expect(policy.trust(query("hott-flat.brf"))).toBe(true)
+    expect(policy.state.digest).not.toBe("")
+    expect(policy.trust(query("hott-flat.log"))).toBe(false)
+  }
+})
