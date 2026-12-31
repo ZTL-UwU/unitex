@@ -33,6 +33,7 @@ export const scenarios = {
   loading: "Loading",
   failed: "Could not load",
   offline: "Offline",
+  cutOff: "The connection is lost later",
 } as const
 export type Scenario = keyof typeof scenarios
 
@@ -64,7 +65,7 @@ export function Stage({
     return {
       ...view,
       ...(isEmpty && { sittings: [], versions: [], lastVisit: null }),
-      ...(scenario === "viewer" && { sittings: [], deletedPassages: [] }),
+      ...(scenario === "viewer" && { sittings: [] }),
     }
   }, [weave, version, scenario])
   const access =
@@ -140,7 +141,6 @@ export function Stage({
         status={screenStatus}
         access={access}
         me={me}
-        othersHere={scenario === "alone" ? [] : ["tom"]}
         onRangeChange={(range) => {
           log("range", range)
           setRange(range)
@@ -174,6 +174,7 @@ export function Stage({
           changed()
           return { ok: true, undo: undoing(answer.undo, changed) }
         }}
+        offline={scenario === "cutOff"}
         onRestoreDialog={(isOpen) => {
           setRestoring(isOpen)
           setMeanwhile([])

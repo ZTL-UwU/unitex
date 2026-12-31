@@ -189,17 +189,36 @@ function WithoutHistory({
 
 function HistoryBar({
   projectName,
+  isOffline = false,
   onClose,
   end,
   children,
 }: {
   projectName: string
+  /** In its place nothing else moves when the connection comes and goes. */
+  isOffline?: boolean
   onClose: () => void
   end?: ReactNode
   children?: ReactNode
 }) {
   const text = useHistoryText()
+  const common = useText()
   const isPhone = useFrameSize() !== "wide"
+  const connection = (
+    <span
+      role="status"
+      className="flex items-center gap-1.5 px-2 text-sm text-warning empty:hidden"
+    >
+      {isOffline && (
+        <>
+          <CloudOffIcon aria-hidden className="size-4" />
+          <span className={isPhone ? "sr-only" : undefined}>
+            {common.offline}
+          </span>
+        </>
+      )}
+    </span>
+  )
   return (
     <WindowBar
       start={
@@ -208,15 +227,18 @@ function HistoryBar({
             <ArrowLeftIcon />
           </IconButton>
         ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-keyshortcuts="Escape"
-            onClick={onClose}
-          >
-            <ArrowLeftIcon data-icon="inline-start" />
-            {text.backToEditor}
-          </Button>
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-keyshortcuts="Escape"
+              onClick={onClose}
+            >
+              <ArrowLeftIcon data-icon="inline-start" />
+              {text.backToEditor}
+            </Button>
+            {connection}
+          </>
         )
       }
       middle={
@@ -227,7 +249,12 @@ function HistoryBar({
           {isPhone ? text.history : projectName}
         </h1>
       }
-      end={end}
+      end={
+        <>
+          {isPhone && connection}
+          {end}
+        </>
+      }
     >
       {children}
     </WindowBar>
@@ -266,7 +293,6 @@ function OpenHistory({
   me,
   present = [],
   offline = false,
-  othersHere = present.map((person) => person.id),
   history: known,
   range,
   shown: compared,
@@ -319,12 +345,23 @@ function OpenHistory({
         text
       ),
       canEdit,
+      offline,
       me,
       files: new Map(history.files.map((file) => [file.id, file])),
       colourLines,
       renderPicture,
     }),
-    [text, now, history, canEdit, me, colourLines, renderPicture, present]
+    [
+      text,
+      now,
+      history,
+      canEdit,
+      offline,
+      me,
+      colourLines,
+      renderPicture,
+      present,
+    ]
   )
   const { timeline, names } = context
   const peopleOf = useCallback(
@@ -478,7 +515,7 @@ function OpenHistory({
     if (!comparison || !file || !isCurrent) return
     const answer = onRevert(comparison, change.id)
     if (!answer.ok) {
-      const why = text.whyNot(change.kind, answer.reason, range.to === null)
+      const why = text.whyNot(answer.reason, range.to === null)
       setNotice({ type: "problem", text: why })
       return say(why)
     }
@@ -488,7 +525,6 @@ function OpenHistory({
     })
     const { files } = comparison
     const done: Done = {
-      kind: change.kind,
       file,
       filesAbove: files.slice(0, files.indexOf(file)).map(({ id }) => id),
       place: isOfFile(change) ? null : placeOf(file.rows ?? [], change.id),
@@ -497,7 +533,7 @@ function OpenHistory({
     // It went into today's text, so that is what is shown.
     show({ range: { from: range.from, to: null }, done })
     focusNext("[data-undo]")
-    say(`${text.reverted(change.kind, done.wasPast)} ${text.nothingElse}`)
+    say(text.reverted(done.wasPast))
   }
   const undo = () => {
     if (!canEdit) return
@@ -613,15 +649,11 @@ function OpenHistory({
     setScreen("times")
     focusNext("[aria-current=true]")
   }
-  const changeList = (type: "times" | "deleted") => {
-    focusNext(
-      type === "deleted"
-        ? firstRow
-        : list.type === "deleted"
-          ? "[data-deleted-text]"
-          : `[data-times] [aria-current=true], ${firstRow}`
-    )
-    setList({ type })
+  const showTimes = () => {
+    // The row of a wording is not among them, but its sitting is.
+    setRow(undefined)
+    focusNext("[data-times] [aria-current=true]", firstRow)
+    setList({ type: "times" })
   }
 
   const handlers: SourceActions = {
@@ -668,8 +700,9 @@ function OpenHistory({
     if (key === "F7") return press(() => step(shiftKey ? -1 : 1))
     if (key === "Escape") {
       return press(() => {
-        if (list.type !== "times") changeList("times")
-        else if (isPhone && screen === "times") setScreen("changes")
+        const isListShown = !isPhone || screen === "times"
+        if (isListShown && list.type !== "times") showTimes()
+        else if (isPhone && isListShown) setScreen("changes")
         else onClose()
       })
     }
@@ -693,7 +726,7 @@ function OpenHistory({
     <TimeList
       isPhone={isPhone}
       view={list}
-      onViewChange={changeList}
+      onBack={showTimes}
       current={currentRow}
       filter={filter}
       onFilterChange={setFilter}
@@ -720,7 +753,15 @@ function OpenHistory({
         title={notice.text}
         actions={
           notice.type === "restored" && (
-            <Button data-undo variant="outline" size="sm" onClick={undo}>
+            <Button
+              data-undo
+              variant="outline"
+              size="sm"
+              disabled={offline}
+              focusableWhenDisabled
+              className="aria-disabled:opacity-50"
+              onClick={undo}
+            >
               {text.undo}
             </Button>
           )
@@ -745,11 +786,7 @@ function OpenHistory({
                 role="status"
                 className="size-full outline-none"
               >
-                <Message
-                  icon={<EqualIcon />}
-                  title={text.noChanges}
-                  detail={text.noChangesDetail}
-                />
+                <Message icon={<EqualIcon />} title={text.noChanges} />
               </div>
             ) : (
               <SourceView
@@ -831,6 +868,7 @@ function OpenHistory({
         <div data-region tabIndex={-1} className="shrink-0 outline-none">
           <HistoryBar
             projectName={projectName}
+            isOffline={offline}
             onClose={onClose}
             end={
               canEdit &&
@@ -840,12 +878,14 @@ function OpenHistory({
                   items={[
                     {
                       label: text.addTagMenu,
+                      disabled: offline,
                       onSelect: () => openNaming(null),
                     },
                     ...(canRestore
                       ? [
                           {
                             label: text.restoreProject,
+                            disabled: offline,
                             onSelect: () => openRestore(range, null),
                           },
                         ]
@@ -857,6 +897,7 @@ function OpenHistory({
                   <Button
                     variant="ghost"
                     size="sm"
+                    disabled={offline}
                     onClick={() => openNaming(null)}
                   >
                     <TagIcon data-icon="inline-start" />
@@ -865,7 +906,7 @@ function OpenHistory({
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={!canRestore}
+                    disabled={offline || !canRestore}
                     onClick={() => openRestore(range, null)}
                   >
                     <RotateCcwIcon data-icon="inline-start" />
@@ -906,14 +947,6 @@ function OpenHistory({
               </div>
             )}
           </HistoryBar>
-          {offline && (
-            <div
-              role="status"
-              className="px-3 pb-2 text-sm text-muted-foreground"
-            >
-              {canEdit ? text.changesOffline : common.offline}
-            </div>
-          )}
         </div>
         {isPhone ? (
           <main className="flex min-h-0 flex-1 flex-col border-t bg-background">
@@ -982,7 +1015,6 @@ function OpenHistory({
             ? null
             : timeline.whenWas(naming.about.moment)
         }
-        isForOthers={names.isShown}
         value={naming.about?.version?.name}
         onSave={saveName}
         onClose={closeNaming}
@@ -1005,7 +1037,6 @@ function OpenHistory({
         open={isRestoring}
         target={restoring.about}
         meanwhile={meanwhile}
-        othersHere={othersHere}
         onRestore={onRestore}
         onRestored={({ before, undo }, message, isOpen) => {
           const restored: Notice = { type: "restored", text: message }

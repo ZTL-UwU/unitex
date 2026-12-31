@@ -147,7 +147,6 @@ test("finds text that moved, and moves it back", () => {
   const [here, away] = changesOf(comparison)
   expect(here).toMatchObject({ kind: "moved-here", twin: away!.id })
   expect(away).toMatchObject({ kind: "moved-away", twin: here!.id })
-  expect(history.deletedPassages()).toEqual([])
   desk.do(ana, (project) => {
     expect(history.revert(project, comparison, here!.id).ok).toBe(true)
     expect(stateOf(project)).toEqual(before)
@@ -166,26 +165,17 @@ test("counts text that went and came back as unchanged or returned", () => {
   const gone = desk.write(ben, "intro.tex", line, "")
   desk.wait(DAY)
   const history = desk.open()
-  const [passage] = history.deletedPassages()
-  expect(passage).toMatchObject({
-    text: line.trim(),
-    author: ben,
-    path: "intro.tex",
-    sitting: gone,
-    replaced: false,
-    wholeFile: false,
-  })
   const { from } = history.sittings().find(({ to }) => to === gone)!
   const comparison = history.compare(from, history.latest)
-  expect(changesOf(comparison)).toMatchObject([
-    { id: passage!.change, kind: "removed", revert: "possible" },
+  const changes = changesOf(comparison)
+  expect(changes).toMatchObject([
+    { kind: "removed", authors: [ben], revert: "possible" },
   ])
   desk.do(chi, (project) => {
-    history.revert(project, comparison, passage!.change)
+    history.revert(project, comparison, changes[0]!.id)
   })
   history.add(desk.parts().filter(({ first }) => first > gone))
   expect(changesOf(history.compare(1, history.latest))).toEqual([])
-  expect(history.deletedPassages()).toEqual([])
   const [back] = changesOf(history.compare(gone, history.latest))
   expect(back).toMatchObject({ kind: "returned", authors: [chi] })
   expect(changesOf(history.compare(1, gone))[0]).toMatchObject({
@@ -263,9 +253,6 @@ test("handles names, pictures, new and deleted files", () => {
     path: "methods.tex",
     exists: false,
   })
-  expect(history.deletedPassages()).toMatchObject([
-    { path: "methods.tex", wholeFile: true, author: ben },
-  ])
   desk.do(ana, (project) => {
     for (const { id } of changesOf(comparison)) {
       expect(history.revert(project, comparison, id)).toEqual({ ok: true })
@@ -514,7 +501,6 @@ test("reads a folded history and one without times", () => {
     { completeSince: named }
   )
   expect(viewer.sittings()).toEqual([])
-  expect(viewer.deletedPassages()).toEqual([])
   expect(changesOf(viewer.compare(1, named))).toHaveLength(1)
 })
 

@@ -1,4 +1,4 @@
-import type { DeletedPassage, Moment, Sitting, Wording } from "@unitex/history"
+import type { Moment, Sitting, Wording } from "@unitex/history"
 import type { FileId, NamedVersion } from "@unitex/project-model"
 import { Button } from "@unitex/ui/components/button"
 import {
@@ -19,7 +19,6 @@ import {
   ChevronRightIcon,
   HistoryIcon,
   ListFilterIcon,
-  Trash2Icon,
   XIcon,
 } from "lucide-react"
 import {
@@ -45,9 +44,7 @@ import type { HistoryRange } from "./types.ts"
 
 /** What the list is showing. */
 export type ListView =
-  | { type: "times" }
-  | { type: "deleted" }
-  | { type: "passage"; wordings: readonly Wording[] }
+  { type: "times" } | { type: "passage"; wordings: readonly Wording[] }
 
 export interface TimeFilter {
   person: string | null
@@ -67,11 +64,11 @@ export type GoTo = (
   from: { row: RowKey; change?: string | null }
 ) => void
 
-/** The left side: all the moments there are, and what was deleted. */
+/** The left side: all the moments there are. */
 export function TimeList({
   isPhone,
   view,
-  onViewChange,
+  onBack,
   current,
   filter,
   onFilterChange,
@@ -81,7 +78,8 @@ export function TimeList({
 }: {
   isPhone: boolean
   view: ListView
-  onViewChange: (view: "times" | "deleted") => void
+  /** From a passage to all times. */
+  onBack: () => void
   current: RowKey | null
   filter: TimeFilter
   onFilterChange: (filter: TimeFilter) => void
@@ -94,6 +92,14 @@ export function TimeList({
   const [months, setMonths] = useState<ReadonlySet<string>>(new Set())
   const body = useRef<HTMLDivElement>(null)
   const isTimes = view.type === "times"
+  // A new project has nothing to choose from yet.
+  const hasFilters = history.files.length > 1 || history.people.length > 1
+  const [first] = history.sittings
+  const last = history.sittings.at(-1)
+  const hasDays =
+    !!first &&
+    !!last &&
+    daysAgo(new Date(first.start), new Date(last.start)) > 0
 
   useEffect(() => {
     body.current
@@ -112,7 +118,6 @@ export function TimeList({
   }
   const title = {
     times: isPhone ? text.chooseTime : text.history,
-    deleted: text.deletedText,
     passage: text.thisPassage,
   }[view.type]
 
@@ -125,16 +130,16 @@ export function TimeList({
           <IconButton
             label={text.backToTimes}
             className="-ml-3"
-            onClick={() => onViewChange("times")}
+            onClick={onBack}
           >
             <ChevronLeftIcon />
           </IconButton>
         )}
         <h2 className="mr-auto truncate px-1 text-sm font-medium">{title}</h2>
-        {canEdit && view.type !== "passage" && (
+        {isTimes && canEdit && hasFilters && (
           <FilterMenu filter={filter} onChange={onFilterChange} />
         )}
-        {isTimes && canEdit && (
+        {isTimes && canEdit && hasDays && (
           <DayButton
             selected={
               current?.startsWith("sitting:")
@@ -146,7 +151,7 @@ export function TimeList({
         )}
       </div>
 
-      {canEdit && view.type !== "passage" && (
+      {isTimes && canEdit && (
         <FilterChips filter={filter} onChange={onFilterChange} />
       )}
 
@@ -161,8 +166,6 @@ export function TimeList({
       >
         {view.type === "passage" ? (
           <Passage wordings={view.wordings} current={current} goTo={goTo} />
-        ) : view.type === "deleted" ? (
-          <Deleted filter={filter} current={current} goTo={goTo} />
         ) : (
           <Times
             filter={filter}
@@ -170,7 +173,6 @@ export function TimeList({
             goTo={goTo}
             months={months}
             onMonthsChange={setMonths}
-            onDeleted={() => onViewChange("deleted")}
             onRename={onRename}
             onDelete={onDelete}
             now={now}
@@ -189,18 +191,21 @@ function dateOfRow(row: RowKey, sittings: readonly Sitting[]) {
 const rowStyle =
   "w-full shrink-0 cursor-default rounded-lg px-2 text-left text-sm outline-none select-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=true]:bg-muted"
 
-/** A row of two lines, with something at its start. */
+/** A row of two lines, with something at its start, or of only one. */
 function TimeRow({
   lead,
   title,
   detail,
+  aside,
   isCurrent = false,
   className,
   ...props
 }: Omit<ComponentProps<"button">, "title"> & {
-  lead: ReactNode
+  lead?: ReactNode
   title: ReactNode
   detail?: ReactNode
+  /** A few words at the end of the first line. */
+  aside?: ReactNode
   isCurrent?: boolean
 }) {
   return (
@@ -210,14 +215,19 @@ function TimeRow({
       aria-current={isCurrent}
       className={cn(
         rowStyle,
-        "group/row flex min-h-11 items-center gap-2.5 py-1 in-data-phone:min-h-13",
+        "group/row flex items-center gap-2.5 py-1",
+        lead
+          ? "min-h-11 in-data-phone:min-h-13"
+          : "min-h-8 in-data-phone:min-h-10",
         className
       )}
       {...props}
     >
-      <span className="flex w-8 shrink-0 justify-center text-muted-foreground [&>svg]:size-4">
-        {lead}
-      </span>
+      {lead && (
+        <span className="flex w-8 shrink-0 justify-center text-muted-foreground [&>svg]:size-4">
+          {lead}
+        </span>
+      )}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate group-aria-[current=true]/row:font-medium">
           {title}
@@ -228,6 +238,11 @@ function TimeRow({
           </span>
         )}
       </span>
+      {aside && (
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+          {aside}
+        </span>
+      )}
     </button>
   )
 }
@@ -250,7 +265,6 @@ function Times({
   goTo,
   months,
   onMonthsChange,
-  onDeleted,
   onRename,
   onDelete,
   now,
@@ -260,13 +274,12 @@ function Times({
   goTo: GoTo
   months: ReadonlySet<string>
   onMonthsChange: (months: ReadonlySet<string>) => void
-  onDeleted: () => void
   onRename: (version: NamedVersion) => void
   onDelete: (version: NamedVersion) => void
   now: Date
 }) {
   const common = useText()
-  const { text, history, canEdit, names, timeline } = useHistory()
+  const { text, history, canEdit, offline, names, timeline } = useHistory()
   const { lastVisit, versions } = history
   const isFiltered = filter.person !== null || filter.file !== null
   const groups = useMemo(
@@ -306,12 +319,6 @@ function Times({
               }
             />
           )}
-          <TimeRow
-            data-deleted-text
-            lead={<Trash2Icon />}
-            title={text.deletedText}
-            onClick={onDeleted}
-          />
         </>
       )}
       {!isFiltered && versions.length > 0 && (
@@ -344,10 +351,12 @@ function Times({
                     items={[
                       {
                         label: common.rename,
+                        disabled: offline,
                         onSelect: () => onRename(version),
                       },
                       {
                         label: common.delete,
+                        disabled: offline,
                         destructive: true,
                         onSelect: () => onDelete(version),
                       },
@@ -443,125 +452,31 @@ function SittingRow({
 }) {
   const { text, history, names, now } = useHistory()
   const start = new Date(sitting.start)
+  const row = {
+    title: sitting.title ? text.sittingTitle(sitting.title) : text.nothingLeft,
+    isCurrent,
+    onClick: () =>
+      goTo(rangeOf(sitting, history.latest), { row: sittingRow(sitting.to) }),
+  }
+  if (!names.isShown) {
+    const day = text.capital(text.day(start, now))
+    return <TimeRow {...row} aside={isDayShown ? day : text.clock(start)} />
+  }
   return (
     <TimeRow
+      {...row}
       lead={
-        names.isShown && names.people(sitting.authors).length > 0 ? (
+        names.people(sitting.authors).length > 0 ? (
           <Authors authors={sitting.authors} />
         ) : (
           <HistoryIcon />
         )
       }
-      title={
-        sitting.title ? text.sittingTitle(sitting.title) : text.nothingLeft
-      }
       detail={[
-        ...(names.isShown
-          ? [text.capital(names.sayShort(sitting.authors))]
-          : []),
+        text.capital(names.sayShort(sitting.authors)),
         isDayShown ? text.capital(text.when(start, now)) : text.clock(start),
       ].join(" · ")}
-      isCurrent={isCurrent}
-      onClick={() =>
-        goTo(rangeOf(sitting, history.latest), { row: sittingRow(sitting.to) })
-      }
     />
-  )
-}
-
-/** A row that quotes some text. */
-function TextRow({
-  isCurrent,
-  children,
-  detail,
-  onClick,
-}: {
-  isCurrent: boolean
-  children: ReactNode
-  detail: ReactNode
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      data-row
-      aria-current={isCurrent}
-      className={cn(rowStyle, "flex flex-col gap-1 py-2.5")}
-      onClick={onClick}
-    >
-      <span className="line-clamp-3 wrap-anywhere">{children}</span>
-      <span className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground">
-        {detail}
-      </span>
-    </button>
-  )
-}
-
-function Deleted({
-  filter,
-  current,
-  goTo,
-}: {
-  filter: TimeFilter
-  current: RowKey | null
-  goTo: GoTo
-}) {
-  const { text, history } = useHistory()
-  // What was only reworded is not lost.
-  const fitting = history.deletedPassages.filter(
-    ({ replaced, author, file }) =>
-      !replaced && isFitting({ authors: [author], files: [file] }, filter)
-  )
-  if (fitting.length === 0) {
-    const isAll = filter.person === null && filter.file === null
-    return <Quiet>{isAll ? text.noDeleted : text.noDeletedFits}</Quiet>
-  }
-  return fitting.map((passage) => (
-    <DeletedRow
-      key={passage.id}
-      passage={passage}
-      isCurrent={current === `deleted:${passage.id}`}
-      goTo={goTo}
-    />
-  ))
-}
-
-function DeletedRow({
-  passage,
-  isCurrent,
-  goTo,
-}: {
-  passage: DeletedPassage
-  isCurrent: boolean
-  goTo: GoTo
-}) {
-  const { text, now, timeline, history } = useHistory()
-  const { at, author, path, wholeFile } = passage
-  return (
-    <TextRow
-      isCurrent={isCurrent}
-      detail={
-        <>
-          <Authors authors={[author]} isNamed />
-          <span className="truncate">
-            {text.deletedAt(new Date(at), now)}
-            {!wholeFile && ` · ${baseName(path)}`}
-          </span>
-        </>
-      }
-      onClick={() => {
-        // All since just before it went, so it is in its place in today's text.
-        const from =
-          timeline.sittingAt(passage.sitting)?.from ?? history.earliest
-        goTo(
-          { from, to: null },
-          { row: `deleted:${passage.id}`, change: passage.change }
-        )
-      }}
-    >
-      {wholeFile && <span className="font-medium">{baseName(path)} </span>}
-      {passage.text.trim().slice(0, 220)}
-    </TextRow>
   )
 }
 
@@ -652,6 +567,32 @@ function FilterMenu({
         align="end"
         className="max-h-[min(var(--available-height),28rem)] w-60"
       >
+        {names.isShown && (
+          <>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{text.people}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                aria-label={text.people}
+                value={filter.person ?? ""}
+                onValueChange={(person: string) =>
+                  onChange({ ...filter, person: person || null })
+                }
+              >
+                <DropdownMenuRadioItem value="" closeOnClick>
+                  {text.everyone}
+                </DropdownMenuRadioItem>
+                {history.people.map(({ id, name }) => (
+                  <DropdownMenuRadioItem key={id} value={id} closeOnClick>
+                    <span className="truncate">
+                      {id === me ? text.you : name}
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuGroup>
           <DropdownMenuLabel>{common.files}</DropdownMenuLabel>
           <DropdownMenuRadioGroup
@@ -681,32 +622,6 @@ function FilterMenu({
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
-        {names.isShown && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>{text.people}</DropdownMenuLabel>
-              <DropdownMenuRadioGroup
-                aria-label={text.people}
-                value={filter.person ?? ""}
-                onValueChange={(person: string) =>
-                  onChange({ ...filter, person: person || null })
-                }
-              >
-                <DropdownMenuRadioItem value="" closeOnClick>
-                  {text.everyone}
-                </DropdownMenuRadioItem>
-                {history.people.map(({ id, name }) => (
-                  <DropdownMenuRadioItem key={id} value={id} closeOnClick>
-                    <span className="truncate">
-                      {id === me ? text.you : name}
-                    </span>
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuGroup>
-          </>
-        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

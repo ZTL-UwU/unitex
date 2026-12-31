@@ -27,7 +27,6 @@ import type {
   Author,
   Change,
   Comparison,
-  DeletedPassage,
   FileComparison,
   KnownFile,
   MissingFile,
@@ -59,7 +58,7 @@ import {
   type Weave,
 } from "./weave.ts"
 import { passageOf, wordingOf, type Passage } from "./wordings.ts"
-import { countWords, FEW_WORDS, hasWords, ownCopy, wordsOf } from "./words.ts"
+import { countWords } from "./words.ts"
 
 /** Without an edit by anyone for this long, a sitting is over. */
 const BREAK_MS = 30 * 60_000
@@ -96,31 +95,11 @@ interface Span {
   users: Author[]
 }
 
-/** What is kept of a sitting. Its texts would take too much memory. */
-interface Happened {
-  sitting: Sitting
-  losses: Loss[]
-}
-/** What a change took away. */
-interface Loss {
-  file: FileId
-  authors: Author[]
-  end: number
-  gone: Gone[]
-}
-
-/** Longer text that went, by its place in the text before the sitting. */
-interface Gone {
-  start: number
-  end: number
-  text: string
-  replaced: boolean
-}
-
 class History implements ProjectHistory {
   private readonly past = new Past()
   private spans: Span[] = []
-  private readonly happened = new Map<string, Happened>()
+  /** The sittings, by their moments. */
+  private readonly seen = new Map<string, Sitting>()
   private comparisons: Comparison[] = []
   /** What the changes stand for, which screens need not know. */
   private readonly details = new WeakMap<Comparison, FileDiff[]>()
@@ -150,8 +129,8 @@ class History implements ProjectHistory {
     const changed = this.past.add(parts)
     if (changed === null) return
     this.spans = findSpans(this.past.windows, this.foldedUntil)
-    for (const [key, { sitting }] of this.happened) {
-      if (sitting.to >= changed) this.happened.delete(key)
+    for (const [key, { to }] of this.seen) {
+      if (to >= changed) this.seen.delete(key)
     }
     this.kept.clear()
     this.comparisons = []
@@ -179,24 +158,17 @@ class History implements ProjectHistory {
   private readonly sittingOf = ({ seq }: Source) => this.spanOf(seq)
 
   sittings(): readonly Sitting[] {
-    return this.once("sittings", () =>
-      this.everything().map(({ sitting }) => sitting)
-    )
-  }
-
-  private everything(): Happened[] {
-    return this.once("everything", () => {
+    return this.once("sittings", () => {
       const order = this.orderNow()
       return this.spans.map((span) => {
         const key = `${span.from}/${span.to}`
-        let happened = this.happened.get(key)
-        if (!happened) this.happened.set(key, (happened = this.look(span)))
+        let sitting = this.seen.get(key)
+        if (!sitting) this.seen.set(key, (sitting = this.look(span)))
         // Files can have changed places since it was worked out.
-        const { sitting, losses } = happened
         const files = sitting.files.toSorted(
           (x, y) => (order.get(x) ?? 0) - (order.get(y) ?? 0)
         )
-        return { sitting: { ...sitting, files }, losses }
+        return { ...sitting, files }
       })
     })
   }
@@ -228,7 +200,7 @@ class History implements ProjectHistory {
     })
   }
 
-  private look({ from, to, start, end, users }: Span): Happened {
+  private look({ from, to, start, end, users }: Span): Sitting {
     const only = this.touched().get(to) ?? new Set()
     const byAuthor = new Map<Author, number>()
     const byPlace = new Map<string, { place: Place; size: number }>()
@@ -243,14 +215,12 @@ class History implements ProjectHistory {
       }
     }
     const files: FileId[] = []
-    const losses: Loss[] = []
     let onlyDeleted = true
     for (const diff of diffProject(this.past, from, to, this.sittingOf, {
       only,
     })) {
       const { text } = (diff.now ?? diff.then)!
-      const file = diff.id
-      files.push(file)
+      files.push(diff.id)
       for (const { kind, authors, place } of diff.own) {
         let size: number = ownSizes[kind]
         if (kind === "new-file") {
@@ -261,18 +231,15 @@ class History implements ProjectHistory {
         count(place, authors, size)
         onlyDeleted &&= kind === "deleted-file"
       }
-      for (const change of diff.changes) {
-        const { kind, authors, place, added, removed, end } = change
+      for (const { kind, authors, place, added, removed } of diff.changes) {
         const size = countWords(added) + countWords(removed) + 1
         count(place, authors, kind === "reflowed" ? 1 : size)
         onlyDeleted &&= kind === "removed"
-        const gone = goneIn(diff.pair!.a.text, change)
-        if (gone.length > 0) losses.push({ file, authors, end, gone })
       }
     }
     const authors = [...byAuthor].sort(([, x], [, y]) => y - x)
     const places = [...byPlace.values()].sort((x, y) => y.size - x.size)
-    const sitting: Sitting = {
+    return {
       from,
       to,
       start,
@@ -287,7 +254,6 @@ class History implements ProjectHistory {
           }
         : null,
     }
-    return { sitting, losses }
   }
 
   // ---- The order of reading ----
@@ -316,7 +282,7 @@ class History implements ProjectHistory {
   /** With the files that are gone, at the end. */
   private orderNow(): ReadonlyMap<FileId, number> {
     return this.once("order", () => {
-      const gone = this.past.goneFiles().map(({ file }) => file.id)
+      const gone = this.past.goneFiles().map(({ id }) => id)
       return numbered([...this.orderAt(this.latest), ...gone])
     })
   }
@@ -324,7 +290,7 @@ class History implements ProjectHistory {
   files(): readonly KnownFile[] {
     return this.once("files", () => {
       const { files } = this.past.filesAt(this.latest)
-      const gone = this.past.goneFiles().map(({ file }) => file)
+      const gone = this.past.goneFiles()
       return [
         ...this.orderAt(this.latest).map((id) => ({
           id,
@@ -482,99 +448,6 @@ class History implements ProjectHistory {
 
   projectAt(moment: Moment): Project {
     return this.past.projectAt(moment)
-  }
-
-  // ---- What is gone ----
-
-  deletedPassages(): readonly DeletedPassage[] {
-    return this.once("passages", () => {
-      const isThere = this.searchToday()
-      const { files } = this.past.filesAt(this.latest)
-      const found = new Map<string, DeletedPassage>()
-      const changeIn = (from: Moment, file: FileId, gone: Gone) => () => {
-        const diffs = this.detailsOf(this.compare(from, this.latest))
-        const changes = diffs.find(({ id }) => id === file)?.changes ?? []
-        const sizes = changes.map(({ edits }) =>
-          edits.reduce((sum, { a0, a1 }) => {
-            const size = Math.min(a1, gone.end) - Math.max(a0, gone.start)
-            return sum + Math.max(0, size)
-          }, 0)
-        )
-        const best = sizes.indexOf(Math.max(0, ...sizes))
-        return changes[best]?.id ?? ""
-      }
-      for (const { sitting, losses } of this.everything().toReversed()) {
-        for (const [i, { file, authors, end, gone }] of losses.entries()) {
-          const path = files.get(file)?.path
-          // All text of a file that is gone comes back with it.
-          if (path === undefined) continue
-          for (const each of gone) {
-            const { text, start, replaced } = each
-            const key = `${file} ${text}`
-            if (found.has(key) || isThere(text)) continue
-            const passage = {
-              id: `${file}:${sitting.to}:${i}:${start}`,
-              file,
-              path,
-              text,
-              sitting: sitting.to,
-              at: end,
-              author: authors[0] ?? null,
-              wholeFile: false,
-              replaced,
-            }
-            found.set(
-              key,
-              withLater(passage, "change", changeIn(sitting.from, file, each))
-            )
-          }
-        }
-      }
-      for (const { file, last, gone } of this.past.goneFiles()) {
-        const text = file.text && this.past.textAt(file.text, last)
-        const span = this.spans[this.spanOf(gone)]
-        if (!text || !hasWords(text) || !span) continue
-        const event = this.past.eventsOf(file.id, last, gone).at(-1)
-        const { user, end } = event?.source ?? this.past.sourceAt(gone)
-        const id = `${file.id}:deleted-file`
-        found.set(id, {
-          id,
-          file: file.id,
-          path: file.path,
-          text,
-          sitting: span.to,
-          change: id,
-          at: end,
-          author: user,
-          wholeFile: true,
-          replaced: false,
-        })
-      }
-      return [...found.values()].sort((x, y) => y.at - x.at)
-    })
-  }
-
-  /** Tells quickly whether some words are anywhere in the project. */
-  private searchToday(): (text: string) => boolean {
-    const { files } = this.past.filesAt(this.latest)
-    const texts: string[] = []
-    const starts = new Set<string>()
-    for (const { text } of files.values()) {
-      if (!text) continue
-      const words = wordsOf(this.past.textAt(text, this.latest))
-      texts.push(` ${words.join(" ")} `)
-      for (let i = 0; i + FEW_WORDS <= words.length; i++) {
-        starts.add(words.slice(i, i + FEW_WORDS).join(" "))
-      }
-    }
-    return (text) => {
-      const words = wordsOf(text)
-      if (!starts.has(words.slice(0, FEW_WORDS).join(" "))) {
-        return false
-      }
-      const wanted = ` ${words.join(" ")} `
-      return texts.some((text) => text.includes(wanted))
-    }
   }
 
   // ---- Wordings ----
@@ -950,27 +823,6 @@ function findSpans(windows: readonly Window[], foldedUntil: Moment): Span[] {
     from = seq
   }
   return spans
-}
-
-/** The longer stretches of text that a change removed. */
-function goneIn(text: string, { kind, edits }: TextChange): Gone[] {
-  if (kind === "moved-away" || kind === "reflowed") return []
-  const found: Gone[] = []
-  let last: Gone | null = null
-  for (const { a0, a1, b0, b1 } of edits) {
-    if (a0 === a1) continue
-    const replaced = b1 > b0
-    if (last && !hasWords(text.slice(last.end, a0))) {
-      last.end = a1
-      last.replaced ||= replaced
-    } else found.push((last = { start: a0, end: a1, text: "", replaced }))
-  }
-  return found.flatMap((each) => {
-    const gone = text.slice(each.start, each.end)
-    return countWords(gone) < FEW_WORDS
-      ? []
-      : [{ ...each, text: ownCopy(gone.trim()) }]
-  })
 }
 
 function linesAround(

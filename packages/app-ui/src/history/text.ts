@@ -1,4 +1,4 @@
-import type { Change, ChangeKind, Place, RestoreStep } from "@unitex/history"
+import type { Change, Place, RestoreStep } from "@unitex/history"
 
 import { baseName } from "../files/file-name.tsx"
 
@@ -30,7 +30,8 @@ function day(date: Date, now: Date): string {
   // A wrong clock can say that something was written tomorrow.
   if (days === 0) return "today"
   if (days === 1) return "yesterday"
-  if (days < 60) return `${weekday(date)} ${shortDate(date)}`
+  // Further back, nobody knows what they did on a Thursday.
+  if (days < 7) return `${weekday(date)} ${shortDate(date)}`
   return isThisYear(date, now)
     ? shortDate(date)
     : `${shortDate(date)} ${date.getFullYear()}`
@@ -43,47 +44,26 @@ const plural = (count: number, one: string, many = `${one}s`) =>
 const list = (names: readonly string[]) =>
   new Intl.ListFormat("en-GB").format(names)
 
-/** What happened, after the name of who did it, if that is known. */
-const verb: Record<ChangeKind, string> = {
-  added: "added this",
-  removed: "deleted this",
-  reworded: "reworded this",
-  returned: "put this back",
-  "moved-here": "moved this here",
-  "moved-away": "moved this away",
-  reflowed: "changed only the line breaks",
-  "new-file": "added this file",
-  "deleted-file": "deleted this file",
-  renamed: "renamed this file",
-  picture: "replaced this picture",
-}
-
-const revert: Record<ChangeKind, string> = {
-  added: "Take out",
-  removed: "Put back",
-  reworded: "Use the old wording",
-  returned: "Take out",
-  "moved-here": "Move back",
-  "moved-away": "Move back",
-  reflowed: "Use the old breaks",
-  "new-file": "Delete the file",
-  "deleted-file": "Put back",
-  renamed: "Use the old name",
-  picture: "Use the old picture",
-}
-
-const reverted: Record<ChangeKind, string> = {
-  added: "Taken out",
-  removed: "Put back",
-  reworded: "The old wording is back",
-  returned: "Taken out",
-  "moved-here": "Moved back",
-  "moved-away": "Moved back",
-  reflowed: "The old line breaks are back",
-  "new-file": "The file is deleted",
-  "deleted-file": "The file is back",
-  renamed: "The old name is back",
-  picture: "The old picture is back",
+/**
+ * What someone did. The colours of the source show most of it, so only what
+ * they cannot show has words of its own.
+ */
+function whatWasDone(
+  { kind, was }: Pick<Change, "kind" | "was">,
+  otherFile: string | null
+): string {
+  switch (kind) {
+    case "moved-here":
+      return otherFile ? `moved this from ${otherFile}` : "moved this"
+    case "moved-away":
+      return otherFile ? `moved this to ${otherFile}` : "moved this"
+    case "reflowed":
+      return "changed only the line breaks"
+    case "renamed":
+      return `renamed this file${was ? ` from ${was}` : ""}`
+    default:
+      return "changed this"
+  }
 }
 
 function placeName(place: Place): string {
@@ -122,19 +102,15 @@ export const englishOfHistory = {
   loading: "Loading the history",
   comparing: "Comparing",
   failed: "The history could not be loaded",
-  failedDetail: "Nothing is lost. Check your connection and try again.",
+  failedDetail: "Check your connection.",
   offline: "The history needs a connection",
-  changesOffline:
-    "Offline. You can still compare, but changes need a connection.",
+  changesOffline: "Changes need a connection.",
   offlineDetail: "It opens as soon as there is one.",
   empty: "No history yet",
-  emptyDetail:
-    "From now on, everything that is written or deleted here can be found again. You don’t have to save anything.",
+  emptyDetail: "What is written or deleted from now on can be found here.",
   noTags: "No tags yet",
-  noTagsDetail:
-    "Whoever edits this project can tag a moment. You can then compare it here.",
+  noTagsDetail: "Whoever edits this project can add them.",
   noChanges: "No changes",
-  noChangesDetail: "The project is the same at both times.",
 
   // Times
   clock,
@@ -174,7 +150,6 @@ export const englishOfHistory = {
   // The list
   sinceLastVisit: "Since your last visit",
   nobodyElse: "Nobody else",
-  deletedText: "Deleted text",
   tags: "Tags",
   tagActions: (name: string) => `Actions for ${name}`,
   noneFit: "Nothing was changed here.",
@@ -192,7 +167,7 @@ export const englishOfHistory = {
       : placeName(place)) + (others > 0 ? ` and ${others} more` : ""),
   nothingLeft: "No changes left",
 
-  // Filters and deleted text
+  // Filters
   filter: "Filter",
   allFiles: "All files",
   people: "People",
@@ -200,10 +175,7 @@ export const englishOfHistory = {
   you: "You",
   fileGone: "deleted",
   removeFilter: (name: string) => `Remove the filter ${name}`,
-  noDeletedFits: "No deleted text fits this.",
-  noDeleted: "Nothing was deleted that is still missing.",
   backToTimes: "Back to all times",
-  deletedAt: (at: Date, now: Date) => `Deleted ${day(at, now)}`,
 
   // One passage
   thisPassage: "This passage",
@@ -246,7 +218,6 @@ export const englishOfHistory = {
     loading: "Loading the engine",
     running: null,
   },
-  lastPages: "Until then you see the last ones.",
   noPagesYet: "No pages yet",
   noPagesYetDetail: "This is before the first file.",
   didNotBuild: (moment: string) => `“${moment}” does not build`,
@@ -277,11 +248,7 @@ export const englishOfHistory = {
     who: string | null,
     otherFile: string | null
   ) => {
-    let what = verb[change.kind]
-    if (change.kind === "moved-here" && otherFile) what += ` from ${otherFile}`
-    if (change.kind === "moved-away" && otherFile)
-      what = `moved this to ${otherFile}`
-    if (change.kind === "renamed" && change.was) what += ` from ${change.was}`
+    const what = whatWasDone(change, otherFile)
     return capital(who ? `${who} ${what}` : what)
   },
   /** When it was worked on. */
@@ -291,16 +258,14 @@ export const englishOfHistory = {
       : `${day(start, now)} to ${day(end, now)}`,
   goThere: "Go there",
   passageHistory: "History of this passage",
-  revert,
-  reverted: (kind: ChangeKind, isPast: boolean) =>
-    `${reverted[kind]}${isPast ? " in today’s text" : ""}.`,
-  nothingElse: "Nothing else changed.",
+  revert: "Revert",
+  reverted: (isPast: boolean) =>
+    isPast ? "Reverted in today’s text" : "Reverted",
   undo: "Undo",
   undone: "Undone",
   nothingToUndo: "There is nothing to undo",
   compareWithNow: "Compare with now",
   whyNot: (
-    kind: ChangeKind,
     reason: Exclude<Change["revert"], "possible">,
     isPresent: boolean
   ) => {
@@ -309,23 +274,18 @@ export const englishOfHistory = {
       // Nothing came later. It is only not clear what is whose.
       return isPresent ? "Mixed with other changes" : "Changed again since"
     }
-    if (kind === "new-file") return "Deleted since"
-    if (reason === "gone") return "Not in the text any more"
-    return kind === "removed" ? "Back in the text already" : "Back already"
+    return "Nothing left to revert"
   },
   announce: (path: string, sentence: string, when: string) =>
     [`${baseName(path)}: ${sentence}`, when].filter(Boolean).join(", "),
 
   // Tags
-  addATag: "Add a tag",
-  nameNow: "Keeps the text and the pictures as they are now.",
-  nameThen: (moment: string) => `Tags the project as it was ${moment}.`,
-  everyoneSees: "Everyone in the project sees the tag.",
+  addATag: "Add tag",
+  nameThen: (moment: string) => `The project as it was ${moment}.`,
   name: "Name",
-  nameHint: "Such as “Sent to the editor”",
   nameMissing: "Enter a name.",
   nameTooLong: "This is too long.",
-  renameTag: "Rename this tag",
+  renameTag: "Rename tag",
   deleteTag: (name: string) => `Delete “${name}”?`,
   deleteTagDetail:
     "Only the tag goes. What was written then stays in the history.",
@@ -334,14 +294,7 @@ export const englishOfHistory = {
   // Restoring
   restoreTo: (file: string | null, moment: string) =>
     `Restore ${file ?? "the project"} to “${moment}”`,
-  restoreDetail: (moment: string | null, isForOthers: boolean) =>
-    [
-      moment && `As it was ${moment}.`,
-      isForOthers && "For everyone in the project.",
-      "Files that are not ticked stay as they are.",
-    ]
-      .filter(Boolean)
-      .join(" "),
+  restoreDetail: (moment: string) => `As it was ${moment}`,
   nothingToRestore: "The project is the same now as it was then.",
   step: ({
     path,
@@ -351,7 +304,7 @@ export const englishOfHistory = {
     wordsBack,
     wordsGone,
   }: RestoreStep) => {
-    if (effect === "goes-away") return "Goes away, it did not exist then"
+    if (effect === "goes-away") return "Goes away"
     if (effect === "comes-back") return "Comes back"
     const words = [
       wordsBack > 0 &&
@@ -385,10 +338,7 @@ export const englishOfHistory = {
   leaveFiles: (names: readonly string[]) =>
     `Leave ${list(names)} as ${names.length === 1 ? "it is" : "they are"}`,
   restoreToo: (names: readonly string[]) => `Restore ${list(names)} too`,
-  keptAsBefore:
-    "The project as it is now is kept with the tag “Before restoring”.",
-  othersHere: (names: readonly string[]) =>
-    `${list(names)} ${names.length === 1 ? "has" : "have"} the project open. If something changes before you confirm, you see it first.`,
+  keptAsBefore: "The project as it is now gets the tag “Before restoring”.",
   hasWritten: (who: string, file: string) =>
     `${who} has just written in ${file}`,
   fileChange: (
@@ -404,7 +354,6 @@ export const englishOfHistory = {
       added: `Someone added ${path}`,
     })[kind],
   quote: (text: string) => `“${text}”`,
-  notRestoredYet: "Nothing is restored yet.",
   goesToo: "If you go on, this goes too.",
   staysThere: "That file stays as it is.",
   leaveFile: (file: string) => `Leave ${file} as it is`,

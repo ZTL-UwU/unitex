@@ -38,16 +38,18 @@ export function useKeepFocus(root: RefObject<HTMLElement | null>) {
 }
 
 /**
- * Focuses what is not drawn yet. Returns a function that takes a selector. It
- * waits for that until people do something else.
+ * Focuses what is not drawn yet. Returns a function that takes selectors, and
+ * waits for the first of them that is there until people do something else.
  */
 export function useFocusNext(root: RefObject<HTMLElement | null>) {
-  const wanted = useRef<string>(null)
+  const wanted = useRef<readonly string[]>(null)
   // The target can be there already, and then nothing else would draw again.
   const [, drawAgain] = useReducer((count: number) => count + 1, 0)
   useEffect(() => {
     if (!wanted.current) return
-    const target = root.current?.querySelector<HTMLElement>(wanted.current)
+    const target = wanted.current
+      .map((each) => root.current?.querySelector<HTMLElement>(each))
+      .find((found) => !!found)
     if (!target) return
     wanted.current = null
     target.focus({ preventScroll: true })
@@ -62,8 +64,8 @@ export function useFocusNext(root: RefObject<HTMLElement | null>) {
       element?.removeEventListener("pointerdown", forget, true)
     }
   }, [root])
-  return useCallback((selector: string) => {
-    wanted.current = selector
+  return useCallback((...selectors: string[]) => {
+    wanted.current = selectors
     drawAgain()
   }, [])
 }

@@ -12,6 +12,7 @@ export interface MenuItem {
   label: string
   icon?: ReactNode
   destructive?: boolean
+  disabled?: boolean
   onSelect: () => void
 }
 
@@ -38,10 +39,11 @@ export function MoreMenu({
         <EllipsisIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto min-w-44">
-        {items.map(({ label, icon, destructive, onSelect }) => (
+        {items.map(({ label, icon, destructive, disabled, onSelect }) => (
           <DropdownMenuItem
             key={label}
             variant={destructive ? "destructive" : "default"}
+            disabled={disabled}
             onClick={onSelect}
           >
             {icon}

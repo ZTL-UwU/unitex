@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@unitex/ui/components/dropdown-menu"
 import { Input } from "@unitex/ui/components/input"
+import { Spinner } from "@unitex/ui/components/spinner"
 import { Toggle } from "@unitex/ui/components/toggle"
 import {
   Tooltip,
@@ -172,18 +173,20 @@ export function PreviewControls({
 }
 
 /**
- * A shorter bar, for pages beside others. `children` go in the middle. A title
- * takes the place of the page's number.
+ * A shorter bar, for pages beside others. `children` go in the middle.
  */
 export function PagesBar({
   preview,
   hidden = false,
+  busy = null,
   onZoom,
   children,
 }: {
   preview: PreviewController | null
   /** Something else is in the place of the pages. */
   hidden?: boolean
+  /** What is on its way, while the last pages are still in view. */
+  busy?: string | null
   onZoom: (by: 1 | -1) => void
   children?: ReactNode
 }) {
@@ -196,7 +199,17 @@ export function PagesBar({
       className="flex h-[calc(2.25rem+1px)] shrink-0 items-center gap-0.5 border-b px-1"
     >
       <div className="flex min-w-0 flex-1 items-center">
-        {!isEmpty && <PageInView preview={preview} />}
+        <span role="status" className="sr-only">
+          {busy}
+        </span>
+        {busy ? (
+          // Mostly this is quick, and what flashes would be in the way.
+          <span className="mx-2 animate-in text-muted-foreground delay-300 duration-75 fade-in-0 fill-mode-backwards motion-reduce:duration-0">
+            <Spinner role="presentation" aria-label={undefined} aria-hidden />
+          </span>
+        ) : (
+          !isEmpty && <PageInView preview={preview} />
+        )}
       </div>
       {children}
       <div className="flex flex-1 justify-end">

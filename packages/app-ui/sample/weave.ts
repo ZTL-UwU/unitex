@@ -3,7 +3,6 @@ import type {
   Change,
   ChangeKind,
   Comparison,
-  DeletedPassage,
   DiffRow,
   FileComparison,
   MissingFile,
@@ -505,69 +504,6 @@ export class Weave {
       })
     )
 
-  deletedPassages = (): readonly DeletedPassage[] =>
-    this.remember("deleted", () => {
-      const found: DeletedPassage[] = []
-      for (const file of this.files) {
-        const path = pathAt(file, this.latest)
-        const gone = file.gone.find(([, to]) => to === Infinity)
-        if (gone && !file.pictures) {
-          found.push({
-            id: `file:${file.id}`,
-            file: file.id,
-            path,
-            text: textAt(file, gone[0] - 1),
-            sitting: gone[0],
-            change: `${file.id}:deleted-file`,
-            at: this.startOf(gone[0]),
-            author: gone[3],
-            wholeFile: true,
-            replaced: false,
-          })
-          continue
-        }
-        let run: { tokens: Token[]; at: number; by: Author } | null = null
-        let before = 0
-        const close = (next: number) => {
-          if (!run) return
-          const text = run.tokens.map(({ text }) => text).join("")
-          const { at, by, tokens } = run
-          run = null
-          if (countWords(text) < 6) return
-          const inComparison = this.compare(at - 1, this.latest)
-            .files.find(({ id }) => id === file.id)
-            ?.changes.find(({ removed }) => removed.includes(squeeze(text)))
-          found.push({
-            id: String(tokens[0]!.id),
-            file: file.id,
-            path,
-            text: text.trim(),
-            sitting: at,
-            change: inComparison?.id ?? "",
-            at: this.startOf(at),
-            author: by,
-            wholeFile: false,
-            replaced: before === at || next === at,
-          })
-        }
-        for (const token of file.tokens) {
-          const [from, to, , went] = token.spans.at(-1) ?? [0, 0, null, null]
-          if (visible(token, this.latest) || token.move) {
-            if (!isWord(token.text)) continue
-            close(from)
-            before = from
-            continue
-          }
-          const current = run as { at: number; by: Author } | null
-          if (current && (current.at !== to || current.by !== went)) close(0)
-          run ??= { tokens: [], at: to, by: went }
-          run.tokens.push(token)
-        }
-        close(0)
-      }
-      return found.sort((x, y) => y.at - x.at)
-    })
-
   wordings = (comparison: Comparison, change: string): Wording[] => {
     const { from, to } = comparison
     const file = comparison.files.find(({ changes }) =>
@@ -864,7 +800,6 @@ export class Weave {
     earliest: 0,
     sittings: this.listSittings(),
     versions: this.versions,
-    deletedPassages: this.deletedPassages(),
     files: this.files
       .map((file) => ({
         id: file.id,

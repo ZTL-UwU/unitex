@@ -2,7 +2,6 @@ import type {
   Author,
   Change,
   Comparison,
-  DeletedPassage,
   FileComparison,
   KnownFile,
   MissingFile,
@@ -43,7 +42,6 @@ export interface HistoryData {
   /** Oldest first. None for those who may only see named versions. */
   sittings: readonly Sitting[]
   versions: readonly NamedVersion[]
-  deletedPassages: readonly DeletedPassage[]
   files: readonly KnownFile[]
   /** Everyone, also oneself. With fewer than two, no names are shown. */
   people: readonly HistoryPerson[]
@@ -163,8 +161,6 @@ export interface HistoryScreenProps {
   access: "edit" | "read"
   /** Null on this computer. */
   me: string | null
-  /** IDs of the others who have the project open and may write. */
-  othersHere?: readonly string[]
   present?: readonly HistoryPerson[]
   offline?: boolean
   onRangeChange: (range: HistoryRange) => void

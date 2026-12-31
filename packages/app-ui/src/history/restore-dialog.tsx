@@ -53,7 +53,6 @@ export function RestoreDialog({
   open,
   target,
   meanwhile,
-  othersHere,
   onRestore,
   onRestored,
   onLateProblem,
@@ -63,7 +62,6 @@ export function RestoreDialog({
   open: boolean
   target: RestoreTarget | null
   meanwhile: readonly WrittenMeanwhile[]
-  othersHere: readonly string[]
   onRestore: (request: RestoreRequest) => RestoreAnswer | Promise<RestoreAnswer>
   /** With what was restored, to say so. The dialog can be closed by then. */
   onRestored: (answer: Restored, message: string, isOpen: boolean) => void
@@ -117,7 +115,6 @@ export function RestoreDialog({
             key={target.id}
             target={target}
             meanwhile={meanwhile}
-            othersHere={othersHere}
             onRestore={onRestore}
             begin={begin}
             onRestored={(answer, message, isOpen) => {
@@ -136,7 +133,6 @@ export function RestoreDialog({
 function RestoreForm({
   target: { moment, file },
   meanwhile,
-  othersHere,
   onRestore,
   begin,
   onRestored,
@@ -145,7 +141,6 @@ function RestoreForm({
 }: {
   target: RestoreTarget
   meanwhile: readonly WrittenMeanwhile[]
-  othersHere: readonly string[]
   onRestore: (request: RestoreRequest) => RestoreAnswer | Promise<RestoreAnswer>
   begin: () => () => "dialog" | "screen" | "nowhere"
   onRestored: (answer: Restored, message: string, isOpen: boolean) => void
@@ -202,6 +197,13 @@ function RestoreForm({
 
   const name = timeline.nameOf(moment)
   const whenWas = timeline.whenWas(moment)
+  // The name can be the time already.
+  const detail =
+    plan.length === 0
+      ? text.nothingToRestore
+      : whenWas && text.capital(whenWas) !== name
+        ? text.restoreDetail(whenWas)
+        : null
   const pathOf = (id: FileId) =>
     plan.find((step) => step.file === id)?.path ?? files.get(id)?.path ?? ""
   const blocked = plan.flatMap(({ file, path, willBe, inTheWay }) => {
@@ -285,15 +287,7 @@ function RestoreForm({
         <DialogTitle className="leading-snug wrap-anywhere">
           {text.restoreTo(file && baseName(pathOf(file)), name)}
         </DialogTitle>
-        <DialogDescription>
-          {plan.length === 0
-            ? text.nothingToRestore
-            : text.restoreDetail(
-                // The name can be the time already.
-                whenWas && text.capital(whenWas) !== name ? whenWas : null,
-                names.isShown
-              )}
-        </DialogDescription>
+        {detail && <DialogDescription>{detail}</DialogDescription>}
       </DialogHeader>
       <ul
         role="list"
@@ -388,7 +382,6 @@ function RestoreForm({
                 <p className="line-clamp-3">{text.quote(sentence.trim())}</p>
               )}
               <p className="text-muted-foreground">
-                {text.notRestoredYet}{" "}
                 {picked.has(file) ? text.goesToo : text.staysThere}
               </p>
             </Warning>
@@ -396,11 +389,6 @@ function RestoreForm({
         </div>
         {plan.length > 0 && (
           <Fact lead={<TagIcon className="size-4" />}>{text.keptAsBefore}</Fact>
-        )}
-        {plan.length > 0 && othersHere.length > 0 && written.length === 0 && (
-          <Fact lead={<Authors authors={othersHere} />}>
-            {text.othersHere(names.names(othersHere))}
-          </Fact>
         )}
         <Problem>{problem}</Problem>
         {toChange && (

@@ -9,7 +9,6 @@ const MAX_NAME = 200
 export function NameVersionDialog({
   open,
   moment = null,
-  isForOthers,
   value,
   onSave,
   onClose,
@@ -17,8 +16,6 @@ export function NameVersionDialog({
   open: boolean
   /** When it was, in words. Null for the present. */
   moment?: string | null
-  /** Whether anyone else sees the project. */
-  isForOthers: boolean
   /** The old name, if it gets a new one. */
   value?: string
   onSave: (name: string) => Refusal | Promise<Refusal>
@@ -27,17 +24,12 @@ export function NameVersionDialog({
   const common = useText()
   const text = useHistoryText()
   const isRename = value !== undefined
-  const detail = [
-    !isRename && (moment ? text.nameThen(moment) : text.nameNow),
-    isForOthers && text.everyoneSees,
-  ].filter(Boolean)
   return (
     <TextDialog
       open={open}
       title={isRename ? text.renameTag : text.addATag}
-      detail={detail.join(" ") || undefined}
+      detail={!isRename && moment ? text.nameThen(moment) : undefined}
       label={text.name}
-      hint={text.nameHint}
       submit={common.save}
       value={value}
       onSubmit={(name) => {

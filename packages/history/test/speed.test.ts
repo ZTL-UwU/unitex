@@ -40,9 +40,6 @@ test(
     compare("the last month", at(0.92), latest)
     compare("the last week", at(0.98), latest)
     compare("two older moments", at(0.4), at(0.8))
-    measure("everything that was deleted", 1000, () =>
-      history.deletedPassages()
-    )
     measure("a new window", 200, () => {
       history.add(parts.filter(({ seq }) => seq === latest))
       history.sittings()

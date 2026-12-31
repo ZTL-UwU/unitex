@@ -23,6 +23,7 @@ import {
   PreviewPages,
   usePreviewValue,
 } from "@unitex/preview"
+import { cn } from "@unitex/ui/lib/utils"
 import {
   type ReactNode,
   useEffect,
@@ -148,16 +149,18 @@ export function HistoryPages(props: Props) {
     if (by > 0) pane.preview?.zoomIn()
     else pane.preview?.zoomOut()
   }
+  const name = props.nameOf(side === "before" ? range.from : range.to)
   return (
     <PaneView
       {...props}
       pane={pane}
       state={state}
-      name={props.nameOf(side === "before" ? range.from : range.to)}
+      name={name}
       bar={
         <PagesBar
           preview={pane.preview}
           hidden={pane.preview === null}
+          busy={pane.isLast ? text.buildingPages(name) : null}
           onZoom={zoom}
         >
           <Segmented
@@ -183,6 +186,8 @@ interface Pane {
   side: Side
   /** What is on the screen, whatever moment it is of. */
   preview: PreviewController | null
+  /** Those are the last ones, until the wanted ones are there. */
+  isLast: boolean
   /** Set if that is the wanted moment, or the present one a moment ago. */
   own: { moment: Moment } | null
   marks: PageMarks | null
@@ -249,6 +254,7 @@ function usePane(
   return {
     side,
     preview,
+    isLast: preview !== null && isWaiting,
     marks,
     own: result?.type === "pages" ? { moment } : null,
     instead: other ? instead : null,
@@ -297,7 +303,15 @@ function PaneView({
       notice={<PaneNotice {...{ pane, state, name }} {...props} />}
     >
       {preview ? (
-        <PreviewPages preview={preview} />
+        <div
+          className={cn(
+            "size-full",
+            // As the source beside it.
+            pane.isLast && "opacity-50 transition-opacity delay-300"
+          )}
+        >
+          <PreviewPages preview={preview} />
+        </div>
       ) : (
         <Instead key={side} {...{ pane, state, name }} {...props} />
       )}
@@ -315,19 +329,10 @@ function resultOf({ pane, state, comparison }: PartProps) {
 }
 
 function PaneNotice(props: PartProps) {
-  const { pane, state, name, nameOf } = props
-  const { moment, result } = resultOf(props)
+  const { pane, name, nameOf } = props
+  const { result } = resultOf(props)
   if (!pane.preview) return null
-  if (!result) {
-    const { building } = state
-    return (
-      <BuildingPages
-        moment={name}
-        stage={building?.moment === moment ? building.stage : "queued"}
-        hasPages
-      />
-    )
-  }
+  if (!result) return null
   if (result.type === "none") {
     if (pane.instead === null) return null
     return (
@@ -362,7 +367,7 @@ function Instead(props: PartProps) {
   const { building, nearest } = state
   if (result?.type !== "none") {
     const stage = building?.moment === moment ? building.stage : "queued"
-    return <BuildingPages moment={name} stage={stage} hasPages={false} />
+    return <BuildingPages moment={name} stage={stage} />
   }
   const { why } = result
   const onRetry = () => builds.retry(moment)

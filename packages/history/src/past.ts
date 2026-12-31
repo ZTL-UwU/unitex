@@ -401,25 +401,24 @@ export class Past {
   }
 
   /** Files that are gone, as they were last. */
-  goneFiles(): { file: FileThen; last: Moment; gone: Moment }[] {
+  goneFiles(): FileThen[] {
     const now = this.filesAt(this.latest)
     const missing = new Set(this.files._map.keys())
     for (const id of now.files.keys()) missing.delete(id)
-    const found: { file: FileThen; last: Moment; gone: Moment }[] = []
+    const found: { file: FileThen; gone: Moment }[] = []
     for (let i = this.structure.length - 1; i > 0 && missing.size > 0; i--) {
       const gone = this.structure[i]!
-      const last = this.momentAt(gone - 1)
-      const { files } = this.filesAt(last)
+      const { files } = this.filesAt(this.momentAt(gone - 1))
       for (const id of missing) {
         const file = files.get(id as FileId)
         if (!file) continue
-        found.push({ file, last, gone })
+        found.push({ file, gone })
         missing.delete(id)
       }
     }
-    return found.sort(
-      (x, y) => y.gone - x.gone || (x.file.path < y.file.path ? -1 : 1)
-    )
+    return found
+      .sort((x, y) => y.gone - x.gone || (x.file.path < y.file.path ? -1 : 1))
+      .map(({ file }) => file)
   }
 }
 

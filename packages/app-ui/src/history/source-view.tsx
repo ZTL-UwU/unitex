@@ -54,9 +54,8 @@ import {
 import type { SourceLinkOwner } from "./source-link.ts"
 import type { ColouredPiece } from "./types.ts"
 
-/** What was just put back or taken out. */
+/** What was just reverted. */
 export interface Done {
-  kind: Change["kind"]
   /** As it was compared before. */
   file: FileComparison
   /** The files that were above it. */
@@ -74,6 +73,10 @@ export type Reveal =
   | { type: "file"; file: FileId }
   /** A line that was clicked stays where it is, whatever opens above it. */
   | { type: "keep"; file: FileId; row: number | null; top: number }
+
+/** Heights in pixels of the name of a file, and of a row of its text. */
+const HEADER = 37
+const LINE = 21
 
 /** Lines that are drawn or left out together. */
 const BLOCK = 50
@@ -378,6 +381,7 @@ function FoldedLines({
   return (
     <button
       type="button"
+      data-folded
       className="my-0.5 flex h-7 w-full items-center gap-2.5 bg-muted/50 pl-[34px] text-left text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset in-data-phone:h-10 in-data-phone:pl-3.5"
       onClick={onOpen}
     >
@@ -412,9 +416,8 @@ function ChangeBar({
   otherFile: string | null
   actions: SourceActions
 }) {
-  const { text, names, canEdit, now } = useHistory()
-  const { kind, twin, revert } = change
-  const isLost = kind === "removed" || kind === "deleted-file"
+  const { text, names, canEdit, offline, now } = useHistory()
+  const { twin, revert } = change
   return (
     <div
       data-change={change.id}
@@ -462,17 +465,20 @@ function ChangeBar({
         (revert === "possible" ? (
           <Button
             data-revert={change.id}
-            variant={isActive && isLost ? "default" : "outline"}
+            variant="outline"
             size="sm"
-            className="in-data-phone:h-9"
+            className="in-data-phone:h-9 aria-disabled:opacity-50"
+            disabled={offline}
+            // It would lose the focus.
+            focusableWhenDisabled
             onClick={() => actions.onRevert(change)}
           >
-            {text.revert[kind]}
+            {text.revert}
           </Button>
         ) : (
           <>
             <span className="text-xs text-muted-foreground">
-              {text.whyNot(kind, revert, isPresent)}
+              {text.whyNot(revert, isPresent)}
             </span>
             {revert === "changed-since" && !isPresent && (
               <Button
@@ -500,19 +506,18 @@ function DoneBar({
   isAtTop?: boolean
   onUndo: () => void
 }) {
-  const { text } = useHistory()
+  const { text, offline } = useHistory()
   return (
     <div data-done className={cn(barStyle, barMark, isAtTop && "pl-3.5")}>
       <CheckIcon aria-hidden className="mx-1 size-4 shrink-0" />
-      <p className="min-w-30 flex-1">
-        {text.reverted(done.kind, done.wasPast)}{" "}
-        <span className="text-muted-foreground">{text.nothingElse}</span>
-      </p>
+      <p className="min-w-30 flex-1">{text.reverted(done.wasPast)}</p>
       <Button
         data-undo
         variant="outline"
         size="sm"
-        className="in-data-phone:h-9"
+        className="in-data-phone:h-9 aria-disabled:opacity-50"
+        disabled={offline}
+        focusableWhenDisabled
         onClick={onUndo}
       >
         {text.undo}
@@ -570,7 +575,7 @@ function FileMenuItems({
   file: FileId
   actions: SourceActions
 }) {
-  const { text, files } = useHistory()
+  const { text, files, offline } = useHistory()
   return (
     <>
       <DropdownMenuItem
@@ -584,7 +589,7 @@ function FileMenuItems({
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem
-        disabled={!actions.canRestoreFile(file)}
+        disabled={offline || !actions.canRestoreFile(file)}
         onClick={() => actions.onRestoreFile(file)}
       >
         {text.restoreFile}
@@ -656,6 +661,20 @@ async function loadColours(
 /** How far below the top something is shown that people should look at. */
 const lookAt = (box: HTMLElement) => Math.min(110, box.clientHeight * 0.25)
 
+/** Goes back a little if the name of the file covers half a line. */
+function showWholeLine(box: HTMLElement) {
+  const edge = box.getBoundingClientRect().top + HEADER
+  // Also lines that are not drawn yet, because they will be equally high.
+  for (const part of box.querySelectorAll("[data-lines], [data-folded]")) {
+    const { top, bottom } = part.getBoundingClientRect()
+    if (bottom <= edge) continue
+    const hidden = edge - top
+    if (hidden > 0)
+      box.scrollBy(0, -(part.matches("[data-lines]") ? hidden % LINE : hidden))
+    return
+  }
+}
+
 function useReveal(
   box: RefObject<HTMLElement | null>,
   reveal: Reveal | null,
@@ -672,6 +691,7 @@ function useReveal(
       last.current = reveal
       link.letGo()
       element.scrollBy(0, target.getBoundingClientRect().top - offset)
+      if (reveal.type === "change") showWholeLine(element)
     }
     const top = element.getBoundingClientRect().top
     if (reveal.type === "change") {
