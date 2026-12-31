@@ -91,9 +91,32 @@ local function append(t, v, depth)
   end
 end
 
+-- The pinned core registers a separate writer of global_temp outside
+-- the direction module. The two reviewed registrations differ by one
+-- function slot. Install after registration, before the first snapshot.
+local function watchReset(invalidate)
+  local slot = token.create("ltj@reset@globaldefs@inner").mode
+  assert(slot == 37 or slot == 38)
+  local functions = lua.get_functions_table()
+  local reset = assert(functions[slot])
+  functions[slot] = function(...)
+    invalidate()
+    return reset(...)
+  end
+end
+
 local function observe(name, read)
   local sum
+  local function invalidate()
+    sum = nil
+    changed()
+  end
+  local setup = name == "direction"
   states[#states+1] = {name,function()
+    if setup then
+      watchReset(invalidate)
+      setup = false
+    end
     if not sum then
       local t = {}
       append(t,read(),0)
@@ -102,10 +125,7 @@ local function observe(name, read)
     return sum
   end}
   changed()
-  return function()
-    sum = nil
-    changed()
-  end
+  return invalidate
 end
 
 package.loaded["unitex.observe"] = observe
@@ -133,7 +153,7 @@ local function stack(name, levels)
     end
     return result
   end)
-  return function(i, key, global)
+  local function record(i, key, global)
     invalidate()
     if not bases then return end
     if not key then
@@ -145,6 +165,9 @@ local function stack(name, levels)
     else
       slots[i][key] = true
     end
+  end
+  return function(...)
+    if not pcall(record, ...) then notify("invalid") end
   end
 end
 package.loaded["unitex.stack"] = stack

@@ -507,6 +507,7 @@ export class Engine {
       this.isBroken = true
       throw this.#explain(error)
     } finally {
+      this.#clearModule()
       this.#pauseAt = Infinity
       this.#isRunning = false
     }

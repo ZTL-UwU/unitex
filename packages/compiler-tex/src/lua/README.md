@@ -1,6 +1,6 @@
 # Lua admitted for a preview stop
 
-`review.json` is the list for the pinned TeX Live, format and engine. A hash is
+`review.json` and `cjk.json` list the pinned TeX Live, format and engine inputs. A hash is
 SHA-256 over exactly the bytes the parser got. File names alone, package names,
 and names chosen by Lua are never evidence. Changes to these inputs need a new
 review. A refusal leaves the program alone and rules out a stop, including if
@@ -150,7 +150,7 @@ Four modules have internal writers. During the synchronous module loads
 inside LuaTeX-ja initialization, the preceding pinned file selects the
 next override. `cjk.ts` checks the input hash and adds observation calls
 on the specified lines. The parser removes the override on its next load
-and checks the result against the ordinary file list. A restore discards
+and checks the result against the ordinary file list. A step ending or a restore discards
 any pending override. Starting again before the package repeats the
 selection. No package file on disk changes.
 
@@ -162,7 +162,10 @@ selection. No package file on disk changes.
   scanners reach this writer. A group that ends can leave a dictionary
   behind, so a stop may wait until the next group replaces it.
 - The direction observer checks horizontal page direction and refuses
-  pending copies and splits. Vertical setup probes also run in horizontal
+  pending copies and splits. The registered global definitions reset also
+  writes the saved value. The first snapshot wraps that function in one
+  of the two reviewed slots. An unexpected slot rules out a stop.
+  Vertical setup probes also run in horizontal
   documents. The glyph callback refuses actual vertical Japanese glyphs.
 - Font observers track the metric size indices and their font assignments,
   in-progress selections, encoding and family membership and negative
