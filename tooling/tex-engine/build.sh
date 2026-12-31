@@ -12,7 +12,7 @@ set -eu
 export LC_ALL=C TZ=UTC
 umask 022
 
-version=0.2.0
+version=0.3.0
 texlive="texlive-20260301-source.tar.xz"
 texlive_url=https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/$texlive
 # From the .sha512 file beside it, whose signature by TeX Live was checked.

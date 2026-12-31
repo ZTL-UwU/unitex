@@ -34,10 +34,10 @@
 --   {"g", font_id, char, glyph_index, x, y_baseline, width, expansion_factor}
 --   {"r", x, y_top, width, height}                      rule
 --   {"c", stack, cmd, data}                             pdf_colorstack whatsit
---   {"l", mode, data}                                   pdf_literal whatsit (host passthrough)
+--   {"l", mode, data}                                   PDF operators in a \special
 --   {"u", kind, detail}                                 unsupported node (page degraded)
 --   {"m", "on"|"off", x}                                math boundary marker
---   {"i", index, x, y_top, width, height}               image (engine resource index)
+-- Images, saved boxes and pdf_literal whatsits go to page-list-drawings.lua.
 --   {"M", "save"|"set"|"restore", x, y, data}           pdf_save / pdf_setmatrix / pdf_restore:
 --                                                       `set` transforms what follows by the
 --                                                       matrix "a b c d" about the point (x, y)
@@ -64,6 +64,8 @@ local function new_state(lines_at_top)
     -- colour stacks (stack id -> entries, bottom first) as the PDF backend has them (`cs`),
     -- and as a host has them that leaves out the lines (`ocs`)
     cs = {}, ocs = {},
+    -- names in PDF operators that the list has said already, and the bytes of saved boxes
+    known = {}, size = 0,
   }, State)
 end
 
@@ -86,6 +88,7 @@ local RUN_FMT = setmetatable({}, { __index = function(t, k) local f = "<" .. ("I
 local RUN_CHUNK = 256  -- glyphs per pack call (bounds the format string and the unpack size)
 local unpack = table.unpack
 function State:bin_flush_run()
+  if self.open then self:flush_literal() end
   local run = self.run
   if run then
     local k = self.rn
@@ -135,7 +138,6 @@ function State:emit(item)
   elseif t == "l" then self:bin_rec(0x23, pack("<i4", item[2] or 0) .. bstr(item[3]))
   elseif t == "u" then self:bin_rec(0x24, bstr(item[2]) .. bstr(type(item[3]) == "table" and "" or item[3]))
   elseif t == "m" then self:bin_rec(0x25, pack("<Bi4", item[2] == "on" and 1 or 0, item[3]))
-  elseif t == "i" then self:bin_rec(0x26, pack("<i4i4i4i4i4", item[2] or 0, item[3], item[4], item[5], item[6]))
   elseif t == "M" then
     local op = item[2] == "save" and 0 or (item[2] == "set" and 1 or 2)
     self:bin_rec(0x28, pack("<Bi4i4", op, item[3], item[4]) .. bstr(item[5]))
@@ -177,8 +179,11 @@ local function stack_ids(...)
 end
 
 -- pdf_colorstack whatsit
-function State:color(stack, cmd, data)
+function State:color(stack, cmd, data, x, y)
   local op = color_cmd(cmd, data)
+  if self.stacks and (stack ~= 0 or self.is_form) then
+    return self:stack_color(stack, op, data, x, y)
+  end
   local s = self.cs[stack]
   -- a pop with nothing pushed would take a host's entry from before the line
   if op == 2 and self.in_line and not (s and #s > 0) then return end
@@ -201,8 +206,14 @@ function State:sync_other_colors()
   end
 end
 
-local vlist_out =
-  dofile(kpse.find_file("page-list-walk.lua", "lua") or "page-list-walk.lua")(State, F)
+local function own(name) return dofile(kpse.find_file(name, "lua") or name) end
+own("page-list-drawings.lua")(State)
+local vlist_out, hlist_out = own("page-list-walk.lua")(State, F)
+State.save_form(new_state, function(st, box, x, y)
+  if node.direct.getid(box) == node.id("vlist") then return vlist_out(st, box, x, y) end
+  local _, h = getwhd(box)
+  hlist_out(st, box, x, y + h)
+end)
 
 function State:begin_line(n, x, baseline, w, h, d)
   self.nlines = self.nlines + 1
@@ -283,9 +294,16 @@ function M.page(boxnode, number)
   if number == 1 then page_colors = nil end
   st.cs = page_colors or {}
   st:sync_other_colors()
+  st:start_stacks(number)
   vlist_out(st, box, ox, oy)
   page_colors = st.cs
+  -- the whole page is turned, as pdflscape does
+  local _, attributes = tex.host_page()
+  if attributes:find("/Rotate", 1, true) then st:flag("rotate") end
   return finish(st, 1, w, h, d, number, tex.pagewidth, tex.pageheight, ox, oy)
 end
 
+-- A host can load this before the document class. Then boxes that the preamble saves are known
+-- too, such as those of some themes of beamer.
+package.loaded["unitex.page-list"] = M
 return M

@@ -50,6 +50,8 @@ for (const code of "()<>[]{}/%") kinds[code.charCodeAt(0)] = delimiter
 const [plus, minus, dot, zero, nine] = [0x2b, 0x2d, 0x2e, 0x30, 0x39]
 const [slash, open, close] = [0x2f, 0x5b, 0x5d]
 const [less, greater, round, end, backslash] = [0x3c, 0x3e, 0x28, 0x29, 0x5c]
+const percent = 0x25
+const isLineEnd = (code: number) => code === 10 || code === 13
 
 export class PdfTokens {
   private readonly bytes: Uint8Array
@@ -63,7 +65,7 @@ export class PdfTokens {
   /** The next value or operator. Undefined at the end. */
   next(): PdfValue | PdfWord | undefined {
     const { bytes } = this
-    while (kinds[bytes[this.at]!] === space) this.at++
+    this.space()
     if (this.at >= bytes.length) return undefined
     const code = bytes[this.at]!
     if (code <= nine && code >= plus && code !== slash) return this.number()
@@ -88,6 +90,17 @@ export class PdfTokens {
     const word = this.word()
     if (word === "true" || word === "false") return word === "true"
     return word === "null" ? null : new PdfWord(word)
+  }
+
+  /** What says nothing: space, and comments up to the end of their line. */
+  private space(): void {
+    const { bytes } = this
+    for (; this.at < bytes.length; this.at++) {
+      const code = bytes[this.at]!
+      if (code === percent) {
+        while (this.at < bytes.length && !isLineEnd(bytes[this.at]!)) this.at++
+      } else if (kinds[code] !== space) return
+    }
   }
 
   private word(): string {
@@ -135,7 +148,7 @@ export class PdfTokens {
     const { bytes } = this
     const values: PdfValue[] = []
     for (;;) {
-      while (kinds[bytes[this.at]!] === space) this.at++
+      this.space()
       if (bytes[this.at] === last) {
         this.at++
         if (last === greater && bytes[this.at++] !== greater) {

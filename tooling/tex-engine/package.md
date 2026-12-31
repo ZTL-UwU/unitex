@@ -5,6 +5,7 @@
 | `luatex.wasm`, `luatex.mjs`                                         | LuaHBTeX from TeX Live 2026, changed by `luatex.patch`, `record.h` and `bridge.c`     | GPL 3 or later |
 | `protocol.mjs`, `sources.mjs`, `tex/pages.lua`                      | Connect the engine with its host                                                      | GPL 2 or later |
 | `tex/page-list.lua`, `page-list-walk.lua` and `page-list-fonts.lua` | Write what a page draws as a list. From realtime-tex, changed by unitex on 2026-12-29 | MIT            |
+| `tex/page-list-drawings.lua`                                        | Writes the images, saved boxes and PDF operators of a page into its list              | MIT            |
 | `tick.c`                                                            | How LuaTeX asks its host whether to stop                                              | MIT            |
 
 LuaTeX itself is under the GPL 2 or later, but the library of MetaPost in it needs

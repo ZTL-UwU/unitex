@@ -288,7 +288,7 @@ class Reader {
           break
         }
         case tags.resource:
-          drawing.resource(this.text(), this.text(), this.rest())
+          drawing.resource(this.text(), this.text(), this.data())
           break
         case tags.form: {
           if (forms.length === maxForms) throw malformed("too many forms")
@@ -367,11 +367,14 @@ class Reader {
     this.skip(4)
     return this.view.getUint32(this.at - 4, true)
   }
-  private text(): string {
+  private data(): Uint8Array {
     const length = this.short()
     this.skip(length)
-    if (length > maxText) throw malformed("a long text")
-    const bytes = this.bytes.subarray(this.at - length, this.at)
+    return this.bytes.subarray(this.at - length, this.at)
+  }
+  private text(): string {
+    const bytes = this.data()
+    if (bytes.length > maxText) throw malformed("a long text")
     try {
       return this.decoder.decode(bytes)
     } catch {
@@ -422,7 +425,7 @@ class Reader {
       this.int(),
     ]
     const [width, height, margin] = [this.int(), this.int(), this.int()]
-    const attributes = this.bytes.subarray(this.at + 2, this.end)
+    const attributes = this.data()
     if (use > 1 || width < 0 || height < 0 || margin < 0)
       throw malformed("form")
     const isMask = use === 1

@@ -62,6 +62,7 @@ export async function book(
     "page-list.lua",
     "page-list-walk.lua",
     "page-list-fonts.lua",
+    "page-list-drawings.lua",
   ])
     FS.writeFile(path, await read(path))
   const script = decoder.decode(await read("pages.lua"))
@@ -72,6 +73,8 @@ export async function book(
   if (timed === script) throw Error("No page list to time in pages.lua")
   FS.writeFile("pages.lua", timed)
   const hooks =
+    // The first is for boxes that the preamble saves.
+    String.raw`\directlua{dofile("page-list.lua")}` +
     String.raw`\AddToHook{begindocument/end}{\directlua{dofile("pages.lua")}}` +
     (paragraphs
       ? String.raw`\AddToHook{para/begin}{\directlua{tex.host_wait()}}`

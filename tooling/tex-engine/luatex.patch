@@ -608,10 +608,19 @@
      Copyright 2006-2013 Taco Hoekwater <taco@luatex.org>
  
 -    This file is part of LuaTeX.
-+    This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++    This file is part of LuaTeX. Changed by unitex on 2026-12-30.
  
      LuaTeX is free software; you can redistribute it and/or modify it under
      the terms of the GNU General Public License as published by the Free
+@@ -1566,7 +1566,7 @@
+ #define get_pdf_literal_direct_value(L,n) do {                  \
+     if (pdf_literal_type(n) == lua_refid_literal) {             \
+         lua_rawgeti(L, LUA_REGISTRYINDEX, pdf_literal_data(n)); \
+-    } else if (pdf_literal_type(n) == lua_refid_literal) {      \
++    } else if (pdf_literal_type(n) == normal) {                 \
+         tokenlist_to_luastring(L, pdf_literal_data(n));         \
+     }                                                           \
+ } while (0)
 @@ -8716,6 +8716,7 @@
  {
      halfword n = lua_tointeger(L, 1);
@@ -891,7 +900,7 @@
     Copyright 2006-2012 Taco Hoekwater <taco@luatex.org>
  
 -   This file is part of LuaTeX.
-+   This file is part of LuaTeX. Changed by unitex on 2026-12-25 and 2026-12-28.
++   This file is part of LuaTeX. Changed by unitex from 2026-12-25 to 2026-12-30.
  
     LuaTeX is free software; you can redistribute it and/or modify it under
     the terms of the GNU General Public License as published by the Free
@@ -922,7 +931,7 @@
      return 0;
  }
  
-@@ -3198,6 +3200,56 @@
+@@ -3198,6 +3200,171 @@
      return 0;
  }
  
@@ -969,6 +978,121 @@
 +    return 0;
 +}
 +
++/* Called with each saved box while it still has its nodes. A deferred box is
++   shipped only at the end of a page, and an immediate one before any page. */
++static int form_hook;
++
++static int tex_host_form(lua_State * L)
++{
++    luaL_checktype(L, 1, LUA_TFUNCTION);
++    lua_settop(L, 1);
++    if (form_hook)
++        luaL_unref(L, LUA_REGISTRYINDEX, form_hook);
++    form_hook = luaL_ref(L, LUA_REGISTRYINDEX);
++    return 0;
++}
++
++/* What TeX and Lua say about a form, in the order of the PDF. */
++static void push_form_text(lua_State * L, int shared, const char *key, int own, int own_ref)
++{
++    const char *s;
++    int n = lua_gettop(L);
++    if (shared)
++        tokenlist_to_luastring(L, shared);
++    if ((s = get_pdf_table_string(key)))
++        lua_pushfstring(L, " %s", s);
++    if (own) {
++        lua_pushliteral(L, " ");
++        tokenlist_to_luastring(L, own);
++    }
++    if (own_ref) {
++        lua_pushliteral(L, " ");
++        lua_rawgeti(L, LUA_REGISTRYINDEX, own_ref);
++    }
++    lua_concat(L, lua_gettop(L) - n);
++}
++
++void host_form(int k)
++{
++    PDF pdf = static_pdf;
++    lua_State *L = Luas;
++    int top = lua_gettop(L);
++    unsigned char *flags = record_flags;
++    if (!form_hook)
++        return;
++    /* The boundary has these registers. Looking is no read by the document. */
++    record_flags = NULL;
++    lua_rawgeti(L, LUA_REGISTRYINDEX, form_hook);
++    lua_pushinteger(L, k);
++    lua_pushinteger(L, obj_xform_box(pdf, k));
++    lua_pushinteger(L, obj_xform_type(pdf, k));
++    lua_pushinteger(L, obj_xform_margin(pdf, k));
++    push_form_text(L, pdf_xform_attr, "xformattributes",
++        obj_xform_attr(pdf, k), obj_xform_attr_str(pdf, k));
++    push_form_text(L, pdf_xform_resources, "xformresources",
++        obj_xform_resources(pdf, k), obj_xform_resources_str(pdf, k));
++    record_flags = flags;
++    /* Without a list of it, the PDF has to show the form. */
++    (void) lua_pcall(L, 6, 0, 0);
++    lua_settop(L, top);
++}
++
++/* The image with this index: file, page, kind, box of the page and attributes. */
++static int tex_host_image(lua_State * L)
++{
++    int k = luaL_checkinteger(L, 1);
++    image_dict *im;
++    if (!idict_array || k <= 0 || k > static_pdf->ximage_count || !(im = idict_array[k]))
++        return 0;
++    lua_pushstring(L, img_filepath(im));
++    lua_pushinteger(L, img_pagenum(im));
++    lua_pushstring(L, img_type(im) == IMG_TYPE_PDF ? "pdf" :
++        img_type(im) == IMG_TYPE_PNG ? "png" :
++        img_type(im) == IMG_TYPE_JPG ? "jpeg" : "other");
++    lua_pushinteger(L, img_pagebox(im));
++    lua_pushstring(L, img_attr(im) ? img_attr(im) : "");
++    lua_pushboolean(L, img_colorspace(im) || pdf_image_apply_gamma);
++    return 6;
++}
++
++/* The body of a macro, as a page that reads it. */
++static int tex_host_macro(lua_State * L)
++{
++    size_t n;
++    const char *name = luaL_checklstring(L, 1, &n);
++    int p = string_lookup(name, n);
++    if (eq_type(p) < call_cmd)
++        return 0;
++    tokenlist_to_luastring(L, equiv(p));
++    return 1;
++}
++
++/* What all pages have: resources and attributes, from TeX and from Lua. */
++static int tex_host_page(lua_State * L)
++{
++    unsigned char *flags = record_flags;
++    record_flags = NULL;
++    push_form_text(L, pdf_page_resources, "pageresources", 0, 0);
++    push_form_text(L, pdf_page_attr, "pageattributes", 0, 0);
++    record_flags = flags;
++    return 2;
++}
++
++/* A colour stack: what it starts with, how it writes, and whether each page
++   starts with it. */
++static int tex_host_color(lua_State * L)
++{
++    extern const char *colorstackinit(int, int *, int *);
++    int mode, start;
++    int k = luaL_checkinteger(L, 1);
++    if (k < 0 || k >= colorstackused())
++        return 0;
++    lua_pushstring(L, colorstackinit(k, &mode, &start));
++    lua_pushinteger(L, mode);
++    lua_pushboolean(L, start);
++    return 3;
++}
++
 +static int tex_host_wait(lua_State * L)
 +{
 +    (void) L;
@@ -979,7 +1103,7 @@
  static int tex_run_end(lua_State * L)
  {
      (void) L;
-@@ -3227,7 +3279,7 @@
+@@ -3227,7 +3394,7 @@
      if (lua_type(L,1) == LUA_TNUMBER) {
          halfword boxnumber = lua_tointeger(L,1);
          boxdata = box(boxnumber);
@@ -988,17 +1112,18 @@
      } else {
          boxdata = nodelist_from_lua(L,1);
          if (type(boxdata) != hlist_node && type(boxdata) != vlist_node) {
-@@ -3268,7 +3320,9 @@
+@@ -3268,7 +3435,10 @@
      set_obj_xform_depth(static_pdf, index, depth(boxdata));
      set_obj_xform_type(static_pdf, index, type);
      set_obj_xform_margin(static_pdf, index, margin);
 +    if (record_flags) host_risks |= risk_object;
++    host_form(index);
      last_saved_box_index = index;
 +    record_pdf_counter_write(3);
      lua_pushinteger(L, index);
      if (immediate) {
          pdf_cur_form = last_saved_box_index;
-@@ -3302,6 +3356,7 @@
+@@ -3302,6 +3472,7 @@
              alt.dp = (scaled) lua_roundnumber(L,4);
          }
          /* sort of the same as backend */
@@ -1006,7 +1131,7 @@
          check_obj_type(static_pdf, obj_type_xform, index);
          nat.wd = obj_xform_width(static_pdf, index);
          nat.ht = obj_xform_height(static_pdf, index);
-@@ -3334,6 +3389,7 @@
+@@ -3334,6 +3505,7 @@
          lua_pushnil(L);
      } else {
          index = lua_tointeger(L,1);
@@ -1014,7 +1139,7 @@
          check_obj_type(static_pdf, obj_type_xform, index);
          lua_pushinteger(L, (int) obj_xform_width(static_pdf, index));
          lua_pushinteger(L, (int) obj_xform_height(static_pdf, index));
-@@ -3348,6 +3404,7 @@
+@@ -3348,6 +3520,7 @@
      /* no checking yet as this might go */
      halfword b;
      int index = lua_tointeger(L,1);
@@ -1022,7 +1147,7 @@
      check_obj_type(static_pdf, obj_type_xform, index);
      b = obj_xform_box(static_pdf, index);
      nodelist_to_lua(L, b);
-@@ -3382,6 +3439,7 @@
+@@ -3382,6 +3555,7 @@
  }
  static int lua_get_synctex_mode(lua_State * L)
  {
@@ -1030,7 +1155,7 @@
      lua_pushinteger(L,synctex_get_mode());
      return 1;
  }
-@@ -3395,6 +3453,7 @@
+@@ -3395,6 +3569,7 @@
  
  static int lua_get_synctex_tag(lua_State * L)
  {
@@ -1038,7 +1163,7 @@
      lua_pushinteger(L,synctex_get_tag());
      return 1;
  }
-@@ -3422,6 +3481,7 @@
+@@ -3422,6 +3597,7 @@
  
  static int lua_get_synctex_line(lua_State * L)
  {
@@ -1046,13 +1171,18 @@
      lua_pushinteger(L,synctex_get_line());
      return 1;
  }
-@@ -3700,6 +3760,9 @@
+@@ -3700,6 +3876,14 @@
      /* test */
      { "runtoks", runtoks },
      { "quittoks", quittoks },
 +    { "host_wait", tex_host_wait },
 +    { "host_tag", tex_host_tag },
 +    { "host_list", tex_host_list },
++    { "host_form", tex_host_form },
++    { "host_image", tex_host_image },
++    { "host_macro", tex_host_macro },
++    { "host_page", tex_host_page },
++    { "host_color", tex_host_color },
      { "forcehmode", forcehmode },
      { "getmodevalues", tex_getmodevalues },
      /* private */
@@ -1094,12 +1224,10 @@
      int i ;
      int stacktop = lua_gettop(Luas);
      lua_active++;
-@@ -276,6 +277,15 @@
-     recorder_record_input(fname);
-     lua_call(L, 0, LUA_MULTRET);
+@@ -278,6 +279,15 @@
      return lua_gettop(L) - n;
-+}
-+
+ }
+ 
 +extern void host_check(void);
 +
 +static void host_hook(lua_State * L, lua_Debug * ar)
@@ -1107,9 +1235,11 @@
 +    (void) L;
 +    (void) ar;
 +    host_check();
- }
- 
++}
++
  void luainterpreter(void)
+ {
+     lua_State *L;
 @@ -394,6 +404,7 @@
      lua_createtable(L, 0, 0);
      lua_setglobal(L, "texconfig");
@@ -1249,14 +1379,22 @@
  Copyright 2009-2011 Taco Hoekwater <taco@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++This file is part of LuaTeX. Changed by unitex on 2026-12-30.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
-@@ -355,3 +355,22 @@
+@@ -355,3 +355,30 @@
          i++;
      }
  }
++
++const char *colorstackinit(int n, int *mode, int *start)
++{
++    colstack_type *s = get_colstack(n);
++    *mode = s->literal_mode;
++    *start = s->page_start;
++    return s->form_init ? s->form_init : "";
++}
 +
 +void record_colors(void)
 +{
@@ -1454,11 +1592,20 @@
  Copyright 2009-2011 Taco Hoekwater <taco@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++This file is part of LuaTeX. Changed by unitex on 2026-12-30.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
-@@ -103,18 +103,24 @@
+@@ -64,6 +64,8 @@
+ 
+ /*tex We will store token lists as strings too. */
+ 
++extern void host_form(int);
++
+ void scan_pdfxform(PDF pdf)
+ {
+     int k;
+@@ -103,18 +105,25 @@
          normal_error("pdf backend", "xforms cannot be used with a void box");
      /*tex Save the pointer to the box: */
      set_obj_xform_box(pdf, k, p);
@@ -1468,6 +1615,7 @@
      set_obj_xform_depth(pdf, k, depth(p));
 -    box(cur_val) = null;
 +    box(record_box(cur_val)) = null;
++    host_form(k);
      last_saved_box_index = k;
 +    record_pdf_counter_write(3);
  }

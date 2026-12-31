@@ -163,7 +163,11 @@ ${read(`${texlive}/texk/dvipng/dvipng-src/COPYING.LESSER`)}`,
     "Under the GPL 2 or later, like LuaTeX. See the licence above.",
     "",
   ],
-  ["unitex: tick.c", "", read("/recipe/licences/unitex.txt")],
+  [
+    "unitex: tick.c and tex/page-list-drawings.lua",
+    "",
+    read("/recipe/licences/unitex.txt"),
+  ],
 ]
 
 const line = "=".repeat(80)
