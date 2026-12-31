@@ -521,6 +521,17 @@ export class Engine {
     return { files, inner }
   }
 
+  /**
+   * What the run found in a file of the project's folder, always the same bytes
+   * for the same content. Null for one that it wrote itself.
+   */
+  given(path: string): Uint8Array<ArrayBuffer> | null {
+    const name = nameOf(path)
+    if (!name || (this.#uses.get(name) ?? 0) & uses.written) return null
+    const found = this.runner.sources.get(folder + name)
+    return (found?.bytes as Uint8Array<ArrayBuffer> | undefined) ?? null
+  }
+
   /** From the engine's folder or from TeX Live. */
   readFile(path: string): Uint8Array<ArrayBuffer> | null {
     if (path.startsWith("/texmf-dist/")) return this.#texlive.read(path)

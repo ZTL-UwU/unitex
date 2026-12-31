@@ -1,49 +1,13 @@
 // What a session shows after changes, against clean runs of the same files.
-import { join } from "node:path"
-import { afterAll, afterEach, beforeAll, expect, test } from "vitest"
+import { expect, test } from "vitest"
 
-import { differences } from "../test/driver-oracle.ts"
-import { Bench, loadTools, type Tools } from "../test/node-session.ts"
-import { formatHash, texliveVersion } from "./pinned.ts"
-
-const article = (body: string, preamble = "") =>
-  `\\documentclass{article}\n${preamble}\n\\begin{document}\n${body}\n\\end{document}\n`
-
-// The engine fixes the time of the whole thread.
-const { now } = Date
-let tools: Tools
-beforeAll(() => {
-  const folder = join(import.meta.dirname, "../test/texlive")
-  tools = loadTools(folder, texliveVersion, join(folder, formatHash))
-})
-const benches: Bench[] = []
-afterEach(() => {
-  for (const bench of benches.splice(0)) bench.close()
-})
-afterAll(() => {
-  Date.now = now
-})
-
-function open(files: Record<string, string>) {
-  const bench = new Bench(tools, new Map(Object.entries(files)), "main.tex")
-  benches.push(bench)
-  return bench
-}
-
-/** Changes files, compiles, and expects what a clean run gives. */
-async function follow(bench: Bench, files: Record<string, string | null> = {}) {
-  bench.change(files)
-  await bench.compile()
-  expect(bench.viewer.end).toBe("done")
-  const clean = await bench.clean()
-  expect(differences(bench.viewer, clean)).toEqual([])
-  return clean
-}
+import { article, follow, open } from "../test/clean-session.ts"
 
 test("an export that is cancelled leaves the PDF of the checkpoints", async () => {
-  // The first page is only in the PDF, and too long for the engine's buffer.
+  // The first page is only in the PDF, because a list has no operators for text.
+  // It is also too long for the engine's buffer.
   const long =
-    "\\pdfextension literal page{\\directlua{tex.sprint(string.rep('0 0 m 1 1 l n ', 9000))}}"
+    "\\pdfextension literal page{\\directlua{tex.sprint(string.rep('0 Tr 0 0 m 1 1 l n ', 9000))}}"
   const main = (last: string) =>
     article(
       `See \\ref{end} on page \\pageref{end}.${long}\\newpage\nTwo.${long}\\newpage\n` +
@@ -70,7 +34,7 @@ test("an export that is cancelled leaves the PDF of the checkpoints", async () =
 
 test("a fatal error takes no later PDF away", async () => {
   const long =
-    "\\pdfextension literal page{\\directlua{tex.sprint(string.rep('0 0 m 1 1 l n ', 9000))}}"
+    "\\pdfextension literal page{\\directlua{tex.sprint(string.rep('0 Tr 0 0 m 1 1 l n ', 9000))}}"
   const main = (first: string, last: string) =>
     article(
       `${first}${long}\\newpage Two.${long}\\newpage ${last}`,

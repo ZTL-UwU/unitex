@@ -34,6 +34,8 @@ export interface Clean {
   isSettled: boolean
   pages: PageEvent[]
   pdf: Uint8Array | null
+  /** The project's files, by their path. */
+  files: ReadonlyMap<string, Uint8Array>
 }
 
 /** Runs the document until nothing changes that it writes. */
@@ -122,7 +124,7 @@ export async function runClean(
       )
         .filter((item) => item.severity === "error")
         .map((item) => item.message)
-      return { runs, isSettled, pages, pdf, errors }
+      return { runs, isSettled, pages, pdf, errors, files: project }
     }
   }
 }
@@ -131,6 +133,9 @@ export async function runClean(
 export class Viewer {
   readonly pages = new Map<number, Drawn>()
   readonly fonts = new Map<string, DrawnPages["fonts"][number]>()
+  readonly images = new Map<string, DrawnPages["images"][number]>()
+  /** How many images came, also those that came again. */
+  imagesTaken = 0
   pdf: Uint8Array | null = null
   count = 0
   errors: string[] = []
@@ -148,8 +153,11 @@ export class Viewer {
     if (output.full) {
       this.pages.clear()
       this.fonts.clear()
+      this.images.clear()
     }
     for (const font of output.fonts) this.fonts.set(font.key, font)
+    for (const image of output.images) this.images.set(image.id, image)
+    this.imagesTaken += output.images.length
     if (output.pdf) this.pdf = output.pdf
     for (const page of output.pages) this.pages.set(page.page, page)
     this.count = output.pageCount
@@ -193,10 +201,35 @@ export function differences(
       found.push(`destinations of page ${number}`)
     if (shown.parts[0] ? !isSame(shown.parts[0].list, bytes) : !shown.pdf)
       found.push(`page ${number}`)
+    if (shown.parts[0] && !hasImages(viewer, shown.parts[0], clean.files))
+      found.push(`images of page ${number}`)
   }
   const needsPdf = [...viewer.pages.values()].some(({ pdf }) => pdf)
   if (needsPdf && !isSame(viewer.pdf, clean.pdf)) found.push("the PDF")
   return found
+}
+
+/** Whether a page shows the files that its list names, as they are now. */
+function hasImages(
+  viewer: Viewer,
+  { list, images }: Drawn["parts"][number],
+  files: Clean["files"]
+) {
+  const wanted = [...readDisplayList(list).images]
+  return (
+    wanted.length === images.length &&
+    wanted.every(([index, { file, page }]) => {
+      const image = images.find((image) => image.index === index)
+      const data = image && viewer.images.get(image.id)?.data
+      if (!data || image.page !== Math.max(page, 1)) return false
+      const { pathname } = new URL(file, `file://${folder}`)
+      const path = decodeURIComponent(pathname)
+      return (
+        !path.startsWith(folder) ||
+        isSame(data, files.get(path.slice(folder.length)))
+      )
+    })
+  )
 }
 
 const lettersIn = (text: string) =>
@@ -252,7 +285,7 @@ export function compareText(viewer: Viewer, clean: Clean, pdf: Uint8Array) {
       result.wrong.push(`page ${i + 1} lacks ${lost.map(([c]) => c).join("")}`)
     else if (rest === 0) result.equal++
     else if (rest <= others) result.olderFonts++
-    else if (viewer.pages.get(i)?.pdf) result.figures++
+    else if (viewer.pages.get(i)?.pdf || list.images.size > 0) result.figures++
     else result.wrong.push(`page ${i + 1} has ${rest} more`)
   }
   return result

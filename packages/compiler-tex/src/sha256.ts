@@ -79,3 +79,11 @@ export function sha256(data: Uint8Array): string {
     (word >>> 0).toString(16).padStart(8, "0")
   ).join("")
 }
+
+/** The same with the browser's own, which is much quicker. */
+export async function hashOf(data: Uint8Array<ArrayBuffer>): Promise<string> {
+  // Only pages that a browser trusts have it.
+  if (!globalThis.crypto?.subtle) return sha256(data)
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data))
+  return Array.from(hash, (n) => n.toString(16).padStart(2, "0")).join("")
+}

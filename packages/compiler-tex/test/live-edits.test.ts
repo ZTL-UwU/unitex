@@ -86,7 +86,7 @@ test("a new edit interrupts a stop and the next run includes both edits", async 
   expect((await session.export("pdf")).data?.length).toBeGreaterThan(0)
 })
 
-test("keeps a picture until the PDF with the new text is ready", async ({
+test("shows a changed picture before the document is settled", async ({
   open,
 }) => {
   const source = article(
@@ -96,6 +96,27 @@ test("keeps a picture until the PDF with the new text is ready", async ({
 Next page.`,
     "\\usepackage{tikz}"
   )
+  const bench = await open({ "main.tex": source })
+  await bench.compile()
+  const result = await bench.compile(
+    { "main.tex": source.replace("circle (1)", "circle (2)") },
+    { viewport: { first: 0, last: 0 } }
+  )
+  const [first] = result.previews
+  expect(first).toMatchObject({ complete: false, incomplete: false })
+  expect(first!.pages).toMatchObject([{ page: 0, pdf: null }])
+  expect(result.previews.every(({ pdf }) => pdf === undefined)).toBe(true)
+  expect(result.last).toEqual(done(true))
+})
+
+test("keeps a page from the PDF until the PDF with the new text is ready", async ({
+  open,
+}) => {
+  // A list has no operators for text.
+  const source = article(String.raw`Text.
+\pdfextension literal page{0 Tr}
+\newpage
+Next page.`)
   const bench = await open({ "main.tex": source })
   const initial = await bench.compile()
   expect(initial.previews.some((o) => o.pdf)).toBe(true)

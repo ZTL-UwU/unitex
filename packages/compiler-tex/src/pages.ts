@@ -1,5 +1,6 @@
 import type {
   DrawnFont,
+  DrawnImage,
   DrawnPage,
   PageRange,
   Preview,
@@ -15,7 +16,8 @@ import {
 } from "@unitex/compiler-api/display-list/driver"
 
 import type { LineRange } from "./runner.ts"
-import { sha256 } from "./sha256.ts"
+import { Pictures } from "./pictures.ts"
+import { hashOf } from "./sha256.ts"
 import { TexliveError } from "./texlive.ts"
 import type { PageEvent } from "./types.ts"
 
@@ -26,6 +28,17 @@ export interface PageFiles {
   read(path: string): Uint8Array<ArrayBuffer> | null
   /** The path of a file of TeX Live, by its name alone. */
   search(name: string): string | null
+  /** An image that the present run read. Not a copy, so that it is known again. */
+  image(path: string): Uint8Array<ArrayBuffer> | null
+}
+
+/** What a page needs besides its list. */
+interface Look {
+  /** Whether the list shows everything. Otherwise the page is from the PDF. */
+  isDrawn: boolean
+  images: { index: number; picture: DrawnImage; page: number }[]
+  /** The files of the images as they were. A list only has their names. */
+  files: ReadonlyMap<string, Uint8Array<ArrayBuffer> | null>
 }
 
 export interface Page {
@@ -34,19 +47,23 @@ export interface Page {
   readonly destinations: DrawnPage["destinations"]
   /** The lines that TeX read for it, by the path in the engine. */
   lines: ReadonlyMap<string, LineRange>
-  /** Whether the list shows everything. Otherwise the page is from the PDF. */
-  isDrawn: boolean | undefined
+  look: Look | undefined
   /** Goes up whenever the page looks different. */
   version: number
 }
 
 /** Pages that go out together when they are not in view. */
 export const batch = 20
+/** A message with this much in new images takes no more pages. */
+const imageBatch = 8 * 2 ** 20
+/** The viewer may keep this much in images that no page shows any more. */
+const maxUnused = 64 * 2 ** 20
 const mapFile = "/texmf-dist/fonts/map/pdftex/updmap/pdftex.map"
 
 /** The pages of a document, and what the viewer has of them. */
 export class Pages {
   readonly #files: PageFiles
+  readonly #pictures: Pictures
   #prepare!: ReturnType<typeof fontPreparer>
   #fonts = new Map<string, DrawnFont>()
   readonly #pages: Page[] = []
@@ -64,6 +81,7 @@ export class Pages {
 
   constructor(files: PageFiles) {
     this.#files = files
+    this.#pictures = new Pictures(files.image)
     this.forgetFonts()
   }
 
@@ -71,6 +89,8 @@ export class Pages {
     return {
       versions: new Map<number, number>(),
       fonts: new Set<string>(),
+      /** How large each one is. */
+      images: new Map<string, number>(),
       /** Pages that it shows from the PDF. */
       fromPdf: new Set<number>(),
       pdfHash: "",
@@ -81,7 +101,7 @@ export class Pages {
 
   /** Whether any page is only in the PDF. */
   get needsPdf() {
-    return this.#pages.some(({ isDrawn }) => isDrawn === false)
+    return this.#pages.some(({ look }) => look?.isDrawn === false)
   }
   get count() {
     return this.#pages.length
@@ -106,7 +126,7 @@ export class Pages {
         return path === null ? null : read(path)
       },
     })
-    for (const page of this.#pages) page.isDrawn = undefined
+    for (const page of this.#pages) page.look = undefined
   }
 
   /** The next preview is for a viewer that has nothing. */
@@ -166,7 +186,7 @@ export class Pages {
     }
     this.#pages[number] = {
       ...next,
-      isDrawn: undefined,
+      look: undefined,
       version: ++this.#lastVersion,
     }
   }
@@ -184,29 +204,60 @@ export class Pages {
     this.#isRunning = false
     this.#pendingPdf = false
     if (!keeps) this.#pages.length = Math.min(this.#pages.length, this.#reached)
-    for (const page of this.#pages) await this.#look(page)
-    if (this.#pages.every(({ isDrawn }) => isDrawn)) {
+    for (const number of this.#pages.keys()) await this.#look(number)
+    if (!this.needsPdf) {
       this.#pdf = null
       return
     }
     if (isDraft) return
     const data = pdf()
+    // Two runs of a session give the same bytes, because they have the same time.
     const hash = data ? await hashOf(data) : ""
     if (hash === this.#pdf?.hash) return
     this.#pdf = data && { data, hash }
     // It replaces the one that shows the others.
     for (const page of this.#pages)
-      if (!page.isDrawn) page.version = ++this.#lastVersion
+      if (!page.look!.isDrawn) page.version = ++this.#lastVersion
   }
 
-  async #look(page: Page) {
-    page.isDrawn ??= await this.#canDraw(read(page.list))
+  /** Makes sure that the page has a look, and that it is from the present files. */
+  async #look(number: number) {
+    const page = this.#pages[number]!
+    const old = page.look
+    // A page that the run has not reached is still one with the old files.
+    if (old && (number >= this.#reached || this.#hasSameFiles(old))) return
+    const look = (page.look = await this.#findLook(read(page.list)))
+    if (!old) return
+    const isSame = look.images.every(
+      ({ picture }, i) => picture.id === old.images[i]?.picture.id
+    )
+    if (!isSame || old.isDrawn !== look.isDrawn)
+      page.version = ++this.#lastVersion
   }
 
-  async #canDraw(list: DisplayList | null): Promise<boolean> {
-    if (!list || !isDrawable(list)) return false
-    // The engine says that there is an image, but not which one.
-    if (list.other.some(({ type }) => type === "image")) return false
+  #hasSameFiles({ files }: Look) {
+    for (const [file, data] of files)
+      if (this.#pictures.read(file) !== data) return false
+    return true
+  }
+
+  async #findLook(list: DisplayList | null): Promise<Look> {
+    const images: Look["images"] = []
+    const files = new Map<string, Uint8Array<ArrayBuffer> | null>()
+    if (!list || !isDrawable(list) || !(await this.#hasFonts(list)))
+      return { isDrawn: false, images, files }
+    let isDrawn = true
+    for (const [index, { file, page }] of list.images) {
+      const data = this.#pictures.read(file)
+      files.set(file, data)
+      const picture = data && (await this.#pictures.of(data))
+      if (picture) images.push({ index, picture, page: Math.max(page, 1) })
+      else isDrawn = false
+    }
+    return { isDrawn, images, files }
+  }
+
+  async #hasFonts(list: DisplayList): Promise<boolean> {
     for (const [key, font] of fontsOf(list)) {
       if (this.#fonts.has(key)) continue
       try {
@@ -245,14 +296,15 @@ export class Pages {
     isLast: boolean
   ): Promise<DrawnPreview | null> {
     const numbers: number[] = []
+    if (isLast && this.#unused > maxUnused) this.#isFull = true
     // During a run, pages after this one can still change.
     const end = this.#isRunning && !this.#kept ? this.#reached : this.count
     for (let i = 0; i < end; i++) {
+      await this.#look(i)
       if (!this.#isWaiting(i)) continue
-      await this.#look(this.#pages[i]!)
-      if (this.#isRunning && !this.#pages[i]!.isDrawn) {
-        // The list gives neither a picture identity nor safe boxes for
-        // arbitrary drawings. Keep the viewer's previous PDF page intact.
+      if (this.#isRunning && !this.#pages[i]!.look!.isDrawn) {
+        // The list has something that nobody can draw, and the new PDF is not
+        // there yet. Keep the viewer's previous PDF page intact.
         if (i >= first && i <= last && this.#sent.fromPdf.has(i))
           this.#pendingPdf = true
         continue
@@ -261,7 +313,7 @@ export class Pages {
     }
     const inView = numbers.filter((page) => page >= first && page <= last)
     const others = numbers.filter((page) => page < first || page > last)
-    const chosen = new Set(inView.length > 0 ? inView : others.slice(0, batch))
+    const chosen = this.#choose(inView.length > 0 ? inView : others)
     const isAll = isLast && chosen.size === numbers.length
     if (chosen.size === 0 && (!isLast || this.#hasAll)) return null
 
@@ -270,7 +322,9 @@ export class Pages {
     this.#isFull = false
     const sent = this.#sent
     let pdf: Uint8Array<ArrayBuffer> | undefined
-    const needsPdf = [...chosen].some((page) => !this.#pages[page]!.isDrawn)
+    const needsPdf = [...chosen].some(
+      (page) => !this.#pages[page]!.look!.isDrawn
+    )
     if (needsPdf && this.#pdf && sent.pdfHash !== this.#pdf.hash) {
       sent.pdfHash = this.#pdf.hash
       pdf = this.#pdf.data.slice()
@@ -284,6 +338,8 @@ export class Pages {
         if (!sent.fonts.has(key)) fonts.set(key, this.#fonts.get(key)!)
     }
     for (const key of fonts.keys()) sent.fonts.add(key)
+    const images = this.#newImages([...chosen])
+    for (const { id, data } of images) sent.images.set(id, data.length)
     for (const { page, version, pdf } of pages) {
       sent.versions.set(page, version)
       if (pdf) sent.fromPdf.add(page)
@@ -299,9 +355,48 @@ export class Pages {
         ...font,
         data: font.data.slice(),
       })),
+      images,
       ...(pdf && { pdf }),
       pages,
     }
+  }
+
+  /** Not all of them, if they would make the message too long. */
+  #choose(numbers: number[]): Set<number> {
+    const chosen: number[] = []
+    let size = 0
+    for (const number of numbers) {
+      chosen.push(number)
+      for (const { data } of this.#newImages([number])) size += data.length
+      if (chosen.length === batch || size > imageBatch) break
+    }
+    return new Set(chosen)
+  }
+
+  /** The images of these pages that the viewer does not have. */
+  #newImages(numbers: readonly number[]): DrawnImage[] {
+    const found = new Map<string, DrawnImage>()
+    for (const number of numbers) {
+      const { isDrawn, images } = this.#pages[number]!.look!
+      if (!isDrawn) continue
+      for (const { picture } of images)
+        if (this.#isFull || !this.#sent.images.has(picture.id))
+          found.set(picture.id, picture)
+    }
+    return [...found.values()]
+  }
+
+  /** The bytes of images that the viewer has and no page shows. */
+  get #unused() {
+    const used = new Set(
+      this.#pages.flatMap(({ look }) =>
+        (look?.images ?? []).map(({ picture }) => picture.id)
+      )
+    )
+    let size = 0
+    for (const [id, length] of this.#sent.images)
+      if (!used.has(id)) size += length
+    return size
   }
 
   get #hasAll() {
@@ -339,7 +434,8 @@ export class Pages {
   }
 
   #drawn(number: number): DrawnPage {
-    const { list, version, isDrawn, links, destinations } = this.#pages[number]!
+    const { list, version, look, links, destinations } = this.#pages[number]!
+    const { isDrawn, images } = look!
     const isInPdf = !isDrawn && this.#pdf !== null
     return {
       page: number,
@@ -349,7 +445,18 @@ export class Pages {
       destinations: [...destinations],
       pdf: isInPdf ? { page: number, covered: [] } : null,
       parts: isDrawn
-        ? [{ list: list.slice(), rows: null, hidden: [], images: [] }]
+        ? [
+            {
+              list: list.slice(),
+              rows: null,
+              hidden: [],
+              images: images.map(({ index, picture, page }) => ({
+                index,
+                id: picture.id,
+                page,
+              })),
+            },
+          ]
         : [],
     }
   }
@@ -391,12 +498,4 @@ function sizeOf(list: Uint8Array): { width: number; height: number } {
     at = start + view.getUint32(at + 1, true)
   }
   return { width: 595, height: 842 }
-}
-
-/** Two runs of a session give the same bytes, because they have the same time. */
-async function hashOf(data: Uint8Array<ArrayBuffer>): Promise<string> {
-  // Only pages that a browser trusts have the fast one.
-  if (!globalThis.crypto?.subtle) return sha256(data)
-  const hash = await crypto.subtle.digest("SHA-256", data)
-  return new Uint8Array(hash).join(" ")
 }

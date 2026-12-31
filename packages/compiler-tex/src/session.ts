@@ -101,6 +101,8 @@ export class TexSession {
   #sentLog = ""
   #jumps: Jumps | null = null
   readonly #packages = new Map<string, Map<string, CommandInfo>>()
+  /** Those of TeX Live, which are a few examples. */
+  readonly #images = new Map<string, Uint8Array<ArrayBuffer>>()
 
   constructor(tools: SessionTools, { files, main, timeoutMs }: OpenInput) {
     this.#tools = tools
@@ -124,6 +126,13 @@ export class TexSession {
               path.startsWith("/") ? path : folder + path
             ) ?? null),
       search: (name) => texlive.search(name, "/texmf-dist/fonts/"),
+      image: (path) => {
+        if (!path.startsWith("/texmf-dist/"))
+          return this.#engine?.given(path) ?? null
+        const data = this.#images.get(path) ?? texlive.read(path)
+        if (data) this.#images.set(path, data)
+        return data
+      },
     })
   }
 
