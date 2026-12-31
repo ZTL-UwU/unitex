@@ -210,7 +210,12 @@ recording and the Lua decision switched off before startup.
 The first-page target was missed. The initial run can be the only pass
 and can be interrupted by an edit. Version 0.2.0 selects recording before
 startup. Changing modes requires a fresh engine and loses the preamble
-checkpoint.
+checkpoint. An experiment starting unrecorded, then creating a fresh
+recording engine for the second pass, brought FPGA to 2.15 / 48.78 s.
+The article reached its first page in 1.79 s but took 5.60 s to settle.
+It also leaves a single-pass document without a reference for the first
+edit. The driver therefore records from startup. A cheaper way to start
+recording at a checkpoint remains open.
 
 ### Typing
 
@@ -257,6 +262,23 @@ in HoTT. The article paragraph used another visit. The section was an
 additional edit after the 100 updates for the article and HoTT. The
 navigation columns show the first source lookup and preparation separately.
 Moving far enough to need replay can make preparation slower than typing.
+
+### Memory
+
+The peak of all of Chromium's processes together, from opening the document
+through its 100 updates. A normal window can keep checkpoints on disk, and a
+private one has less room there.
+
+| Document | Normal window, MiB | Private window, MiB | Private, first response, median / p95 ms |
+| --- | ---: | ---: | ---: |
+| Article | 762 | 1,050 | 593 / 640 |
+| FPGA | 1,336 | 1,850 | 261 / 1,608 |
+| HoTT | 1,506 | 1,826 | 229 / 1,094 |
+| Thesis | 1,527 | 1,901 | 159 / 1,724 |
+
+All stay below 2 GB. The private windows of the three books ran after a last
+fix that releases old checkpoints also after a cancelled update. The others ran
+before it.
 
 ## What remains
 
