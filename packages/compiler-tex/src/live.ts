@@ -27,6 +27,7 @@ interface Complete {
   entries: readonly Entry[]
   output: string
   reports?: Diagnostic[]
+  warnings: ReadonlyMap<string, Diagnostic | null>
   draft: boolean
 }
 
@@ -71,8 +72,24 @@ function move(lines: Entry["lines"], edits: Edit[]) {
   return moved
 }
 
-function messages(items: Diagnostic[], edits: Edit[]): Diagnostic[] {
+// The transcript includes file transitions omitted from the console.
+// Use its location only if the warning identifies a single report.
+function locations(log: string, files: Iterable<string>) {
+  const warnings = new Map<string, Diagnostic | null>()
+  for (const item of readLog(log, files)) {
+    if (item.severity === "warning")
+      warnings.set(item.message, warnings.has(item.message) ? null : item)
+  }
+  return warnings
+}
+
+function messages(
+  items: Diagnostic[],
+  edits: Edit[],
+  warnings: Complete["warnings"]
+): Diagnostic[] {
   return items.map((item) => {
+    if (item.severity === "warning") item = warnings.get(item.message) ?? item
     const { file, range } = item
     if (file?.in !== "project" || !range) return item
     const edit = edits.find((e) => e.path === folder + file.path)
@@ -287,7 +304,11 @@ export class LiveEdits {
     const before = reports.length
       ? readLog(previous.output.slice(0, old.printed), project)
       : []
-    const suffix = messages(reports.slice(before.length), edits)
+    const suffix = messages(
+      reports.slice(before.length),
+      edits,
+      previous.warnings
+    )
     // The bounded console may have run out of space, or a diagnostic
     // may straddle a command boundary. Do not guess which error to keep.
     if (
@@ -316,7 +337,13 @@ export class LiveEdits {
     return [...prefix, ...suffix].slice(0, 500)
   }
 
-  finish(engine: Engine, count: number, fatal: boolean) {
+  finish(
+    engine: Engine,
+    count: number,
+    fatal: boolean,
+    log: string,
+    files: Iterable<string>
+  ) {
     this.kept = undefined
     this.#comparison = undefined
     const exit = this.#exit
@@ -364,6 +391,7 @@ export class LiveEdits {
       candidates: new Candidates(entries),
       entries,
       output: engine.output,
+      warnings: locations(log, files),
       draft: engine.isDrafting,
     }
   }
