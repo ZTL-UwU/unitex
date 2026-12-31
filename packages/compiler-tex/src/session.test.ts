@@ -176,3 +176,27 @@ test("a document that breaks our own files can be corrected", async () => {
   await bench.compile()
   await follow(bench, { "main.tex": article("Four\\newpage Six", "") })
 }, 180_000)
+
+test("a kept suffix waits for changes to counters, definitions and floats", async () => {
+  const source = (n: number) =>
+    article(
+      String.raw`First.\newpage
+Second.\newpage
+\setcounter{example}{${n}}\def\later{Value ${n}}
+\begin{figure}[t]Float ${n}.\end{figure}Body.\newpage
+Fourth.\newpage
+\arabic{example} and \later.\newpage
+Sixth.\newpage
+Last.`,
+      "\\newcounter{example}"
+    )
+  const bench = open({ "main.tex": source(0) })
+  await bench.compile()
+  for (const n of [1, 2, 0]) {
+    await follow(bench, { "main.tex": source(n) })
+    const { last, differences } = bench.session.stats
+    expect(last?.after).toBeGreaterThanOrEqual(5)
+    expect(last?.kept).toBeGreaterThan(0)
+    expect(differences).toBe(0)
+  }
+}, 180_000)

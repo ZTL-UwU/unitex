@@ -1,3 +1,4 @@
+import { projectPath } from "@unitex/project-model"
 import { expect } from "vitest"
 import { done, test } from "./session.ts"
 import { article, lettersOf, write } from "./setup.ts"
@@ -179,3 +180,61 @@ for (const action of ["cancel", "close"] as const) {
     }
   })
 }
+
+test("moves kept links, destinations and source jumps with a page", async ({
+  open,
+}) => {
+  // Bypass LaTeX's absolute shipout counter. A normal page counter is
+  // read again on the following page and correctly prevents this join.
+  const source = (extra: boolean) =>
+    article(String.raw`\ExplSyntaxOn\let\rawship\tex_shipout:D\ExplSyntaxOff
+\def\one#1{\rawship\vbox{\hbox{#1}}}
+\one{First}
+\one{Second}
+${extra ? "\\one{Extra} " : ""}\one{Third}
+\one{Fourth}
+\one{Fifth}
+\pdfextension dest name{here} xyz Target.\newpage
+Seventh.\newpage
+\leavevmode\pdfextension startlink attr{/Border[0 0 0]} goto name{here}Link\pdfextension endlink\newpage
+FinalPosition.`)
+  const bench = await open({ "main.tex": source(false) })
+  const initial = await bench.compile()
+  expect(initial.last).toEqual(done(true))
+  const pages = initial.previews.flatMap((p) => p.pages)
+  const links = pages.find((p) => p.page === 7)!.links
+  const destinations = pages.find((p) => p.page === 5)!.destinations
+  expect(links).toHaveLength(1)
+  expect(destinations).toHaveLength(1)
+  for (const offset of [1, 0]) {
+    const changed = source(!!offset)
+    const { session } = bench
+    session.update(write({ "main.tex": changed }))
+    const sent = []
+    let messages = 0
+    for await (const event of session.compile({ revision: 3 - offset })) {
+      if (event.type === "diagnostics" && ++messages === 1) {
+        const jump = await session.sourceToPage!({
+          path: projectPath("main.tex"),
+          line:
+            changed
+              .split("\n")
+              .findIndex((line) => line.includes("FinalPosition")) + 1,
+          column: 8,
+        })
+        expect(jump[0]?.page).toBe(8 + offset)
+      }
+      if (
+        event.type === "preview" &&
+        event.output.kind === "drawn-pages" &&
+        !event.output.complete
+      )
+        sent.push(...event.output.pages)
+    }
+    expect(messages).toBe(2)
+    expect(sent.find((p) => p.page === 7 + offset)?.links).toEqual(links)
+    expect(sent.find((p) => p.page === 5 + offset)?.destinations).toEqual(
+      destinations
+    )
+  }
+})
