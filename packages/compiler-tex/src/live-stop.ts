@@ -307,6 +307,8 @@ export class OnlineStopSession {
   private readonly oldVals = new Map<StateKey, bigint>()
   private readonly newVals = new Map<StateKey, bigint>()
   private readonly diff = new Map<StateKey, number>()
+  private readonly pendingOld: WriteEvent[] = []
+  private readonly pendingNew: WriteEvent[] = []
   private readonly changedOutputs = new Set<string>()
   private readonly changedFiles = new Set<string>()
   private readonly alwaysNew = new Set<StateKey>()
@@ -413,15 +415,13 @@ export class OnlineStopSession {
       return { stop: false, blocker: "page-out-of-range", differing: [] }
     }
     const oldPage = this.index.pages[onto - 1]
-    changedWrites(
-      onto > this.oldNumber ? oldPage!.page.writes : [],
-      newPage.writes,
-      this.changedOutputs
-    )
+    // Unmatched pages can split the same sequence of writes differently.
+    // Compare the whole interval once the streams meet again. This also
+    // covers prefix pages replayed from an interrupted run.
+    for (const write of newPage.writes) this.pendingNew.push(write)
     while (this.oldNumber < onto) {
       const old = this.index.pages[this.oldNumber++]!
-      if (old !== oldPage)
-        changedWrites(old.page.writes, [], this.changedOutputs)
+      for (const write of old.page.writes) this.pendingOld.push(write)
       for (const r of old.record.rows ?? []) {
         if ((r.flags & 4) !== 0) {
           this.oldVals.set(r.key, digest64(r.lo, r.hi))
@@ -467,6 +467,9 @@ export class OnlineStopSession {
       }
     }
 
+    changedWrites(this.pendingOld, this.pendingNew, this.changedOutputs)
+    this.pendingOld.length = this.pendingNew.length = 0
+
     for (const [key, flags] of this.diff) {
       if (
         (flags & 8) !== 0 ||
@@ -509,9 +512,9 @@ export class OnlineStopSession {
       }
     }
     for (const path of this.changedOutputs)
-      if (files.has(path)) return reject("readback")
+      if (files.has(path)) return reject("readback " + path)
     for (const path of this.changedFiles)
-      if (files.has(path)) return reject("readback")
+      if (files.has(path)) return reject("readback " + path)
     if (lineShift)
       for (const key of this.diff.keys())
         if (reads.has(key) || close.has(key)) return reject("shift")

@@ -157,6 +157,7 @@ export class LiveEdits {
     this.#exit = undefined
     this.#comparison = undefined
     this.#checking = undefined
+    this.stats.refused = engine.lua.state.refused
     this.stats.resumed = count
     this.stats.last = undefined
     this.stats.blocker = undefined
@@ -178,7 +179,16 @@ export class LiveEdits {
         })
     }
     runner.watchParagraph(edit?.path, edit?.first)
-    if (!previous || !edits?.length || count !== this.#prefix.length) return
+    if (!previous || !edits?.length || count !== this.#prefix.length) {
+      this.stats.blocker = !previous
+        ? "no reference"
+        : !edits
+          ? "inputs"
+          : !edits.length
+            ? "unchanged"
+            : "missing prefix"
+      return
+    }
     let common = 0
     while (common < count && previous.entries[common] === this.#prefix[common])
       common++
@@ -243,6 +253,14 @@ export class LiveEdits {
     const eligible =
       engine.isDrafting === previous.draft &&
       edits.every((e) => engine.runner.hasDelivered(e.path, e.end))
+    let blocker =
+      engine.isDrafting !== previous.draft
+        ? "output mode"
+        : !eligible
+          ? "before-edit"
+          : !Number.isFinite(earliest)
+            ? "unseen source"
+            : "input"
     let match = false
     if (eligible) {
       for (
@@ -251,9 +269,13 @@ export class LiveEdits {
         i++
       ) {
         const p = entries[i]!
+        if (!sameInput(p.openStack, entry.openStack)) continue
+        if (p.lua !== entry.lua) {
+          blocker = "Lua"
+          continue
+        }
+        blocker = "boundary"
         if (
-          p.lua === entry.lua &&
-          sameInput(p.openStack, entry.openStack) &&
           p.record.boundary?.lo === record.boundary?.lo &&
           p.record.boundary?.hi === record.boundary?.hi
         ) {
@@ -272,7 +294,8 @@ export class LiveEdits {
       match,
       onto
     )
-    this.stats.blocker = decision.blocker
+    this.stats.blocker =
+      decision.blocker === "before-edit" ? blocker : decision.blocker
     if (!decision.stop) return null
 
     const old = entries[onto - 1]!
@@ -288,8 +311,10 @@ export class LiveEdits {
     if (
       prefix.filter(isError).length !== (record.errors ?? 0) ||
       suffix.filter(isError).length !== suffixErrors
-    )
+    ) {
+      this.stats.blocker = "diagnostics"
       return null
+    }
     this.#comparison = undefined
     this.#checking = {
       entries: kept,

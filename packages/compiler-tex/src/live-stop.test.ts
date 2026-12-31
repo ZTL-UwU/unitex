@@ -231,7 +231,7 @@ test("an auxiliary change blocks reuse through a later file probe", () => {
     first.openStack,
     true
   )
-  expect(decision.blocker).toBe("readback")
+  expect(decision.blocker).toBe("readback x.aux")
 })
 
 test("incomplete records, untrusted effects and failed exits never authorize a splice", () => {
@@ -305,6 +305,27 @@ test.each(["stream", "later", "closing"])(
       index
         .beginRun(0, changed, policy)
         .observePage(1, first.page, record, [], true).blocker
-    ).toBe("readback")
+    ).toBe("readback " + path)
   }
 )
+
+test("compares all writes since the last matching boundary before readback", () => {
+  const path = "/doc/references.brf"
+  const writes = [{ path, generation: 1, truncate: true }]
+  const first = makePage(1, [], { writes })
+  const second = makePage(2, [])
+  const index = new OnlineStopIndex(
+    [first, second, makePage(3, [])],
+    [],
+    { ...exit, tail: { ...tail, reads: [path] } },
+    project
+  )
+  for (const generation of [1, 2]) {
+    const session = index.beginRun(0, project, policy)
+    const page = { ...first.page, writes: [{ ...writes[0]!, generation }] }
+    session.observePage(1, page, first.record, [], false, 0)
+    expect(
+      session.observePage(2, second.page, second.record, [], true).stop
+    ).toBe(generation === 1)
+  }
+})
