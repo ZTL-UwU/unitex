@@ -60,6 +60,8 @@ function gzipStream(
           )
           return
         }
+        // The reader can have left in the meantime.
+        if (ended) return
         if (result.done) {
           ended = true
           gzip.end()
