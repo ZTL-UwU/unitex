@@ -1,5 +1,6 @@
 import {
-  apply,
+  around,
+  type Box,
   type Matrix,
   type Path,
   pathSteps,
@@ -7,53 +8,18 @@ import {
   type Style,
 } from "@unitex/compiler-api/display-list"
 
-/** In whole pixels. `right` and `bottom` are the first ones outside. */
-export interface PixelBox {
-  readonly left: number
-  readonly top: number
-  readonly right: number
-  readonly bottom: number
-}
-
-export const isEmpty = ({ left, top, right, bottom }: PixelBox) =>
+export const isEmpty = ({ left, top, right, bottom }: Box) =>
   left >= right || top >= bottom
 
-export const common = (a: PixelBox, b: PixelBox): PixelBox => ({
-  left: Math.max(a.left, b.left),
-  top: Math.max(a.top, b.top),
-  right: Math.min(a.right, b.right),
-  bottom: Math.min(a.bottom, b.bottom),
-})
-
-/** The pixels around these places: x, y, x, y and so on. */
-export function pixelsAround(
-  matrix: Matrix,
-  places: ArrayLike<number>
-): PixelBox {
-  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
-  for (let i = 0; i < places.length; i += 2) {
-    const [x, y] = apply(matrix, places[i]!, places[i + 1]!)
-    left = Math.min(left, x)
-    top = Math.min(top, y)
-    right = Math.max(right, x)
-    bottom = Math.max(bottom, y)
-  }
+/** The whole pixels around these places: x, y, x, y and so on. */
+export function pixelsAround(matrix: Matrix, places: ArrayLike<number>): Box {
+  const { left, top, right, bottom } = around(matrix, places)
   return {
     left: Math.floor(left),
     top: Math.floor(top),
     right: Math.ceil(right),
     bottom: Math.ceil(bottom),
   }
-}
-
-export const cornersOf = (box: {
-  x: number
-  y: number
-  width: number
-  height: number
-}) => {
-  const [right, bottom] = [box.x + box.width, box.y + box.height]
-  return [box.x, box.y, right, box.y, right, bottom, box.x, bottom]
 }
 
 const { moveTo, lineTo, curveTo } = pathSteps
@@ -111,7 +77,19 @@ export function strokeOutline(
   const across = (width * size) / Math.hypot(c, d)
   const down = (width * size) / Math.hypot(a, b)
   const least = Math.min(across, down)
-  if (least >= 1 || Math.abs(across - down) < 0.001 * across || width === 0) {
+  if (width === 0) {
+    // One pixel in every direction, whatever the transformation does.
+    const pixels = new Path2D()
+    pixels.addPath(outline, new DOMMatrix([a, b, c, d, e, f]))
+    const scale = Math.sqrt(size)
+    context.setTransform(1, 0, 0, 1, 0, 0)
+    context.lineWidth = 1
+    context.setLineDash(style.dash.map((length) => length * scale))
+    context.lineDashOffset = style.dashStart * scale
+    context.stroke(pixels)
+    return
+  }
+  if (least >= 1 || Math.abs(across - down) < 0.001 * across) {
     const thinnest = Math.max(Math.hypot(c, d), Math.hypot(a, b)) / size
     context.lineWidth = Math.max(width, least >= 1 ? 0 : thinnest)
     context.setLineDash(style.dash as number[])

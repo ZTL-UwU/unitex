@@ -1,6 +1,9 @@
 import {
   apply,
   black,
+  type Box,
+  common,
+  cornersOf,
   type DisplayList,
   firstGlyph,
   fontKey,
@@ -15,6 +18,7 @@ import {
   move,
   multiply,
   type Path,
+  reachOf,
   readColors,
   type Rgb,
   type Shading,
@@ -26,12 +30,9 @@ import {
 import type { PlacedLine } from "./drawn-lines.ts"
 import type { Picture } from "./images.ts"
 import {
-  common,
-  cornersOf,
   gradientOf,
   isEmpty,
   outlineOf,
-  type PixelBox,
   pixelsAround,
   strokeOutline,
 } from "./shapes.ts"
@@ -70,14 +71,14 @@ interface State {
   readonly matrix: Matrix
   readonly style: Style
   /** Around all that the clips leave, in pixels of the present canvas. */
-  readonly clip: PixelBox
+  readonly clip: Box
   readonly mask: Mask | null
 }
 interface Mask {
   readonly form: Form
   /** From the form to pixels. */
   readonly place: Matrix
-  readonly box: PixelBox
+  readonly box: Box
   /** What it lets through, when something has needed it. */
   canvas?: HTMLCanvasElement | undefined
 }
@@ -87,7 +88,7 @@ interface Layer {
   readonly state: State
   readonly saved: State[]
   /** Where the new canvas is on this one. */
-  readonly box: PixelBox
+  readonly box: Box
 }
 
 /**
@@ -148,12 +149,7 @@ export class Painter {
     const depth = this.saved.length
     for (const item of items) this.item(item)
     for (let i = this.saved.length; i > depth; i--) context.restore()
-    // At once, and not when the browser gets to it.
-    for (const mask of this.masks.splice(0)) {
-      if (mask.canvas) mask.canvas.width = 0
-      // A mask that is still open can be needed again, by a line.
-      mask.canvas = undefined
-    }
+    for (const mask of this.masks.splice(0)) free(mask)
   }
 
   private item(item: Item): void {
@@ -180,7 +176,7 @@ export class Painter {
         const before = this.saved.pop()
         if (before) this.context.restore()
         this.state = before ?? { ...state, matrix: this.start }
-        return
+        return this.dropMask(state.mask)
       }
       case "matrix":
       case "transform":
@@ -189,7 +185,7 @@ export class Painter {
       case "mask": {
         const { form, x, y } = item
         this.state = { ...state, mask: form && this.maskOf(form, x, y) }
-        return
+        return this.dropMask(state.mask)
       }
       case "group":
         return this.group(item)
@@ -258,7 +254,7 @@ export class Painter {
   }
 
   /** Draws on a canvas of its own from now on, which covers this box. */
-  private open(box: PixelBox, style: Style): void {
+  private open(box: Box, style: Style): void {
     const { context, base, state, saved } = this
     this.layers.push({ context, base, state, saved, box })
     const [width, height] = [box.right - box.left, box.bottom - box.top]
@@ -276,8 +272,9 @@ export class Painter {
   /** Puts that canvas onto the one before it. */
   private close(style: Style, mask: Mask | null): void {
     const { box, ...before } = this.layers.pop()!
-    const { context: drawn } = this
+    const { context: drawn, state } = this
     Object.assign(this, before)
+    this.dropMask(state.mask)
     if (mask) {
       drawn.setTransform(1, 0, 0, 1, 0, 0)
       drawn.globalAlpha = 1
@@ -297,10 +294,16 @@ export class Painter {
     const place = multiply(this.place, move(x, y))
     const { width, height } = this.context.canvas
     const canvas = { left: 0, top: 0, right: width, bottom: height }
-    const box = common(canvas, pixelsAround(place, cornersOf(boxOf(form))))
+    const box = common(canvas, pixelsAround(place, cornersOf(reachOf(form))))
     const mask = { form, place, box }
     this.masks.push(mask)
     return mask
+  }
+
+  /** Gives the memory back, unless `restore` brings the mask back. */
+  private dropMask(mask: Mask | null): void {
+    if (mask && mask !== this.state.mask && mask !== this.saved.at(-1)?.mask)
+      free(mask)
   }
 
   /** The form in light and dark, as that much of what is drawn through it. */
@@ -314,7 +317,7 @@ export class Painter {
     const place = multiply(move(-box.left, -box.top), mask.place)
     context.setTransform(...(place as [...Matrix]))
     const clip = new Path2D()
-    const { x, y, width: w, height: h } = boxOf(form)
+    const { x, y, width: w, height: h } = reachOf(form)
     clip.rect(x, y, w, h)
     context.clip(clip)
     const list = { ...this.list, other: form.items }
@@ -472,14 +475,13 @@ export class Painter {
   }
 }
 
-const colorOf = (color: Rgb) => `rgb(${color.join(" ")})`
+/** At once, and not when the browser gets to it. It is made again if needed. */
+function free(mask: Mask): void {
+  if (mask.canvas) mask.canvas.width = 0
+  mask.canvas = undefined
+}
 
-const boxOf = ({ width, height, margin }: Form) => ({
-  x: -margin,
-  y: -margin,
-  width: width + 2 * margin,
-  height: height + 2 * margin,
-})
+const colorOf = (color: Rgb) => `rgb(${color.join(" ")})`
 
 function contextOf(
   width: number,

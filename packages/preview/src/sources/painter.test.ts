@@ -6,7 +6,7 @@ import {
   spPerPoint,
   type Style,
 } from "@unitex/compiler-api/display-list"
-import { expect, test } from "vitest"
+import { expect, onTestFinished, test, vi } from "vitest"
 
 import { Painter } from "./painter.ts"
 
@@ -117,6 +117,30 @@ test("a hairline is there at any scale", () => {
   expect(255 - above[0]! + 255 - below[0]!).toBeGreaterThan(200)
 })
 
+test("a line without a width is one pixel wide, however it is stretched", () => {
+  const line: Item = {
+    type: "path",
+    path: Float64Array.of(moveTo, 0, 0, lineTo, sp(100), sp(1)),
+    fill: null,
+    stroke: true,
+    clip: null,
+  }
+  const at = paint([
+    save,
+    { type: "transform", matrix: [1, 0, 0, 100, 0, 0] },
+    style({ lineWidth: 0 }),
+    line,
+    restore,
+  ])
+  // From one corner to the other, at 45 degrees.
+  for (const x of [20, 50, 80]) {
+    let dark = 0
+    for (let y = 0; y < 100; y++) dark += (255 - at(x, y)[0]!) / 255
+    expect(dark).toBeGreaterThan(0.9)
+    expect(dark).toBeLessThan(1.6)
+  }
+})
+
 test.each([
   ["on its own, each area shows the one before", false, [128, 64, 192]],
   ["in a group, the last one covers the others", true, [128, 128, 255]],
@@ -200,6 +224,42 @@ test("a mask lets things through where it is light", () => {
   expect(at(70, 20)).toEqual(white)
   expect(at(20, 70)).toEqual(white)
   expect(at(95, 95)).toEqual(red)
+})
+
+test("a mask keeps its memory only while something needs it", () => {
+  const made: HTMLCanvasElement[] = []
+  const create = document.createElement.bind(document)
+  const spy = vi.spyOn(document, "createElement").mockImplementation((name) => {
+    // The page, a group, what is drawn now, and a mask to come back to.
+    const held = made.filter(({ width }) => width > 0).length
+    expect(held).toBeLessThanOrEqual(4)
+    const element = create(name)
+    if (element instanceof HTMLCanvasElement) made.push(element)
+    return element
+  })
+  onTestFinished(() => spy.mockRestore())
+  const area = fill(0, 0, 100, 100)
+  const group: Item = { type: "group", ...whole, blends: true }
+  const at = paint([
+    style({ fill: red }),
+    ...Array.from({ length: 5 }, () => [save, mask, area, restore]).flat(),
+    ...Array.from({ length: 5 }, () => [mask, area]).flat(),
+    ...Array.from({ length: 5 }, () => [
+      group,
+      mask,
+      area,
+      { type: "groupEnd" } as const,
+    ]).flat(),
+    // Comes back after the one inside.
+    save,
+    { ...mask, y: sp(50) },
+    area,
+    restore,
+    area,
+  ])
+  expect(made.length).toBeGreaterThan(15)
+  expect(at(20, 20)).toEqual(red)
+  expect(at(70, 20)).toEqual(white)
 })
 
 test("a mask that is left open goes on in the lines", () => {
