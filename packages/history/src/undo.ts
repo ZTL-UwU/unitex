@@ -82,23 +82,6 @@ export interface Today {
   after: Places
 }
 
-/** Whether the text to insert is there already, apart from spaces. */
-export function isBeside(text: string, { at, insert }: TextEdit): boolean {
-  const wanted = insert.trim()
-  const room = 2 * insert.length + 10
-  return (
-    wanted !== "" &&
-    (text
-      .slice(Math.max(0, at - room), at)
-      .trimEnd()
-      .endsWith(wanted) ||
-      text
-        .slice(at, at + room)
-        .trimStart()
-        .startsWith(wanted))
-  )
-}
-
 type Undo =
   /** `isWhole` if all is still there that has to go. */
   | { state: "possible"; edit: TextEdit; isWhole: boolean }
@@ -210,20 +193,31 @@ export function undoOne(
   }
   /**
    * The same for a few words, which can be there by chance: only as a line of
-   * their own, and as often as before.
+   * their own, and as often as before between two places that never changed.
    */
   function isLineBack(): boolean {
-    if (!isLines) return false
     const wanted = old.trim()
-    const from = nearest(today.after, after, b0 - 1, -1)
-    const to = nearest(today.after, after, b1, 1)
-    const then = from === null ? 0 : today.before.from(from)
-    const thenTo = to === null ? before.length : today.before.from(to)
-    if (!wanted || then === null || thenTo === null) return false
-    const count = (part: string) =>
-      part.split("\n").filter((line) => line.trim() === wanted).length
-    const now = count(text.slice(from ?? 0, to ?? text.length))
-    return now > 0 && now >= count(before.slice(then, thenTo))
+    const isWanted = (line: string) => line.trim() === wanted
+    const lineAt = (text: string, at: number) =>
+      text.slice(startOfLine(text, at), endOfLine(text, at))
+    if (!wanted || !isWanted(lineAt(before, a0 + old.indexOf(wanted)))) {
+      return false
+    }
+    const count = (part: string) => part.split("\n").filter(isWanted).length
+    /** Such a place in today's text and the one before, or both ends. */
+    const fixed = (at: number, by: 1 | -1): [now: number, then: number] => {
+      for (; after[at] !== undefined; at += by) {
+        const now = after[at]!.trim() ? today.after.of(at) : null
+        const then = now === null ? null : today.before.from(now)
+        if (now === null || then === null) continue
+        if (!isWanted(lineAt(after, at))) return [now, then]
+      }
+      return by < 0 ? [-1, -1] : [text.length, before.length]
+    }
+    const [from, fromThen] = fixed(b0 - 1, -1)
+    const [to, toThen] = fixed(b1, 1)
+    const now = count(text.slice(from + 1, to))
+    return now > 0 && now >= count(before.slice(fromThen + 1, toThen))
   }
 
   // A neighbour that was put back is found by its text, which can also be
@@ -242,17 +236,7 @@ export function undoOne(
     return { state: "changed-since" }
   }
   const edit = { at, remove: 0, insert: old }
-  // A few words can be there by chance, but not right where they were.
-  // Unless the same words were there twice.
-  const around = () => before.slice(0, a0) + before.slice(a1)
-  if (
-    isLineBack() ||
-    (isBeside(text, edit) &&
-      !isBeside(after, { ...edit, at: b0 }) &&
-      !isBeside(around(), { ...edit, at: a0 }))
-  ) {
-    return { state: "done" }
-  }
+  if (isLineBack()) return { state: "done" }
   return { state: "possible", edit, isWhole: true }
 }
 

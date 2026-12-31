@@ -44,7 +44,6 @@ import {
   Places,
   shortest,
   together,
-  isBeside,
   undoOne,
   type TextEdit,
   type Today,
@@ -972,6 +971,23 @@ function isGoneWhereMoved(
     return !end.edits.some(({ b0, b1 }) => places?.within(b0, b1))
   }
   return false
+}
+
+/** Whether the text to insert is there already, apart from spaces. */
+function isBeside(text: string, { at, insert }: TextEdit): boolean {
+  const wanted = insert.trim()
+  const room = 2 * insert.length + 10
+  return (
+    wanted !== "" &&
+    (text
+      .slice(Math.max(0, at - room), at)
+      .trimEnd()
+      .endsWith(wanted) ||
+      text
+        .slice(at, at + room)
+        .trimStart()
+        .startsWith(wanted))
+  )
 }
 
 function textIn(project: Project, id: FileId): string | null {

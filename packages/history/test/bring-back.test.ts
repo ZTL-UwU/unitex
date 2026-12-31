@@ -754,6 +754,13 @@ test.each([
     "Alpha\nGamma\n\nBeta\nZeta\n",
   ],
   [
+    "one of two equal lines that is back",
+    "Alpha\n}\n}\nGamma\n",
+    "}\n",
+    ["\n}", 5],
+    "Alpha\n}\n}\nGamma\n",
+  ],
+  [
     "later text at their start",
     "Alpha\nBeta\nGamma\n",
     "Beta\n",
@@ -793,3 +800,21 @@ test.each([
     }
   }
 )
+
+// Not said to be back already, only because it looks like it.
+test.each([
+  ["a part of a word", "we went in there\n", "in ", "went", "win"],
+  ["the start of a word", "It is not good.\n", "not ", "good", "notable"],
+  ["a longer command", "A.\n\\par\nB.\n", "\\par\n", "B.", "\\paragraph{B}"],
+  ["a comment", "Alpha\nBeta\nEnd.\n", "Beta\n", "Alpha", "Alpha % no Beta"],
+  ["a brace before it", "\\b{o} % old\n}\nB\n", "}\n", " % old", ""],
+])("takes back what is not there, with %s", (_, text, gone, from, to) => {
+  const desk = deskOf({ "main.tex": text })
+  const later = seenLater(
+    desk,
+    () => desk.write(ben, "main.tex", gone, ""),
+    () => desk.write(chi, "main.tex", from, to)
+  )
+  const [change] = changesOf(later.old)
+  expect(change!.revert).toBe("possible")
+})
