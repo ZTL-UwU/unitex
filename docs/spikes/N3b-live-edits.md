@@ -192,6 +192,72 @@ list entries or bookmark source lines.
   book for eight edits. Firefox stopped early six times. WebKit showed
   updates but had no stop before cancellation in that short run.
 
+## Chromium
+
+One cold visit per configuration, with the driver in its worker and files
+on the same origin, without the editor and viewer. Times include opening
+the session. N3a and compiler-rtex are the first-visit results from
+[the baseline](N3a-driver.md). The control used this driver's code with
+recording and the Lua decision switched off before startup.
+
+| Document | First page / settled, s | Control, s | N3a, s | compiler-rtex, s |
+| --- | ---: | ---: | ---: | ---: |
+| Article | 2.00 / 4.88 | 1.77 / 4.48 | 1.7 / 4.4 | 1.9 / 3.0 |
+| FPGA | 2.73 / 52.29 | 2.13 / 46.89 | 2.1 / 44.7 | 2.6 / 43.3 |
+| HoTT | 2.66 / 111.84 | 2.58 / 102.28 | 2.6 / 110.9 | 3.7 / 104.0 |
+| Thesis | 2.66 / 137.87 | 2.28 / 118.27 | 2.4 / 118.0 | 2.5 / 75.9 |
+
+The first-page target was missed. The initial run can be the only pass
+and can be interrupted by an edit. Version 0.2.0 selects recording before
+startup. Changing modes requires a fresh engine and loses the preamble
+checkpoint.
+
+### Typing
+
+The clock starts at `update`. The first response can contain no replacement
+page. The repaint columns count only previews carrying the target page,
+including the PDF if needed. An unchanged list needs no repaint. If a
+picture page is pending, cancellation can come before its PDF. For books
+these are the typing and deletion edits in the first 100 recorded changes.
+The article received 100 characters at paragraph four. The benchmark
+interrupted each compile after a stop and preview or 350 ms after the
+first preview. It allowed the fourth edit in the thesis to finish.
+
+| Document | First response, median / p95 ms | Repainted | Repaint, median / p95 ms | Stops in 100 updates |
+| --- | ---: | ---: | ---: | ---: |
+| Article | 295 / 335 | 100/100 | 295 / 335 | 99 |
+| FPGA | 96 / 114 | 34/65 | 81 / 105 | 16 |
+| HoTT | 88 / 121 | 56/65 | 87 / 114 | 57 |
+| Thesis | 119 / 246 | 1/65 | 16,977 for the one PDF | 59 |
+
+The article missed both typing targets, 100 ms median and 300 ms p95.
+A separate instrumented run of ten edits took 244 ms median. Typical
+contributions were 10 ms to restore, about 230 ms in the engine step
+(including 21 ms saving four checkpoints) and about 1 ms elsewhere
+before sending. Most time went to completing the page after the cursor.
+
+Both thesis locations and the second FPGA location required the PDF.
+On thesis page 76 the first response took 116 ms, the stop 128 ms and
+the exact page 16,977 ms. For a separate text measurement in each book,
+the benchmark took the first long prose line with a jump to a directly
+drawn page in the selected chapter. Forty characters and ten deletions
+all repainted. FPGA page 105 took 36 / 41 ms and thesis page 15 took
+56 / 68 ms. Those two visits also included a paragraph insertion, its
+removal and a new section. Each stopped early on 52 of 53 changes.
+
+| Document | Insert paragraph, ms | Add section, ms | Find page / prepare cursor, ms |
+| --- | ---: | ---: | ---: |
+| Article | 254 | 301 | 15 / 27 |
+| FPGA text | 36 | 35 | 14 / 183 |
+| HoTT | 64 | 85 | 19 / 836 |
+| Thesis text | 52 | 56 | 1 / 68 |
+
+These are repaints, including the median of three paragraph insertions
+in HoTT. The article paragraph used another visit. The section was an
+additional edit after the 100 updates for the article and HoTT. The
+navigation columns show the first source lookup and preparation separately.
+Moving far enough to need replay can make preparation slower than typing.
+
 ## What remains
 
 - **N4** can shorten the wait for changed references. A new section or
