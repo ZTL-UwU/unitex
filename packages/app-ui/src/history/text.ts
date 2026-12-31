@@ -242,7 +242,6 @@ export const englishOfHistory = {
     loading: "Loading the engine",
     running: null,
   },
-  lastPages: "Until then you see the last ones.",
   noPagesYet: "No pages yet",
   noPagesYetDetail: "This is before the first file.",
   didNotBuild: (moment: string) => `“${moment}” does not build`,

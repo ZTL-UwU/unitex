@@ -41,46 +41,26 @@ const Lines = ({ lines }: { lines: readonly string[] }) =>
 export function BuildingPages({
   moment,
   stage,
-  hasPages,
 }: {
   /** What it is called. */
   moment: string
   stage: "files" | "queued" | "loading" | "running"
-  /** The last ones stay below this, as a hint that they are not these. */
-  hasPages: boolean
 }) {
   const text = useHistoryText()
   const what = text.pagesStage[stage]
-  const spinner = (
-    <Spinner
-      role="presentation"
-      aria-label={undefined}
-      aria-hidden
-      className={hasPages ? undefined : "size-5 text-muted-foreground"}
-    />
-  )
-  // Mostly this is quick, and what flashes would be in the way.
-  const wait =
-    "animate-in fade-in-0 fill-mode-backwards delay-300 duration-75 motion-reduce:duration-0"
-  if (hasPages) {
-    return (
-      <div className={wait}>
-        <Message
-          layout="bar"
-          icon={spinner}
-          title={text.buildingPages(moment)}
-          detail={what ?? text.lastPages}
-        />
-      </div>
-    )
-  }
   return (
-    <div className={`flex size-full items-center justify-center ${wait}`}>
+    // Mostly this is quick, and what flashes would be in the way.
+    <div className="flex size-full animate-in items-center justify-center delay-300 duration-75 fade-in-0 fill-mode-backwards motion-reduce:duration-0">
       <div
         role="status"
         className="flex flex-col items-center gap-1 p-6 text-center text-sm"
       >
-        <span className="mb-2">{spinner}</span>
+        <Spinner
+          role="presentation"
+          aria-label={undefined}
+          aria-hidden
+          className="mb-2 size-5 text-muted-foreground"
+        />
         <span className="wrap-anywhere">{text.buildingPages(moment)}</span>
         {what && <span className="text-muted-foreground">{what}</span>}
       </div>
