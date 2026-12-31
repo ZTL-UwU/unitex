@@ -302,12 +302,13 @@ export class CheckpointStore {
   /**
    * What a new checkpoint may take the room of. Those on the way to the cursor may
    * take that of any other, or a run that is cancelled again and again would
-   * never come there.
+   * never come there. Waits near it may not, as a slow page has many of them.
    */
   private rightOf({ kind, pageNumber }: SaveOptions) {
     const [place = 0] = this.places
-    if (kind === "line" || pageNumber <= place) return 2
-    return this.rankOf(kind, pageNumber)
+    if (kind === "line") return 2
+    if (pageNumber > place) return this.rankOf(kind, pageNumber)
+    return kind === "page" || !isNear(pageNumber, place) ? 2 : 1
   }
 
   /** Makes room by removing checkpoints up to this rank, the lowest first. */

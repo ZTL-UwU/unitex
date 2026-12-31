@@ -126,7 +126,7 @@ export class LiveEdits {
   /** The page of the cursor, one-based. Zero if it is not known. */
   focus = 0
   #cursor?: { path: string; line: number }
-  /** What the last run began with. */
+  /** The text files that the last run began with. */
   #sources?: ReadonlyMap<string, SourceVersion>
   /** The lines of each page, as the last run that came there read them. */
   readonly #lines: (ReadonlyMap<string, LineRange> | undefined)[] = []
@@ -182,9 +182,11 @@ export class LiveEdits {
     if (edits === null) this.#complete = undefined
     // The newest edit, as an older one may be of somebody else, far away. A run
     // without one, for the references, needs the same checkpoints once more.
-    const [edit] =
-      (this.#sources && editsBetween(this.#sources, runner.sources)) ?? []
-    this.#sources = new Map(runner.sources)
+    const sources = new Map(
+      [...runner.sources].filter(([, { byteInput }]) => !byteInput)
+    )
+    const [edit] = (this.#sources && editsBetween(this.#sources, sources)) ?? []
+    this.#sources = sources
     if (edit) this.#cursor = { path: edit.path, line: edit.first }
     if (this.#cursor) {
       const { path, line } = this.#cursor

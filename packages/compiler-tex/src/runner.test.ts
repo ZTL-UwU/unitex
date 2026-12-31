@@ -17,8 +17,11 @@ const BLOCK = 256
 const FLAG_START = 4
 const FLAG_END = 8
 
-/** `noise`: bytes that each page writes, over those of the tenth page before. */
-function createScriptedEngine(scriptText: string, noise = 0) {
+/**
+ * `noise`: bytes that each page writes, over those of the tenth page before. Each
+ * line of the page `slow` writes as many, and takes ten times as long as others.
+ */
+function createScriptedEngine(scriptText: string, noise = 0, slow = 0) {
   const heap = new Uint8Array(noise ? 256 * 1024 : 32 * 1024)
   const sources = new Map<string, SourceVersion>()
   const bytes = new TextEncoder().encode(scriptText)
@@ -123,13 +126,24 @@ function createScriptedEngine(scriptText: string, noise = 0) {
     callMain: () => 0,
   }
 
+  const makeNoise = (slot: number) => {
+    const start = 64 * BLOCK + slot * noise
+    for (let i = 0, x = curLine; i < noise; i++) {
+      x = (Math.imul(x, 1664525) + 1013904223) >>> 0
+      heap[start + i] = x >>> 24
+    }
+    if (noise) markBytes(start, noise)
+  }
+
   const totalLines = starts.length - 1
 
   const api: LiveEngineApi = {
     step() {
       while (curLine < totalLines) {
         curLine++
-        fakeNow += 10
+        const isSlow = curPage + 1 === slow
+        fakeNow += isSlow ? 100 : 10
+        if (isSlow) makeNoise(curLine % 10)
         // Write curLine into heap memory so checkpoints capture line state
         const off = (FLAG_END + (curLine % 16)) * BLOCK
         heap[off] = curLine & 255
@@ -147,12 +161,7 @@ function createScriptedEngine(scriptText: string, noise = 0) {
         // Ship a page every 5 lines
         if (curLine % 5 === 0) {
           curPage++
-          const start = 64 * BLOCK + (curPage % 10) * noise
-          for (let i = 0, x = curLine; i < noise; i++) {
-            x = (Math.imul(x, 1664525) + 1013904223) >>> 0
-            heap[start + i] = x >>> 24
-          }
-          if (noise) markBytes(start, noise)
+          makeNoise(curPage % 10)
           attachOpts.onPage?.({
             number: curPage,
             bytes: new Uint8Array([curPage]),
@@ -602,16 +611,17 @@ test("a kept page remembers new prefix probes and refuses new reads of stale fil
 
 describe("with little room for checkpoints", () => {
   /** A document of 60 pages with 5 lines each. Far pages have nothing in common. */
-  function openLarge(states: number) {
+  function openLarge(states: number, slow = 0) {
     const lines = Array.from({ length: 300 }, (_, i) => (i % 5 ? "text" : ""))
     const open = (budgetBytes: number) => {
-      const eng = createScriptedEngine(lines.join("\n") + "\n", 16 * 1024)
+      const eng = createScriptedEngine(lines.join("\n") + "\n", 16 * 1024, slow)
       const store = {
         flagStartBlock: FLAG_START,
         flagEndBlock: FLAG_END,
         budgetBytes,
       }
-      const options = { args: [], slowPageIntervalMs: 0, now: eng.now, store }
+      const slowPageIntervalMs = slow ? 25 : 0
+      const options = { args: [], slowPageIntervalMs, now: eng.now, store }
       return createCheckpointRunner(eng.m, eng.bindings, eng.sources, options)
     }
     const { scratchBytes } = open(1e9).stats()
@@ -661,6 +671,14 @@ describe("with little room for checkpoints", () => {
     edit(40)
     expect(40 - edit(40)).toBeLessThanOrEqual(2)
     expect(12 - edit(12)).toBeLessThanOrEqual(2)
+    runner.dispose()
+  })
+
+  test("a slow page after the cursor takes no room of the pages before it", () => {
+    const { runner, edit } = openLarge(2.5, 41)
+    edit(40)
+    for (const page of [40, 39, 40, 39])
+      expect(page - edit(page)).toBeLessThanOrEqual(2)
     runner.dispose()
   })
 })
