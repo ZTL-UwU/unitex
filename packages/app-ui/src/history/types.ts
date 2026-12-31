@@ -43,7 +43,7 @@ export interface HistoryData {
   sittings: readonly Sitting[]
   versions: readonly NamedVersion[]
   files: readonly KnownFile[]
-  /** Everyone, also oneself. With fewer than two, no names are shown. */
+  /** Everyone, also oneself. With only one, their avatar is shown and no names. */
   people: readonly HistoryPerson[]
   /** `changedBy` are the others who changed something since. */
   lastVisit: { seq: Moment; at: number; changedBy: readonly string[] } | null

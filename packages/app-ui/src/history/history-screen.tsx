@@ -7,6 +7,7 @@ import type {
 } from "@unitex/history"
 import type { FileId, NamedVersion } from "@unitex/project-model"
 import { Button } from "@unitex/ui/components/button"
+import { Spinner } from "@unitex/ui/components/spinner"
 import { cn } from "@unitex/ui/lib/utils"
 import {
   ArrowLeftIcon,
@@ -151,12 +152,18 @@ export function HistoryScreen(props: HistoryScreenProps) {
 /** Mostly this takes no time, and a text that flashes would be in the way. */
 function Waiting({ children }: { children: string }) {
   return (
-    <p
+    <div
       role="status"
-      className="flex size-full animate-in items-center justify-center text-sm text-muted-foreground delay-500 fade-in-0 fill-mode-backwards"
+      className="flex size-full animate-in flex-col items-center justify-center gap-3 text-sm text-muted-foreground delay-300 fade-in-0 fill-mode-backwards"
     >
+      <Spinner
+        role="presentation"
+        aria-label={undefined}
+        aria-hidden
+        className="size-5"
+      />
       {children}
-    </p>
+    </div>
   )
 }
 

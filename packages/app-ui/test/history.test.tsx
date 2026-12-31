@@ -1077,10 +1077,16 @@ describe("states", () => {
     expect(document.body.textContent).not.toMatch(/Aiko|Tom Reyes|Restore/)
     expect(find("[data-revert]")).toBeNull()
   })
-  test("one person sees no names", async () => {
+  test("one person sees their avatar and no names", async () => {
     open("alone")
     await expect.poll(active).toContain("Changed this")
     expect(document.body.textContent).not.toMatch(/Ines|You\b/)
+    const avatars = (of: string) =>
+      [...document.querySelectorAll(`${of} [data-slot=avatar]`)].map(
+        (avatar) => avatar.textContent
+      )
+    expect(new Set(avatars("[data-times]"))).toEqual(new Set(["IM"]))
+    expect(avatars("[data-bar][data-active]")).toEqual(["IM"])
   })
   test("a new project has no filters that lead nowhere", async () => {
     const { files, sittings } = new Weave().view()

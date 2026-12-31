@@ -124,9 +124,7 @@ export function TimeList({
   return (
     <div className="flex size-full min-h-0 flex-col">
       <div className="flex h-9 shrink-0 items-center gap-1 pr-1 pl-4">
-        {isTimes ? (
-          !isPhone && <HistoryIcon aria-hidden className="size-4 shrink-0" />
-        ) : (
+        {!isTimes && (
           <IconButton
             label={text.backToTimes}
             className="-ml-3"
@@ -135,7 +133,7 @@ export function TimeList({
             <ChevronLeftIcon />
           </IconButton>
         )}
-        <h2 className="mr-auto truncate px-1 text-sm font-medium">{title}</h2>
+        <h2 className="mr-auto truncate text-sm font-medium">{title}</h2>
         {isTimes && canEdit && hasFilters && (
           <FilterMenu filter={filter} onChange={onFilterChange} />
         )}
@@ -216,7 +214,7 @@ function TimeRow({
       className={cn(
         rowStyle,
         "group/row flex items-center gap-2.5 py-1",
-        lead
+        detail
           ? "min-h-11 in-data-phone:min-h-13"
           : "min-h-8 in-data-phone:min-h-10",
         className
@@ -458,20 +456,26 @@ function SittingRow({
     onClick: () =>
       goTo(rangeOf(sitting, history.latest), { row: sittingRow(sitting.to) }),
   }
+  const lead =
+    names.people(sitting.authors).length > 0 ? (
+      <Authors authors={sitting.authors} />
+    ) : (
+      <HistoryIcon />
+    )
   if (!names.isShown) {
     const day = text.capital(text.day(start, now))
-    return <TimeRow {...row} aside={isDayShown ? day : text.clock(start)} />
+    return (
+      <TimeRow
+        {...row}
+        lead={names.hasPeople && lead}
+        aside={isDayShown ? day : text.clock(start)}
+      />
+    )
   }
   return (
     <TimeRow
       {...row}
-      lead={
-        names.people(sitting.authors).length > 0 ? (
-          <Authors authors={sitting.authors} />
-        ) : (
-          <HistoryIcon />
-        )
-      }
+      lead={lead}
       detail={[
         text.capital(names.sayShort(sitting.authors)),
         isDayShown ? text.capital(text.when(start, now)) : text.clock(start),
