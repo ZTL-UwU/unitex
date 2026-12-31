@@ -104,8 +104,8 @@ export interface PreviewController {
   scrollTo(top: PageLocation): void
 
   /**
-   * Marks what changed, until the next call. The chosen one stands out. The
-   * places are those of the preview that is shown.
+   * Marks what changed, until the next call. The chosen one looks the same, and
+   * only has `data-active`. The places are those of the preview that is shown.
    */
   setMarks(marks: readonly PageMark[], active: string | null): void
   /** Scrolls there if it is not well in view. */

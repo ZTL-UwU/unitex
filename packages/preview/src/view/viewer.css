@@ -93,19 +93,12 @@
 }
 .preview-changes [data-kind] {
   background: #d3f0de;
-  border-bottom: 1px solid #1f6b3a;
 }
 .preview-changes [data-kind="removed"] {
   background: #ffdcdc;
-  border-color: #dd000e;
 }
 .preview-changes [data-kind="moved"] {
   background: #efefef;
-  border-color: #777;
-}
-.preview-changes [data-active] {
-  outline: 1.5px solid #111;
-  outline-offset: 1px;
 }
 .preview-changes > .preview-people {
   border-right: 1px solid var(--person);

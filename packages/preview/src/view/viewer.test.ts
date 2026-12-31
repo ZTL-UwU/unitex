@@ -227,7 +227,7 @@ describe("marks", () => {
     send(2)
   })
 
-  test("lie on their place at every zoom, and the chosen one differs", async () => {
+  test("lie on their place at every zoom, and tell which one is chosen", async () => {
     await expect.poll(() => canvas(2)).toBeTruthy()
     preview.setMarks([text(50), text(80, "b")], "b")
     const place = () => {
