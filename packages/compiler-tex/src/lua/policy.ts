@@ -1,3 +1,4 @@
+import { fontTable } from "./font-table.ts"
 import { sha256 } from "../sha256.ts"
 import review from "./review.json" with { type: "json" }
 
@@ -44,20 +45,7 @@ function site(
   )
 }
 
-// Only the last integer in the serialized font table varies with the
-// job clock. Pin everything through the '=' and require the exact ending.
-function fontTable(bytes: Uint8Array) {
-  const end = utf8.decode(bytes.subarray(-24))
-  const suffix = /[0-9]{1,12},\n}\n$/.exec(end)
-  return (
-    suffix &&
-    review.fontTables.includes(
-      sha256(bytes.subarray(0, bytes.length - suffix[0].length))
-    )
-  )
-}
-
-function generated({ callers, bytes, binary }: LuaChunk, hash: string) {
+function generated({ callers, bytes, binary }: LuaChunk, hash: () => string) {
   const [a, b] = callers
   if (!a) return false
   if (site(a, loader + "fontloader-basics-gen.lua", 361, 353))
@@ -65,20 +53,23 @@ function generated({ callers, bytes, binary }: LuaChunk, hash: string) {
       !binary &&
       !a.tail &&
       site(b, loader + "fontloader-basics-gen.lua", 344, 336) &&
-      fontTable(bytes)
+      fontTable(bytes, true)
     )
   if (!site(a, libraries + "lualibs-basic-merged.lua", 30, 28)) return false
-  if (a.tail) return binary && !b && review.dumped.includes(hash)
-  if (binary) return review.unicode.includes(hash)
+  if (a.tail) return binary && !b && review.dumped.includes(hash())
+  if (binary) return review.unicode.includes(hash())
   if (
     site(b, libraries + "lualibs-extended-merged.lua", 532, 530) ||
     site(b, libraries + "lualibs-extended-merged.lua", 534, 530)
   )
-    return review.formatters.includes(hash)
+    return review.formatters.includes(hash())
+  if (site(b, loader + "luaotfload-database.lua", 541, 531)) {
+    // The fixed TeX Live database is read in every job.
+    return review.database.includes(hash()) || fontTable(bytes, false)
+  }
   return (
-    (site(b, loader + "luaotfload-database.lua", 541, 531) ||
-      site(b, loader + "luaotfload-database.lua", 3550, 3515)) &&
-    review.database.includes(hash)
+    site(b, loader + "luaotfload-database.lua", 3550, 3515) &&
+    fontTable(bytes, false)
   )
 }
 
@@ -102,7 +93,7 @@ function approved(c: LuaChunk, main: string, hash: () => string) {
     case "register":
       return c.binary && review.register.includes(hash())
     case "string":
-      return generated(c, hash())
+      return generated(c, hash)
     case "direct": {
       if (c.binary || c.bytes.length > 65536) return false
       const code = utf8.decode(c.bytes)
@@ -169,7 +160,10 @@ export class LuaPolicy {
         const hash = () => (digest ??= sha256(bytes))
         const ok = approved(chunk, this.#main, hash)
         if (!ok) return this.#refuse(chunk)
-        id = ok === "pure" ? "" : kind + " " + hash()
+        id =
+          ok === "pure"
+            ? ""
+            : kind + " " + (typeof ok === "string" ? ok : hash())
         if (key !== undefined) {
           if (this.#cache.size >= 4096) this.#cache.clear()
           this.#cache.set(key, id)

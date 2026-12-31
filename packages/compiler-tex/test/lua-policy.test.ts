@@ -118,3 +118,72 @@ it("accepts a table digest only from the pinned observer and invalidates it on a
     })
   ).toBe(false)
 })
+
+function tableChunk(text: string, database = false) {
+  const frame = (file: string, line: number, defined: number) => ({
+    source: "@/texmf-dist/tex/luatex/" + file,
+    line,
+    defined,
+    file: true,
+    tail: false,
+  })
+  const loader = "luaotfload/fontloader-basics-gen.lua"
+  return {
+    ...chunk(text, "string"),
+    callers: database
+      ? [
+          frame("lualibs/lualibs-basic-merged.lua", 30, 28),
+          frame("luaotfload/luaotfload-database.lua", 3550, 3515),
+        ]
+      : [frame(loader, 361, 353), frame(loader, 344, 336)],
+  }
+}
+
+it("digests constant font tables apart from the top-level clock", () => {
+  const digest = (clock: number, feature: number) => {
+    const policy = new LuaPolicy("main.tex")
+    const table = tableChunk(
+      `return {["name"]="Fira Sans",settings={-1.25e-3,true,false,nil,["time"]=${feature}},["time"]=${clock},\n}\n`
+    )
+    expect(policy.trust(table)).toBe(true)
+    return policy.state.digest
+  }
+  expect(digest(1, 3)).toBe(digest(2, 3))
+  expect(digest(1, 3)).not.toBe(digest(1, 4))
+  const names = tableChunk(
+    'return { ["name:Example"]={ "Example.otf", false } }',
+    true
+  )
+  expect(new LuaPolicy("a").trust(names)).toBe(true)
+  expect(new LuaPolicy("a").trust({ ...names, callers: [] })).toBe(false)
+})
+
+it("rejects programs hidden in generated font data", () => {
+  for (const text of ["return {}", 'return {["name"]="A"}'])
+    expect(new LuaPolicy("a").trust(chunk(text))).toBe(false)
+  for (const text of [
+    "return {} f()",
+    "return {} -- extra",
+    "return {--x\n}",
+    "return {--1}",
+    "return {1--2\n}",
+    "return {x=y}",
+    "return {[f()]=1}",
+    "return {a=2*3}",
+    "return {a=0+1}",
+    "return {[[x]]}",
+    'return {"x"..""}',
+    'return {"x\\"..f()}',
+    "return {x={y=function() end}}",
+    "return {1}, {}",
+    "return {a=...",
+    'return {["time"]=f()}',
+    'return {["time"]=1,["time"]=2}',
+    "return " + "{".repeat(500) + "}".repeat(500),
+  ]) {
+    for (const database of [false, true])
+      expect(new LuaPolicy("a").trust(tableChunk(text, database)), text).toBe(
+        false
+      )
+  }
+})
