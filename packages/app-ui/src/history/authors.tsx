@@ -1,4 +1,5 @@
 import type { Author } from "@unitex/history"
+import { AvatarGroup } from "@unitex/ui/components/avatar"
 import { cn } from "@unitex/ui/lib/utils"
 
 import { PersonAvatar } from "../people/collaborators.tsx"
@@ -22,11 +23,19 @@ export function Authors({
   if (!names.isShown || people.length === 0) return null
   return (
     <>
-      <span aria-hidden className={cn("flex shrink-0 -space-x-2.5", className)}>
+      <AvatarGroup
+        aria-hidden
+        className={cn(
+          "shrink-0",
+          // Only two need something between them.
+          people.length === 1 && "*:ring-0!",
+          className
+        )}
+      >
         {people.map((person) => (
           <PersonAvatar key={person.id} person={person} />
         ))}
-      </span>
+      </AvatarGroup>
       {isNamed && <span className="sr-only">{names.sayShort(authors)}</span>}
     </>
   )
