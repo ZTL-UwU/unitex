@@ -26,7 +26,6 @@ interface Complete {
   candidates: Candidates
   entries: readonly Entry[]
   output: string
-  reports?: Diagnostic[]
   warnings: ReadonlyMap<string, Diagnostic | null>
   draft: boolean
 }
@@ -298,23 +297,17 @@ export class LiveEdits {
     const errors = (record.errors ?? 0) + suffixErrors
     const project = [...files]
     const prefix = readLog(engine.output, project)
-    // Parsing a log fragment loses the open file stack. Split reports
-    // instead, after parsing with the whole prefix in scope.
-    const reports = (previous.reports ??= readLog(previous.output, project))
-    const before = reports.length
-      ? readLog(previous.output.slice(0, old.printed), project)
-      : []
+    // Split only the console at the character count we actually saw. Its
+    // prefix may end halfway through a warning. Resolve the warnings
+    // against the unsplit transcript, which has all file transitions.
     const suffix = messages(
-      reports.slice(before.length),
+      readLog(previous.output.slice(old.printed), project),
       edits,
       previous.warnings
     )
     // The bounded console may have run out of space, or a diagnostic
     // may straddle a command boundary. Do not guess which error to keep.
     if (
-      before.some(
-        (item, i) => JSON.stringify(item) !== JSON.stringify(reports[i])
-      ) ||
       prefix.filter(isError).length !== (record.errors ?? 0) ||
       suffix.filter(isError).length !== suffixErrors
     ) {
