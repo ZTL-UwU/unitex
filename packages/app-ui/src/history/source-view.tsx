@@ -286,20 +286,22 @@ const FileSection = memo(function FileSection({
         <DoneBar done={done} isAtTop onUndo={actions.onUndo} />
       )}
       {!rows && (file.before || file.after) && (
-        <div className="grid gap-3 px-3.5 pt-2 pb-4 sm:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))]">
+        // The gap is the line between them.
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-px border-t bg-border">
           {file.before && file.after && changes.length > 0 ? (
             <>
-              <Picture title={text.pictureBefore}>
+              <Picture title={text.pictureBefore} className="bg-removed-line">
                 {renderPicture(file, "before")}
               </Picture>
-              <Picture title={isPresent ? text.pictureNow : text.pictureAfter}>
+              <Picture
+                title={isPresent ? text.pictureNow : text.pictureAfter}
+                className="bg-inserted-line"
+              >
                 {renderPicture(file, "after")}
               </Picture>
             </>
           ) : (
-            <Picture title={baseName(file.path)}>
-              {renderPicture(file, file.after ? "after" : "before")}
-            </Picture>
+            renderPicture(file, file.after ? "after" : "before")
           )}
         </div>
       )}
@@ -526,13 +528,26 @@ function DoneBar({
   )
 }
 
-function Picture({ title, children }: { title: string; children: ReactNode }) {
+function Picture({
+  title,
+  className,
+  children,
+}: {
+  title: string
+  className: string
+  children: ReactNode
+}) {
   return (
-    <figure className="overflow-hidden rounded-xl border">
-      <figcaption className="border-b px-3 py-1.5 text-xs font-medium">
+    <figure className="flex min-w-0 flex-col bg-background">
+      <figcaption
+        className={cn(
+          "border-b px-3.5 py-1 text-xs text-muted-foreground",
+          className
+        )}
+      >
         {title}
       </figcaption>
-      {children}
+      <div className="grid flex-1">{children}</div>
     </figure>
   )
 }

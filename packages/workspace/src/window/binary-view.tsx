@@ -1,11 +1,13 @@
 import { baseName, Message, useText } from "@unitex/app-ui"
 import {
   createPreview,
+  PdfPicture,
   PreviewControls,
   type PreviewController,
 } from "@unitex/preview"
 import type { BinaryFile, BlobStore, Bytes } from "@unitex/project-model"
 import { Button } from "@unitex/ui/components/button"
+import { cn } from "@unitex/ui/lib/utils"
 import { DownloadIcon, FileIcon, FileXIcon, ImageOffIcon } from "lucide-react"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 
@@ -29,11 +31,14 @@ export function BinaryView({
   file,
   blobs,
   sync = null,
+  isFlush = false,
 }: {
   file: BinaryFile
   blobs: BlobStore
   /** What is missing can still come from the server. */
   sync?: ServerSync | null
+  /** Only the picture, as wide as its place and without controls. */
+  isFlush?: boolean
 }) {
   const text = useText()
   const { hash } = file.blob
@@ -84,7 +89,13 @@ export function BinaryView({
   }
   const name = baseName(file.path)
   const extension = name.slice(name.lastIndexOf(".") + 1).toLowerCase()
-  if (extension === "pdf") return <PdfView key={hash} data={bytes} />
+  if (extension === "pdf") {
+    return isFlush ? (
+      <PdfPicture key={hash} data={bytes} label={text.image(name)} />
+    ) : (
+      <PdfView key={hash} data={bytes} />
+    )
+  }
   const type = imageTypes[extension]
   if (type && badPicture !== hash) {
     return (
@@ -92,6 +103,7 @@ export function BinaryView({
         key={hash}
         bytes={bytes}
         type={type}
+        isFlush={isFlush}
         label={text.image(name)}
         onError={() => setBadPicture(hash)}
       />
@@ -119,11 +131,13 @@ function Picture({
   bytes,
   type,
   label,
+  isFlush,
   onError,
 }: {
   bytes: Bytes
   type: string
   label: string
+  isFlush: boolean
   onError: () => void
 }) {
   const [url, setUrl] = useState<string>()
@@ -136,14 +150,25 @@ function Picture({
     return () => reader.abort()
   }, [bytes, type])
   return (
-    <div className="flex size-full overflow-auto bg-muted p-4 dark:bg-background">
+    <div
+      className={cn(
+        "flex",
+        isFlush
+          ? "items-start bg-white"
+          : "size-full overflow-auto bg-muted p-4 dark:bg-background"
+      )}
+    >
       {url && (
         <img
           src={url}
           alt={label}
           onError={onError}
           // White, because a transparent plot is made for paper.
-          className="m-auto max-h-full max-w-full bg-white object-contain"
+          className={
+            isFlush
+              ? "max-h-[70vh] w-full object-contain"
+              : "m-auto max-h-full max-w-full bg-white object-contain"
+          }
         />
       )}
     </div>
