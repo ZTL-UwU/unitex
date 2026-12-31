@@ -84,6 +84,8 @@ node "$T/browser.mjs" "$OUT" "$FIXTURES" chromium "$BOOK" speed 2
 
 `expected/<book>.txt` has the digest of the input and a line for each page and file. After a wanted change, copy the new `OUT/<book>.txt` there. To compare two engines instead, give `compare.mjs` the `out` folder of the other one after its own `node.mjs` run as a third argument.
 
+`save.mjs` writes the lists, the PDF and the fonts of one document into a folder. The viewer's recordings come from it, see [record-engine.ts](../../packages/preview/samples/drawn/record-engine.ts).
+
 `edit.mjs` and `stops.mjs` measure where a run may stop after an edit. [The report](../../docs/spikes/N1-engine-build.md#checking-early-stops) says how. `sample2.mjs` makes a second set of edits.
 
 ## Engine contract
@@ -99,11 +101,23 @@ The LaTeX format belongs to the engine that made it, so this engine needs its ow
 
 The engine runs `lualatex.ini` under the job name `lualatex`, with a fixed clock, and writes format ID `0x55580102`. Mount the new bytes **and size** at `/texmf-dist/web2c/lualatex.fmt`. Leave the shared TeX Live files alone. Key caches by both Wasm and format digests. The format is not in the package.
 
-Create the synchronous module from `luatex.mjs` with an `instantiateWasm` callback for `luatex.wasm`, mount files, then call `attach(m, options)` from [protocol.mjs](protocol.mjs). See [texlive.mjs](texlive.mjs) and [test/book.mjs](test/book.mjs) for the mounting order. Load `tex/pages.lua` once at the LaTeX `begindocument/end` hook. It loads the four other files of [tex/](tex), so TeX has to find those too. Use a trusted loader and protected paths in a product host. The local test harness takes trusted books only.
+Create the synchronous module from `luatex.mjs` with an `instantiateWasm` callback for `luatex.wasm`, mount files, then call `attach(m, options)` from [protocol.mjs](protocol.mjs). See [texlive.mjs](texlive.mjs) and [test/book.mjs](test/book.mjs) for the mounting order. Load `tex/page-list.lua` before the document class, because it has to see every box that `\saveboxresource` saves: a page that uses one from before comes from the PDF. Load `tex/pages.lua` once at the LaTeX `begindocument/end` hook. Together they need all five files of [tex/](tex), so TeX has to find those too. Use a trusted loader and protected paths in a product host. The local test harness takes trusted books only.
 
 `sources` maps canonical, absolute FS paths to `source(bytes)` from [sources.mjs](sources.mjs). Keep those bytes immutable. The engine's line reader requests one physical line by descriptor and copies it into TeX's buffer without libc read-ahead. File callbacks and unregistered inputs retain LuaTeX's normal readers. Register each editable input before starting. Change versions only when restoring. Keep the mounted bytes consistent for other readers. LF, CRLF, bare CR, an empty file and an unterminated last line are supported. An overlong line (including the space TeX needs after it), a `\read` from a registered file, or saving an open registered stream outside this reader is refused. This includes an unconsumed `\openin` stream. Do not rebase Lua readers, pseudo-files or unregistered reads.
 
 `onLine(path, line)` sees a one-based line after copying it. Return true to request a line wait. The saved position is the count of complete lines already delivered, with the next column always zero. The actual unread tail, including any expansion, is in TeX memory. A saved position moves only if all the consumed bytes agree, or if the entire last delivered line and suffix still agree at a line boundary. Otherwise restart earlier. A successful move updates `line` or the suspended parent's `line_stack` through `_host_move(fd, delta)`. Matching positions alone cannot authorize reusing a suffix.
+
+### Drawings in page lists
+
+A page list has the PDF operators of the page as the document wrote them, and next to them what the names in them stand for. [format.ts](../../packages/compiler-api/src/display-list/format.ts) describes the records. A list never refers to an object of the PDF or to another page, so it means the same in every run, and a host can take pages from different runs.
+
+LuaTeX tells Lua too little for this, so `tex` has five more functions. They are for `tex/`, not for documents:
+
+- `tex.host_form(f)` calls `f` with each saved box while its nodes are still there, with its index, box, type, margin, attributes and resources. `f` may only look. An error in it is dropped, and the PDF shows the pages with that box.
+- `tex.host_image(index)` returns the file, page, type, page box and attributes of an image, and whether its colours change on the way into the PDF. That depends on `\pdfimageapplygamma`, so a page with an image has that register among its reads.
+- `tex.host_macro(name)` returns the body of a macro. PGF names its objects there. It counts as a read of the page.
+- `tex.host_page()` returns the resources and attributes that all pages have.
+- `tex.host_color(stack)` returns what a colour stack starts with, how it writes, and whether each page starts with it.
 
 ### Running and output
 
