@@ -1,3 +1,12 @@
+import {
+  around,
+  type Box,
+  type Budget,
+  common,
+  dashLength,
+  lengths,
+  weights,
+} from "./budget.ts"
 import { toRgb } from "./colors.ts"
 import {
   type Form,
@@ -7,6 +16,7 @@ import {
   spPerPoint,
 } from "./format.ts"
 import {
+  apply,
   identity,
   type Matrix,
   move,
@@ -47,31 +57,20 @@ interface Point {
   readonly y: number
 }
 
-/**
- * What all the drawings of a list have at most together. A plot with 50,000
- * points stays below, and `docs/spikes/N5-drawings.md` says how long the largest
- * ones take. A page with more comes from the PDF.
- */
-export class Budget {
-  private items = 100_000
-  private numbers = 400_000
+/** What a canvas of its own costs, however small it is, as so many items. */
+const layerCost = 100
 
-  take(items: number, numbers: number): void {
-    this.items -= items
-    this.numbers -= numbers
-    if (this.items < 0 || this.numbers < 0) {
-      throw new TypeError("Malformed list: too much to draw")
-    }
-  }
-}
-
-/** What a picture of its own costs, as so many items. */
-const layerCost = 1000
-
-interface Saved {
-  matrix: Matrix
-  place: Point | null
-  isMasked: boolean
+/** What `q` keeps. */
+interface State {
+  readonly matrix: Matrix
+  readonly place: Point | null
+  /** Around all that the clips leave on the page. */
+  readonly clip: Box
+  /** Around the mask that everything goes through. */
+  readonly mask: Box | null
+  readonly isBlended: boolean
+  /** How many of them there are in a scaled point of a line. */
+  readonly dashes: number
 }
 interface Resource {
   text: Uint8Array
@@ -96,14 +95,17 @@ export class Drawing {
   /** Where LuaTeX believes that the operators' own 0, 0 is. */
   private place: Point | null
   private matrix: Matrix
-  private saved: Saved[] = []
-  private isMasked = false
+  private clip: Box
+  private mask: Box | null = null
+  private isBlended = false
+  private dashes = 0
+  private saved: State[] = []
   private readonly resources = new Map<string, Resource>()
   private last: Resource | null = null
   private path: number[] = []
   private at: Point = { x: 0, y: 0 }
   private start: Point = { x: 0, y: 0 }
-  private clip: Path["fill"] = null
+  private clipRule: Path["fill"] = null
   /** Something is different now from how it was at the start. */
   private hasChanged = false
   /** It mixes colours with those below it. */
@@ -120,6 +122,7 @@ export class Drawing {
     this.budget = budget
     this.corner = this.place = corner
     this.matrix = matrix
+    this.clip = budget.box
   }
 
   /** Whether it has begun an outline and not drawn it. */
@@ -139,27 +142,41 @@ export class Drawing {
     return this.place
   }
 
-  /** Through a mask, each thing is a picture of its own first. */
-  private countLayer(isLayer = this.isMasked): void {
-    if (isLayer) this.budget.take(layerCost, 0)
+  /** One thing that is drawn somewhere in this box. */
+  private count(box: Box, weight: number): void {
+    const area = common(box, this.clip)
+    this.budget.area(area, this.isBlended ? weights.blend : weight)
+    // Each thing is on a canvas of its own first.
+    if (this.mask) this.countLayer(common(area, this.mask), weights.mask)
+  }
+  private countLayer(box: Box, weight: number): void {
+    this.budget.take(layerCost)
+    this.budget.area(box, weight)
   }
 
   /**
-   * For a saved box of this height, whose own 0, 0 is its top left corner. Null
-   * if it is a mask, which gets its place later.
+   * For a saved box, whose own 0, 0 is its top left corner and which reaches as
+   * far as `box`. It is a mask, which gets its place later, or a group, or none
+   * of them.
    */
   inner(
     items: Item[],
     height: number,
-    matrix: Matrix | null,
-    isGroup: boolean
+    box: readonly number[],
+    matrix: Matrix,
+    kind: "mask" | "group" | "plain"
   ): Drawing {
-    const place = multiply(this.matrix, matrix ?? identity)
+    const place = multiply(this.matrix, matrix)
     const corner = { x: 0, y: height }
     const inner = new Drawing(items, this.budget, corner, place)
-    inner.isMasked = matrix !== null && !isGroup && this.isMasked
-    this.countLayer(matrix === null || isGroup)
     if (!inner.isSane()) this.unknown("the place of a form")
+    inner.clip = common(this.clip, around(place, box))
+    inner.dashes = this.dashes
+    if (kind === "mask") inner.clip = this.budget.box
+    else if (kind === "plain") {
+      inner.mask = this.mask
+      inner.isBlended = this.isBlended
+    } else this.countLayer(inner.clip, weights.group)
     return inner
   }
 
@@ -167,14 +184,18 @@ export class Drawing {
   other(isText: boolean): void {
     if (this.path.length > 0) this.unknown("a path around something else")
     this.path = []
-    this.countLayer()
+    if (this.mask) this.count(this.mask, 0)
     // LuaTeX starts text at the corner of the page.
     if (isText) this.place = this.corner
   }
 
   private keep(): void {
-    const { matrix, place, isMasked } = this
-    this.saved.push({ matrix, place, isMasked })
+    const { matrix, place, clip, mask, isBlended, dashes } = this
+    this.saved.push({ matrix, place, clip, mask, isBlended, dashes })
+  }
+
+  private goBack({ matrix, clip, mask, isBlended, dashes }: State): void {
+    Object.assign(this, { matrix, clip, mask, isBlended, dashes })
   }
 
   /** TeX's own `\pdfsave`. */
@@ -185,8 +206,8 @@ export class Drawing {
   restore({ x, y }: Point): void {
     this.place = { x, y }
     const saved = this.saved.pop()
-    this.matrix = saved?.matrix ?? identity
-    this.isMasked = saved?.isMasked ?? false
+    if (saved) this.goBack(saved)
+    else this.matrix = identity
   }
   /** TeX's own `\pdfsetmatrix`. False if it is out of range. */
   transform(item: Extract<Item, { type: "matrix" }>): boolean {
@@ -247,7 +268,10 @@ export class Drawing {
   }
   private style(change: Partial<Style>): void {
     if (this.saved.length === 0) this.hasChanged = true
-    if (change.blend) this.blends = true
+    if (change.blend) {
+      this.isBlended = change.blend !== "source-over"
+      this.blends ||= this.isBlended
+    }
     this.emit({ type: "style", style: change })
   }
 
@@ -273,7 +297,7 @@ export class Drawing {
       case "W":
       case "W*":
         this.numbers(values, 0)
-        this.clip = word === "W" ? "nonzero" : "evenodd"
+        this.clipRule = word === "W" ? "nonzero" : "evenodd"
         return
       case "n":
       case "S":
@@ -300,8 +324,7 @@ export class Drawing {
         this.numbers(values, 0)
         const saved = this.saved.pop()
         if (!saved) throw new Unsupported("Q without a q")
-        this.matrix = saved.matrix
-        this.isMasked = saved.isMasked
+        this.goBack(saved)
         this.emit({ type: "restore" })
         const { place } = saved
         if (place?.x === this.place?.x && place?.y === this.place?.y) return
@@ -397,6 +420,8 @@ export class Drawing {
       typeof start === "number" &&
       start >= 0
     if (!isRight) throw new Unsupported("d")
+    const sum = dash.reduce((all, length) => all + length, 0) * spPerPoint
+    this.dashes = sum > 0 ? dash.length / 2 / sum : 0
     this.style({
       dash: dash.map((length) => length * spPerPoint),
       dashStart: start * spPerPoint,
@@ -456,9 +481,9 @@ export class Drawing {
   }
 
   private paint(word: string): void {
-    const { path, clip } = this
+    const { path, clipRule: clip } = this
     this.path = []
-    this.clip = null
+    this.clipRule = null
     if (path.length === 0) {
       if (clip) throw new Unsupported("W without a path")
       return
@@ -471,7 +496,7 @@ export class Drawing {
     const stroke = "SsBb".includes(letter)
     if (!clip && !fill && !stroke) return
     if (clip && this.saved.length === 0) this.hasChanged = true
-    if (fill || stroke) this.countLayer()
+    this.countPath(path, { fill, stroke, clip })
     this.emit({
       type: "path",
       path: Float64Array.from(path),
@@ -479,6 +504,36 @@ export class Drawing {
       stroke,
       clip,
     })
+  }
+
+  private countPath(
+    path: readonly number[],
+    { fill, stroke, clip }: Pick<Path, "fill" | "stroke" | "clip">
+  ): void {
+    const places: number[] = []
+    let [length, x, y] = [0, 0, 0]
+    for (let i = 0; i < path.length;) {
+      const step = path[i++]
+      const end = i + (step === curveTo ? 6 : step === close ? 0 : 2)
+      for (; i < end; i += 2) {
+        const [left, top] = apply(this.matrix, path[i]!, path[i + 1]!)
+        if (step !== moveTo) length += Math.hypot(left - x, top - y)
+        ;[x, y] = [left, top]
+        places.push(x, y)
+      }
+    }
+    const box = around(identity, places)
+    // What a simple outline has around its area counts as area.
+    const simple = 2 * (box.right - box.left + box.bottom - box.top)
+    if (fill) this.budget.outline(Math.max(length - simple, 0), lengths.fill)
+    // Dashes grow with what is around them, but the outline is measured after.
+    const [a, b, c, d] = this.matrix
+    const scale = Math.sqrt(Math.abs(a * d - b * c)) || 1
+    const dashes = (length / scale) * this.dashes * dashLength
+    if (stroke) this.budget.outline(length + dashes, lengths.stroke)
+    if (clip) this.budget.outline(length, lengths.clip)
+    if (fill || stroke) this.count(box, fill ? weights.fill : 0)
+    if (clip) this.clip = common(this.clip, box)
   }
 
   private find(kind: string, values: PdfValue[]): Resource {
@@ -495,16 +550,18 @@ export class Drawing {
     const { style, mask } = resource.state
     if (Object.keys(style).length > 0) this.style(style)
     if (!mask) return
-    const { form } = resource
-    if (mask === "form" && !form) throw new Unsupported("/SMask")
+    const form = mask === "form" ? resource.form : null
+    if (form === undefined) throw new Unsupported("/SMask")
     if (this.saved.length === 0) this.hasChanged = true
     const { x, y } = this.origin
-    this.isMasked = mask === "form"
+    const place = { x, y: y - (form?.height ?? 0) }
+    const moved = multiply(this.matrix, move(place.x, place.y))
+    this.mask = form ? around(moved, cornersOf(form)) : null
+    if (this.mask) this.countLayer(common(this.mask, this.clip), weights.mask)
     this.emit({
       type: "mask",
-      form: mask === "form" ? form! : null,
-      x,
-      y: y - (form?.height ?? 0),
+      form,
+      ...place,
     })
   }
   private shading(resource: Resource): void {
@@ -516,10 +573,16 @@ export class Drawing {
       y - up! * spPerPoint,
       ...radius.map((value) => value * spPerPoint),
     ]
-    this.countLayer()
+    this.count(this.clip, weights.shading)
     this.emit({
       type: "shading",
       shading: { from: placed(from), to: placed(to), extend, stops },
     })
   }
+}
+
+/** Of all that a form can reach, x and y in turn. */
+export function cornersOf({ width, height, margin }: Omit<Form, "items">) {
+  const [right, bottom] = [width + margin, height + margin]
+  return [-margin, -margin, right, -margin, right, bottom, -margin, bottom]
 }

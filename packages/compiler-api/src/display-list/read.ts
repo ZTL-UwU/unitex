@@ -1,3 +1,4 @@
+import { Budget } from "./budget.ts"
 import {
   commands,
   type DisplayList,
@@ -11,7 +12,8 @@ import {
   revision,
   tags,
 } from "./format.ts"
-import { Budget, Drawing } from "./operators.ts"
+import { identity } from "./geometry.ts"
+import { cornersOf, Drawing } from "./operators.ts"
 import { maxNumber, readDictionary, Unsupported } from "./pdf-values.ts"
 import { isGroup } from "./resources.ts"
 
@@ -120,8 +122,7 @@ class Reader {
     const lines: OpenLine[] = []
     let line: OpenLine | null = null
     let items = other
-    const budget = new Budget()
-    const corner = isPage ? this.corner() : null
+    const { budget, corner } = this.paper(isPage)
     /** Follows the matrices, and what operators do. Each line starts anew. */
     const outside = new Drawing(other, budget, corner)
     let drawing = outside
@@ -396,17 +397,24 @@ class Reader {
     return make({ x, y, width, height })
   }
 
-  /** The lower left corner of a page, from which operators count. */
-  private corner(): { x: number; y: number } | null {
+  /** What there is to draw on, which the list says only at its end. */
+  private paper(isPage: boolean) {
     const { bytes, view } = this
     for (let at = 16; at + 5 <= bytes.length;) {
       const length = view.getUint32(at + 1, true)
       const isMeta = view.getUint8(at) === tags.meta && length >= 24
-      if (isMeta && at + 29 <= bytes.length)
-        return { x: 0, y: view.getInt32(at + 25, true) }
+      if (isMeta && at + 29 <= bytes.length) {
+        const start = at + (isPage ? 21 : 5)
+        const [width, height] = [start, start + 4].map((at) =>
+          view.getInt32(at, true)
+        ) as [number, number]
+        const budget = new Budget(width, height)
+        // Operators count from the lower left corner of a page.
+        return { budget, corner: isPage ? { x: 0, y: height } : null }
+      }
       at += 5 + length
     }
-    return null
+    throw malformed("no size")
   }
   /** Text of any length up to the end of the record. */
   private rest(): Uint8Array {
@@ -451,11 +459,13 @@ class Reader {
       if (!(error instanceof Unsupported)) throw error
       unknown(error.message)
     }
+    const corners = cornersOf({ width, height, margin })
     const form = drawing.inner(
       inner,
       height,
-      isMask ? null : matrix,
-      group === 0
+      corners,
+      isMask ? identity : matrix,
+      isMask ? "mask" : group === 0 ? "group" : "plain"
     )
     const box = {
       x: -margin,
@@ -463,9 +473,13 @@ class Reader {
       width: width + 2 * margin,
       height: height + 2 * margin,
     }
-    budget.take(4, 0)
+    budget.take(4)
     if (!isMask) {
-      inner.push({ type: "save" }, { type: "transform", matrix }, clipTo(box))
+      inner.push(
+        { type: "save" },
+        { type: "transform", matrix },
+        clipTo(corners)
+      )
       if (group === 0) {
         group = inner.length
         inner.push({ type: "group", ...box, blends: false })
@@ -518,18 +532,20 @@ class Reader {
 }
 
 const { moveTo, lineTo, close } = pathSteps
-function clipTo(box: { x: number; y: number; width: number; height: number }) {
-  const { x, y, width, height } = box
-  const [right, bottom] = [x + width, y + height]
-  const corners = [x, y, lineTo, right, y, lineTo, right, bottom, lineTo, x]
-  return {
+/** A clip with these corners, x and y in turn. */
+const clipTo = (corners: readonly number[]) =>
+  ({
     type: "path",
-    path: Float64Array.of(moveTo, ...corners, bottom, close),
+    path: Float64Array.of(
+      ...corners.flatMap((value, i) =>
+        i % 2 > 0 ? value : [i > 0 ? lineTo : moveTo, value]
+      ),
+      close
+    ),
     fill: null,
     stroke: false,
     clip: "nonzero",
-  } as const
-}
+  }) as const
 
 const isInRange = (value: number) => Math.abs(value) <= maxNumber
 

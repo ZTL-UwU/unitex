@@ -351,14 +351,42 @@ describe("a page that would take long comes from the PDF", () => {
     refused(pageOf(drawing("q ".repeat(150_000))), "too much")
   })
 
+  test("with long outlines and large areas", () => {
+    const zigzag = (height: number) => {
+      const steps = "0 0 l 1 HEIGHT l ".replace("HEIGHT", String(height))
+      return pageOf(drawing(`0 0 m ${steps.repeat(20_000)} S`))
+    }
+    expect(isDrawable(readDisplayList(zigzag(10)))).toBe(true)
+    refused(zigzag(100), "too much")
+    // Each dot takes longer than the line under it.
+    const dots = `0 0 m ${"0 0 l 100 100 l ".repeat(1000)} S`
+    expect(isDrawable(read(drawing(dots)))).toBe(true)
+    refused(pageOf(drawing(`[0.5] 0 d ${dots}`)), "too much")
+    const fill = "0 0 300 400 re f "
+    expect(isDrawable(read(drawing(fill.repeat(400))))).toBe(true)
+    refused(pageOf(drawing(fill.repeat(600))), "too much")
+    // Only what the clip leaves counts.
+    const clipped = `0 0 30 40 re W n ${fill.repeat(600)}`
+    expect(isDrawable(read(drawing(clipped)))).toBe(true)
+    refused(pageOf(drawing(`q ${clipped} Q ${fill.repeat(600)}`)), "too much")
+  })
+
   test("with too many things through a mask, and boxes in boxes", () => {
     const mask = [
       resource("ExtGState", "k", "<< /SMask << /S /Luminosity /G 7 0 R >> >>"),
       form([], { use: 1, attributes: group }),
     ]
-    const many = "0 0 1 1 re f ".repeat(200)
-    refused(pageOf(...mask, drawing(`/k gs ${many}`)), "too much")
-    expect(isDrawable(read(...mask, drawing(`q /k gs Q ${many}`)))).toBe(true)
+    const many = "0 0 20 10 re f ".repeat(200)
+    const small = pageOf(...mask, drawing(`/k gs ${many}`))
+    expect(isDrawable(readDisplayList(small))).toBe(true)
+    // The mask and the areas are as large as the page.
+    const large = `15 0 0 40 0 0 cm ${many}`
+    const withMask = (data: string) => pageOf(...mask, drawing(data))
+    refused(withMask(large.replace("cm", "cm /k gs")), "too much")
+    const without = readDisplayList(
+      withMask(large.replace("cm", "cm q /k gs Q"))
+    )
+    expect(isDrawable(without)).toBe(true)
 
     const nest = (depth: number, attributes: string): Uint8Array =>
       form(depth > 1 ? [nest(depth - 1, attributes)] : [], { attributes })
