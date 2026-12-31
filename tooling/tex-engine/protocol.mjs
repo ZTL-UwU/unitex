@@ -327,7 +327,7 @@ function isConstant(bytes) {
     rest += " "
   }
   // A comment could hide a parenthesis from this reader or show one to it.
-  return !/[%\\)]/.test(rest) && !/(^|[\0\s\]>])R($|[\0\s/<>[\]])/.test(rest)
+  return !/[%\\)]/.test(rest) && !/(^|[\0\s\]>])R($|[\0\s/<>[\]{}])/.test(rest)
 }
 
 function decodeRows(heap, p, n) {

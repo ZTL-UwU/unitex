@@ -779,12 +779,12 @@ static void send_tokens(int kind, int p, int x, int y, int w, int h) {
 /* Adds text and tokens to what `send_action` sends. */
 static char *action_text;
 static size_t action_size;
-static void add_text(const char *s) {
-  size_t n = strlen(s);
+static void add_bytes(const char *s, size_t n) {
   action_text = xrealloc(action_text, action_size + n + 1);
-  memcpy(action_text + action_size, s, n + 1);
+  memcpy(action_text + action_size, s, n);
   action_size += n;
 }
+static void add_text(const char *s) { add_bytes(s, strlen(s)); }
 static void add_number(int n) {
   char s[16];
   snprintf(s, sizeof s, "%d", n);
@@ -797,7 +797,7 @@ static void add_tokens(int p, int is_raw) {
   char *s = tokenlist_to_cstring(p, true, &length);
   add_text("{");
   if (s)
-    add_text(s);
+    add_bytes(s, length); /* it can have a zero */
   add_text("}");
   if (s && is_raw)
     host_event(15, s, length, 0, 0, 0, 0);
@@ -1335,8 +1335,11 @@ static void page_builder(void) {
   mix64(least_page_cost);
   if (least_page_cost < awful_bad) {
     mix64(best_size);
-    for (int p = vlink(page_head); p && nodes_left > 0; p = vlink(p)) {
-      nodes_left--;
+    for (int p = vlink(page_head); p; p = vlink(p)) {
+      if (nodes_left-- <= 0 || !is_node(p)) {
+        broken_nodes();
+        break;
+      }
       mix64(p == best_page_break);
     }
   }
@@ -1573,12 +1576,20 @@ static void boundary(void) {
   }
   nodes(vlink(page_head));
   nodes(vlink(hold_head));
-  for (int p = vlink(page_ins_head); p && p != page_ins_head && nodes_left > 0;
-       p = vlink(p)) {
+  for (int p = vlink(page_ins_head); p && p != page_ins_head; p = vlink(p)) {
+    if (nodes_left-- <= 0 || !is_node(p)) {
+      broken_nodes();
+      break;
+    }
     mix64(type(p));
     mix64(subtype(p));
     mix64(height(p));
+    /* `nodes` has checked these, but each insert goes through all of them. */
     for (int q = vlink(page_head); q; q = vlink(q)) {
+      if (nodes_left-- <= 0) {
+        broken_nodes();
+        break;
+      }
       mix64(q == last_ins_ptr(p));
       mix64(q == best_ins_ptr(p));
       if (type(p) == split_up_node && q == broken_ins(p)) {

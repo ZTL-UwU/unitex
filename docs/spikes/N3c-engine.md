@@ -16,7 +16,7 @@ says what a host may rely on.
 
 | Checked | Result |
 | --- | --- |
-| Small documents over two runs, [saved.mjs](../../tooling/tex-engine/test/saved.mjs) | 94 cases pass |
+| Small documents over two runs, [saved.mjs](../../tooling/tex-engine/test/saved.mjs) | 98 cases pass |
 | The 902 pages of the three books | Lists, links, destinations, PDFs and auxiliary files as with 0.3.0 |
 | Their records | Only the boundary differs. Without the two new digests of each language it is the same too |
 | Risks of the books | 3 on every page, as before |
@@ -131,7 +131,9 @@ file, into the PDF as they are. The adapter looks for a reference in these only,
 because the names are strings. `unfollowed` has all that LuaTeX read, also
 `struct` and `newwindow`. A link that can be followed has only its destination.
 Lua can set each field of an action by itself. If they don't fit together, such
-as a number where a name should be, the record sets bit 64 and sends no text.
+as a number where a name should be, the record sets bit 64 and sends no text. It can't
+tell a small number from a list of tokens, so with `goto num 50` and then a changed
+`named_id` it reads what is there, as LuaTeX does too.
 
 `goto num` leaves an open destination, which the boundary compares until the end.
 
@@ -144,7 +146,7 @@ gone a stop has to be possible. It covers each type of value, an empty list, a
 number and a dimension in nested lists, five places where a node can wait, a
 change two pages after a box was saved, exceptions, patterns, two languages that
 Lua makes, and twelve pairs of actions. Other cases reach the same state in two
-ways, or have to set bit 64: lists that Lua broke in eleven ways, too many levels, five
+ways, or have to set bit 64: lists that Lua broke in fifteen ways, too many levels, five
 ways to change a subtype, and actions whose fields don't fit. A list of 100,000 nodes
 must not set it.
 
@@ -182,9 +184,10 @@ The check of every node is part of this. The books load no patterns. I did not t
 - **A reference that Lua keeps.** If Lua changes a node in a saved box without
   asking for the box on that page, no row shows it. This is so for every kind of
   node. `luatexja` asks for the box each time.
-- **Tagged PDF.** `\DocumentMetadata` sets bit 32, because Lua code waits in the
-  page, and now bit 64 too. Its Lua code turns whatsits that refer to an object into others
-  for a while and back, and in between no record compares the object.
+- **Tagged PDF.** `\DocumentMetadata` gives risk 67, where 0.3.0 gave 35. Its Lua code turns
+  whatsits that refer to an object into others for a while and back, and in between no
+  record compares the object. That sets bit 64, which ends the walk before the node with
+  waiting Lua code that sets bit 32.
 - **Ruby and vertical text.** Ruby keeps a Lua value (bit 64). I tested no vertical
   document.
 

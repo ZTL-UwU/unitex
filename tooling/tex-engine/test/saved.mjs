@@ -8,7 +8,7 @@ import { differences } from "./reuse.mjs"
 import { runJob, trace } from "./trace.mjs"
 
 const tex = String.raw
-const start = tex`\catcode35=6 \catcode37=12 \def\ship#1{\shipout\hbox{\vrule width 9pt height 9pt#1}}
+const start = tex`\catcode35=6 \catcode37=12 \catcode0=12 \def\ship#1{\shipout\hbox{\vrule width 9pt height 9pt#1}}
 \def\show#1{\ship{\pdfextension startlink user{/Subtype/Link/A<</S/URI/URI(\directlua{tex.sprint(-2, #1)})>>}\vrule width 9pt\pdfextension endlink}}
 \def\user#1{\directlua{node.write(user{#1})}}
 \directlua{
@@ -258,6 +258,13 @@ for (const body of [
   plain + change("n.next = n.list n.next.next = n"),
   plain +
     change("node.set_attribute(n, 1, 2) local a = n.attr.next a.next = a"),
+  // Those of the page that TeX fills, one of inserts and one of what is on it.
+  tex`\directlua{local r = rule(5) tex.lists.page_ins_head = r r.next = r}`,
+  tex`\directlua{local r = rule(5) tex.lists.page_ins_head = r r.next = rule(6) node.free(r.next)}`,
+  tex`\hbox{}\penalty5\hbox{}\directlua{node.free(tex.lists.page_head.next)}`,
+  // Until the first record, as TeX typesets this page at the end.
+  tex`\hbox{}\penalty5\hbox{}\directlua{local r = tex.lists.page_head local n = r.next
+    r.next = r undo = function() r.next = n end}\ship{}\directlua{undo()}`,
   // Another whatsit turns into a user-defined one.
   ...[
     `node.direct.setsubtype(node.direct.todirect(n), new)`,
@@ -272,11 +279,8 @@ for (const body of [
   ),
 ]) {
   const { records } = runJob(tex`${start}${body}\ship{}\ship{}`)
-  assert.deepEqual(
-    records.map(({ risks }) => risks & ~3),
-    [64, 64],
-    body
-  )
+  assert.ok(records.length > 1, body)
+  for (const { risks } of records) assert.equal(risks & ~3, 64, body)
   cases++
 }
 // Length alone is no reason, also not of a list that many nodes share.
@@ -434,6 +438,7 @@ for (const [make, a, b] of [
     "goto struct num 4 num 3",
     // In a string nothing is a reference or a comment.
     "goto file{a 12 0 R.pdf} name{50% (12 0 R}",
+    "goto file{a\0b.pdf} name{c\0}",
   ]) {
     const { unfollowed, unsupported } = at(action)
     assert.deepEqual([unfollowed[0].action, unsupported], [action, []])
@@ -443,6 +448,7 @@ for (const [make, a, b] of [
     ["goto page 1 {/XYZ 12 0 R}", "/XYZ 12 0 R"],
     ["goto file{a.pdf} page 2 {/Fit%}", "/Fit%"],
     ["goto file{a.pdf} struct {12 0 R} name{b}", "12 0 R"],
+    ["goto page 1 {/XYZ 12 0 R{}}", "/XYZ 12 0 R{}"],
   ]) {
     const { unfollowed, unsupported } = at(action)
     assert.deepEqual([unfollowed[0].action, unsupported], [action, [raw]])
