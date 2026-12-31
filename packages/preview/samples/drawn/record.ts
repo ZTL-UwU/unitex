@@ -15,6 +15,7 @@
 import { execFileSync, spawn } from "node:child_process"
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -198,7 +199,8 @@ async function record(name: string, sample: Sample): Promise<void> {
       readFileSync(join(pass, `${stem}.rtex-page${i + 1}.bin`))
     )
     const maker = new RtexMaker((name) => {
-      const file = name.includes("/") ? resolve(folder, name) : find(name)
+      const own = resolve(folder, name)
+      const file = existsSync(own) ? own : find(name)
       return file ? new Uint8Array(readFileSync(file)) : null
     })
     const pages = await Promise.all(
