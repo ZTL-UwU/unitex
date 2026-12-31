@@ -16,6 +16,8 @@ import { Hono } from "hono"
 import type { z } from "zod"
 
 import { isFromOwnPage, readBody, RequestError } from "./http.ts"
+import type { Membership } from "./projects.ts"
+import type { VisitColumns } from "./sync/visits.ts"
 
 /** Room for the longest list of hashes. */
 const MAX_JSON_BYTES = 1024 * 1024
@@ -36,6 +38,8 @@ export type Input<R extends Route> = {
   account: R["access"] extends "anyone" ? null : Account
   /** What the account is in the project of the address. */
   role: R["access"] extends { project: unknown } ? Role : null
+  /** Visit columns from the same `project_member` look-up as `role`. */
+  visit: R["access"] extends { project: unknown } ? VisitColumns : null
 }
 
 /** One for each route. A `Response` is sent as it is. */
@@ -48,12 +52,12 @@ export type Handlers = {
 export interface Guard {
   /** Whoever the request's cookie or token belongs to. */
   accountOf(headers: Headers): Promise<Account | null>
-  /** Rejects if the account may not do this, see `requireAccess`. */
+  /** Rejects if the account may not do this, see `requireMembership`. */
   requireAccess(
     project: ProjectId,
     account: Account,
     action: Extract<Route["access"], object>["project"]
-  ): Promise<Role>
+  ): Promise<Membership>
   origin: string
 }
 
@@ -92,7 +96,7 @@ export function createApi(handlers: Handlers, guard: Guard): Hono {
         throw new RequestError("forbidden", "Only for administrators")
       }
       const params = check(route.params, context.req.param(), "address")
-      const role =
+      const membership =
         typeof route.access === "object"
           ? await guard.requireAccess(
               params!["project"] as ProjectId,
@@ -119,7 +123,8 @@ export function createApi(handlers: Handlers, guard: Guard): Hono {
             : null,
         readBytes: (limit: number) => readBody(request, limit),
         account,
-        role,
+        role: membership?.role ?? null,
+        visit: membership?.visit ?? null,
       })
       if (answer instanceof Response) return answer
       if (!route.answer || route.answer === BYTES) {

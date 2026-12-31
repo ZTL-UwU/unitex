@@ -4,18 +4,19 @@ import type {
   RestoreRequest,
   WrittenMeanwhile,
 } from "@unitex/app-ui"
-import type { ProjectHistory } from "@unitex/history"
-import {
-  decodeParts,
-  type Project,
-  type ProjectFile,
-  type VersionId,
-  type NamedVersion,
-  type HistoryPart,
+import type { openHistory, ProjectHistory } from "@unitex/history"
+import type {
+  Project,
+  ProjectFile,
+  VersionId,
+  NamedVersion,
+  HistoryPart,
 } from "@unitex/project-model"
 import {
   ApiError,
+  decodeHistoryParts,
   type Client,
+  type HistoryPartsAnswer,
   type ProjectHistory as Summary,
 } from "@unitex/server-api"
 import { cursorColors } from "@unitex/ui/lib/cursor-colors"
@@ -32,7 +33,38 @@ export const peopleOf = (summary: Summary) =>
 
 export class AccessChanged extends Error {}
 
-/** A fold can cut off a response or finish between the two requests. */
+/**
+ * Checks for changes on an interval while the tab is visible, skips ticks
+ * while hidden, and checks once immediately when the tab becomes visible again.
+ */
+export function startHistoryPolling(
+  onCheck: () => void,
+  intervalMs = 10_000,
+  target: Pick<
+    Document,
+    "hidden" | "addEventListener" | "removeEventListener"
+  > | null = typeof document === "undefined" ? null : document
+) {
+  const timer = setInterval(() => {
+    if (!target || !target.hidden) onCheck()
+  }, intervalMs)
+  const onVisibility = () => {
+    if (target && !target.hidden) onCheck()
+  }
+  target?.addEventListener("visibilitychange", onVisibility)
+  return () => {
+    clearInterval(timer)
+    target?.removeEventListener("visibilitychange", onVisibility)
+  }
+}
+
+const sameVersions = (a: readonly NamedVersion[], b: readonly NamedVersion[]) =>
+  JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * Loads the summary and parts together in one request. A fold can cut off a
+ * streamed response or finish before an incremental request; then ask again.
+ */
 export async function readParts(
   client: Client,
   project: Workbench["id"],
@@ -42,59 +74,74 @@ export async function readParts(
     | undefined,
   closed: () => boolean
 ) {
-  async function describe() {
-    const summary = await client.getHistory({ params: { project } })
+  const checkAccess = (summary: Summary) => {
     if ((summary.completeSince === null) !== readOnly) throw new AccessChanged()
-    return summary
   }
-  for (let attempt = 1; attempt <= 3 && !closed(); attempt++) {
-    const summary = await describe()
+  // Viewers always receive the whole folded history from `getHistoryParts`, so
+  // when already open, do a cheap summary check first before asking again.
+  if (readOnly && previous) {
+    const summary = await client.getHistory({ params: { project } })
     if (closed()) return
-    const folded = summary.completeSince?.seq ?? 0
-    const unchanged = previous?.folded === folded
+    checkAccess(summary)
     if (
-      unchanged &&
       previous.latest === summary.latest &&
-      JSON.stringify(previous.versions) === JSON.stringify(summary.versions)
+      sameVersions(previous.versions, summary.versions)
     )
       return
-    const after = unchanged && !readOnly ? previous.latest : 0
-    let parts: HistoryPart[]
+  }
+  let after = previous && !readOnly ? previous.latest : 0
+  for (let attempt = 1; attempt <= 3 && !closed(); attempt++) {
+    let answer: HistoryPartsAnswer
     try {
-      parts = decodeParts(
+      answer = decodeHistoryParts(
         await client.getHistoryParts({ params: { project, after } })
       )
     } catch (error) {
       if (error instanceof ApiError || attempt === 3) throw error
+      if (after > 0) after = 0
       continue
     }
     if (closed()) return
-    const checked = await describe()
+    const { summary, parts } = answer
+    checkAccess(summary)
+    const folded = summary.completeSince?.seq ?? 0
+    if (after > 0 && previous && previous.folded !== folded) {
+      after = 0
+      continue
+    }
     if (
-      checked.completeSince?.seq === summary.completeSince?.seq &&
-      JSON.stringify(checked.versions) === JSON.stringify(summary.versions)
+      previous &&
+      previous.folded === folded &&
+      previous.latest === summary.latest &&
+      sameVersions(previous.versions, summary.versions)
     )
-      return { parts, summary: checked, after }
+      return
+    return { parts, summary, after }
   }
   if (!closed()) throw new Error("History changed during loading")
   return undefined
 }
 
 /** Yield between complete windows. Warming the sittings in each batch keeps
- * the initial render from having to compare the entire year in one turn. */
+ * the initial render from having to compare the entire year in one turn.
+ * Viewers never show sittings, so `withSittings` skips them. */
 export async function openInBatches(
   parts: HistoryPart[],
   completeSince: number,
-  closed: () => boolean
+  closed: () => boolean,
+  withSittings = true,
+  modulePromise: Promise<{
+    openHistory: typeof openHistory
+  }> = import("@unitex/history")
 ) {
-  const { openHistory } = await import("@unitex/history")
+  const { openHistory } = await modulePromise
   if (closed()) return
   const history = openHistory([], { completeSince })
   for (let start = 0; start < parts.length;) {
     let end = Math.min(parts.length, start + 160)
     while (end < parts.length && parts[end]!.seq === parts[end - 1]!.seq) end++
     history.add(parts.slice(start, end))
-    history.sittings()
+    if (withSittings) history.sittings()
     start = end
     if (start < parts.length) {
       await new Promise<void>((resolve) => setTimeout(resolve, 0))
@@ -113,6 +160,9 @@ export function historyReader(
   let folded = 0
   let versions: readonly NamedVersion[] = []
   return async (closed: () => boolean) => {
+    // Load the history engine in parallel with the network or storage request.
+    const modulePromise = !history ? import("@unitex/history") : undefined
+    modulePromise?.catch(() => {})
     let parts: HistoryPart[]
     let summary: Summary | undefined
     let completeSince: number
@@ -140,7 +190,7 @@ export function historyReader(
         history &&
         stored.parts.length === 0 &&
         folded === stored.completeSince &&
-        JSON.stringify(versions) === JSON.stringify(stored.versions)
+        sameVersions(versions, stored.versions)
       )
         return
       ;({ parts, versions, completeSince } = stored)
@@ -148,7 +198,13 @@ export function historyReader(
     if (closed()) return
     folded = completeSince
     if (!history || !after) {
-      history = await openInBatches(parts, completeSince, closed)
+      history = await openInBatches(
+        parts,
+        completeSince,
+        closed,
+        !readOnly,
+        modulePromise
+      )
       if (!history || closed()) return
     } else history.add(parts)
     const model = history

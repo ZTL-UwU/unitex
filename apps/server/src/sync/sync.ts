@@ -32,7 +32,7 @@ import { DocumentGone, hasContent } from "./documents.ts"
 import { Connection, MAX_MESSAGE_BYTES } from "./connection.ts"
 import { createHistoryKeeper, type HistoryAnswer } from "./history.ts"
 import { Room } from "./room.ts"
-import { createVisits } from "./visits.ts"
+import { createVisits, type VisitColumns } from "./visits.ts"
 import { decodeSnapshot, hashesIn, hasSnapshot } from "./yjs.ts"
 
 const MAX_CONNECTIONS_PER_ACCOUNT = 20
@@ -520,7 +520,8 @@ export function createSync(options: SyncOptions) {
     async historyParts(
       id: ProjectId,
       account: string,
-      after: number | null
+      after: number | null,
+      visit?: VisitColumns
     ): Promise<HistoryAnswer> {
       const read = async () => {
         const budget = await turnOf(account)
@@ -531,7 +532,12 @@ export function createSync(options: SyncOptions) {
         const answer =
           after === null
             ? await history.partsForReaders(key, onWork)
-            : await history.parts(key, after, onWork)
+            : await history.parts(
+                key,
+                after,
+                { account, lastVisit: await visits.last(id, account, visit) },
+                onWork
+              )
         budget.spend(costOfBytes(answer.bytes))
         return answer
       }

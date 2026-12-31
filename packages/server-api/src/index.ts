@@ -12,6 +12,7 @@
 export * from "./app-sign-in.ts"
 export * from "./client.ts"
 export * from "./errors.ts"
+export * from "./history.ts"
 export * from "./match-route.ts"
 export * from "./roles.ts"
 export * from "./routes.ts"

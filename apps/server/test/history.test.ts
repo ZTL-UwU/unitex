@@ -1,17 +1,23 @@
 import { randomUUID } from "node:crypto"
+import { gunzipSync } from "node:zlib"
 
+import { PGlite } from "@electric-sql/pglite"
 import {
-  decodeParts,
   hashContent,
   type ContentHash,
   type ProjectId,
   type VersionId,
 } from "@unitex/project-model"
+import { decodeHistoryParts } from "@unitex/server-api"
 import { eq } from "drizzle-orm"
+import { drizzle } from "drizzle-orm/pglite"
+import { migrate } from "drizzle-orm/pglite/migrator"
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest"
 import * as Y from "yjs"
 
 import { createApp } from "../src/app.ts"
+import { migrationsFolder, type Database } from "../src/database.ts"
+import * as schema from "../src/schema.ts"
 import {
   documentPart,
   documentUpdate,
@@ -71,8 +77,12 @@ function open(...args: Parameters<typeof connect>) {
 }
 
 const newVersion = () => randomUUID() as string as VersionId
-const partsFor = async ({ client }: Person, project: ProjectId, after = 0) =>
-  decodeParts(await client.getHistoryParts({ params: { project, after } }))
+const historyFor = async ({ client }: Person, project: ProjectId, after = 0) =>
+  decodeHistoryParts(
+    await client.getHistoryParts({ params: { project, after } })
+  )
+const partsFor = async (person: Person, project: ProjectId, after = 0) =>
+  (await historyFor(person, project, after)).parts
 
 async function shared(text = "") {
   const id = await newProject(ann, text)
@@ -507,7 +517,7 @@ test("viewers get what the versions had, and nothing else", async () => {
   const said = new TextDecoder().decode(bytes)
   expect(said).not.toContain("secret")
   for (const { id: account } of [ann, ben]) expect(said).not.toContain(account)
-  const parts = decodeParts(bytes)
+  const { summary: viewerSummary, parts } = decodeHistoryParts(bytes)
   expect(parts.map(({ update: _, ...part }) => part)).toEqual([
     { first: 1, seq, start: 0, end: 0, user: null },
     { first: seq + 1, seq: log.seq, start: 0, end: 0, user: null },
@@ -519,6 +529,7 @@ test("viewers get what the versions had, and nothing else", async () => {
 
   const params = { project: id }
   const history = await eve.client.getHistory({ params })
+  expect(viewerSummary).toEqual(history)
   expect(history).toMatchObject({
     latest: log.seq,
     versions: [{ name: "Draft", seq, createdBy: null }],
@@ -528,13 +539,10 @@ test("viewers get what the versions had, and nothing else", async () => {
     completeSince: null,
   })
   // The next time they are the same, until something changes.
-  const loading = vi.spyOn(server.db, "select")
   expect(await partsFor(eve, id)).toEqual(parts)
-  const reads = loading.mock.calls.length
   type(42, "later ")
   await log.store()
   expect([...replay(await partsFor(eve, id)).values()].at(-1)).toBe("later now")
-  expect(loading.mock.calls.length).toBeGreaterThan(2 * reads)
 
   // A version that is gone is no longer there for them.
   await ann.client.deleteVersion({
@@ -734,4 +742,226 @@ test("an old picture outlives the clean-up, and the history the project not", as
   }
   await cleanUp(server.db, server.blobs, Date.now() + 60_000)
   expect(await server.blobs.has(hash)).toBe(false)
+})
+
+test("summary and parts belong together while editing and naming", async () => {
+  const { id } = await ann.client.createProject({ body: { name: "Paper" } })
+  await server.addMember(id, ben, "editor")
+  const log = writer(server.db, id)
+  const base = Date.now() - 10 * 60_000
+  log.start(ann.id, base)
+  await log.store()
+
+  const reads = Array.from({ length: 8 }, async (_, i) => {
+    await new Promise((resolve) => setTimeout(resolve, i * 5))
+    return historyFor(ann, id, 0)
+  })
+  const writes = (async () => {
+    for (let i = 1; i <= 6; i++) {
+      log.edit(ben.id, base + i * 1000, (text) => text.insert(0, `w${i} `))
+      await log.store()
+      if (i === 3) {
+        await ann.client.nameVersion({
+          params: { project: id, version: newVersion() },
+          body: { name: `v${i}`, seq: null },
+        })
+      }
+      if (i === 5) await log.merge()
+    }
+  })()
+
+  const [answers] = await Promise.all([Promise.all(reads), writes])
+  for (const { summary, parts } of answers) {
+    expect(parts.at(-1)?.seq ?? 0).toBe(summary.latest)
+    const texts = replay(parts)
+    for (const version of summary.versions) {
+      expect(texts.has(version.seq)).toBe(true)
+    }
+  }
+})
+
+test("asking again with nothing new returns a small answer with no parts", async () => {
+  const id = await shared("Hello world")
+  const first = await historyFor(ann, id, 0)
+  expect(first.summary.latest).toBeGreaterThan(0)
+  expect(first.parts.length).toBeGreaterThan(0)
+
+  const bytes = await ann.client.getHistoryParts({
+    params: { project: id, after: first.summary.latest },
+  })
+  expect(bytes.length).toBeLessThan(500)
+  const second = decodeHistoryParts(bytes)
+  expect(second.summary).toEqual(first.summary)
+  expect(second.parts).toEqual([])
+})
+
+test("compresses history parts with gzip when accepted, and sends raw otherwise", async () => {
+  const id = await shared("Repeated text. ".repeat(400))
+  const httpUrl = url.replace("ws", "http")
+  const cookie = [...ann.cookies].map((pair) => pair.join("=")).join("; ")
+  const endpoint = `${httpUrl}/api/v1/projects/${id}/history/parts/0`
+
+  // Raw (no gzip)
+  const rawResponse = await fetch(endpoint, {
+    headers: { cookie, "accept-encoding": "identity" },
+  })
+  expect(rawResponse.status).toBe(200)
+  expect(rawResponse.headers.get("content-encoding")).toBeNull()
+  expect(rawResponse.headers.get("vary")).toContain("accept-encoding")
+  const rawBytes = new Uint8Array(await rawResponse.arrayBuffer())
+  expect(rawResponse.headers.get("content-length")).toBe(
+    String(rawBytes.length)
+  )
+
+  // Gzip disabled via q=0
+  const q0Response = await fetch(endpoint, {
+    headers: { cookie, "accept-encoding": "gzip;q=0" },
+  })
+  expect(q0Response.headers.get("content-encoding")).toBeNull()
+
+  // Gzip accepted (direct app.fetch so we inspect the compressed wire bytes)
+  const compressedResponse = await ann.fetch(
+    `/api/v1/projects/${id}/history/parts/0`,
+    { headers: { "accept-encoding": "br, gzip;q=0.8" } }
+  )
+  expect(compressedResponse.status).toBe(200)
+  expect(compressedResponse.headers.get("content-encoding")).toBe("gzip")
+  expect(compressedResponse.headers.get("content-length")).toBeNull()
+  expect(compressedResponse.headers.get("vary")).toContain("accept-encoding")
+  const compressedBytes = new Uint8Array(await compressedResponse.arrayBuffer())
+  expect(compressedBytes.length).toBeLessThan(rawBytes.length)
+  expect(decodeHistoryParts(gunzipSync(compressedBytes))).toEqual(
+    decodeHistoryParts(rawBytes)
+  )
+})
+
+test("losing edit access or project access restricts or denies history parts", async () => {
+  const { id } = await ann.client.createProject({ body: { name: "Paper" } })
+  await server.addMember(id, ben, "editor")
+  const log = writer(server.db, id)
+  const base = Date.now() - 60_000
+  log.start(ann.id, base)
+  log.edit(ann.id, base + 1000, (text) => text.insert(0, "secret "))
+  log.edit(ann.id, base + 2000, (text) => text.delete(0, 7))
+  await log.merge()
+
+  const asEditor = await historyFor(ben, id, 0)
+  expect(asEditor.summary.completeSince).not.toBeNull()
+
+  await ann.client.changeRole({
+    params: { project: id, user: ben.id },
+    body: { role: "viewer" },
+  })
+  const asViewerBytes = await ben.client.getHistoryParts({
+    params: { project: id, after: 0 },
+  })
+  expect(new TextDecoder().decode(asViewerBytes)).not.toContain("secret")
+  const asViewer = decodeHistoryParts(asViewerBytes)
+  expect(asViewer.summary.completeSince).toBeNull()
+  expect(asViewer.summary.people).toEqual([])
+  expect(asViewer.parts.every((p) => p.user === null && p.start === 0)).toBe(
+    true
+  )
+
+  await ann.client.removeMember({ params: { project: id, user: ben.id } })
+  await expect(
+    ben.client.getHistoryParts({ params: { project: id, after: 0 } })
+  ).rejects.toMatchObject({ code: "not-found" })
+})
+
+test("a small project needs at most 5 database round trips after the session check", async () => {
+  const lite = new PGlite()
+  type QueryFn = (...args: unknown[]) => Promise<unknown>
+  type Queryable = { query: QueryFn; exec: QueryFn }
+  let count = 0
+  let tracking = false
+  const wrap = (obj: Queryable) => {
+    const q = obj.query.bind(obj)
+    obj.query = async (...args: unknown[]) => {
+      if (tracking) count++
+      return q(...args)
+    }
+    const e = obj.exec.bind(obj)
+    obj.exec = async (...args: unknown[]) => {
+      if (tracking) count++
+      return e(...args)
+    }
+  }
+  wrap(lite as unknown as Queryable)
+  const origTx = lite.transaction.bind(lite)
+  ;(
+    lite as unknown as {
+      transaction: (cb: (tx: Queryable) => Promise<unknown>) => Promise<unknown>
+    }
+  ).transaction = async (cb) =>
+    origTx(async (tx) => {
+      if (tracking) count++ // BEGIN
+      wrap(tx as unknown as Queryable)
+      const res = await cb(tx as unknown as Queryable)
+      if (tracking) count++ // COMMIT
+      return res
+    })
+
+  const pgliteDb = drizzle(lite, { schema })
+  await migrate(pgliteDb, { migrationsFolder })
+  const db = pgliteDb as Database
+  const trackedServer = await startServer(
+    {},
+    async () => null,
+    Promise.resolve({ db, close: () => lite.close() })
+  )
+  try {
+    const owner = await trackedServer.person("Owner")
+    const reader = await trackedServer.person("Reader")
+    const { id } = await owner.client.createProject({ body: { name: "Small" } })
+    await trackedServer.addMember(id, reader, "viewer")
+    const log = writer(db, id)
+    const base = Date.now() - 60_000
+    log.start(owner.id, base)
+    for (let i = 1; i <= 10; i++) {
+      log.edit(owner.id, base + i * 1000, (t) => t.insert(0, `e${i} `))
+    }
+    await log.merge()
+    await db
+      .update(projectMember)
+      .set({ lastVisitAt: new Date(base), lastVisitSeq: 5 })
+      .where(eq(projectMember.projectId, id))
+
+    const measure = async (fn: () => Promise<unknown>) => {
+      count = 0
+      tracking = true
+      try {
+        await fn()
+        return count
+      } finally {
+        tracking = false
+      }
+    }
+
+    // 2 Better Auth session queries + at most 5 queries after session check = 7
+    const maxRoundTrips = 2 + 5
+    expect(
+      await measure(() => owner.client.getHistory({ params: { project: id } }))
+    ).toBeLessThanOrEqual(maxRoundTrips)
+    expect(
+      await measure(() =>
+        owner.client.getHistoryParts({ params: { project: id, after: 0 } })
+      )
+    ).toBeLessThanOrEqual(maxRoundTrips)
+    expect(
+      await measure(() =>
+        owner.client.getHistoryParts({ params: { project: id, after: 11 } })
+      )
+    ).toBeLessThanOrEqual(maxRoundTrips)
+    expect(
+      await measure(() => reader.client.getHistory({ params: { project: id } }))
+    ).toBeLessThanOrEqual(maxRoundTrips)
+    expect(
+      await measure(() =>
+        reader.client.getHistoryParts({ params: { project: id, after: 0 } })
+      )
+    ).toBeLessThanOrEqual(maxRoundTrips)
+  } finally {
+    await trackedServer.close()
+  }
 })

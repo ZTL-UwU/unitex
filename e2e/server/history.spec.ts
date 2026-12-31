@@ -52,6 +52,10 @@ test("shows what changed, puts back one passage and warns about new writing", as
   expect(requests).toHaveLength(0)
   await notice.click()
   await expect(button("Revert")).toBeVisible()
+  // Opening the history fetches summary and parts in one request, without
+  // extra `getHistory` calls.
+  expect(asked).toBe(1)
+  expect(requests).toHaveLength(1)
   await button("Revert").click()
   await expect(ben.text).toContainText("Old passage.")
   const range = button(/^From:/)
@@ -118,7 +122,7 @@ test("initial failure waits for retry and background failure keeps the open dial
   await nameDraft(page)
   await ann.type("Later. ")
   await expect(ben.text).toContainText("Later.")
-  const path = "**/projects/" + id + "/history"
+  const path = "**/projects/" + id + "/history/parts/*"
   let fail = 500
   let attempts = 0
   await page.route(path, (route) => {
@@ -150,13 +154,13 @@ test("initial failure waits for retry and background failure keeps the open dial
   fail = 500
   const failed = page.waitForResponse(
     (response) =>
-      response.url().endsWith("/history") && response.status() === 500
+      response.url().includes("/history/parts/") && response.status() === 500
   )
   await ben.type("More. ")
   await failed
   fail = 0
   const recovered = page.waitForResponse(
-    (response) => response.url().endsWith("/history") && response.ok()
+    (response) => response.url().includes("/history/parts/") && response.ok()
   )
   await ben.type("Again. ")
   await recovered
