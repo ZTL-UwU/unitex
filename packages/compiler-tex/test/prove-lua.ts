@@ -70,7 +70,8 @@ ${body}
     const bench = new Bench(tools, files, "main.tex")
     try {
       await bench.compile()
-      bench.change({ "main.tex": main.replace("Page 1.", "Edited.") })
+      const edited = main.replace("Page 1.", "Edited.")
+      bench.change({ "main.tex": edited })
       await bench.compile()
       const stats = bench.session.stats
       console.log(name, stats.last ?? stats.refused ?? stats.blocker)
@@ -82,6 +83,20 @@ ${body}
           [],
           name
         )
+        if (name === "late" || name === "feature") {
+          const changed =
+            name === "late"
+              ? edited.replace("Fira Sans", "Source Serif Pro")
+              : edited.replace("LetterSpace=2", "LetterSpace=3")
+          bench.change({ "main.tex": changed })
+          await bench.compile()
+          assert.equal(stats.differences, 0, name)
+          assert.deepEqual(
+            differences(bench.viewer, await bench.clean()),
+            [],
+            name
+          )
+        }
       } else {
         assert.equal(stats.stops, 0, name)
         if (slides)
