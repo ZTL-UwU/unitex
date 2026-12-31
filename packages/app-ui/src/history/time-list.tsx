@@ -94,6 +94,14 @@ export function TimeList({
   const [months, setMonths] = useState<ReadonlySet<string>>(new Set())
   const body = useRef<HTMLDivElement>(null)
   const isTimes = view.type === "times"
+  // A new project has nothing to choose from yet.
+  const hasFilters = history.files.length > 1 || history.people.length > 1
+  const [first] = history.sittings
+  const last = history.sittings.at(-1)
+  const hasDays =
+    !!first &&
+    !!last &&
+    daysAgo(new Date(first.start), new Date(last.start)) > 0
 
   useEffect(() => {
     body.current
@@ -131,10 +139,10 @@ export function TimeList({
           </IconButton>
         )}
         <h2 className="mr-auto truncate px-1 text-sm font-medium">{title}</h2>
-        {canEdit && view.type !== "passage" && (
+        {canEdit && hasFilters && view.type !== "passage" && (
           <FilterMenu filter={filter} onChange={onFilterChange} />
         )}
-        {isTimes && canEdit && (
+        {isTimes && canEdit && hasDays && (
           <DayButton
             selected={
               current?.startsWith("sitting:")
@@ -319,12 +327,14 @@ function Times({
               }
             />
           )}
-          <TimeRow
-            data-deleted-text
-            lead={<Trash2Icon />}
-            title={text.deletedText}
-            onClick={onDeleted}
-          />
+          {history.deletedPassages.some(({ replaced }) => !replaced) && (
+            <TimeRow
+              data-deleted-text
+              lead={<Trash2Icon />}
+              title={text.deletedText}
+              onClick={onDeleted}
+            />
+          )}
         </>
       )}
       {!isFiltered && versions.length > 0 && (

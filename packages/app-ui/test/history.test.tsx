@@ -1055,6 +1055,21 @@ describe("states", () => {
     await expect.poll(active).toContain("Added this")
     expect(document.body.textContent).not.toMatch(/Ines|You\b/)
   })
+  test("a new project has no filters that lead nowhere", async () => {
+    const { files, sittings } = new Weave().view()
+    open(
+      "ready",
+      ready({
+        files: files.slice(0, 1),
+        sittings: sittings.slice(-1),
+        people: [],
+        deletedPassages: [],
+      })
+    )
+    await expect.element(button(/^Since your last visit/)).toBeVisible()
+    for (const name of ["Filter", "Go to a day", "Deleted text"])
+      await expect.element(button(name)).not.toBeInTheDocument()
+  })
   test("loading again after a failure", async () => {
     open("failed")
     await button("Try again").click()
