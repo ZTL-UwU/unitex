@@ -6,7 +6,7 @@ export type Rgb = readonly [number, number, number]
 
 export const black: Rgb = [0, 0, 0]
 
-/** Capitals set the colour of lines, of which these lists have none. */
+/** Capitals set the colour of lines. */
 const operands: Record<string, number> = {
   g: 1,
   rg: 3,
@@ -17,11 +17,11 @@ const operands: Record<string, number> = {
 }
 
 /**
- * The colour that PDF operators such as `1 0 0 rg 1 0 0 RG` set for text. Null
- * if they do something else, such as transparency.
+ * The colours that PDF operators such as `1 0 0 rg 1 0 0 RG` set for text and
+ * areas, and for lines. Null if they do something else, such as transparency.
  */
-export function readColor(data: string): Rgb | null {
-  let color: Rgb | null = null
+export function readColors(data: string): { fill?: Rgb; stroke?: Rgb } | null {
+  const colors: { fill?: Rgb; stroke?: Rgb } = {}
   let words: string[] = []
   for (const word of data.trim().split(/\s+/)) {
     if (!/^[A-Za-z]+$/.test(word)) {
@@ -31,12 +31,17 @@ export function readColor(data: string): Rgb | null {
     const values = words.length > 0 ? numbers(words.join(" ")) : []
     words = []
     if (operands[word] !== values.length) return null
-    if (word === word.toLowerCase()) color = toRgb(values)
+    colors[word === word.toLowerCase() ? "fill" : "stroke"] = toRgb(values)
   }
-  return words.length === 0 ? color : null
+  return words.length === 0 ? colors : null
 }
 
-function toRgb(values: number[]): Rgb {
+/** Only the colour of text. */
+export const readColor = (data: string): Rgb | null =>
+  readColors(data)?.fill ?? null
+
+/** From one number for grey, three for a screen or four for a printer. */
+export function toRgb(values: readonly number[]): Rgb {
   const [a = 0, b = a, c = a, k] = values.map((value) =>
     Math.min(1, Math.max(0, value))
   )

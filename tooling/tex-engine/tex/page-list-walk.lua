@@ -31,7 +31,7 @@
 -- own structure: one branch per node type, in the engine's order.
 --
 -- Returns a function: given the State class and the font module (page-list-fonts.lua), it adds
--- State:emit_virtual and returns vlist_out.
+-- State:emit_virtual and returns vlist_out and hlist_out.
 local node = node
 local D = node.direct
 local getid, getnext, getlist, getfield, getsubtype = D.getid, D.getnext, D.getlist, D.getfield, D.getsubtype
@@ -270,10 +270,12 @@ hlist_out = function(st, box, left, base_v)
         if w == RUNNING then w = 0 end
         sync_out()
         if sub == RULE_IMAGE then
-          st:emit({ "i", getfield(n, "index"), cur_h, base_v - h, w, h + d }); st.images = st.images + 1
+          st:image(getfield(n, "index"), cur_h, base_v - h, w, h + d, getfield(n, "transform"))
         elseif sub == RULE_EMPTY then
           -- \nullfont / empty rule: occupies space, draws nothing
-        elseif sub == RULE_BOX or sub == RULE_USER or sub == RULE_OUTLINE then
+        elseif sub == RULE_BOX then
+          st:form(0, getfield(n, "index"), cur_h, base_v - h, w, h + d)
+        elseif sub == RULE_USER or sub == RULE_OUTLINE then
           st:emit({ "u", "rule_subtype", sub }); st:flag("rule_subtype", sub)
         elseif w > 0 and (h + d) > 0 then
           st:emit({ "r", cur_h, base_v - h, w, h + d })
@@ -293,9 +295,9 @@ hlist_out = function(st, box, left, base_v)
         local sub = getsubtype(n)
         sync_out()
         if sub == ws_colorstack then
-          st:color(getfield(n, "stack"), getfield(n, "command"), getfield(n, "data"))
+          st:color(getfield(n, "stack"), getfield(n, "command"), getfield(n, "data"), cur_h, base_v)
         elseif sub == ws_literal then
-          st:emit({ "l", getfield(n, "mode"), getfield(n, "data") }); st:flag("literal")
+          st:literal(getfield(n, "mode"), getfield(n, "data"), cur_h, base_v)
         elseif sub == ws_special then
           local data = getfield(n, "data")
           if drawn_special(data) then st:emit({ "l", -1, data }); st:flag("special") end
@@ -371,9 +373,11 @@ vlist_out = function(st, box, left, top)
       if h == RUNNING then h = 0 end
       if d == RUNNING then d = 0 end
       if sub == RULE_IMAGE then
-        st:emit({ "i", getfield(n, "index"), left, cur_v, w, h + d }); st.images = st.images + 1
+        st:image(getfield(n, "index"), left, cur_v, w, h + d, getfield(n, "transform"))
       elseif sub == RULE_EMPTY then
-      elseif sub == RULE_BOX or sub == RULE_USER or sub == RULE_OUTLINE then
+      elseif sub == RULE_BOX then
+        st:form(0, getfield(n, "index"), left, cur_v, w, h + d)
+      elseif sub == RULE_USER or sub == RULE_OUTLINE then
         st:emit({ "u", "rule_subtype", sub }); st:flag("rule_subtype", sub)
       elseif w > 0 and (h + d) > 0 then
         st:emit({ "r", left, cur_v, w, h + d })
@@ -432,9 +436,9 @@ vlist_out = function(st, box, left, top)
     elseif id == whatsit_id then
       local sub = getsubtype(n)
       if sub == ws_colorstack then
-        st:color(getfield(n, "stack"), getfield(n, "command"), getfield(n, "data"))
+        st:color(getfield(n, "stack"), getfield(n, "command"), getfield(n, "data"), left, cur_v)
       elseif sub == ws_literal then
-        st:emit({ "l", getfield(n, "mode"), getfield(n, "data") }); st:flag("literal")
+        st:literal(getfield(n, "mode"), getfield(n, "data"), left, cur_v)
       elseif sub == ws_special then
         local data = getfield(n, "data")
         if drawn_special(data) then st:emit({ "l", -1, data }); st:flag("special") end
@@ -510,5 +514,5 @@ function State:emit_virtual(f, c, x, y, ef, depth)
   end
 end
 
-return vlist_out
+return vlist_out, hlist_out
 end

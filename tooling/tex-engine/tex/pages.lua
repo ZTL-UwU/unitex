@@ -2,7 +2,7 @@
 -- Install once at begindocument/end. Hands a list of each shipped page, and of
 -- the lines of a chosen paragraph, to the host. A tag belongs to real lines,
 -- not to the first page shipped after a paragraph is broken.
-local list = dofile("page-list.lua")
+local list = package.loaded["unitex.page-list"] or dofile("page-list.lua")
 local page, active = 0, 0
 local attr = luatexbase.new_attribute("unitex.paragraph")
 local hlist, vlist = node.id("hlist"), node.id("vlist")

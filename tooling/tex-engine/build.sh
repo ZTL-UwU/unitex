@@ -12,7 +12,7 @@ set -eu
 export LC_ALL=C TZ=UTC
 umask 022
 
-version=0.2.0
+version=0.3.0
 texlive="texlive-20260301-source.tar.xz"
 texlive_url=https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/$texlive
 # From the .sha512 file beside it, whose signature by TeX Live was checked.
@@ -71,6 +71,7 @@ cp "$recipe/../texlive/lookup.mjs" "$work/texlive-tools/"
 within sh /recipe/pack.sh
 within node /recipe/test/run.mjs /work/out
 within node /recipe/test/lists.mjs /work/out
+within node /recipe/test/drawings.mjs /work/out
 within node /recipe/test/smoke.mjs /work/out
 within node /recipe/test/lua.mjs /work/out
 if [ "${TEXLIVE_BUNDLE:-}" ]; then

@@ -7,6 +7,7 @@
  *     node packages/preview/samples/drawn/record.ts [name …]
  *
  * The folder `tex` is from our fork, https://github.com/ZTL-UwU/realtime-tex.
+ * record-engine.ts records the documents of `tex/engine` with our own engine.
  *
  * `--out folder` writes somewhere else. The recordings contain fonts, so record
  * only documents whose fonts may be passed on, and name them in LICENSES.txt.
@@ -14,6 +15,7 @@
 import { execFileSync, spawn } from "node:child_process"
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -27,8 +29,6 @@ import { createInterface } from "node:readline"
 import { parseArgs } from "node:util"
 
 import {
-  type DrawnFont,
-  type DrawnImage,
   type DrawnPage,
   encodeMessage,
   type SourceLocation,
@@ -36,11 +36,6 @@ import {
 } from "@unitex/compiler-api"
 import {
   type DisplayList,
-  fontPreparer,
-  fontsOf,
-  glyphOf,
-  glyphSize,
-  isDrawable,
   type Item,
   type Line,
   type ListFont,
@@ -50,6 +45,7 @@ import {
 import { writeDisplayList } from "@unitex/compiler-api/display-list/write"
 
 import type { Recording } from "./load.ts"
+import { Maker } from "./maker.ts"
 
 interface Sample {
   folder: string
@@ -202,7 +198,11 @@ async function record(name: string, sample: Sample): Promise<void> {
     const lists = Array.from({ length: count }, (_, i) =>
       readFileSync(join(pass, `${stem}.rtex-page${i + 1}.bin`))
     )
-    const maker = new Maker(folder)
+    const maker = new RtexMaker((name) => {
+      const own = resolve(folder, name)
+      const file = existsSync(own) ? own : find(name)
+      return file ? new Uint8Array(readFileSync(file)) : null
+    })
     const pages = await Promise.all(
       lists.map((bytes, page) => maker.page(bytes, page))
     )
@@ -302,71 +302,7 @@ function textFiles(folder: string): Recording["files"] {
   return files
 }
 
-/** Does what a driver would do: finds fonts and images, and makes pages. */
-class Maker {
-  readonly images = new Map<string, DrawnImage>()
-  private readonly fonts = new Map<string, DrawnFont>()
-  private readonly folder: string
-  private version = 0
-  private readonly prepare = fontPreparer({
-    map: async () => readFileSync(find("pdftex.map")!, "latin1"),
-    read: async (name) => {
-      const file = name.includes("/") ? resolve(this.folder, name) : find(name)
-      return file ? readFileSync(file) : null
-    },
-  })
-
-  constructor(folder: string) {
-    this.folder = folder
-  }
-
-  private async canDraw(list: DisplayList): Promise<boolean> {
-    if (!isDrawable(list)) return false
-    for (const [key, font] of fontsOf(list)) {
-      if (this.fonts.has(key)) continue
-      const prepared = await this.prepare(font)
-      if (!prepared) return false
-      this.fonts.set(key, { key, ...prepared })
-    }
-    return true
-  }
-
-  private partImages(images: DisplayList["images"]) {
-    return [...images].map(([index, { file, page }]) => {
-      const type = ({ ".png": "png", ".jpg": "jpeg", ".pdf": "pdf" } as const)[
-        file.slice(-4)
-      ]
-      if (!type) throw new Error(`Unknown image: ${file}`)
-      const data = new Uint8Array(readFileSync(join(this.folder, file)))
-      this.images.set(file, { id: file, type, data })
-      return { index, id: file, page }
-    })
-  }
-
-  async page(bytes: Uint8Array<ArrayBuffer>, page: number): Promise<DrawnPage> {
-    const list = readDisplayList(bytes)
-    const isDrawn = await this.canDraw(list)
-    return {
-      page,
-      version: ++this.version,
-      width: list.width / spPerPoint,
-      height: list.height / spPerPoint,
-      links: [],
-      destinations: [],
-      pdf: isDrawn ? null : { page, covered: [] },
-      parts: isDrawn
-        ? [
-            {
-              list: new Uint8Array(bytes),
-              rows: null,
-              hidden: [],
-              images: this.partImages(list.images),
-            },
-          ]
-        : [],
-    }
-  }
-
+class RtexMaker extends Maker {
   /** The pages on which rows of the edited unit are, or were. */
   async edit(
     pages: DrawnPage[],
@@ -443,76 +379,6 @@ class Maker {
       images: [],
       pages: edited,
     }
-  }
-
-  /** Only the glyphs that are in use, so that the files are small. */
-  async subsetFonts(pages: DrawnPage[]): Promise<DrawnFont[]> {
-    const used = new Map<string, Set<number>>()
-    for (const { parts } of pages) {
-      for (const part of parts) {
-        const list = readDisplayList(part.list)
-        const keys = new Map(
-          [...list.fonts].map(([id, font]) => [
-            id,
-            [...fontsOf({ ...list, fonts: new Map([[id, font]]) }).keys()][0]!,
-          ])
-        )
-        const items = [
-          list.other,
-          ...list.lines.map(({ items }) => items),
-        ].flat()
-        for (const item of items) {
-          if (item.type !== "glyphs") continue
-          const key = keys.get(item.font)!
-          const glyphs = used.get(key) ?? new Set()
-          used.set(key, glyphs)
-          for (let i = 0; i < item.glyphs.length; i += glyphSize) {
-            glyphs.add(glyphOf(item.glyphs[i]!, item.glyphs[i + 1]!))
-          }
-        }
-      }
-    }
-    return [...used].map(([key, glyphs]) => {
-      const font = this.fonts.get(key)!
-      return {
-        ...font,
-        data: subset(font.data, [...glyphs]),
-        text: Object.fromEntries(
-          Object.entries(font.text).filter(([glyph]) =>
-            glyphs.has(Number(glyph))
-          )
-        ),
-      }
-    })
-  }
-}
-
-function subset(data: Uint8Array, glyphs: number[]): Uint8Array<ArrayBuffer> {
-  const folder = mkdtempSync(join(tmpdir(), "subset-"))
-  try {
-    const [from, to] = [join(folder, "from.otf"), join(folder, "to.otf")]
-    writeFileSync(from, data)
-    execFileSync(
-      "python3",
-      [
-        "-m",
-        "fontTools.subset",
-        from,
-        `--output-file=${to}`,
-        `--gids=${glyphs.join()}`,
-        "--retain-gids",
-        "--no-recalc-timestamp",
-        "--no-prune-codepage-ranges",
-        `--unicodes=${glyphs.map((g) => (0xf0000 + g - 1).toString(16)).join()}`,
-      ],
-      {
-        // It warns about the dates in TeX's fonts.
-        stdio: "pipe",
-      }
-    )
-    return new Uint8Array(readFileSync(to))
-  } finally {
-    rmSync(folder, { recursive: true })
   }
 }
 

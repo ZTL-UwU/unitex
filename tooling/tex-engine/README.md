@@ -42,7 +42,7 @@ Run the workflow _TeX engine_ on `main` by hand with _publish_ on. It builds the
 | `start-again.mjs`                        | Changes to the script that Emscripten writes                                                                                                                                                                                                                                           |
 | `marks.py`, `mark-glue.mjs`              | Mark each block of memory that the engine or its script writes to                                                                                                                                                                                                                      |
 | `protocol.mjs`, `sources.mjs`            | The host's side: events, waits and reading sources line by line                                                                                                                                                                                                                        |
-| `tex/`                                   | Lua code that writes what a page draws as a list. The three `page-list` files come from realtime-tex, under the MIT licence. Each says what we changed                                                                                                                                 |
+| `tex/`                                   | Lua code that writes what a page draws as a list. The three `page-list` files come from realtime-tex, under the MIT licence. Each says what we changed. `page-list-drawings.lua` is ours, under the same licence                                                                       |
 | `texlive.mjs`, `format.mjs`              | Start the engine with our TeX Live files, and dump the format of LuaLaTeX                                                                                                                                                                                                              |
 | `notices.mjs`, `licences/`, `package.md` | The licences and the README of the package                                                                                                                                                                                                                                             |
 | `test/`                                  | [Tests](#tests)                                                                                                                                                                                                                                                                        |
@@ -62,6 +62,7 @@ Nothing here may need the app's other LaTeX engines, their packages or their rec
 | `run.mjs`                | The engine without its adapter: waits, ticks, a stop in a loop, a second run in the same instance         |
 | `smoke.mjs`              | Small TeX jobs: positions in sources, restores, links, writes, what a page reads, and when a run may stop |
 | `lists.mjs`, `lists.lua` | Page and paragraph lists of boxes with every kind of node, against `expected/lists.txt`                   |
+| `drawings.mjs`           | Pictures over two runs: a later page is the same after an early edit, or its record says that it is not   |
 | `lua.mjs`, `article.mjs` | Lua loads, generators, checkpointed refusal, cleanup, errors and PDF inclusion                            |
 | `marks.py`, `bulk.mjs`   | That no write to memory is missed                                                                         |
 
@@ -84,6 +85,8 @@ node "$T/browser.mjs" "$OUT" "$FIXTURES" chromium "$BOOK" speed 2
 
 `expected/<book>.txt` has the digest of the input and a line for each page and file. After a wanted change, copy the new `OUT/<book>.txt` there. To compare two engines instead, give `compare.mjs` the `out` folder of the other one after its own `node.mjs` run as a third argument.
 
+`save.mjs` writes the lists, the PDF and the fonts of one document into a folder. The viewer's recordings come from it, see [record-engine.ts](../../packages/preview/samples/drawn/record-engine.ts).
+
 `edit.mjs` and `stops.mjs` measure where a run may stop after an edit. [The report](../../docs/spikes/N1-engine-build.md#checking-early-stops) says how. `sample2.mjs` makes a second set of edits.
 
 ## Engine contract
@@ -99,11 +102,26 @@ The LaTeX format belongs to the engine that made it, so this engine needs its ow
 
 The engine runs `lualatex.ini` under the job name `lualatex`, with a fixed clock, and writes format ID `0x55580102`. Mount the new bytes **and size** at `/texmf-dist/web2c/lualatex.fmt`. Leave the shared TeX Live files alone. Key caches by both Wasm and format digests. The format is not in the package.
 
-Create the synchronous module from `luatex.mjs` with an `instantiateWasm` callback for `luatex.wasm`, mount files, then call `attach(m, options)` from [protocol.mjs](protocol.mjs). See [texlive.mjs](texlive.mjs) and [test/book.mjs](test/book.mjs) for the mounting order. Load `tex/pages.lua` once at the LaTeX `begindocument/end` hook. It loads the three other files of [tex/](tex), so TeX has to find those too. Use a trusted loader and protected paths in a product host. The local test harness takes trusted books only.
+Create the synchronous module from `luatex.mjs` with an `instantiateWasm` callback for `luatex.wasm`, mount files, then call `attach(m, options)` from [protocol.mjs](protocol.mjs). See [texlive.mjs](texlive.mjs) and [test/book.mjs](test/book.mjs) for the mounting order. Load `tex/page-list.lua` before the document class, because it has to see every box that `\saveboxresource` saves: a page that uses one from before comes from the PDF. Load `tex/pages.lua` once at the LaTeX `begindocument/end` hook. Together they need all five files of [tex/](tex), so TeX has to find those too. Use a trusted loader and protected paths in a product host. The local test harness takes trusted books only.
 
 `sources` maps canonical, absolute FS paths to `source(bytes)` from [sources.mjs](sources.mjs). Keep those bytes immutable. The engine's line reader requests one physical line by descriptor and copies it into TeX's buffer without libc read-ahead. File callbacks and unregistered inputs retain LuaTeX's normal readers. Register each editable input before starting. Change versions only when restoring. Keep the mounted bytes consistent for other readers. LF, CRLF, bare CR, an empty file and an unterminated last line are supported. An overlong line (including the space TeX needs after it), a `\read` from a registered file, or saving an open registered stream outside this reader is refused. This includes an unconsumed `\openin` stream. Do not rebase Lua readers, pseudo-files or unregistered reads.
 
 `onLine(path, line)` sees a one-based line after copying it. Return true to request a line wait. The saved position is the count of complete lines already delivered, with the next column always zero. The actual unread tail, including any expansion, is in TeX memory. A saved position moves only if all the consumed bytes agree, or if the entire last delivered line and suffix still agree at a line boundary. Otherwise restart earlier. A successful move updates `line` or the suspended parent's `line_stack` through `_host_move(fd, delta)`. Matching positions alone cannot authorize reusing a suffix.
+
+### Drawings in page lists
+
+A page list has the PDF operators of the page as the document wrote them, and next to them what the names in them stand for. [format.ts](../../packages/compiler-api/src/display-list/format.ts) describes the records. A list never refers to an object of the PDF or to another page, so it means the same in every run, and a host can take pages from different runs.
+
+LuaTeX tells Lua too little for this, so `tex` has six more functions. They are for `tex/`, not for documents:
+
+- `tex.host_form(f)` calls `f` with each saved box while its nodes are still there, with its index, box, type, margin, attributes and resources. `f` may only look. An error in it is dropped, and the PDF shows the pages with that box.
+- `tex.host_form_state(index)` returns whether a saved box looks in the PDF as it did when it was saved, and whether it is written yet. LuaTeX writes most boxes only with the first page that uses them, and takes `xformattr`, `xformresources` and the colours of that moment. A page that uses a box depends on this and on what the box has in it.
+- `tex.host_image(index)` returns the file, page, type, page box and attributes of an image, and whether its colours change on the way into the PDF. LuaTeX fixes `\pdfimageapplygamma` when it begins the PDF. Before that, asking counts as a read of the register.
+- `tex.host_macro(name)` returns the body of a macro. PGF names its objects there. It counts as a read of the page. Anything that is no macro gives `nil`, and the name stays undefined if it was.
+- `tex.host_page()` returns the resources of the pages, and their attributes from `pageattr` and from `pagesattr`.
+- `tex.host_color(stack)` returns how a colour stack writes, whether each page starts with it, what it starts with in a form, and all that is on it now.
+
+Lua keeps only the lists of saved boxes from one page to the next. Everything else on a page comes from LuaTeX when the page is made, so its record shows it.
 
 ### Running and output
 
@@ -167,7 +185,7 @@ Keep `page.reads`, `record.auxLines` and their closing counterparts even when th
 
 The host still has to rule out what the recorder cannot follow: line numbers kept in Lua variables or tables, Lua callbacks that take tokens while TeX reads a line, and code that reads its own `.log` or terminal output back.
 
-PDF object-number layout (`0x80040008`) is marked read when Lua counts written and dropped objects (`pdf.getnofobjects()`), TeX or Lua reads an absolute object number (`\pdflastobj`, `\pdflastannot`, `\pdflastlink`, `\pdffeedback pageref`/`xformname`/`fontname`/`fontobjnum`), inspects an opaque resource macro (such as `\xdef\res{\useimageresource\the\lastsavedimageresourceindex}`) outside `\useimageresource`/`\useboxresource`, or references an earlier object or form (`\pdfextension refobj`, `\useboxresource`). The exception for a fresh index applies only to a direct matching last-index primitive or an exact primitive-and-digits wrapper consumed intact by its own command. Scanning width, height or depth, expanding after a sign, taking digits as macro arguments or testing the number still records an observation. A cached image uses its binding row. Only admit reviewed producers and consumers of these handles. Computed indices, raw object numbers, arbitrary token manipulation and Lua that retains handles need an independent proof or a complete run.
+PDF object-number layout (`0x80040008`) is marked read when Lua counts written and dropped objects (`pdf.getnofobjects()`), TeX or Lua reads an absolute object number (`\pdflastobj`, `\pdflastannot`, `\pdflastlink`, `\pdffeedback pageref`/`xformname`/`fontname`/`fontobjnum`), inspects an opaque resource macro (such as `\xdef\res{\useimageresource\the\lastsavedimageresourceindex}`) outside `\useimageresource`/`\useboxresource`, or references an earlier object or form (`\pdfextension refobj`, `\useboxresource`). The list of a page does so too for each saved box in it, with `tex.host_form_state`. A form's part of the layout has its nodes, its own and the shared attributes and resources, and whether it was written as it was saved. The exception for a fresh index applies only to a direct matching last-index primitive or an exact primitive-and-digits wrapper consumed intact by its own command. Scanning width, height or depth, expanding after a sign, taking digits as macro arguments or testing the number still records an observation. A cached image uses its binding row. Only admit reviewed producers and consumers of these handles. Computed indices, raw object numbers, arbitrary token manipulation and Lua that retains handles need an independent proof or a complete run.
 
 Font rows also cover the character map, boundary characters, glyph width, height, depth and italic correction, and the contents of kern and ligature tables. Loading or updating a font through `font.define`, `font.setfont` or `font.addcharacters` marks it for comparison. A font digest cannot certify the Lua font table, shaping callbacks, virtual commands or external font data.
 

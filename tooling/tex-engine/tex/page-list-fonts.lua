@@ -101,7 +101,8 @@ end
 local function font_entry(f)
   local e = font_cache[f]
   if not e then
-    local tfm = font.getfont(f)
+    -- Only LuaTeX itself knows the fonts of the format, such as those for circles.
+    local tfm = font.getfont(f) or f ~= 0 and font.getcopy(f) or nil
     e = { tfm = tfm, chars = tfm and tfm.characters or {}, idx = {}, ew = {},
           virtual = tfm and tfm.type == "virtual" or false,
           fonts = tfm and tfm.fonts or nil }

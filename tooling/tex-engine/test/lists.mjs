@@ -54,10 +54,12 @@ const digest = (bytes) => createHash("sha256").update(bytes).digest("hex")
 const result = []
 
 {
+  // The page is for the box that is written at once, which begins the PDF.
   const { m, FS, log } = engine(
     start +
       String.raw`
 \directlua{dofile("lists.lua")}
+\shipout\hbox{}
 \end`
   )
   assert.equal(m.callMain([...args]), 0, log())

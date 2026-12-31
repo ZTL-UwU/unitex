@@ -63,6 +63,14 @@ export function writeDisplayList(list: DisplayList): Bytes {
         const place = i32(item.x, item.y)
         return record(tags.matrix, ["u8", 1], ...place, item.matrix.join(" "))
       }
+      case "transform":
+      case "style":
+      case "path":
+      case "shading":
+      case "mask":
+      case "group":
+      case "groupEnd":
+        throw new TypeError("Only an engine writes drawings")
       case "unknown":
         return record(tags.literal, ...i32(0), item.what)
     }

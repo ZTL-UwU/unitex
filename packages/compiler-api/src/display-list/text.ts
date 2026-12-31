@@ -99,13 +99,12 @@ export function textRows(
   let matrix = identity
 
   for (const item of items) {
+    const before = matrix
     if (item.type === "save") saved.push(matrix)
-    else if (item.type === "restore" || item.type === "matrix") {
-      const before = matrix
-      matrix =
-        item.type === "matrix"
-          ? transformed(matrix, item)
-          : (saved.pop() ?? identity)
+    else if (item.type === "restore") matrix = saved.pop() ?? identity
+    else if (item.type === "matrix" || item.type === "transform")
+      matrix = transformed(matrix, item)
+    if (matrix !== before) {
       const isMoved = before.some((value, i) => i < 4 && value !== matrix[i])
       if (isMoved) finish()
     }

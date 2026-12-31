@@ -1,0 +1,20 @@
+\documentclass{article}
+\usepackage{graphicx,xcolor}
+\begin{document}
+\noindent Bitmap \includegraphics[width=3cm]{assets/grid.png}
+and PDF \includegraphics[width=5cm]{assets/diagram.pdf}
+
+\noindent Cut \includegraphics[width=3cm,trim=5 5 5 5,clip]{assets/diagram.pdf}
+and stretched \includegraphics[width=4cm,height=1cm]{assets/diagram.pdf}
+
+\noindent Turned \rotatebox{30}{\includegraphics[width=2cm]{assets/grid.png}}
+\includegraphics[angle=90,height=3cm]{assets/diagram.pdf}
+and mirrored \reflectbox{\includegraphics[width=2cm]{assets/diagram.pdf}}
+
+\noindent \reflectbox{Mirror} \scalebox{2}{Big} \rotatebox{45}{Text}
+
+\setbox0=\hbox{Saved \textcolor{red}{box} \rule{1cm}{1pt}}
+\saveboxresource0
+\noindent \useboxresource\lastsavedboxresourceindex{} and wider
+\useboxresource width 5cm\lastsavedboxresourceindex
+\end{document}

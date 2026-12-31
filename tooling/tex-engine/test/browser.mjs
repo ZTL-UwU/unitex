@@ -17,7 +17,8 @@ allow(
   "pages.lua",
   "page-list.lua",
   "page-list-walk.lua",
-  "page-list-fonts.lua"
+  "page-list-fonts.lua",
+  "page-list-drawings.lua"
 )
 allow(out, "lualatex.fmt", "luatex.mjs", "luatex.wasm")
 allow(fixtures, name + ".bin", name + ".json")

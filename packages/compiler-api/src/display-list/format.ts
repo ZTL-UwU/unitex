@@ -1,7 +1,11 @@
+import type { Matrix } from "./geometry.ts"
+import type { Shading, Style } from "./resources.ts"
+
 /**
- * rtex's display lists: the glyphs, rules, images and colours of a page or of a
- * paragraph, at the exact places where TeX put them. This is revision 1 of the
- * format in rtex's docs/display-list.md, without what we do not need.
+ * Display lists: the glyphs, rules, images, colours and drawings of a page or of
+ * a paragraph, at the exact places where TeX put them. This is revision 1 of the
+ * format in rtex's docs/display-list.md, without what we do not need, and with
+ * the drawings of our own engine, which are described at `tags`.
  *
  * Lengths are in TeX's scaled points from the top-left corner, and `y` grows
  * downward.
@@ -13,7 +17,7 @@ export interface DisplayList {
   readonly isPage: boolean
   /** Those that glyphs in the list have. */
   readonly fonts: ReadonlyMap<number, ListFont>
-  /** Where the images come from, by index. Only pages say this themselves. */
+  /** Where the images come from, by index. rtex says this only for pages. */
   readonly images: ReadonlyMap<number, { file: string; page: number }>
   /** Why the list does not describe everything. Empty if it does. */
   readonly flags: readonly string[]
@@ -87,8 +91,62 @@ export type Item =
       readonly y: number
       readonly matrix: readonly [number, number, number, number]
     }
-  /** Something that only the PDF shows, such as a TikZ picture. */
+  /** Transforms what follows. `y` grows downward, as everywhere else. */
+  | { readonly type: "transform"; readonly matrix: Matrix }
+  /** How what follows is drawn. `save` and `restore` are about this too. */
+  | { readonly type: "style"; readonly style: Partial<Style> }
+  | Path
+  /** Covers all that the clips leave. */
+  | { readonly type: "shading"; readonly shading: Shading }
+  | {
+      /**
+       * Lets what follows through where this form is light, until `restore` or
+       * the next one. Null ends it.
+       */
+      readonly type: "mask"
+      readonly form: Form | null
+      readonly x: number
+      readonly y: number
+    }
+  | {
+      /**
+       * What follows, up to `groupEnd`, becomes one picture inside this box and
+       * then goes onto the page with the alpha for areas.
+       */
+      readonly type: "group"
+      readonly x: number
+      readonly y: number
+      readonly width: number
+      readonly height: number
+      /** It cannot go onto the page piece by piece. */
+      readonly blends: boolean
+    }
+  | { readonly type: "groupEnd" }
+  /** Something that only the PDF shows, such as a pattern. */
   | { readonly type: "unknown"; readonly what: string }
+
+export type Rule = "nonzero" | "evenodd"
+
+/** An outline: filled, then drawn as a line, then a clip for what follows. */
+export interface Path {
+  readonly type: "path"
+  /** Steps from `pathSteps`, each with the places that it needs. */
+  readonly path: Float64Array
+  readonly fill: Rule | null
+  readonly stroke: boolean
+  readonly clip: Rule | null
+}
+/** Followed by 2, 2, 6 and no numbers. */
+export const pathSteps = { moveTo: 0, lineTo: 1, curveTo: 2, close: 3 } as const
+
+/** A saved box that is a mask. Its place is its top left corner. */
+export interface Form {
+  readonly width: number
+  readonly height: number
+  /** How far it can reach beyond its box. */
+  readonly margin: number
+  readonly items: readonly Item[]
+}
 
 /** Numbers per glyph in `glyphs`. */
 export const glyphSize = 4
@@ -96,6 +154,23 @@ export const glyphSize = 4
 /** Scaled points in a big point, the unit of our pages. */
 export const spPerPoint = (72.27 / 72) * 65536
 
+/**
+ * Each record has a tag, the length of the rest in 4 bytes, and the rest. Those
+ * from `drawing` on come only from our own engine:
+ *
+ * - `drawing`: PDF operators as the document has them. A byte for how LuaTeX
+ *   writes them (see `modes`), its position (x, y) and the operators.
+ * - `resource`: what a name in later operators of the same page or form stands
+ *   for. Its kind, such as `ExtGState`, the name and PDF's dictionary.
+ * - `form`: a saved box, whose records follow up to `formEnd`. Forms are in each
+ *   other, and one that is used twice is there twice. A byte that is 0 if it is
+ *   on the page and 1 if it is the soft mask of the last resource; its place and
+ *   size there; its own width and height; how far it can reach beyond them; and
+ *   PDF's attributes. Its records count from its own top left corner.
+ * - `picture`: an image with its place, its size, its page and its file, so that
+ *   a list has no number that means something else in another run. The reader
+ *   numbers them itself.
+ */
 export const tags = {
   meta: 0x01,
   font: 0x02,
@@ -111,6 +186,11 @@ export const tags = {
   image: 0x26,
   imageInfo: 0x27,
   matrix: 0x28,
+  drawing: 0x29,
+  resource: 0x2a,
+  form: 0x2b,
+  formEnd: 0x2c,
+  picture: 0x2d,
   end: 0xff,
 } as const
 

@@ -1079,6 +1079,7 @@ void record_annotation(int p) {
   annot_layout_digest = digest;
 }
 
+static uint64_t form_outside(void);
 void record_form(int k, int p) {
   if (!record_flags)
     return;
@@ -1089,6 +1090,8 @@ void record_form(int k, int p) {
   mix64(obj_xform_margin(pdf, k));
   toks_value(obj_xform_attr(pdf, k));
   toks_value(obj_xform_resources(pdf, k));
+  // A list has what all forms get too, which no later page needs to read.
+  mix64(form_outside());
   nodes(p);
   store_obj_content(k, digest);
 }
@@ -1219,6 +1222,63 @@ static void registry_string(int key) {
     mix64(-1);
   }
   lua_pop(Luas, 2);
+}
+
+/* What LuaTeX adds to a form from outside when it writes it. That is with the
+   first page that uses the form, which can be long after it was saved. */
+static uint64_t form_outside(void) {
+  extern int images_change(void);
+  uint64_t before = digest;
+  unsigned char *flags = record_flags;
+  /* The boundary has these registers. Looking is no read by the document. */
+  record_flags = NULL;
+  digest = 1469598103934665603ULL;
+  toks_value(pdf_xform_attr);
+  toks_value(pdf_xform_resources);
+  registry_string(lua_key_index(xformattributes));
+  registry_string(lua_key_index(xformresources));
+  mix64(images_change());
+  uint64_t result = digest | 1;
+  record_flags = flags;
+  digest = before;
+  return result;
+}
+
+/* The same when each form was saved, or 0 if it was written another way. */
+static uint64_t *form_saved;
+static int form_saved_cap;
+
+void form_save(int k) {
+  if (k >= form_saved_cap) {
+    int cap = 2 * (k + 1);
+    form_saved = xrealloc(form_saved, cap * sizeof(uint64_t));
+    memset(form_saved + form_saved_cap, 0,
+           (cap - form_saved_cap) * sizeof(uint64_t));
+    form_saved_cap = cap;
+  }
+  form_saved[k] = form_outside();
+}
+
+/* Whether it was written, or would be now, as it was when it was saved. Colours
+   that one form leaves open reach all later ones. */
+int form_is_as_saved(int k) {
+  extern int form_colors_are_new(void);
+  if (k <= 0 || k >= form_saved_cap || !form_saved[k])
+    return 0;
+  return is_obj_written(static_pdf, k) ||
+         (form_saved[k] == form_outside() && form_colors_are_new());
+}
+
+/* Before the first byte of a form. Later pages with it depend on this too. */
+void form_write(int k) {
+  int is_same = form_is_as_saved(k);
+  if (!is_same && k < form_saved_cap)
+    form_saved[k] = 0;
+  if (!record_flags)
+    return;
+  digest = get_obj_content(k);
+  mix64(is_same);
+  store_obj_content(k, digest);
 }
 
 /* Both TeX and Lua update backend registers. Some settings are latched
