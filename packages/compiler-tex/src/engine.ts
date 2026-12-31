@@ -96,6 +96,8 @@ interface Extra {
   output: string
   /** The start of the next line. It can say that TeX has opened a file. */
   line: readonly number[]
+  /** Whether the LaTeX kernel has yet to load its Lua code. */
+  isKernelNext: boolean
   isDraft: boolean
   isInText: boolean
 }
@@ -153,6 +155,8 @@ export class Engine {
   /** Whether the run writes no PDF, decided when it reaches the text. */
   #isDraft = false
   #isInText = false
+  #isKernelNext = true
+  readonly #setKernelNext: (isNext: boolean) => void
   /** The document is at work, and not the host. */
   #isRunning = false
   #isCancelled: () => boolean = () => false
@@ -176,7 +180,14 @@ export class Engine {
       [formatPath, parts.format],
     ])
     const original = texlive.read(kernel)
-    if (original) replacements.set(kernel, instrument(original))
+    const instrumented = original && instrument(original)
+    // Only the kernel gets this version, and it loads the file once in each run.
+    this.#setKernelNext = (isNext) => {
+      if (isNext && instrumented) replacements.set(kernel, instrumented)
+      else replacements.delete(kernel)
+      this.#isKernelNext = isNext
+    }
+    this.#setKernelNext(true)
     mountTexlive(FS, texlive, replacements, job.time)
     this.#pdf = new PdfFile(FS, `${folder}${job.name}.pdf`, () =>
       this.#kill("storage")
@@ -212,7 +223,7 @@ export class Engine {
       savePreamble: true,
       recording: true,
       trustLua: (chunk) => {
-        if (chunk.name === "@" + kernel) replacements.delete(kernel)
+        if (chunk.name === "@" + kernel) this.#setKernelNext(false)
         return this.lua.trust(chunk)
       },
       auxiliary: (path) =>
@@ -415,15 +426,16 @@ export class Engine {
     this.lua.state = extra.lua
     this.output = extra.output
     this.#terminal.output = extra.line.slice()
+    this.#setKernelNext(extra.isKernelNext)
     this.#isDraft = extra.isDraft
     this.#isInText = extra.isInText
   }
 
-  /** Whether the present run has no PDF at its end. */
   get #terminal() {
     return this.#module.FS.streams[1]!.tty!
   }
 
+  /** Whether the present run has no PDF at its end. */
   get isDrafting() {
     return this.#isDraft
   }
@@ -466,6 +478,7 @@ export class Engine {
           pdf: this.#pdf.length,
           output: this.output,
           line: this.#terminal.output.slice(),
+          isKernelNext: this.#isKernelNext,
           isDraft: this.#isDraft,
           isInText: this.#isInText,
         })

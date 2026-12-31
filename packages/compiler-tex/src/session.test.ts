@@ -4,6 +4,7 @@ import { expect, test, vi } from "vitest"
 
 import { article, follow, open } from "../test/clean-session.ts"
 import type { Bench } from "../test/node-session.ts"
+import { CheckpointRunner } from "./runner.ts"
 
 test("an export that is cancelled leaves the PDF of the checkpoints", async () => {
   // The first page is only in the PDF, because a list has no operators for text.
@@ -375,6 +376,26 @@ Third.\\newpage
     }
   }, 90000)
 }
+
+test("edits still stop early after a run from the first checkpoint", async () => {
+  const main = (word: string) =>
+    article(`${word}.\\newpage\nSecond.\\newpage\nThird.`)
+  const bench = open({ "main.tex": main("One") })
+  await bench.compile()
+  // As when the others had no room.
+  const { getTimeline } = CheckpointRunner.prototype
+  const timeline = vi
+    .spyOn(CheckpointRunner.prototype, "getTimeline")
+    .mockImplementation(function (this: CheckpointRunner) {
+      return getTimeline.call(this).slice(0, 1)
+    })
+  await follow(bench, { "main.tex": main("Two") })
+  timeline.mockRestore()
+  const before = bench.session.stats.stops
+  await follow(bench, { "main.tex": main("Three") })
+  expect(bench.session.stats.stops).toBe(before + 1)
+  expect(bench.session.stats.differences).toBe(0)
+}, 90_000)
 
 test("an integer array can converge after a write in a shipout hook", async () => {
   const main = article(
