@@ -25,7 +25,7 @@ const lua = excerpt(
 const parts = [
   [
     "LuaTeX, with parts of pdfTeX",
-    "Copyright 1996-2026 Han The Thanh, Taco Hoekwater, Hans Hagen, Luigi Scarso and others. GPL 2 or later. Changed by unitex between 2026-12-25 and 2026-12-29: see luatex.patch, record.h and bridge.c, which are under the same licence. It contains GNU libavl, copyright 1998-2004 Free Software Foundation, under the same licence.",
+    "Copyright 1996-2026 Han The Thanh, Taco Hoekwater, Hans Hagen, Luigi Scarso and others. GPL 2 or later. Changed by unitex between 2026-12-25 and 2026-12-30: see luatex.patch, record.h and bridge.c, which are under the same licence. It contains GNU libavl, copyright 1998-2004 Free Software Foundation, under the same licence.",
     read(`${texlive}/texk/web2c/pdftexdir/COPYINGv2`),
   ],
   [

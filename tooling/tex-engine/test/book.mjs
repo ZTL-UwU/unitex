@@ -1,5 +1,5 @@
 import { start } from "../texlive.mjs"
-import { attach } from "../protocol.mjs"
+import { attach, cacheLua } from "../protocol.mjs"
 import { source } from "../sources.mjs"
 
 const decoder = new TextDecoder()
@@ -10,6 +10,8 @@ export async function book(
   {
     name,
     recording = true,
+    // Fixed test fixtures only. Exercise the bridge on every load.
+    trustLua = cacheLua(() => true),
     draft = false,
     onParagraph,
     paragraphs = false,
@@ -92,6 +94,7 @@ export async function book(
     entries = 0
   const api = attach(m, {
     onParagraph,
+    trustLua,
     sources,
     recording,
     auxiliary: (p) => p.startsWith("/doc/") && !/\.(pdf|log)$/.test(p),

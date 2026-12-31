@@ -1,6 +1,6 @@
 # Our TeX engine for browsers
 
-`build.sh` makes unitex's own engine: LuaHBTeX from TeX Live 2026 as WebAssembly, with our changes. It can go back to any earlier point of a run, and says what each page read and changed, so that a host can stop early after an edit. The app does not use it yet, and the package is not released. The name of its files leaves room for other engines, such as pdfTeX.
+`build.sh` makes unitex's own engine: LuaHBTeX from TeX Live 2026 as WebAssembly, with our changes. It can go back to any earlier point of a run, and says what each page read and changed, so that a host can stop early after an edit. The app does not use it yet, and this recipe builds the next version of the package. The name of its files leaves room for other engines, such as pdfTeX.
 
     sh tooling/tex-engine/build.sh <empty folder outside the repository>
 
@@ -55,13 +55,14 @@ Nothing here may need the app's other LaTeX engines, their packages or their rec
 
 ## Tests
 
-`build.sh` runs those that need no TeX Live, so CI does too:
+`build.sh` runs these. CI does too, except for `article.mjs`, which needs TeX Live and runs only with `TEXLIVE_BUNDLE` set:
 
 | File                     | Tests                                                                                                     |
 | ------------------------ | --------------------------------------------------------------------------------------------------------- |
 | `run.mjs`                | The engine without its adapter: waits, ticks, a stop in a loop, a second run in the same instance         |
 | `smoke.mjs`              | Small TeX jobs: positions in sources, restores, links, writes, what a page reads, and when a run may stop |
 | `lists.mjs`, `lists.lua` | Page and paragraph lists of boxes with every kind of node, against `expected/lists.txt`                   |
+| `lua.mjs`, `article.mjs` | Lua loads, generators, checkpointed refusal, cleanup, errors and PDF inclusion                            |
 | `marks.py`, `bulk.mjs`   | That no write to memory is missed                                                                         |
 
 The rest need the format and three books, which are not in the repository. Use absolute paths. `OUT` is the `out` folder of a build and `FIXTURES` a folder with `<book>.bin` and `<book>.json`, which `prepare.mjs` collects from a trusted project. `BOOK` is `fpga`, `howell` or `hott`.
@@ -96,7 +97,7 @@ The LaTeX format belongs to the engine that made it, so this engine needs its ow
     node tooling/tex-engine/format.mjs "$OUT" "$TEXLIVE_BUNDLE"
     (cd "$OUT" && sha256sum -c "$OLDPWD/tooling/tex-engine/format-checksum.txt")
 
-The engine runs `lualatex.ini` under the job name `lualatex`, with a fixed clock, and writes format ID `0x55580101`. Mount the new bytes **and size** at `/texmf-dist/web2c/lualatex.fmt`. Leave the shared TeX Live files alone. Key caches by both Wasm and format digests. The format is not in the package.
+The engine runs `lualatex.ini` under the job name `lualatex`, with a fixed clock, and writes format ID `0x55580102`. Mount the new bytes **and size** at `/texmf-dist/web2c/lualatex.fmt`. Leave the shared TeX Live files alone. Key caches by both Wasm and format digests. The format is not in the package.
 
 Create the synchronous module from `luatex.mjs` with an `instantiateWasm` callback for `luatex.wasm`, mount files, then call `attach(m, options)` from [protocol.mjs](protocol.mjs). See [texlive.mjs](texlive.mjs) and [test/book.mjs](test/book.mjs) for the mounting order. Load `tex/pages.lua` once at the LaTeX `begindocument/end` hook. It loads the three other files of [tex/](tex), so TeX has to find those too. Use a trusted loader and protected paths in a product host. The local test harness takes trusted books only.
 
@@ -121,7 +122,7 @@ Pin the wall clock and TeX random seed before comparing independent runs. In a d
 
 Pass `recording:false` to disable the equivalent-table recorder before startup. Keep callback and page events separate. The host receives zero or more page events followed by one `onRecord` at the end of the shipping command. A command shipping multiple pages has one combined record and sets risk 16. No intermediate page is resumable. The same applies to Lua callbacks inside that command.
 
-`onRecord({risks,rows,boundary,links,pdfFinal,streams,auxLines})` owns its decoded data. With recording off, expect only `risks` and empty `streams` and `auxLines`. Each row has a spelling or numeric slot as `key` and two unsigned words `lo,hi` of the logical value digest. Interpret the lower 16 bits of `flags` as a mask, and `flags >>> 16` as the incoming line dependencies of the value at the end of the page. Keep all 32 bits unsigned in the store.
+`onRecord({risks,errors,rows,boundary,links,pdfFinal,streams,auxLines})` owns its decoded data. With recording off, expect only `risks`, `errors` and empty `streams` and `auxLines`, and no `tail.close` at the end. Each row has a spelling or numeric slot as `key` and two unsigned words `lo,hi` of the logical value digest. Interpret the lower 16 bits of `flags` as a mask, and `flags >>> 16` as the incoming line dependencies of the value at the end of the page. Keep all 32 bits unsigned in the store.
 
 | Flag | Meaning                                                                                                    |
 | ---: | ---------------------------------------------------------------------------------------------------------- |
@@ -174,7 +175,7 @@ Compare `boundary` and `streams` together. `boundary` covers live state that lat
 
 ### Deciding what to keep
 
-Require complete old records through a successful exit, including `tail.close` with its cumulative `risks`. Require the same inputs, clock, environment and package policy apart from the known edit. Refuse ambiguous inputs, reads through aliases, untracked side effects and errors. The recorder blocks when a line number could choose a side effect inside a write, a diagnostic or an `\edef`, see [the rule above](#recording). Engine events alone cannot certify arbitrary TeX or Lua.
+Require complete old records through a normal end, with status 0 or as in [After an error](#after-an-error), including `tail.close` with its cumulative `risks` and `errors`. Require the same inputs, clock, environment and package policy apart from the known edit. Refuse ambiguous inputs, reads through aliases and untracked side effects. The recorder blocks when a line number could choose a side effect inside a write, a diagnostic or an `\edef`, see [the rule above](#recording). Engine events alone cannot certify arbitrary TeX or Lua.
 
 1. **Pages.** Compare after the edit has been consumed on both sides. Match the ordered source stack by canonical path, remaining lines **and actual unread suffix bytes**. Match `boundary` and `streams`. Open outputs have `{stream,path}`, inputs also have `readAt`. Verify file versions, generations and positions separately. Block on differences in always-compared keys or keys in the page set. Keep the new prefix, including its own links and destinations. Never use a page's `links` or `pdfFinal` in place of the boundary.
 2. **Readback.** Collect paths with a different prefix generation or bytes, and paths in later `auxLines` for changed line keys. Block pages if any such path has an open reader or appears in a future page's `reads`. Include failed probes. A changed closing key or a path read at close (`tail.reads`) also blocks unless the closing code has been reviewed and cannot add pages or change their links, destinations or bookmarks. For example, code that conditionally ships a box after reading the last auxiliary file must block even when the old run shipped nothing there.
@@ -183,31 +184,71 @@ Require complete old records through a successful exit, including `tail.close` w
 
 The book check opts into reviewed closing code. In the pinned `bkm-pdftex.def`, the decimal `srcline` field is read by `\BKM@SourceLocation` for a missing-action diagnostic. Destination, action and title come from other fields. [The oracle](test/repairs.mjs) replaces only the decimal digits of that field in the matched record for the edited source, using the actual line delta, and compares every byte. It also checks list page numbers against both ordered auxiliary records. This check runs **after** choosing a stop. No regular expression is a permission to ignore a field or to trust another package version.
 
-`risks` is cumulative. Refuse reuse on unknown bits, errors, unsupported page events or untracked effects. Document and package Lua, including the host hook, can both trigger the first two bits. The recorder neither infers trust nor compares the Lua heap. Require an independently audited policy for those bits or run to the end.
+`risks` is cumulative. Refuse reuse on unknown bits, unsupported page events or untracked effects. Document and package Lua, including the host hook, can both trigger the first two bits. The recorder neither infers trust nor compares the Lua heap. Require an independently audited policy for those bits or run to the end.
 
-No such policy may admit Lua that calls `pdf.includeimage` or `pdf.includefont`. The first writes an image into the PDF at once and returns its object number, the second initializes a font and can allocate an object for it. The recorder logs neither call. Only the object layout digest can change, and a host compares that only when a later page reads it. Run to the end if document or package code can reach either function.
+Only allow bits 1 and 2 under the [Lua policy](#lua-loads) and while the three new bits below are clear. A call to `pdf.includeimage` or `pdf.includefont` can write an image or initialize a font and allocate PDF objects. Either now blocks reuse even if its caller was trusted.
 
-|   Bit | Reason                                                                                         |
-| ----: | ---------------------------------------------------------------------------------------------- |
-|     1 | TeX entered Lua, including direct, deferred and function calls                                 |
-|     2 | Callback registration, replacement or removal. `page.callbacks` gives names and Lua type codes |
-|     4 | Reserved, formerly incomplete catcode tracking                                                 |
-|     8 | Unsupported PDF action or outline reference                                                    |
-|    16 | Multiple shipouts in one command                                                               |
-|    32 | Pending Lua, Lua-backed literal or opaque input stream                                         |
-|    64 | User-defined whatsit                                                                           |
-|   128 | PDF article thread                                                                             |
-|   256 | Unfinished math list or saved math state                                                       |
-|   512 | New hyphenation patterns or exceptions                                                         |
-|  1024 | Opaque PDF object, including external data or Lua objects                                      |
-|  2048 | Unhandled node                                                                                 |
-|  4096 | Unhandled whatsit                                                                              |
-|  8192 | Unexpected alignment structure                                                                 |
-| 16384 | Unidentified image resource                                                                    |
-| 32768 | Unrecognized save entry                                                                        |
-| 65536 | Active SyncTeX, including source data on stored nodes. Rebuild the sidecar                     |
+|    Bit | Reason                                                                                         |
+| -----: | ---------------------------------------------------------------------------------------------- |
+|      1 | TeX entered Lua, including direct, deferred and function calls                                 |
+|      2 | Callback registration, replacement or removal. `page.callbacks` gives names and Lua type codes |
+|      4 | Reserved, formerly incomplete catcode tracking                                                 |
+|      8 | Unsupported PDF action or outline reference                                                    |
+|     16 | Multiple shipouts in one command                                                               |
+|     32 | Pending Lua, Lua-backed literal or opaque input stream                                         |
+|     64 | User-defined whatsit                                                                           |
+|    128 | PDF article thread                                                                             |
+|    256 | Unfinished math list or saved math state                                                       |
+|    512 | New hyphenation patterns or exceptions                                                         |
+|   1024 | Opaque PDF object, including external data or Lua objects                                      |
+|   2048 | Unhandled node                                                                                 |
+|   4096 | Unhandled whatsit                                                                              |
+|   8192 | Unexpected alignment structure                                                                 |
+|  16384 | Unidentified image resource                                                                    |
+|  32768 | Unrecognized save entry                                                                        |
+|  65536 | Active SyncTeX, including source data on stored nodes. Rebuild the sidecar                     |
+| 131072 | A Lua load was refused or had no host decision                                                 |
+| 262144 | Lua called `pdf.includeimage` or `pdf.includefont`                                             |
+| 524288 | TeX has reported an error, including a recovered one. See [After an error](#after-an-error)    |
 
 These 64-bit digests can collide. The comparison assumes stable fonts and external resources, fixed clocks, immutable unedited inputs and a reviewed set of primitives and callbacks. It does not account for arbitrary Lua or PDF semantics, external side effects, or changes to files read outside the tracked filesystem. Diagnostics and `.log` lines are excluded by design; preserve diagnostics separately. A match is a candidate for preview reuse, never a substitute for finishing a PDF export.
+
+### After an error
+
+A document with one recovered error, such as an unknown command, need not lose early stops. What TeX does after an error is ordinary TeX state, which the records cover. Its own state for errors is in `boundary`: the interaction mode, and the errors since the last paragraph ended, because TeX gives up at 100 of them. `errors` counts what has been reported since the start of the run, so the difference between two records says how many belong to a page.
+
+A host may ignore bit 524288 if it does all of this:
+
+- It requires that both runs were in nonstop mode without `-halt-on-error`, and that the old run ended by itself, after all its pages and with a `tail.close`. A run that TeX gave up is no complete old run.
+- It keeps the messages of the new pages and of the kept old ones, with their lines moved as the edit moved them, and drops those of the pages that were replaced. The exit status is 1 if any are left.
+- Its Lua policy refuses code that reads `status.lasterrorstring`, `lastluaerrorstring` or `lasterrorcontext`, also through `status.list()`, or registers a callback for errors, unless that cannot change a page. No record shows such reads.
+
+`\show` and its relatives count as errors too.
+
+### Lua loads
+
+Pass `trustLua(chunk)` to `attach`. Answer synchronously with the boolean `true` to accept a load for the purpose of preview reuse. The first run also loads the engine's own start code (`buffer`) and code from the format (`register`), so a policy has to know those by their hash. Missing policy, exceptions, other answers and chunks over 32 MiB set bit 131072. The engine still compiles and executes Lua normally. A refusal sticks even if recording is disabled or the chunk fails to compile. Restoring linear memory restores the decision history. Keep the policy and its inputs fixed for the lifetime of every checkpoint.
+
+The callback receives `{kind, name, bytes, binary, callers}`. The `Uint8Array` belongs to the host. Its length and contents are exactly the blocks returned to the parser, including embedded zeroes. The file loader may have removed a BOM or replaced a shebang. A failed parse need not read to EOF. `binary` means the first byte is the Lua signature byte. Names and source labels are diagnostic strings, decoded as UTF-8 up to the first zero. Never authenticate code by a label.
+
+| Kind               | C entry                                                                            |
+| ------------------ | ---------------------------------------------------------------------------------- |
+| `direct`           | Expanded TeX token list through `luatokencall`, including aliases                  |
+| `late`             | Deferred tokens or a node string compiled at output                                |
+| `virtual`          | String command in a virtual font                                                   |
+| `file`             | Lua file loader, including the file searcher of `require`, `loadfile` and `dofile` |
+| `string`, `reader` | Lua `load` or `loadstring` on a string or reader function                          |
+| `register`         | Undump from a Lua bytecode register                                                |
+| `buffer`           | C buffer, including embedded startup code                                          |
+| `other`            | Unclassified C caller of `lua_load`, and `loadfile` without a name                 |
+
+For `string` and `reader`, `callers` contains up to two Lua frames, nearest first, stopping at C or a tail call. A function that a finalizer or a hook interrupted is no caller, so the list ends before it. The second frame distinguishes generators behind a common wrapper. Each supplies `source`, current `line`, function definition line `defined`, `file` and `tail`. `source` starts with `@` for a chunk with the name of a file, lines count from one, and `defined` is zero for the main function of a chunk. Only a function parsed from file text has `file: true`. A caller using a file-like chunk name or reloading a dumped function cannot set it. A tail call can erase its caller. Refuse if a necessary frame is absent. Require the reviewed file bytes, protected path and call site, and review what data the generator can turn into code. A file can be writable, and even a genuine wrapper can forward arbitrary text.
+
+`cacheLua(policy)` memoizes positive answers for short direct, late and virtual chunks by kind, name and exact bytes, up to 4,096 entries. Use only for a pure policy. A policy depending on file state, call order or counters must check those separately on every invocation. No policy is supplied by the package.
+
+The only call to Lua 5.3's protected parser in this build is in `lua_loadkind`, also used by `lua_load`. It covers both the text parser and the binary undumper. The bridge brackets each attempt, copies each reader block once without rereading it, and reports the decision before the loaded function can escape. A reader can itself load more code. Each nested attempt has its own buffer. Assigning a function to a register, node, callback or slot does not compile new code. Reading bytecode back through the parser is another checked load.
+
+This accounts for code creation under a pinned engine and format, with native extensions and shell access unavailable. It does not prove the behaviour of an accepted function. Review its inputs, upvalues, global state, calls through other functions, generated files, callbacks, token operations and observable effects on later pages. Reject unknowns. In particular a trusted package must not let document data change later output through unrecorded state. Neither checking loads nor refusing reuse sandboxes untrusted Lua.
 
 ### Checkpoints and raw ABI
 
@@ -215,4 +256,4 @@ Keep the same instance. Save the complete linear memory initially, including the
 
 Save `api.save()` alongside memory and a separate snapshot of mutable file contents and directory state. This metadata holds the Wasm stack pointer, live stream identities, descriptor numbers, flags, ordinary byte offsets or source versions and lines, output generations, and unfinished events. Restore memory and files first, replace source versions, then call `api.restore(saved)`. Restore the original MEMFS nodes. Keep the pending `files.reads` and `auxLines` even for a mid-page wait. Treat snapshots from earlier adapter versions as incompatible. A close clears the descriptor on the retained stream object. The adapter reinstates it. Failed rebases invalidate the attempt. The helper provides neither persistent serialization nor a checkpoint store. Resets, errors and new instances require a fresh base.
 
-The only mutable Wasm global is the stack pointer, accessible with `stackSave` and `stackRestore`. [marks.py](marks.py) rejects unhandled writes and mutable segments. [mark-glue.mjs](mark-glue.mjs) pins the pre-instrumentation script and covers typed stores, UTF-8, FS reads and mapped copies. Audit aliases before changing that pin. [bridge.c](bridge.c) calls `sourceLine(fd,p,capacity,reading)` (length, bit 30 for pause, −1 EOF, −2 fall back), and `event(kind,p,n,a,b,c,d)`. Pointers expire on return. Kinds 1–9 are missing spelling, callback, shipout, named link, raw action, destination, record, paragraph and page list. Kind 10 precedes the record for each open TeX stream, with `a,b,c,d` giving the stream number, descriptor, read position (−1 for output) and input flag. Kind 11 identifies a `(level, fd)` read during an auxiliary `\write`. Resolve its descriptor immediately. Kind 12 reports closing reads with the same row layout, no trailer and cumulative risks in `a`. Strings and lists use byte lengths. Geometry uses signed scaled points. The record uses a row count and 24-byte little-endian rows of slot, flags, low, high, spelling pointer and length (six 32-bit fields). In kind 7 the last three rows hold the boundary, page link and final-PDF digests. The adapter copies all borrowed data before returning.
+The only mutable Wasm global is the stack pointer, accessible with `stackSave` and `stackRestore`. [marks.py](marks.py) rejects unhandled writes and mutable segments. [mark-glue.mjs](mark-glue.mjs) pins the pre-instrumentation script and covers typed stores, UTF-8, FS reads and mapped copies. Audit aliases before changing that pin. [bridge.c](bridge.c) calls `sourceLine(fd,p,capacity,reading)` (length, bit 30 for pause, −1 EOF, −2 fall back), and `event(kind,p,n,a,b,c,d)`. Pointers expire on return. Kinds 1–9 are missing spelling, callback, shipout, named link, raw action, destination, record, paragraph and page list. Kind 10 precedes the record for each open TeX stream, with `a,b,c,d` giving the stream number, descriptor, read position (−1 for output) and input flag. Kind 11 identifies a `(level, fd)` read during an auxiliary `\write`. Resolve its descriptor immediately. Kind 12 reports closing reads with the same row layout, no trailer, cumulative risks in `a` and the number of errors in `b`, as in kind 7. After cleanup and `lua_close`, kind 13 updates both, preserving the keys captured by kind 12. A missing close is still a failed proof. The separate `luaChunks` callbacks are `begin(kind,name)`, zero to two `caller(source,line,defined,file,tail)`, `write(p,n)` for each block and `end()` for the decision. Strings and lists in events use byte lengths. Geometry uses signed scaled points. The record uses a row count and 24-byte little-endian rows of slot, flags, low, high, spelling pointer and length (six 32-bit fields). In kind 7 the last three rows hold the boundary, page link and final-PDF digests. The adapter copies all borrowed data before returning.

@@ -8,7 +8,7 @@
 | `tick.c`                                                            | How LuaTeX asks its host whether to stop                                              | MIT            |
 
 LuaTeX itself is under the GPL 2 or later, but the library of MetaPost in it needs
-version 3. unitex made its changes to LuaTeX between 2026-12-25 and 2026-12-29.
+version 3. unitex made its changes to LuaTeX between 2026-12-25 and 2026-12-30.
 
 `NOTICES.txt` has the notices and licences of everything inside.
 
