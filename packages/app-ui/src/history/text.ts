@@ -293,8 +293,7 @@ export const englishOfHistory = {
   passageHistory: "History of this passage",
   revert,
   reverted: (kind: ChangeKind, isPast: boolean) =>
-    `${reverted[kind]}${isPast ? " in today’s text" : ""}.`,
-  nothingElse: "Nothing else changed.",
+    `${reverted[kind]}${isPast ? " in today’s text" : ""}`,
   undo: "Undo",
   undone: "Undone",
   nothingToUndo: "There is nothing to undo",

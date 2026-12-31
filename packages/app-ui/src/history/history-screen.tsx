@@ -497,7 +497,7 @@ function OpenHistory({
     // It went into today's text, so that is what is shown.
     show({ range: { from: range.from, to: null }, done })
     focusNext("[data-undo]")
-    say(`${text.reverted(change.kind, done.wasPast)} ${text.nothingElse}`)
+    say(text.reverted(change.kind, done.wasPast))
   }
   const undo = () => {
     if (!canEdit) return

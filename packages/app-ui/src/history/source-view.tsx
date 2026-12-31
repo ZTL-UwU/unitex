@@ -505,8 +505,7 @@ function DoneBar({
     <div data-done className={cn(barStyle, barMark, isAtTop && "pl-3.5")}>
       <CheckIcon aria-hidden className="mx-1 size-4 shrink-0" />
       <p className="min-w-30 flex-1">
-        {text.reverted(done.kind, done.wasPast)}{" "}
-        <span className="text-muted-foreground">{text.nothingElse}</span>
+        {text.reverted(done.kind, done.wasPast)}
       </p>
       <Button
         data-undo

@@ -216,7 +216,7 @@ describe("the times", () => {
     await button(/^Profiles were rejected/).click()
     await expect.poll(active).toContain("Tom Reyes deleted this")
     await button("Put back").click()
-    await expect.poll(done).toContain("Put back. Nothing else changed.")
+    await expect.poll(done).toContain("Put back")
     await expect
       .element(button(/^Profiles were rejected/))
       .not.toBeInTheDocument()
@@ -280,7 +280,7 @@ describe("bringing back", () => {
   test("a change goes and comes back with Ctrl+Z", async () => {
     open()
     await button("Take out").first().click()
-    await expect.poll(done).toContain("Taken out. Nothing else changed.")
+    await expect.poll(done).toContain("Taken out")
     await expect.poll(() => document.activeElement?.textContent).toBe("Undo")
     expect(find("[data-source]")!.textContent).not.toContain(
       "Recent work shows"
@@ -297,7 +297,7 @@ describe("bringing back", () => {
     await expect.poll(active).toContain("You")
     find("[data-active] [data-revert]")!.click()
     await expect
-      .element(page.getByText(/in today’s text\./).first())
+      .element(page.getByText(/in today’s text/).first())
       .toBeVisible()
     expect(log).toHaveBeenLastCalledWith("range", { from: 47, to: null })
   })
@@ -819,7 +819,7 @@ describe("whoever may only read", () => {
     const calls = { onRevert: () => ({ ok: true as const, undo }) }
     open("ready", calls)
     await button("Take out").first().click()
-    await expect.poll(done).toContain("Taken out.")
+    await expect.poll(done).toContain("Taken out")
     await button("Restore project…").click()
     await expect.element(page.getByRole("dialog")).toBeVisible()
 
