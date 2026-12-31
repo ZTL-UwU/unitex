@@ -162,9 +162,6 @@ export function historyReader(
         : null,
       sittings: readOnly ? [] : model.sittings(),
       files: model.files(),
-      get deletedPassages() {
-        return readOnly ? [] : model.deletedPassages()
-      },
       wordings: (comparison, id) => model.wordings(comparison, id),
       restorePlan: (moment) => model.restorePlan(moment),
       missingAfter: (moment, files) => model.missingAfter(moment, files),

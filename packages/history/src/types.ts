@@ -134,24 +134,6 @@ export interface Comparison {
   files: FileComparison[]
 }
 
-/** Text that is nowhere in the project any more. */
-export interface DeletedPassage {
-  id: string
-  file: FileId
-  /** Of the file now, or the last one it had. */
-  path: ProjectPath
-  text: string
-  /** The sitting in which it went. */
-  sitting: Moment
-  /** Its change when comparing the moment before that sitting with now. */
-  change: string
-  at: number
-  author: Author
-  wholeFile: boolean
-  /** Other text took its place, so it was only reworded. */
-  replaced: boolean
-}
-
 /** One state of a passage, newest first in a list. */
 export interface Wording {
   /** The sitting that led to it. */
@@ -235,8 +217,6 @@ export interface ProjectHistory {
   /** Oldest first. None if the parts do not say who and when. */
   sittings(): readonly Sitting[]
   compare(from: Moment, to: Moment): Comparison
-  /** Newest first. */
-  deletedPassages(): readonly DeletedPassage[]
   /** The wordings over time of the text that a change touched. */
   wordings(comparison: Comparison, change: string): Wording[]
   /** The same for the paragraph at a place in today's text. */

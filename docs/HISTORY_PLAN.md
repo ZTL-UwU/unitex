@@ -2,26 +2,26 @@
 
 Written 29 December 2026. The design was chosen from three proposals and tried as a prototype. This is how it gets built.
 
-People can see what changed in a project between any two moments, by whom and when, in the source and on the pages. They can put back single passages, files or the whole project, and find text that was deleted. Nobody has to save anything for that. They can give a moment a name, which the app calls a tag.
+People can see what changed in a project between any two moments, by whom and when, in the source and on the pages. They can put back single passages, files or the whole project. Nobody has to save anything for that. They can give a moment a name, which the app calls a tag.
 
 ## What it looks like
 
 The history has a window of its own in place of the editor, opened with the button to the right of Share or with Ctrl+Shift+H. If others changed the project since the last visit, the button has a dot and its label says who ("Ana changed this since Sunday").
 
-- **On the left** the list of times: Since your last visit, Deleted text, Tags, and the sittings by day for two weeks and by month before that. A sitting is named after the section where most of it happened. Filters are a person, a file and a day.
+- **On the left** the list of times: Since your last visit, Tags, and the sittings by day for two weeks and by month before that. A sitting is named after the section where most of it happened. Filters are a person, a file and a day.
 - **One bar** says from when to when, has the files with changes, and steps through the changes.
 - **The source** is one scroll through all changed files, in the order in which the document includes them. Removed text stands inside the later text. Unchanged lines are folded. The text is read-only, and each file can be opened in the editor.
 - **The pages** beside the source are those of the later moment, or of the earlier one with Before, with marks on the words that changed. They scroll together with the source. A phone shows one of the two at a time.
-- **Each change** has Put back, Take out, Use the old wording, Move back, Use the old name or Use the old picture, and the history of its passage. This always changes today's text, and nothing else in it.
+- **Each change** says who changed it and when, and has Revert and the history of its passage. Only moves, new names and new line breaks have words of their own, because the colours do not show them. Reverting always changes today's text, and nothing else in it.
 - **Restore project** lists what happens to each file, lets people leave files out, and warns if a file would then be missing. It keeps the present state with the tag "Before restoring", and it can be undone.
 
 | | Owner, editor | Commenter, viewer |
 |---|---|---|
 | Times and authors | All | None |
-| Deleted text, filters | Yes | No |
+| Filters | Yes | No |
 | Tags | See, add, rename, delete | See their names and dates |
 | Compare | Any two moments | Tags and now, without who and when |
-| Put back, restore | Yes | No |
+| Revert, restore | Yes | No |
 
 The server enforces this. It does not send what someone may not see.
 

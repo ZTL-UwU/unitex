@@ -2,7 +2,6 @@ import type {
   Author,
   Change,
   Comparison,
-  DeletedPassage,
   FileComparison,
   KnownFile,
   MissingFile,
@@ -43,7 +42,6 @@ export interface HistoryData {
   /** Oldest first. None for those who may only see named versions. */
   sittings: readonly Sitting[]
   versions: readonly NamedVersion[]
-  deletedPassages: readonly DeletedPassage[]
   files: readonly KnownFile[]
   /** Everyone, also oneself. With fewer than two, no names are shown. */
   people: readonly HistoryPerson[]

@@ -835,9 +835,6 @@ describe.each(Array.from({ length: end - first }, (_, i) => first + i))(
     })
 
     test("all the rest can be read", () => {
-      for (const passage of history.deletedPassages()) {
-        expect(passage.change).not.toBe("")
-      }
       for (const { from, to, files } of history.sittings()) {
         const comparison = history.compare(from, to)
         expect(new Set(files)).toEqual(

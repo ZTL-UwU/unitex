@@ -152,6 +152,3 @@ export function hasSameWords(a: string, b: string): boolean {
   const words = wordsOf(b)
   return wordsOf(a).every((word, i) => word === words[i])
 }
-
-/** A slice keeps the text it was cut from in memory. This does not. */
-export const ownCopy = (text: string) => ` ${text}`.slice(1)

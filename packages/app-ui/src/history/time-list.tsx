@@ -1,4 +1,4 @@
-import type { DeletedPassage, Moment, Sitting, Wording } from "@unitex/history"
+import type { Moment, Sitting, Wording } from "@unitex/history"
 import type { FileId, NamedVersion } from "@unitex/project-model"
 import { Button } from "@unitex/ui/components/button"
 import {
@@ -19,7 +19,6 @@ import {
   ChevronRightIcon,
   HistoryIcon,
   ListFilterIcon,
-  Trash2Icon,
   XIcon,
 } from "lucide-react"
 import {
@@ -45,9 +44,7 @@ import type { HistoryRange } from "./types.ts"
 
 /** What the list is showing. */
 export type ListView =
-  | { type: "times" }
-  | { type: "deleted" }
-  | { type: "passage"; wordings: readonly Wording[] }
+  { type: "times" } | { type: "passage"; wordings: readonly Wording[] }
 
 export interface TimeFilter {
   person: string | null
@@ -67,11 +64,11 @@ export type GoTo = (
   from: { row: RowKey; change?: string | null }
 ) => void
 
-/** The left side: all the moments there are, and what was deleted. */
+/** The left side: all the moments there are. */
 export function TimeList({
   isPhone,
   view,
-  onViewChange,
+  onBack,
   current,
   filter,
   onFilterChange,
@@ -81,7 +78,8 @@ export function TimeList({
 }: {
   isPhone: boolean
   view: ListView
-  onViewChange: (view: "times" | "deleted") => void
+  /** From a passage to all times. */
+  onBack: () => void
   current: RowKey | null
   filter: TimeFilter
   onFilterChange: (filter: TimeFilter) => void
@@ -120,7 +118,6 @@ export function TimeList({
   }
   const title = {
     times: isPhone ? text.chooseTime : text.history,
-    deleted: text.deletedText,
     passage: text.thisPassage,
   }[view.type]
 
@@ -133,13 +130,13 @@ export function TimeList({
           <IconButton
             label={text.backToTimes}
             className="-ml-3"
-            onClick={() => onViewChange("times")}
+            onClick={onBack}
           >
             <ChevronLeftIcon />
           </IconButton>
         )}
         <h2 className="mr-auto truncate px-1 text-sm font-medium">{title}</h2>
-        {canEdit && hasFilters && view.type !== "passage" && (
+        {isTimes && canEdit && hasFilters && (
           <FilterMenu filter={filter} onChange={onFilterChange} />
         )}
         {isTimes && canEdit && hasDays && (
@@ -154,7 +151,7 @@ export function TimeList({
         )}
       </div>
 
-      {canEdit && view.type !== "passage" && (
+      {isTimes && canEdit && (
         <FilterChips filter={filter} onChange={onFilterChange} />
       )}
 
@@ -169,8 +166,6 @@ export function TimeList({
       >
         {view.type === "passage" ? (
           <Passage wordings={view.wordings} current={current} goTo={goTo} />
-        ) : view.type === "deleted" ? (
-          <Deleted filter={filter} current={current} goTo={goTo} />
         ) : (
           <Times
             filter={filter}
@@ -178,7 +173,6 @@ export function TimeList({
             goTo={goTo}
             months={months}
             onMonthsChange={setMonths}
-            onDeleted={() => onViewChange("deleted")}
             onRename={onRename}
             onDelete={onDelete}
             now={now}
@@ -271,7 +265,6 @@ function Times({
   goTo,
   months,
   onMonthsChange,
-  onDeleted,
   onRename,
   onDelete,
   now,
@@ -281,7 +274,6 @@ function Times({
   goTo: GoTo
   months: ReadonlySet<string>
   onMonthsChange: (months: ReadonlySet<string>) => void
-  onDeleted: () => void
   onRename: (version: NamedVersion) => void
   onDelete: (version: NamedVersion) => void
   now: Date
@@ -325,14 +317,6 @@ function Times({
               onClick={() =>
                 goTo({ from: lastVisit.seq, to: null }, { row: sinceRow })
               }
-            />
-          )}
-          {history.deletedPassages.some(({ replaced }) => !replaced) && (
-            <TimeRow
-              data-deleted-text
-              lead={<Trash2Icon />}
-              title={text.deletedText}
-              onClick={onDeleted}
             />
           )}
         </>
@@ -493,102 +477,6 @@ function SittingRow({
         isDayShown ? text.capital(text.when(start, now)) : text.clock(start),
       ].join(" · ")}
     />
-  )
-}
-
-/** A row that quotes some text. */
-function TextRow({
-  isCurrent,
-  children,
-  detail,
-  onClick,
-}: {
-  isCurrent: boolean
-  children: ReactNode
-  detail: ReactNode
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      data-row
-      aria-current={isCurrent}
-      className={cn(rowStyle, "flex flex-col gap-1 py-2.5")}
-      onClick={onClick}
-    >
-      <span className="line-clamp-3 wrap-anywhere">{children}</span>
-      <span className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground">
-        {detail}
-      </span>
-    </button>
-  )
-}
-
-function Deleted({
-  filter,
-  current,
-  goTo,
-}: {
-  filter: TimeFilter
-  current: RowKey | null
-  goTo: GoTo
-}) {
-  const { text, history } = useHistory()
-  // What was only reworded is not lost.
-  const fitting = history.deletedPassages.filter(
-    ({ replaced, author, file }) =>
-      !replaced && isFitting({ authors: [author], files: [file] }, filter)
-  )
-  if (fitting.length === 0) {
-    const isAll = filter.person === null && filter.file === null
-    return <Quiet>{isAll ? text.noDeleted : text.noDeletedFits}</Quiet>
-  }
-  return fitting.map((passage) => (
-    <DeletedRow
-      key={passage.id}
-      passage={passage}
-      isCurrent={current === `deleted:${passage.id}`}
-      goTo={goTo}
-    />
-  ))
-}
-
-function DeletedRow({
-  passage,
-  isCurrent,
-  goTo,
-}: {
-  passage: DeletedPassage
-  isCurrent: boolean
-  goTo: GoTo
-}) {
-  const { text, now, timeline, history } = useHistory()
-  const { at, author, path, wholeFile } = passage
-  return (
-    <TextRow
-      isCurrent={isCurrent}
-      detail={
-        <>
-          <Authors authors={[author]} isNamed />
-          <span className="truncate">
-            {text.deletedAt(new Date(at), now)}
-            {!wholeFile && ` · ${baseName(path)}`}
-          </span>
-        </>
-      }
-      onClick={() => {
-        // All since just before it went, so it is in its place in today's text.
-        const from =
-          timeline.sittingAt(passage.sitting)?.from ?? history.earliest
-        goTo(
-          { from, to: null },
-          { row: `deleted:${passage.id}`, change: passage.change }
-        )
-      }}
-    >
-      {wholeFile && <span className="font-medium">{baseName(path)} </span>}
-      {passage.text.trim().slice(0, 220)}
-    </TextRow>
   )
 }
 

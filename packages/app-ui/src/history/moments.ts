@@ -42,7 +42,6 @@ export function isAllowed(
 export const onlyVersions = (history: HistoryData): HistoryData => ({
   ...history,
   sittings: [],
-  deletedPassages: [],
   people: [],
   lastVisit: null,
 })

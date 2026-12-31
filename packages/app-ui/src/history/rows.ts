@@ -37,7 +37,7 @@ export type Item =
   | { type: "rest"; key: string; count: number; of: "deletion" | "file" }
   /** What was done with the chosen change, above its first line. */
   | { type: "change"; change: string }
-  /** What was just put back or taken out. */
+  /** What was just reverted. */
   | { type: "done" }
 
 export interface Folding {

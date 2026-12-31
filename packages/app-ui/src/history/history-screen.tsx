@@ -515,7 +515,7 @@ function OpenHistory({
     if (!comparison || !file || !isCurrent) return
     const answer = onRevert(comparison, change.id)
     if (!answer.ok) {
-      const why = text.whyNot(change.kind, answer.reason, range.to === null)
+      const why = text.whyNot(answer.reason, range.to === null)
       setNotice({ type: "problem", text: why })
       return say(why)
     }
@@ -525,7 +525,6 @@ function OpenHistory({
     })
     const { files } = comparison
     const done: Done = {
-      kind: change.kind,
       file,
       filesAbove: files.slice(0, files.indexOf(file)).map(({ id }) => id),
       place: isOfFile(change) ? null : placeOf(file.rows ?? [], change.id),
@@ -534,7 +533,7 @@ function OpenHistory({
     // It went into today's text, so that is what is shown.
     show({ range: { from: range.from, to: null }, done })
     focusNext("[data-undo]")
-    say(text.reverted(change.kind, done.wasPast))
+    say(text.reverted(done.wasPast))
   }
   const undo = () => {
     if (!canEdit) return
@@ -650,15 +649,9 @@ function OpenHistory({
     setScreen("times")
     focusNext("[aria-current=true]")
   }
-  const changeList = (type: "times" | "deleted") => {
-    focusNext(
-      type === "deleted"
-        ? firstRow
-        : list.type === "deleted"
-          ? "[data-deleted-text]"
-          : `[data-times] [aria-current=true], ${firstRow}`
-    )
-    setList({ type })
+  const showTimes = () => {
+    focusNext(`[data-times] [aria-current=true], ${firstRow}`)
+    setList({ type: "times" })
   }
 
   const handlers: SourceActions = {
@@ -705,7 +698,7 @@ function OpenHistory({
     if (key === "F7") return press(() => step(shiftKey ? -1 : 1))
     if (key === "Escape") {
       return press(() => {
-        if (list.type !== "times") changeList("times")
+        if (list.type !== "times") showTimes()
         else if (isPhone && screen === "times") setScreen("changes")
         else onClose()
       })
@@ -730,7 +723,7 @@ function OpenHistory({
     <TimeList
       isPhone={isPhone}
       view={list}
-      onViewChange={changeList}
+      onBack={showTimes}
       current={currentRow}
       filter={filter}
       onFilterChange={setFilter}

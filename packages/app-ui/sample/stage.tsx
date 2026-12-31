@@ -65,7 +65,7 @@ export function Stage({
     return {
       ...view,
       ...(isEmpty && { sittings: [], versions: [], lastVisit: null }),
-      ...(scenario === "viewer" && { sittings: [], deletedPassages: [] }),
+      ...(scenario === "viewer" && { sittings: [] }),
     }
   }, [weave, version, scenario])
   const access =

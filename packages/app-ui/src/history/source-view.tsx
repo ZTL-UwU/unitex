@@ -54,9 +54,8 @@ import {
 import type { SourceLinkOwner } from "./source-link.ts"
 import type { ColouredPiece } from "./types.ts"
 
-/** What was just put back or taken out. */
+/** What was just reverted. */
 export interface Done {
-  kind: Change["kind"]
   /** As it was compared before. */
   file: FileComparison
   /** The files that were above it. */
@@ -418,8 +417,7 @@ function ChangeBar({
   actions: SourceActions
 }) {
   const { text, names, canEdit, offline, now } = useHistory()
-  const { kind, twin, revert } = change
-  const isLost = kind === "removed" || kind === "deleted-file"
+  const { twin, revert } = change
   return (
     <div
       data-change={change.id}
@@ -467,7 +465,7 @@ function ChangeBar({
         (revert === "possible" ? (
           <Button
             data-revert={change.id}
-            variant={isActive && isLost ? "default" : "outline"}
+            variant="outline"
             size="sm"
             className="in-data-phone:h-9 aria-disabled:opacity-50"
             disabled={offline}
@@ -475,12 +473,12 @@ function ChangeBar({
             focusableWhenDisabled
             onClick={() => actions.onRevert(change)}
           >
-            {text.revert[kind]}
+            {text.revert}
           </Button>
         ) : (
           <>
             <span className="text-xs text-muted-foreground">
-              {text.whyNot(kind, revert, isPresent)}
+              {text.whyNot(revert, isPresent)}
             </span>
             {revert === "changed-since" && !isPresent && (
               <Button
@@ -512,9 +510,7 @@ function DoneBar({
   return (
     <div data-done className={cn(barStyle, barMark, isAtTop && "pl-3.5")}>
       <CheckIcon aria-hidden className="mx-1 size-4 shrink-0" />
-      <p className="min-w-30 flex-1">
-        {text.reverted(done.kind, done.wasPast)}
-      </p>
+      <p className="min-w-30 flex-1">{text.reverted(done.wasPast)}</p>
       <Button
         data-undo
         variant="outline"
