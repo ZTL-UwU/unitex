@@ -154,6 +154,7 @@ const tools = loadTools(
 )
 
 let hasStopped = false
+let isWrong = false
 const { keep } = Pages.prototype
 Pages.prototype.keep = function (suffix) {
   keep.call(this, suffix)
@@ -203,7 +204,7 @@ for (const name of chosen.length > 0 ? chosen : Object.keys(families)) {
   }
   const { checked, differences: wrong, refused } = bench.session.stats
   if (wrong > 0) found.push(`${wrong} pages differ on idle`)
-  if (found.length > 0) process.exitCode = 1
+  if (found.length > 0) isWrong = true
   console.log(
     `${name}: ${stops} stops, ${looked} looked at, ${checked} pages checked, ${fromPdf} from the PDF,`,
     refused ? `refused ${refused.kind},` : "",
@@ -211,3 +212,5 @@ for (const name of chosen.length > 0 ? chosen : Object.keys(families)) {
   )
   bench.close()
 }
+// The engine leaves the status of the last document there.
+process.exitCode = isWrong ? 1 : 0

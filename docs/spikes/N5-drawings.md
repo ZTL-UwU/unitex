@@ -286,6 +286,10 @@ makes a PDF only if a page in view has something that the viewer
   holds for pages that a run did not reach. The driver looks at the files that
   each page has used, and gives the page a new version. If a file was deleted,
   or the run itself wrote it, or it is damaged, the page comes from the PDF.
+- **A page that nobody can show** makes the preview `incomplete` until it can be
+  shown. This happens if it needs a PDF, but a fatal error prevents one. If the page
+  has not changed, the last PDF is still right for it. If it has, the viewer
+  keeps the old page, or gets an empty one if it has none.
 - **An upload during a compile** counts from the next update on. Until then all
   pages show the old file.
 - **A run does not stop early if an image file has changed.** The changed page is
@@ -317,6 +321,10 @@ the text shows them in other ways. In `moves` pictures go to other pages, come
 and go. In `boxes` images and text are in boxes that are saved on one page and used
 on others. No page of them came from the PDF. `test/prove-generated.ts` runs
 all 14.
+
+All 166 browser tests of the driver pass in Chromium and Firefox. In WebKit on
+Linux 165 pass. The other one reads the browser's own file system, which WebKit
+does not offer there, so checkpoints in files are not tested in WebKit.
 
 ### Speed
 
@@ -384,6 +392,10 @@ help, and make edits slower.
   checkpoints that TeX's file system keeps. After eight uploads of 20 MB, 2 of 30
   checkpoints were left. Now the image is shared until a run writes to
   it, and 23 are left.
+- **Replaced and deleted images** go away with the next run that starts from a
+  checkpoint, except where a checkpoint has read them. After 15 replacements of a
+  10 MB image, during edits on several pages, the checkpoints hold 2 of them, and
+  none after it is deleted and the text edited once more.
 
 FPGA in a private window needs almost exactly the memory that its
 checkpoints may have. Small changes decide whether it keeps those near the
