@@ -330,14 +330,7 @@ export const englishOfHistory = {
   // Restoring
   restoreTo: (file: string | null, moment: string) =>
     `Restore ${file ?? "the project"} to “${moment}”`,
-  restoreDetail: (moment: string | null, isForOthers: boolean) =>
-    [
-      moment && `As it was ${moment}.`,
-      isForOthers && "For everyone in the project.",
-      "Files that are not ticked stay as they are.",
-    ]
-      .filter(Boolean)
-      .join(" "),
+  restoreDetail: (moment: string) => `As it was ${moment}`,
   nothingToRestore: "The project is the same now as it was then.",
   step: ({
     path,
@@ -347,7 +340,7 @@ export const englishOfHistory = {
     wordsBack,
     wordsGone,
   }: RestoreStep) => {
-    if (effect === "goes-away") return "Goes away, it did not exist then"
+    if (effect === "goes-away") return "Goes away"
     if (effect === "comes-back") return "Comes back"
     const words = [
       wordsBack > 0 &&
@@ -381,10 +374,7 @@ export const englishOfHistory = {
   leaveFiles: (names: readonly string[]) =>
     `Leave ${list(names)} as ${names.length === 1 ? "it is" : "they are"}`,
   restoreToo: (names: readonly string[]) => `Restore ${list(names)} too`,
-  keptAsBefore:
-    "The project as it is now is kept with the tag “Before restoring”.",
-  othersHere: (names: readonly string[]) =>
-    `${list(names)} ${names.length === 1 ? "has" : "have"} the project open. If something changes before you confirm, you see it first.`,
+  keptAsBefore: "The project as it is now gets the tag “Before restoring”.",
   hasWritten: (who: string, file: string) =>
     `${who} has just written in ${file}`,
   fileChange: (
@@ -400,7 +390,6 @@ export const englishOfHistory = {
       added: `Someone added ${path}`,
     })[kind],
   quote: (text: string) => `“${text}”`,
-  notRestoredYet: "Nothing is restored yet.",
   goesToo: "If you go on, this goes too.",
   staysThere: "That file stays as it is.",
   leaveFile: (file: string) => `Leave ${file} as it is`,

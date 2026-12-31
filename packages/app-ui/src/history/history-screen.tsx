@@ -266,7 +266,6 @@ function OpenHistory({
   me,
   present = [],
   offline = false,
-  othersHere = present.map((person) => person.id),
   history: known,
   range,
   shown: compared,
@@ -1004,7 +1003,6 @@ function OpenHistory({
         open={isRestoring}
         target={restoring.about}
         meanwhile={meanwhile}
-        othersHere={othersHere}
         onRestore={onRestore}
         onRestored={({ before, undo }, message, isOpen) => {
           const restored: Notice = { type: "restored", text: message }

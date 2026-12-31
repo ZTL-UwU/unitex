@@ -163,8 +163,6 @@ export interface HistoryScreenProps {
   access: "edit" | "read"
   /** Null on this computer. */
   me: string | null
-  /** IDs of the others who have the project open and may write. */
-  othersHere?: readonly string[]
   present?: readonly HistoryPerson[]
   offline?: boolean
   onRangeChange: (range: HistoryRange) => void

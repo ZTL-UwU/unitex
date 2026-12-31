@@ -147,9 +147,7 @@ test("initial failure waits for retry and background failure keeps the open dial
   await retry.click()
   await page.getByRole("button", { name: /^First draft/ }).click()
   await page.getByRole("button", { name: "Restore project…" }).click()
-  await expect(page.getByRole("dialog")).toContainText(
-    "Ben has the project open"
-  )
+  await expect(page.getByRole("dialog")).toBeVisible()
   await page.getByRole("button", { name: "Cancel" }).click()
   await page.getByRole("button", { name: "Add tag" }).click()
   const field = page.getByRole("dialog").getByRole("textbox")

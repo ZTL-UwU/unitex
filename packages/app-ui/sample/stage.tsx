@@ -140,7 +140,6 @@ export function Stage({
         status={screenStatus}
         access={access}
         me={me}
-        othersHere={scenario === "alone" ? [] : ["tom"]}
         onRangeChange={(range) => {
           log("range", range)
           setRange(range)
