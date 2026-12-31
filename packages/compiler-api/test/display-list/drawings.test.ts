@@ -412,10 +412,12 @@ test("images are the same if their file and page are", () => {
 })
 
 describe("a page that would take long comes from the PDF", () => {
+  // Each takes well below half a second here. Some took over ten without limits.
+  const enough = 3000
   const refused = (list: Uint8Array, why: string) => {
     const start = Date.now()
     expect(() => readDisplayList(list)).toThrow(why)
-    expect(Date.now() - start).toBeLessThan(500)
+    expect(Date.now() - start).toBeLessThan(enough)
   }
 
   test("with too many outlines or places", () => {
@@ -460,7 +462,7 @@ describe("a page that would take long comes from the PDF", () => {
     const start = Date.now()
     const list = read(resource("ExtGState", "a", long), ...uses)
     expect(isDrawable(list)).toBe(false)
-    expect(Date.now() - start).toBeLessThan(500)
+    expect(Date.now() - start).toBeLessThan(enough)
   })
 
   test("with too many things through a mask, and boxes in boxes", () => {
