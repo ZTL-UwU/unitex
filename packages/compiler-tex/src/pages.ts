@@ -304,8 +304,8 @@ export class Pages {
       if (!this.#isWaiting(i)) continue
       if (this.#isRunning && !this.#pages[i]!.look!.isDrawn) {
         // The list has something that nobody can draw, and the new PDF is not
-        // there yet. Keep the viewer's previous PDF page intact.
-        if (i >= first && i <= last && this.#sent.fromPdf.has(i))
+        // there yet. The viewer keeps the page that it has.
+        if (i >= first && i <= last && this.#sent.versions.has(i))
           this.#pendingPdf = true
         continue
       }
