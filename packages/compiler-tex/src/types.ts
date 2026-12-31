@@ -57,6 +57,12 @@ export interface CallbackEvent {
   readonly type: number
 }
 
+/** A link that a preview can't follow, such as one to the next page. */
+interface UnfollowedLink {
+  readonly box: PageLink["box"]
+  readonly action: string
+}
+
 export interface PageEvent {
   readonly auxLines?: readonly { level: number; key: number; path: string }[]
   readonly reads?: readonly string[]
@@ -72,6 +78,7 @@ export interface PageEvent {
   readonly callbacks: readonly CallbackEvent[]
   readonly links: readonly PageLink[]
   readonly destinations: readonly PageDestination[]
+  readonly unfollowed?: readonly UnfollowedLink[]
   readonly unsupported: readonly string[]
   readonly writes: readonly WriteEvent[]
 }
@@ -133,6 +140,7 @@ export interface HostSavedState {
     readonly callbacks: readonly CallbackEvent[]
     readonly links: readonly PageLink[]
     readonly destinations: readonly PageDestination[]
+    readonly unfollowed?: PageEvent["unfollowed"]
     readonly unsupported: readonly string[]
     readonly bytes?: Uint8Array
     readonly tag?: number

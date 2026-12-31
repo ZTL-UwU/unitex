@@ -54,6 +54,7 @@ function estimateHostStateBytes(state: HostSavedState): number {
     state.page.callbacks.length * 48 +
     state.page.links.length * 96 +
     state.page.destinations.length * 64 +
+    (state.page.unfollowed?.length ?? 0) * 96 +
     state.page.unsupported.length * 64
   return (
     bytes +
@@ -82,6 +83,10 @@ function cloneHostState(state: HostSavedState): HostSavedState {
         to: { ...l.to },
       })),
       destinations: state.page.destinations.map((d) => ({ ...d })),
+      unfollowed: state.page.unfollowed?.map(({ box, action }) => ({
+        box: { ...box },
+        action,
+      })),
       unsupported: state.page.unsupported.slice(),
       bytes: state.page.bytes ? state.page.bytes.slice() : undefined,
       tag: state.page.tag,

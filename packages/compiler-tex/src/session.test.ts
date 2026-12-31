@@ -343,6 +343,23 @@ for (const [name, preamble, set, get] of [
   }, 30000)
 }
 
+test("hyphenation and links to the next page let a run stop early", async () => {
+  const next = `\\pdfextension startlink user{/Subtype/Link/A<</S/Named/N/NextPage>>}Next\\pdfextension endlink`
+  const main = (word: string, exception: string) =>
+    article(
+      `${word}. \\hyphenation{${exception}}${next}\\newpage\nSecond. ${next}\\newpage\n` +
+        `\\parbox{1mm}{\\hspace{0pt}unitex}\\newpage\nLast.`
+    )
+  const bench = open({ "main.tex": main("One", "uni-tex") })
+  await bench.compile()
+  await follow(bench, { "main.tex": main("Two", "uni-tex") })
+  expect(bench.session.stats.last?.after).toBeLessThan(3)
+  // The third page has to be typeset again, so the run can't stop before it.
+  await follow(bench, { "main.tex": main("Two", "u-nitex") })
+  expect(bench.session.stats.last?.after ?? 3).toBeGreaterThan(2)
+  expect(bench.session.stats.differences).toBe(0)
+}, 60_000)
+
 for (const phase of ["stop", "interruption"] as const) {
   test(`files added, renamed and deleted after a live ${phase}`, async () => {
     const main = (word: string) =>
