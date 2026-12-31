@@ -1,10 +1,10 @@
 # N3a. A driver for our own TeX engine
 
-**`packages/compiler-tex` opens, typesets and exports LaTeX projects with
+**At N3a, `packages/compiler-tex` opened, typeset and exported LaTeX projects with
 `@unitex/tex-engine` 0.1.0.** Three books and 13 small documents give the
 same pages, links, destinations and PDF as clean runs of the engine, and so
 do the books after 100 updates each. The app does not use the driver yet.
-An edit typesets everything after it again. Making that live is N3b.
+At that point an edit typeset everything after it again. [N3b](N3b-live-edits.md) adds early stops and an idle check with engine 0.2.0. The measurements below are the N3a baseline.
 
 | Document | First page, s | rtex | Settled, s | rtex | Peak, MiB | rtex |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -41,7 +41,7 @@ MakeIndex and files loaded ahead of time.
 | `session.ts` | One project: builds until settled, exports, sends pages |
 | `build.ts` | What a run leaves for the next one |
 | `project-files.ts` | The user's files as the engine takes them |
-| `plan.ts` | Where a run starts, what it saves, when it stops. **N3b replaces it.** |
+| `plan.ts` | Where a run starts, what it saves, when it stops. N3b extends it with a choice of matching boundaries. |
 | `engine.ts` | One LuaTeX with its files, limits and checkpoints |
 | `runner.ts`, `store.ts`, `fs-tracker.ts` | [N2's checkpoints](N2-checkpoint-store.md) |
 | `pages.ts`, `jumps.ts` | What the viewer gets, and jumps to and from the source |
@@ -218,7 +218,7 @@ for the 69 and 51 such pages of the other books.
 
 ## What is missing
 
-- **Live edits.** Every edit runs to the end of the document.
+- **Live edits at N3a.** Every edit ran to the end of the document. See [N3b](N3b-live-edits.md) for the changes.
 - **Images and TikZ** appear only when the document is settled, because page
   lists do not have them.
 - **Selecting text by lines.** The lists have no lines, so everything is in
@@ -229,18 +229,12 @@ for the 69 and 51 such pages of the other books.
 
 ## What comes next
 
-**N3b, live edits.** `plan.ts` has the three choices to replace: `startOf`,
-`savesPage` and `isOver`. `Engine` runs without a record so far. For
-`OnlineStopIndex` it needs `recording: true`, the policy for unaudited Lua from
-N2, and a way to put a kept suffix behind new pages in `pages.ts`. The first run
-of a build saves every eighth page only, because its checkpoints serve just the
-edits made meanwhile. `prove-driver.ts` is the check to keep passing.
-
-N3b also has to deal with the pages from the PDF. A run that stops early leaves
-no complete PDF at all, so an edit on such a page would never show. Until lists
-have images (N5), it can keep the page of the last PDF and draw the new text
-over it. `drawn-pages` has `covered`, `hidden` and `parts` for that.
-compiler-rtex does it line by line, and our lists have no lines yet. It then needs a full run with a PDF when nobody types.
+**[N3b, live edits](N3b-live-edits.md).** The driver now records runs,
+compares the new prefix with a complete run, and can keep a matching suffix
+while someone types. The earlier PDF stays visible for pages the lists
+cannot draw. A changed page that needs that PDF remains provisional until a
+full run supplies it. There are no line boxes for safely replacing just its
+text yet.
 
 **N5, page lists.** Lines, and what images and TikZ draw, are what the viewer
 still needs of the engine. Then no page has to wait for the PDF.
