@@ -880,6 +880,53 @@ describe("CheckpointStore", () => {
     store.dispose()
   })
 
+  test("no checkpoint keeps an old image that it has not read", () => {
+    const eng = createFakeEngine()
+    const size = 1024 * 1024
+    const path = "/doc/photo.png"
+    const photo = (): SourceVersion => ({
+      byteInput: true,
+      bytes: new Uint8Array(size),
+      starts: [],
+    })
+    eng.sources.set(path, photo())
+    const store = new CheckpointStore(
+      eng.m,
+      eng.api,
+      eng.bindings,
+      eng.sources,
+      { flagStartBlock: FLAG_START, flagEndBlock: FLAG_END }
+    )
+    const save = (pageNumber: number, consumed?: Map<string, number>) =>
+      store.save({ kind: "page", pageNumber, consumed }).id!
+    const ids = [1, 2, 3].map((page) => save(page))
+    const reader = save(4, new Map([[path, 1]]))
+    const files = () => Math.floor(store.stats().hostStateBytes / size)
+    const restore = (id: number, sources: Map<string, SourceVersion>) =>
+      store.restore(id, { sources, keeps: () => false })
+    expect(files()).toBe(1)
+    for (let i = 0; i < 6; i++) {
+      restore(ids[2 - (i % 3)]!, new Map([[path, photo()]]))
+      // The present one, and the one that a checkpoint has read.
+      expect(files()).toBe(2)
+    }
+    store.recordJoin({
+      fromId: ids[0]!,
+      ontoId: reader,
+      restartId: ids[0]!,
+      restartOrder: 1,
+      differing: [],
+    })
+    store.deleteLeaf(reader)
+    restore(ids[2]!, new Map())
+    expect(files()).toBe(0)
+    // One that comes back is new.
+    restore(ids[0]!, new Map([[path, photo()]]))
+    save(2)
+    expect(files()).toBe(1)
+    store.dispose()
+  })
+
   test("failed save and failed restore leave no mixed state behind", () => {
     const eng = createFakeEngine(32 * 1024)
     const src1 = makeSource("line1\nline2\nline3\n")

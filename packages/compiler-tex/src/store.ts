@@ -501,6 +501,10 @@ export class CheckpointStore {
         ? undefined
         : this.nodes.get(this.currentId ?? -1)
     const recover = this.failed
+    const oldFiles: string[] = []
+    if (options.sources)
+      for (const [path, file] of this.sources)
+        if (file.byteInput && sources.get(path) !== file) oldFiles.push(path)
     this.failed = true
     this.currentId = null
     this.images.restore(
@@ -536,25 +540,39 @@ export class CheckpointStore {
     this.api.restore(cloneHostState({ ...n.host, streams }))
     this.currentId = id
     this.failed = false
-    if (options.sources) this.forgetUnread(n, sources)
+    if (oldFiles.length > 0) this.forgetUnread(oldFiles, sources)
     return positions
   }
 
   /**
-   * What a checkpoint has not read may as well be the new version. The first one
-   * is never removed, so it would keep each large image that was ever replaced.
+   * What a checkpoint has not read may as well be the new version, or not be there.
+   * Otherwise each would keep the large images of the time when it was made.
    */
   private forgetUnread(
-    n: Snapshot,
+    paths: readonly string[],
     sources: ReadonlyMap<string, SourceVersion>
   ) {
-    const next = new Map(n.sources)
-    for (const [path, file] of sources)
-      if (file.byteInput && next.get(path)?.byteInput && !n.consumed.has(path))
-        next.set(path, file)
-    this.track(next, 1)
-    this.track(n.sources, -1)
-    n.sources = next
+    for (const n of this.nodes.values()) {
+      const unread = paths.filter((path) => !n.consumed.has(path))
+      const renew = (files: ReadonlyMap<string, SourceVersion>) => {
+        const old = unread.filter((path) => {
+          const file = files.get(path)
+          return file?.byteInput && file !== sources.get(path)
+        })
+        if (old.length === 0) return files
+        const next = new Map(files)
+        for (const path of old) {
+          const file = sources.get(path)
+          if (file?.byteInput) next.set(path, file)
+          else next.delete(path)
+        }
+        this.track(next, 1)
+        this.track(files, -1)
+        return next
+      }
+      n.sources = renew(n.sources)
+      n.aligned &&= renew(n.aligned)
+    }
   }
 
   recordJoin(input: JoinInput): JoinRecord {
