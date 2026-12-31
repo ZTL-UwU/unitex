@@ -700,7 +700,7 @@ Checked on 24 December 2026 with all outside requests blocked, in a production b
 |---|---|---|
 | SVG | The browser, as the source of an `<img>` | In an `<img>`, browsers run no scripts and load nothing. Styles and ids stay inside. |
 | Bitmap | The engine, through `drawPages` | Pixels only |
-| Drawn pages | The viewer, from TeX's glyphs, lines and images, on a canvas | It checks every list before use. Text gets into the page only as text, and numbers only as numbers. |
+| Drawn pages | The viewer, from TeX's glyphs, lines, images and drawings, on a canvas | It checks every list before use. Text gets into the page only as text, and numbers only as numbers. |
 | Typst vector | typst.ts, in a worker of its own | A panic ends the worker. A new one starts with a full preview. |
 | PDF | PDF.js, without its annotation, form and scripting parts | Fonts, character maps and decoders come from our own server. |
 
@@ -714,6 +714,16 @@ Checked on 24 December 2026 with all outside requests blocked, in a production b
 - **Places and marks:** `position`, `scrollTo` and `reveal` are for whoever scrolls it together with something else, and `onScroll` tells only what the reader does. `setMarks` puts marks over the pages, and a click on one goes to `onMarkClick`. `texts` has the words on the pages with their boxes, for PDF, drawn and Typst pages.
 
 Drawn pages are for the engine that replaces Texyon. [RTEX_MIGRATION.md](RTEX_MIGRATION.md#pages) has their format, how they are drawn, and what the engine's driver sends.
+
+### Drawings in display lists
+
+Lists of our own TeX engine also have images and drawings such as TikZ pictures, so these pages need no PDF. [N5](spikes/N5-drawings.md) has the measurements.
+
+- **In the list:** the PDF operators as the document has them, what each name in them stands for, and saved boxes in place, up to 12 in each other. An image is its file and page. Nothing refers to another page or to an object of the PDF, so a list means the same in every run. [format.ts](../packages/compiler-api/src/display-list/format.ts) describes the records.
+- **Reading:** `readDisplayList` turns a known part of PDF into plain values: paths, clips, styles, transformations, gradients, masks and groups. The viewer never sees an operator. Each thing that the reader does not know becomes an item `unknown`, and `isDrawable` then says no. So a page is either drawn completely or comes from the PDF.
+- **From the PDF:** patterns, text that a document writes with its own operators, gradients with PostScript functions or meshes, optional content, knockout groups, and saved boxes that leave a colour open.
+- **Limits:** [budget.ts](../packages/compiler-api/src/display-list/budget.ts) estimates how long a drawing takes, by its items, the length of its lines and the area that it covers. A list beyond that is refused, and its page comes from the PDF. A plot with 50,000 points is within the limits.
+- **Drawing:** masks and groups get a canvas of their own, no larger than what the clips leave, and give it back at once.
 
 The Typst renderer works under the policy above without `'unsafe-eval'`. Checked on 24 December 2026 in Chromium only.
 
