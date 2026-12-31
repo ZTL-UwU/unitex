@@ -193,8 +193,10 @@ export function makeNames(
     ]
   }
   return {
-    /** Nobody asks who it was if only one person ever wrote. */
+    /** Nobody asks for a name if only one person ever wrote. */
     isShown: people.length > 1,
+    /** False on this computer alone, and for those who may not see it. */
+    hasPeople: people.length > 0,
     people: known,
     /** One name whole, and several short, oneself last. */
     say: (authors: readonly Author[]) =>

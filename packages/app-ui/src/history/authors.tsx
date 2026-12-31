@@ -4,11 +4,11 @@ import { cn } from "@unitex/ui/lib/utils"
 import { PersonAvatar } from "../people/collaborators.tsx"
 import { useHistory } from "./history-context.ts"
 
-/** Up to two of them, for those who see it. Their names are beside it. */
+/** Up to two of them, for those who may see it. */
 export function Authors({ authors }: { authors: readonly Author[] }) {
   const { names } = useHistory()
   const people = names.people(authors).slice(0, 2)
-  if (!names.isShown || people.length === 0) return null
+  if (people.length === 0) return null
   return (
     <span
       aria-hidden

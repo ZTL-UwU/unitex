@@ -216,7 +216,7 @@ function TimeRow({
       className={cn(
         rowStyle,
         "group/row flex items-center gap-2.5 py-1",
-        lead
+        detail
           ? "min-h-11 in-data-phone:min-h-13"
           : "min-h-8 in-data-phone:min-h-10",
         className
@@ -458,20 +458,26 @@ function SittingRow({
     onClick: () =>
       goTo(rangeOf(sitting, history.latest), { row: sittingRow(sitting.to) }),
   }
+  const lead =
+    names.people(sitting.authors).length > 0 ? (
+      <Authors authors={sitting.authors} />
+    ) : (
+      <HistoryIcon />
+    )
   if (!names.isShown) {
     const day = text.capital(text.day(start, now))
-    return <TimeRow {...row} aside={isDayShown ? day : text.clock(start)} />
+    return (
+      <TimeRow
+        {...row}
+        lead={names.hasPeople && lead}
+        aside={isDayShown ? day : text.clock(start)}
+      />
+    )
   }
   return (
     <TimeRow
       {...row}
-      lead={
-        names.people(sitting.authors).length > 0 ? (
-          <Authors authors={sitting.authors} />
-        ) : (
-          <HistoryIcon />
-        )
-      }
+      lead={lead}
       detail={[
         text.capital(names.sayShort(sitting.authors)),
         isDayShown ? text.capital(text.when(start, now)) : text.clock(start),
