@@ -2,9 +2,11 @@
 
 The driver in `packages/compiler-tex` can now stop on a changed page, keep
 later pages and check them after a pause. It uses `@unitex/tex-engine` 0.2.0.
-Across three books the driver stopped early on 1,448 of 1,665 updates.
-The idle check found no differences in 9,322 pages. The app does not load
-it yet.
+In the original three-book replay, 1,448 of 1,665 updates stopped early.
+Only 53 stops had time for the idle check. Their 9,322 pages matched.
+Another comparison sampled 72 stops against clean runs before idle.
+The review covers the exact Lua used by these books. Other documents
+can be refused. The app does not load this driver yet.
 
 ## From the cursor to a settled document
 
@@ -41,7 +43,9 @@ it yet.
    final diagnostics, or a PDF. The driver accepts recovered errors in
    nonstop mode if the engine's error counts agree with the messages that
    can be retained. Replacing a page removes its old errors. A truncated
-   console that cannot account for every error prevents a stop.
+   console that cannot account for every error prevents a stop. Kept
+   warnings recover unique locations from the complete transcript. Both
+   the location and the line quoted in a warning follow inserted lines.
 6. After 150 ms without cancellation, the same engine continues. Each page
    is compared with the kept list, links, destinations and writes. The
    ordinary publication path replaces any different page. Page count and
@@ -62,13 +66,13 @@ arrive while it works.
 [The review](../../packages/compiler-tex/src/lua/README.md) and
 [the pinned data](../../packages/compiler-tex/src/lua/review.json) are
 separate from [the decision](../../packages/compiler-tex/src/lua/policy.ts).
-The list has 75 file entries. A name alone never suffices.
+The list has 76 file entries. A name alone never suffices.
 
 | Code | Why it can run before a stop |
 | --- | --- |
-| Format, kernel, ltluatex, lualatexquotejobname, expl3, l3backend and lua-uni | Startup, callback registration, job names and fixed Unicode data. Check the expanded calls and compare setup order. |
+| Format, kernel, ltluatex, lualatexquotejobname, expl3, l3backend and lua-uni | Startup, callback registration, job names and fixed Unicode data. Check setup order and compare mutable kernel tables. |
 | Driver and page writer | Read the current shipped nodes and fonts. Require the same draft mode. |
-| luaotfload, fontloader, lualibs, fontspec and lualatex-math | Require the same font setup and engine font records. Check the generator site and serialized data, including 34 font tables with a decimal clock field. Tail calls with a lost caller require an exact binary. |
+| luaotfload, fontloader, lualibs, fontspec and lualatex-math | Require the same font setup and engine font records. Check the generator site and parse serialized constant tables. Omit only the top-level cache time from the digest. Tail calls with a lost caller require an exact binary. |
 | pdftexcmds | The quoted conversion forms return immediately to TeX. File queries remain in the digest. HoTT's two pinned back-reference queries use stat and open. The recorder saw the file on page 454 and at close. |
 | PGF, pgfplots and prepcontour | Compare the sequence of plot setup and data points because construction retains Lua tables. |
 
@@ -78,6 +82,94 @@ runs. The engine separately blocks Lua PDF inclusion. User programs and
 unknown generated data go to the end, as do CJK documents. For ctex and
 luatexja a future review needs to compare the Lua parameter tables at
 the boundary. A digest of loads alone cannot establish that.
+
+### Mutable Lua state
+
+The original decision let an edit from 42 to 99 in an expl3 integer array
+on page one keep 42 on page three. Both named and indexed PDF objects had
+the same bug. Their registered commands ran without compiling another Lua
+chunk. The [registered function review](../../packages/compiler-tex/src/lua/README.md)
+lists their readers and writers, the other registered commands and callbacks.
+
+The driver observes the writes when loading the pinned kernel at format
+startup. It verifies both the original and instrumented bytes, then exposes
+the original file to the document. [The observers](../../packages/compiler-tex/src/lua/states.lua)
+compare named states for integer arrays and PDF objects. They publish a
+digest at shipout and invalidate it immediately on any later write.
+The engine checkpoints the Lua tables and the driver saves the digest.
+All three regressions now replay through the changed value. Editing nearby
+text without changing the tables still stops.
+
+To measure small costs above the noise, one warm-up preceded two runs
+without observers bracketing two with independent copies of the observers.
+Each copy tracked the same writes and sent its own digests. The estimate
+divides the mean extra time by the copy count. These were single recorded
+draft passes in Node on the settled fixtures. No edit or checkpoint time
+is included. Each book sent one digest per copy. The 100-page article
+ran a regular expression and a `siunitx` quantity on every page, sending
+100 digests and 99 invalidations per copy.
+
+| Document | Without observers, ms | With observers, ms | Copies | Estimated cost per copy |
+| --- | ---: | ---: | ---: | ---: |
+| FPGA | 13,705 | 13,816 | 50 | 0.016% |
+| HoTT | 17,500 | 17,546 | 50 | 0.005% |
+| Thesis | 26,014 | 25,642 | 50 | Below measurement noise |
+| Regex and siunitx | 1,116 | 1,212 | 25 | 0.34% |
+
+### Common documents
+
+[The Lua cases](../../packages/compiler-tex/test/prove-lua.ts) use the full
+TeX Live bundle with `prove-driver.ts ENGINE TEXLIVE lua`. Each edits one
+word on the first of three pages. The last column gives the first barrier
+to reuse. More code may need review after it. A stop measures provisional
+reuse only, including for documents that still need another tool.
+
+| Document | Before review fixes | After | What remains |
+| --- | --- | --- | --- |
+| fontspec with TeX Gyre Termes | Refused | Stop | |
+| fontspec with Libertinus Serif | Refused | Stop | |
+| fontspec with Fira Sans | Refused | Stop | |
+| fontspec with Source Serif Pro | Refused | Stop | |
+| unicode-math with `latinmodern-math.otf` | Refused | Refused | Review the math script check for the filename and its generated font identifier. |
+| microtype | Refused | Refused | Review the module loaded by `require` and its font changes. |
+| babel with ngerman | Refused | Refused | Review the Babel table and language setup. |
+| babel with french | Refused | Refused | Same Babel initialization. |
+| polyglossia with German | Refused | Refused | Review the Lua module and language state. |
+| biblatex with Biber, a database and citation | Stop | Stop | Biber is separate. |
+| listings | Stop | Stop | |
+| minted | Refused | Refused | The shell availability probe is outside the policy. Shell execution remains disabled. |
+| cleveref | Stop | Stop | |
+| siunitx | Stop | Stop | |
+| beamer, default and Madrid | Refused | Refused | Navigation symbols emit PDF named actions. |
+| tcolorbox | Stop | Stop | |
+| luacode | Refused | Refused | Its callback reset helper and arbitrary user code require separate treatment. |
+
+Beamer's `GoToPage`, `GoBack` and `Find` actions appear in
+`page.unsupported`. The recorded page risk mask here was 3, with no Lua
+refusal. Disabling navigation symbols allowed a stop. The font probes
+also stopped with `\addfontfeature` and with Fira Sans first loaded on
+page three after TeX Gyre Termes. For Latin Modern Math, selecting by
+family name happened to use an existing reviewed query and stopped.
+That does not cover the package generally.
+
+### Long documents without a stop
+
+The old candidate search walked the remaining pages for each miss. The
+new index groups positions by open files and remaining line counts, Lua
+state, boundary and stream positions. It checks the actual unread bytes
+using the common suffix of each immutable pair of versions. Last reads
+and line-dependent writes are indexed once. A backward pass computes the
+live line levels at each boundary when a shift first needs them.
+
+In a 1,000-page article, adding a comment line on page one shifted all
+later lines. The last page checked for the edited source file. Both runs
+rejected 998 otherwise matching boundaries. Time in the driver's page
+comparison fell from 16.00 to 0.084 ms per page, including the one-time
+index work at the first match. The entire edit took 18.71 s before and
+2.19 s after. With a line-dependent write on the last page instead, the
+old backward scan already rejected immediately. Comparison took 0.139
+and 0.045 ms per page respectively, and the edit took 2.17 and 2.09 s.
+These are single Node runs on the same machine.
 
 ## Checks
 
@@ -187,14 +279,16 @@ list entries or bookmark source lines.
   pages, the pause, the check, BibTeX and another TeX pass. All 18 passed.
   [The live edit tests](../../packages/compiler-tex/test/live-edits.test.ts)
   include a page-five error across edits on pages 20, 2 and 5, an unfinished
-  command, a repair, distant edits and a stale macro.
+  command, a repair, distant edits, a stale macro, duplicate errors and
+  warnings in an input file. The Node session tests also add, rename and
+  delete project files after a stop and after an interrupted compile.
 - Firefox and WebKit each passed 16 contract tests and opened the FPGA
   book for eight edits. Firefox stopped early six times. WebKit showed
   updates but had no stop before cancellation in that short run.
 
 ## Chromium
 
-One cold visit per configuration, with the driver in its worker and files
+These browser measurements predate the review fixes. One cold visit per configuration, with the driver in its worker and files
 on the same origin, without the editor and viewer. Times include opening
 the session. N3a and compiler-rtex are the first-visit results from
 [the baseline](N3a-driver.md). The control used this driver's code with
