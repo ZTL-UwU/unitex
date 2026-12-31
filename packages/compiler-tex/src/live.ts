@@ -1,6 +1,6 @@
 import type { Diagnostic } from "@unitex/compiler-api"
 import { changedWrites } from "./comparison.ts"
-import { readLog } from "./diagnostics.ts"
+import { distinct, limit, readAll } from "./diagnostics.ts"
 import { folder, type Engine } from "./engine.ts"
 import {
   inputStackOf,
@@ -26,7 +26,8 @@ interface Complete {
   candidates: Candidates
   entries: readonly Entry[]
   output: string
-  warnings: ReadonlyMap<string, Diagnostic | null>
+  /** All that `output` says. */
+  items: readonly Diagnostic[]
   draft: boolean
 }
 
@@ -71,24 +72,24 @@ function move(lines: Entry["lines"], edits: Edit[]) {
   return moved
 }
 
-// The transcript includes file transitions omitted from the console.
-// Use its location only if the warning identifies a single report.
-function locations(log: string, files: Iterable<string>) {
-  const warnings = new Map<string, Diagnostic | null>()
-  for (const item of readLog(log, files)) {
-    if (item.severity === "warning")
-      warnings.set(item.message, warnings.has(item.message) ? null : item)
+/** The last of `all`. What comes before `items` says in which files they are. */
+function locate(items: readonly Diagnostic[], all: readonly Diagnostic[]) {
+  const places = new Map<string, Diagnostic[]>()
+  const key = ({ severity, message }: Diagnostic) => severity + message
+  for (const item of all) {
+    const list = places.get(key(item))
+    if (list) list.push(item)
+    else places.set(key(item), [item])
   }
-  return warnings
+  return items
+    .toReversed()
+    .map((item) => places.get(key(item))?.pop() ?? { ...item, file: null })
+    .toReversed()
 }
 
-function messages(
-  items: Diagnostic[],
-  edits: Edit[],
-  warnings: Complete["warnings"]
-): Diagnostic[] {
+/** With the lines that they have after the edits. */
+function shift(items: readonly Diagnostic[], edits: Edit[]): Diagnostic[] {
   return items.map((item) => {
-    if (item.severity === "warning") item = warnings.get(item.message) ?? item
     const { file, range } = item
     if (file?.in !== "project" || !range) return item
     const edit = edits.find((e) => e.path === folder + file.path)
@@ -296,15 +297,11 @@ export class LiveEdits {
       (previous.index.tail?.close?.errors ?? 0) - (old.record.errors ?? 0)
     const errors = (record.errors ?? 0) + suffixErrors
     const project = [...files]
-    const prefix = readLog(engine.output, project)
-    // Split only the console at the character count we actually saw. Its
-    // prefix may end halfway through a warning. Resolve the warnings
-    // against the unsplit transcript, which has all file transitions.
-    const suffix = messages(
-      readLog(previous.output.slice(old.printed), project),
-      edits,
-      previous.warnings
-    )
+    const prefix = distinct(readAll(engine.output, project))
+    // The console is split where this page ended. The part after it does not
+    // say which files were open, and may begin halfway through a warning.
+    const rest = readAll(previous.output.slice(old.printed), project)
+    const suffix = distinct(shift(locate(rest, previous.items), edits))
     // The bounded console may have run out of space, or a diagnostic
     // may straddle a command boundary. Do not guess which error to keep.
     if (
@@ -327,14 +324,13 @@ export class LiveEdits {
     pages.keep(
       kept.map((p) => ({ event: p.page, lines: move(p.lines, edits) }))
     )
-    return [...prefix, ...suffix].slice(0, 500)
+    return distinct([...prefix, ...suffix]).slice(0, limit)
   }
 
   finish(
     engine: Engine,
     count: number,
     fatal: boolean,
-    log: string,
     files: Iterable<string>
   ) {
     this.kept = undefined
@@ -384,7 +380,7 @@ export class LiveEdits {
       candidates: new Candidates(entries),
       entries,
       output: engine.output,
-      warnings: locations(log, files),
+      items: readAll(engine.output, files),
       draft: engine.isDrafting,
     }
   }

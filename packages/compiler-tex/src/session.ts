@@ -533,7 +533,7 @@ export class TexSession {
     const log = this.#readLog(engine)
     const isFatal = failure !== null || fatal.test(log)
     if (isShown) {
-      this.#live.finish(engine, pages, isFatal, log, this.#project.files.keys())
+      this.#live.finish(engine, pages, isFatal, this.#project.files.keys())
       await this.#pages.end(
         isFatal && this.#pages.count > pages,
         engine.isDrafting && !isFatal,

@@ -6,16 +6,21 @@ import type { Exceeded } from "./engine.ts"
 import { share } from "./limits.ts"
 import * as text from "./text.ts"
 
-const limit = 500
+export const limit = 500
 
 /** The diagnostics of a run. `files` are the paths in the project. */
-export function readLog(log: string, files: Iterable<string>): Diagnostic[] {
-  const found = parseLatexLog(log, { files, maxPrintLine: 0 })
+export const readLog = (log: string, files: Iterable<string>): Diagnostic[] =>
+  distinct(readAll(log, files)).slice(0, limit)
+
+/** Also those that are there more than once. */
+export const readAll = (log: string, files: Iterable<string>): Diagnostic[] =>
+  parseLatexLog(log, { files, maxPrintLine: 0 })
     .filter((item) => !isNoise(item))
     .map(describe)
-  const known = new Map(found.map((item) => [JSON.stringify(item), item]))
-  return [...known.values()].slice(0, limit)
-}
+
+export const distinct = (items: readonly Diagnostic[]): Diagnostic[] => [
+  ...new Map(items.map((item) => [JSON.stringify(item), item])).values(),
+]
 
 export const says = (
   severity: Diagnostic["severity"],

@@ -94,6 +94,8 @@ interface Extra {
   uses: ReadonlyMap<string, number>
   pdf: number
   output: string
+  /** The start of the next line. It can say that TeX has opened a file. */
+  line: readonly number[]
   isDraft: boolean
   isInText: boolean
 }
@@ -412,11 +414,16 @@ export class Engine {
     this.#pdf.length = extra.pdf
     this.lua.state = extra.lua
     this.output = extra.output
+    this.#terminal.output = extra.line.slice()
     this.#isDraft = extra.isDraft
     this.#isInText = extra.isInText
   }
 
   /** Whether the present run has no PDF at its end. */
+  get #terminal() {
+    return this.#module.FS.streams[1]!.tty!
+  }
+
   get isDrafting() {
     return this.#isDraft
   }
@@ -458,6 +465,7 @@ export class Engine {
           uses: new Map(this.#uses),
           pdf: this.#pdf.length,
           output: this.output,
+          line: this.#terminal.output.slice(),
           isDraft: this.#isDraft,
           isInText: this.#isInText,
         })

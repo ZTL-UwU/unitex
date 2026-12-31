@@ -1,5 +1,6 @@
 // What a session shows after changes, against clean runs of the same files.
-import { expect, test } from "vitest"
+import type { Diagnostic } from "@unitex/compiler-api"
+import { expect, test, vi } from "vitest"
 
 import { article, follow, open } from "../test/clean-session.ts"
 
@@ -108,6 +109,48 @@ test("a document that forgets our Lua modules still has its pages", async () => 
   await follow(bench)
   expect(bench.viewer.count).toBe(2)
   expect(bench.viewer.pdf).toBeNull()
+}, 180_000)
+
+test("messages are the same while the pages behind a stop are checked", async () => {
+  const warn = (text: string) =>
+    `\\GenericWarning{}{Package sample Warning: ${text}}`
+  const part = (more = "") =>
+    `${more}\n\nText ${warn("Same")}\\newpage More \\ref{no}\\newpage\n`
+  const files = (first: string, more = "") => ({
+    // Twice on the same line, and once before any page.
+    "main.tex": `\\documentclass{article}\\begin{document}\n${warn("Both")}${first}\\newpage Two\\newpage\\input{one}\\input{two}${warn("Both")}End\\end{document}\n`,
+    "one.tex": part(more),
+    "two.tex": part(),
+  })
+  const bench = open(files("One"))
+  await bench.compile()
+  const compare = async (next: Record<string, string>) => {
+    const lists: Diagnostic[][] = []
+    const take = vi.spyOn(bench.viewer, "take").mockImplementation((event) => {
+      if (event.type === "diagnostics") lists.push(event.items)
+    })
+    bench.change(next)
+    await bench.compile()
+    take.mockRestore()
+    expect(lists).toHaveLength(2)
+    expect(lists[0]).toEqual(lists[1])
+    return lists[1]!.map(({ message, file, range }) => [
+      message.replace(/ on input line.*/, "").slice(0, 25),
+      file?.in === "project" ? file.path : null,
+      range?.line,
+    ])
+  }
+  const all = (moved: number) => [
+    ["Package sample Warning: Both".slice(0, 25), "main.tex", 2],
+    ["Package sample Warning: Same".slice(0, 25), "one.tex", 3 + moved],
+    ["LaTeX Warning: Reference ", "one.tex", 3 + moved],
+    ["Package sample Warning: Same".slice(0, 25), "two.tex", 3],
+    ["LaTeX Warning: Reference ", "two.tex", 3],
+    ["LaTeX Warning: There were", "main.tex", undefined],
+  ]
+  expect(await compare(files("Other"))).toEqual(all(0))
+  // Now the stop is within the first of the two files.
+  expect(await compare(files("Other", "\n\nNew."))).toEqual(all(2))
 }, 180_000)
 
 test("files that nothing writes any more are gone", async () => {
