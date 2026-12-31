@@ -189,17 +189,36 @@ function WithoutHistory({
 
 function HistoryBar({
   projectName,
+  isOffline = false,
   onClose,
   end,
   children,
 }: {
   projectName: string
+  /** In its place nothing else moves when the connection comes and goes. */
+  isOffline?: boolean
   onClose: () => void
   end?: ReactNode
   children?: ReactNode
 }) {
   const text = useHistoryText()
+  const common = useText()
   const isPhone = useFrameSize() !== "wide"
+  const connection = (
+    <span
+      role="status"
+      className="flex items-center gap-1.5 px-2 text-sm text-warning empty:hidden"
+    >
+      {isOffline && (
+        <>
+          <CloudOffIcon aria-hidden className="size-4" />
+          <span className={isPhone ? "sr-only" : undefined}>
+            {common.offline}
+          </span>
+        </>
+      )}
+    </span>
+  )
   return (
     <WindowBar
       start={
@@ -208,15 +227,18 @@ function HistoryBar({
             <ArrowLeftIcon />
           </IconButton>
         ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-keyshortcuts="Escape"
-            onClick={onClose}
-          >
-            <ArrowLeftIcon data-icon="inline-start" />
-            {text.backToEditor}
-          </Button>
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-keyshortcuts="Escape"
+              onClick={onClose}
+            >
+              <ArrowLeftIcon data-icon="inline-start" />
+              {text.backToEditor}
+            </Button>
+            {connection}
+          </>
         )
       }
       middle={
@@ -227,7 +249,12 @@ function HistoryBar({
           {isPhone ? text.history : projectName}
         </h1>
       }
-      end={end}
+      end={
+        <>
+          {isPhone && connection}
+          {end}
+        </>
+      }
     >
       {children}
     </WindowBar>
@@ -318,12 +345,23 @@ function OpenHistory({
         text
       ),
       canEdit,
+      offline,
       me,
       files: new Map(history.files.map((file) => [file.id, file])),
       colourLines,
       renderPicture,
     }),
-    [text, now, history, canEdit, me, colourLines, renderPicture, present]
+    [
+      text,
+      now,
+      history,
+      canEdit,
+      offline,
+      me,
+      colourLines,
+      renderPicture,
+      present,
+    ]
   )
   const { timeline, names } = context
   const peopleOf = useCallback(
@@ -719,7 +757,15 @@ function OpenHistory({
         title={notice.text}
         actions={
           notice.type === "restored" && (
-            <Button data-undo variant="outline" size="sm" onClick={undo}>
+            <Button
+              data-undo
+              variant="outline"
+              size="sm"
+              disabled={offline}
+              focusableWhenDisabled
+              className="aria-disabled:opacity-50"
+              onClick={undo}
+            >
               {text.undo}
             </Button>
           )
@@ -826,6 +872,7 @@ function OpenHistory({
         <div data-region tabIndex={-1} className="shrink-0 outline-none">
           <HistoryBar
             projectName={projectName}
+            isOffline={offline}
             onClose={onClose}
             end={
               canEdit &&
@@ -835,12 +882,14 @@ function OpenHistory({
                   items={[
                     {
                       label: text.addTagMenu,
+                      disabled: offline,
                       onSelect: () => openNaming(null),
                     },
                     ...(canRestore
                       ? [
                           {
                             label: text.restoreProject,
+                            disabled: offline,
                             onSelect: () => openRestore(range, null),
                           },
                         ]
@@ -852,6 +901,7 @@ function OpenHistory({
                   <Button
                     variant="ghost"
                     size="sm"
+                    disabled={offline}
                     onClick={() => openNaming(null)}
                   >
                     <TagIcon data-icon="inline-start" />
@@ -860,7 +910,7 @@ function OpenHistory({
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={!canRestore}
+                    disabled={offline || !canRestore}
                     onClick={() => openRestore(range, null)}
                   >
                     <RotateCcwIcon data-icon="inline-start" />
@@ -901,14 +951,6 @@ function OpenHistory({
               </div>
             )}
           </HistoryBar>
-          {offline && (
-            <div
-              role="status"
-              className="px-3 pb-2 text-sm text-muted-foreground"
-            >
-              {canEdit ? text.changesOffline : common.offline}
-            </div>
-          )}
         </div>
         {isPhone ? (
           <main className="flex min-h-0 flex-1 flex-col border-t bg-background">

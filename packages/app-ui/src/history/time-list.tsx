@@ -266,7 +266,7 @@ function Times({
   now: Date
 }) {
   const common = useText()
-  const { text, history, canEdit, names, timeline } = useHistory()
+  const { text, history, canEdit, offline, names, timeline } = useHistory()
   const { lastVisit, versions } = history
   const isFiltered = filter.person !== null || filter.file !== null
   const groups = useMemo(
@@ -344,10 +344,12 @@ function Times({
                     items={[
                       {
                         label: common.rename,
+                        disabled: offline,
                         onSelect: () => onRename(version),
                       },
                       {
                         label: common.delete,
+                        disabled: offline,
                         destructive: true,
                         onSelect: () => onDelete(version),
                       },

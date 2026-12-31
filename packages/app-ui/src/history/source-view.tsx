@@ -412,7 +412,7 @@ function ChangeBar({
   otherFile: string | null
   actions: SourceActions
 }) {
-  const { text, names, canEdit, now } = useHistory()
+  const { text, names, canEdit, offline, now } = useHistory()
   const { kind, twin, revert } = change
   const isLost = kind === "removed" || kind === "deleted-file"
   return (
@@ -464,7 +464,10 @@ function ChangeBar({
             data-revert={change.id}
             variant={isActive && isLost ? "default" : "outline"}
             size="sm"
-            className="in-data-phone:h-9"
+            className="in-data-phone:h-9 aria-disabled:opacity-50"
+            disabled={offline}
+            // It would lose the focus.
+            focusableWhenDisabled
             onClick={() => actions.onRevert(change)}
           >
             {text.revert[kind]}
@@ -500,7 +503,7 @@ function DoneBar({
   isAtTop?: boolean
   onUndo: () => void
 }) {
-  const { text } = useHistory()
+  const { text, offline } = useHistory()
   return (
     <div data-done className={cn(barStyle, barMark, isAtTop && "pl-3.5")}>
       <CheckIcon aria-hidden className="mx-1 size-4 shrink-0" />
@@ -511,7 +514,9 @@ function DoneBar({
         data-undo
         variant="outline"
         size="sm"
-        className="in-data-phone:h-9"
+        className="in-data-phone:h-9 aria-disabled:opacity-50"
+        disabled={offline}
+        focusableWhenDisabled
         onClick={onUndo}
       >
         {text.undo}
@@ -569,7 +574,7 @@ function FileMenuItems({
   file: FileId
   actions: SourceActions
 }) {
-  const { text, files } = useHistory()
+  const { text, files, offline } = useHistory()
   return (
     <>
       <DropdownMenuItem
@@ -583,7 +588,7 @@ function FileMenuItems({
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem
-        disabled={!actions.canRestoreFile(file)}
+        disabled={offline || !actions.canRestoreFile(file)}
         onClick={() => actions.onRestoreFile(file)}
       >
         {text.restoreFile}

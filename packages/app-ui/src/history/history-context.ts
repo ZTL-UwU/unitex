@@ -15,6 +15,8 @@ export interface HistoryContextValue {
   names: Names
   /** Whoever may not change the project sees neither who nor when. */
   canEdit: boolean
+  /** Nothing can be changed now. Comparing still works. */
+  offline: boolean
   me: string | null
   files: ReadonlyMap<FileId, KnownFile>
   colourLines: HistoryScreenProps["colourLines"]

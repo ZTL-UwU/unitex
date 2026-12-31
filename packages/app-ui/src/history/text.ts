@@ -124,8 +124,7 @@ export const englishOfHistory = {
   failed: "The history could not be loaded",
   failedDetail: "Check your connection.",
   offline: "The history needs a connection",
-  changesOffline:
-    "Offline. You can still compare, but changes need a connection.",
+  changesOffline: "Changes need a connection.",
   offlineDetail: "It opens as soon as there is one.",
   empty: "No history yet",
   emptyDetail: "What is written or deleted from now on can be found here.",

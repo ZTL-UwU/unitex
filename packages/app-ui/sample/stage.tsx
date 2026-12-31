@@ -33,6 +33,7 @@ export const scenarios = {
   loading: "Loading",
   failed: "Could not load",
   offline: "Offline",
+  cutOff: "The connection is lost later",
 } as const
 export type Scenario = keyof typeof scenarios
 
@@ -173,6 +174,7 @@ export function Stage({
           changed()
           return { ok: true, undo: undoing(answer.undo, changed) }
         }}
+        offline={scenario === "cutOff"}
         onRestoreDialog={(isOpen) => {
           setRestoring(isOpen)
           setMeanwhile([])

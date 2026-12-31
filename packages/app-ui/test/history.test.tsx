@@ -1061,6 +1061,17 @@ describe("states", () => {
     await expect.poll(active).toContain("added this")
     await expect.poll(hasFocus).toBe(true)
   })
+  test("without a connection nothing can be changed", async () => {
+    open("cutOff")
+    await expect.poll(active).toContain("added this")
+    await expect
+      .element(page.getByText("Offline", { exact: true }))
+      .toBeVisible()
+    for (const name of ["Add tag", "Restore project…", "Take out"])
+      await expect.element(button(name).first()).toBeDisabled()
+    await button(/^Submitted to JGR/).click()
+    await expect.poll(active).toContain("You reworded this")
+  })
   test("two moments with the same text", async () => {
     open()
     await button("Add tag").click()
