@@ -103,3 +103,42 @@ independent clean run from the first line with the observers removed.
 Reuse the clean result only for byte-identical inputs within a case.
 The ten package rows used 131 distinct inputs. Check the settled viewer
 after every edit too, including full runs. There were no differences.
+
+## Typing in the papers
+
+Both papers and their controls have 21 pages after BibTeX and the
+contents settle. Each has 15 experiments with prose, a list, a footnote,
+a theorem, aligned maths, a table and caption, a TikZ drawing, inline
+code, cross-references and a citation, followed by references and an
+appendix. All use amsmath, amsthm, booktabs, TikZ, listings, hyperref
+and cleveref. The German version adds English and ngerman with Babel,
+microtype and csquotes. Its control uses plain words instead of the
+quotation and language commands. The maths version adds fontspec and
+unicode-math with Latin Modern Math by filename and Libertinus Math for
+the italic range. Its control uses the default maths fonts.
+
+| Paper | First page, ms | After open / peak MiB | Repaints | Median / p95, ms | Stops |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| German control | 1,869 | 587 / 648 | 100 | 35 / 40 | 100 |
+| German | 1,920 | 601 / 655 | 100 | 45 / 51 | 100 |
+| Maths control | 1,782 | 599 / 650 | 100 | 32 / 35 | 100 |
+| Maths | 4,458 | 766 / 806 | 100 | 39 / 42 | 100 |
+
+Node 26.15.1, one process per paper on a shared machine. Time the first
+preview containing page one from the initial compile with the tools
+already loaded. Prepare the paragraph in experiment eight, then insert
+100 consecutive characters with pages 10 and 11 in view. Count only
+events carrying a page in view. Time from update to that event and
+cancel after preview and stop or 350 ms after preview. Memory is process
+RSS after opening and the process high-water mark. These single runs
+measure driver delivery, excluding viewer rendering. Other jobs could
+run alongside them. The largest observed cost was opening the maths
+paper, about 2.7 seconds longer than its control.
+
+To time the digest, bracket the protected publication call with two
+parser notifications in a separate draft run from the first line, with
+no generated contents or bibliography yet. The 19 shipouts took 0.42 ms
+inside publication in 2,992 ms for German (0.014%), 0.41 ms in 4,933 ms
+for maths (0.008%) and 1.52 ms in 3,371 ms for a German variant with
+Polyglossia in place of Babel and microtype (0.045%). This includes the
+host callback for the digest and excludes policy checks at load time.
