@@ -6,7 +6,7 @@ import {
   checkpointMemory,
   engineMemory,
   outputLength,
-  recentMemory,
+  privateCheckpointMemory,
   writtenBytes,
   writtenFiles,
 } from "./limits.ts"
@@ -256,10 +256,11 @@ export class Engine {
         return true
       },
       store: {
-        budgetBytes: parts.scratch.memory ?? checkpointMemory,
-        file: parts.scratch.file,
+        budgetBytes:
+          parts.scratch.memory ??
+          (parts.scratch.isSlow ? privateCheckpointMemory : checkpointMemory),
+        file: parts.scratch.isSlow ? undefined : parts.scratch.file,
         maxFileBytes: Math.min(checkpointFile, parts.scratch.room),
-        recentBytes: parts.scratch.isSlow ? recentMemory : 0,
         foldersOf: this.#foldersOf,
       },
     })
