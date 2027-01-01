@@ -148,7 +148,8 @@ local function stack(name, levels)
     local result = {}
     for i,row in pairs(levels) do
       local values = {}
-      for k in pairs(slots[i]) do values[k] = row[k] end
+      -- Wrapped, so a removed value still differs from the initial one.
+      for k in pairs(slots[i]) do values[k] = { row[k] } end
       result[i] = {assert(bases[i]),values}
     end
     return result

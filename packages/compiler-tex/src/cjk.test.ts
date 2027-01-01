@@ -67,6 +67,8 @@ push(1)
 local copied = snapshot()
 write(1,7,2)
 assert(snapshot() ~= copied)
+write(1,7,nil)
+assert(snapshot() ~= copied)
 charprop_stack_table[1] = nil
 push(1)
 assert(snapshot() == copied)

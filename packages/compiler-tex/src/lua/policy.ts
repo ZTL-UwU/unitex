@@ -93,7 +93,7 @@ const modified =
   /^oberdiek\.pdftexcmds\.filemoddate\("(?:[a-zA-Z0-9_.-]+\.svg|images\/[a-zA-Z0-9_.-]+\.pdf)"\)$/
 // The reviewed math families use three size slots. The assigned font
 // number depends on which other fonts have already been requested.
-// Keep the full command in the digest, including that number.
+// The stack observer compares the slot that it writes.
 const stackFont =
   /^luatexja\.stack\.set_stack_font\(luatexja\.stack_table_index\.MJ(?:T|SS?), \(\d{1,2}\), \d{1,5}\)$/
 const familyLookup =
