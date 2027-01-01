@@ -39,6 +39,7 @@ const fixed = new Set([
   ...review.plots,
   ...cjk.direct,
   ...packages.direct,
+  ...Object.values(packages.modules).map((m) => m.load),
 ])
 // These loads can change the language IDs or punctuation attribute
 // after the shipout callback. Invalidate even on a cache hit.
@@ -171,6 +172,7 @@ function approved(c: LuaChunk, main: string, hash: () => string) {
  * construction. It is also where a package's own state check can join. */
 export interface LuaState {
   readonly digest: string
+  readonly vlna?: boolean
   readonly scope?: "global" | "local"
   /** Missing until shipout, or after a write later in the same command. */
   readonly tables?: string
@@ -242,6 +244,12 @@ export class LuaPolicy {
           if (this.#cache.size >= 4096) this.#cache.clear()
           this.#cache.set(key, id)
         }
+      }
+      // Requiring LuaVlna twice would reuse the closure but assign a
+      // second random attribute without registering a fresh observer.
+      if (id === "direct " + packages.modules.luavlna.load) {
+        if (this.state.vlna) return this.#refuse(chunk)
+        this.state = { ...this.state, vlna: true }
       }
       if (id)
         this.state = {

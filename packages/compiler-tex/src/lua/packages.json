@@ -5,7 +5,14 @@
     "@/texmf-dist/tex/generic/config/language.dat.lua": "d9b190a717c751dd2483ad320ba1c82137433d9b2be7fd8cb892e72e012fa0d2",
     "@/texmf-dist/tex/latex/polyglossia/polyglossia-french.lua": "e15f86300fb0f7fcb8d0a2706591741eee01f8f4dee0b6a9eeda6d58a88a391f",
     "@/texmf-dist/tex/latex/polyglossia/polyglossia-punct.lua": "9375c24fe382234ac0a9719cd3ba56f420602cf297e31b01da021b9f85d8fb55",
-    "@/texmf-dist/tex/latex/polyglossia/polyglossia-latin.lua": "b4d5fa428ec38e42f8671a4c11c8ebfa18672cbf65f50a3a6c312817bf8f7cf9"
+    "@/texmf-dist/tex/latex/polyglossia/polyglossia-latin.lua": "b4d5fa428ec38e42f8671a4c11c8ebfa18672cbf65f50a3a6c312817bf8f7cf9",
+    "@/texmf-dist/tex/luatex/luavlna/luavlna-presi.lua": "3d3b08c54ebcb8997efae716019b56c925f28fe82a864b65e916650409b9e925",
+    "@/texmf-dist/tex/luatex/luavlna/luavlna-si.lua": "38e69a6b92929173bf7f6eca6faa932518071f0c31eb480dedcc61fc86c0cecf",
+    "@/texmf-dist/tex/luatex/luavlna/luavlna-predegrees.lua": "a7343fea7b2aca5d693b0cedd1897ad067425adfa4fa4357f00573d3439ac149",
+    "@/texmf-dist/tex/luatex/luavlna/luavlna-sufdegrees.lua": "4287466c710bb482a63807b547e50e9bf4547ed15ad46f93fce7d0f9ff224816",
+    "@/texmf-dist/tex/luatex/luavlna/luavlna-langno.lua": "a2f8597db1a2d0371ba323e1fdd84c5212c56f5a87a5c38a257ebca07388c036",
+    "@/texmf-dist/tex/generic/babel-french/frenchb.lua": "7dbb9161a8486fdfe540e141faa6632d42a6c8f47534ca66b3f51963b4975e08",
+    "@/texmf-dist/tex/luatex/luavlna/luavlna.lua": "b4f772adabee85239af5ce1a890034cf1792f28288eda5462bf8ce517bfe2955"
   },
   "direct": [
     "e6baf6056a77386e90ad5249f418b7fb46b6ca7ed32921aaf52fb4136a344e84",
@@ -26,7 +33,16 @@
     "c9a29569bb3987a6910e524db9dbf006c774ad1d82c1368884f88bdbf4649728",
     "cb832d601075d2e4f5a3f4a9f26542e4b3694916fc15db7e02a4dae267801bfd",
     "0d6fdcc14a523948e48dbd3d679b795724e4d0abb4d6872bc79ce28e57d87c2d",
-    "4b0b8fc186431187c6b0ecfed106cb18a09660915340cb4012393b97066fda30"
+    "4b0b8fc186431187c6b0ecfed106cb18a09660915340cb4012393b97066fda30",
+    "da4c92f679c7f06a12e92e011011d75c830bb083643f8f48b62cbc507423755f",
+    "4640ae87dd6bc927192dd9f4e4f30d58ea34465270fe7860a4cf4ebefe7d2b2e",
+    "5b5a930b32b19e2f19b927bceaf12cce6790361746ce1309ed790a636f0e65f1",
+    "a027fe405bc8b9ab06abee9e8b815906c2be3927fd0453e04662bf5329eb393e",
+    "4783a862b89be7508a30edabdaf77c4acd44fbb146ab452adf7ed871357ead14",
+    "91fcbbb0211d72c2f6f57ddb6291b579ff69a569dc9ca966810c46cdf25d5c82",
+    "d9521efc76b70e88b17eddc41d91cda62cc0935ee79270344a269a68cedd1aee",
+    "5f8db77ef09e52e495a825ebb066b975bca9689fc9871dbee7234f020cd5c23e",
+    "0caf9d4266eec98ff76f59bf49227ffb408b41699d009863cb147ff7275b324f"
   ],
   "queries": [
     "a8376ffcd222d8d92dd043bdffcf7f723025877afc0c16effccf937a550720bd",
@@ -46,5 +62,19 @@
     "892ce9a09baba781c3144d0b349b02e0aae28d97a14c196954ab99b99beee1cf",
     "e62bd1b84afe89209b94c574882428f4a82cea8419ae36ab6066edfb64d36d9c",
     "745e69063821249b8037e161358a0db95d21622df3af83260f2c59fc6c31f3cc"
-  ]
+  ],
+  "modules": {
+    "frenchb": {
+      "load": "785fcdfb016d1823df642d6311c00960998105beee13fed15303710985443d50",
+      "size": 440,
+      "original": "2d6640937db33670e92537ad717aa6fe7bae80f98cf9d3822f1e740547b4f306",
+      "file": "/texmf-dist/tex/generic/babel-french/frenchb.lua"
+    },
+    "luavlna": {
+      "load": "042a717c70d56167ba17e9a3d96868984f0fd445ac912fcdc1fe319a4be6c5b2",
+      "size": 1763,
+      "original": "01483fcd8bf58f903816081ea0a347c57700023e2bffaa87b689f2630081a222",
+      "file": "/texmf-dist/tex/luatex/luavlna/luavlna.lua"
+    }
+  }
 }

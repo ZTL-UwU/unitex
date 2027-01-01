@@ -1,9 +1,8 @@
-import { sha256 } from "../sha256.ts"
+import { instrumentModule, type Hook } from "./modules.ts"
 import review from "./cjk.json" with { type: "json" }
 
 const root = "/texmf-dist/tex/luatex/luatexja/"
 const observe = 'package.loaded["unitex.observe"]'
-type Hook = [number, string]
 const touch = (name: string, ...lines: number[]): Hook[] =>
   lines.map((line) => [line, name + "()"])
 
@@ -101,10 +100,5 @@ export function nextModule(
   const prev = path.slice(root.length + 1)
   if (!Object.hasOwn(hooks, prev)) return
   const [name, changes] = hooks[prev]!
-  const file = root + name
-  const data = read(file)
-  if (!data || sha256(data) !== review.original[name]) return
-  const lines = new TextDecoder().decode(data).split("\n")
-  for (const [i, code] of changes) lines[i - 1] += " " + code
-  return { file, bytes: new TextEncoder().encode(lines.join("\n")) }
+  return instrumentModule(read, root + name, review.original[name], changes)
 }
