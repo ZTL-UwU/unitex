@@ -88,10 +88,10 @@ test.describe("the font for Chinese", () => {
     await createProject(page, "Font", "Typst")
     await waitForEditor(page)
     await addLine(page, "- Another one", "中文")
-    await expect(problemCount(page, "1 warning")).toBeVisible({
+    await expect(problemCount(page, "1 error")).toBeVisible({
       timeout: 30_000,
     })
-    await problemCount(page, "1 warning").click()
+    await problemCount(page, "1 error").click()
     await expect(problems(page)).toContainText("Could not download the font")
     expect(packageRequests).toContain(cjkFont.url)
   })
