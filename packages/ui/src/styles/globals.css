@@ -59,6 +59,7 @@
   --color-exact: var(--exact);
   --color-approximate: var(--approximate);
   --color-kind-document: var(--kind-document);
+  --color-kind-pdf: var(--kind-pdf);
   --color-kind-image: var(--kind-image);
   --color-kind-data: var(--kind-data);
   --color-inserted: var(--inserted);
@@ -123,6 +124,7 @@
   --exact: oklch(0.485 0.1 165);
   --approximate: oklch(0.5 0.17 300);
   --kind-document: oklch(0.5 0.12 255);
+  --kind-pdf: oklch(0.52 0.12 20);
   --kind-image: oklch(0.52 0.09 165);
   --kind-data: oklch(0.52 0.1 70);
 
@@ -181,6 +183,7 @@
   --exact: oklch(0.8 0.12 165);
   --approximate: oklch(0.76 0.12 300);
   --kind-document: oklch(0.76 0.09 255);
+  --kind-pdf: oklch(0.76 0.09 20);
   --kind-image: oklch(0.76 0.08 165);
   --kind-data: oklch(0.78 0.09 75);
 

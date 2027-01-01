@@ -104,7 +104,7 @@ describe.each(Object.entries(themes))("%s", (type, theme) => {
   })
 
   // Also on a tile in its own colour.
-  test.each(["kind-document", "kind-image", "kind-data"])(
+  test.each(["kind-document", "kind-pdf", "kind-image", "kind-data"])(
     "the icon in %s is visible",
     (name) => {
       const tint = { ...color(name), alpha: 0.15 }
@@ -172,7 +172,7 @@ describe.each(Object.entries(themes))("%s", (type, theme) => {
 
   test("our colours exist in sRGB, so every screen shows them alike", () => {
     const ours = ["warning", "exact", "approximate"]
-    const kinds = ["kind-document", "kind-image", "kind-data"]
+    const kinds = ["kind-document", "kind-pdf", "kind-image", "kind-data"]
     for (const name of [...ours, ...kinds, ...cursors]) {
       expect(displayable(color(name)), name).toBe(true)
     }
