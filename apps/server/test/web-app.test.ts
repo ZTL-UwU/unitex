@@ -28,6 +28,7 @@ beforeAll(async () => {
     "index-Ab1",
     "typst-worker-Ab1",
     "texyon-worker-Ab1",
+    "texyon-engine-worker-Ab1",
     "rtex-worker-Ab1",
   ]) {
     writeFileSync(join(folder, `web/assets/${name}.js`), "run()")
@@ -67,6 +68,10 @@ test("each script gets the policy that it needs, and no other", async () => {
 })
 
 test("browsers ask again for workers, whose policy can change", async () => {
+  for (const name of ["typst", "texyon", "texyon-engine"]) {
+    const { headers } = await open(`/assets/${name}-worker-Ab1.js`)
+    expect([name, headers.get("cache-control")]).toEqual([name, "no-cache"])
+  }
   const path = "/assets/rtex-worker-Ab1.js"
   const first = await open(path)
   expect(first.headers.get("cache-control")).toBe("no-cache")

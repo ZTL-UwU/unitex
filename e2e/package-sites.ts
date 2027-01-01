@@ -18,6 +18,9 @@ const greet = packageOf(
   "#let greet(name) = [Welcome, #name!]"
 )
 
+/** A font, but not the one that the app expects. */
+const otherFont = resolve(import.meta.dirname, "typst/cjk-subset.ttc")
+
 /**
  * Plays the sites that the engines get packages from: one package of Typst's,
  * and some of TeX Live's. Returns a list of the addresses that were asked for.
@@ -27,6 +30,7 @@ export async function playPackageSites(
   context: BrowserContext
 ): Promise<string[]> {
   const bundle = await readFile(texlive)
+  const font = await readFile(otherFont)
   const requests: string[] = []
   const headers = { "access-control-allow-origin": "*" }
   await context.route(
@@ -41,6 +45,7 @@ export async function playPackageSites(
       if (url === `${typstPackagesUrl}greet-1.2.3.tar.gz`) {
         return route.fulfill({ headers, body: greet })
       }
+      if (url === cjkFont.url) return route.fulfill({ headers, body: font })
       const range = (await request.allHeaders()).range ?? ""
       const part = /^bytes=(\d+)-(\d+)$/.exec(range)
       if (url !== texyonBundleUrl || !part) {

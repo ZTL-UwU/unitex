@@ -201,7 +201,7 @@ test("sends the policy of Texyon's two workers", async ({ request, page }) => {
   page.on("response", async (response) => {
     if (!response.url().endsWith(".js")) return
     const code = await response.text().catch(() => "")
-    const names = code.match(/texyon-(?:worker|engine)-[\w-]+\.js/g) ?? []
+    const names = code.match(/texyon-(?:engine-)?worker-[\w-]+\.js/g) ?? []
     for (const name of names) named.add(name)
   })
   await createProject(page, "Policy", "LaTeX")

@@ -245,7 +245,7 @@ test("the policy lets the workers read their own files only", () => {
   expect(policy).not.toMatch(/'unsafe-eval'|'unsafe-inline'|script-src 'self'/)
   expect(texyonWorkerPolicy([])).toContain("connect-src 'none'")
   expect(isTexyonWorker("/assets/texyon-worker-B3xK_9-a.js")).toBe(true)
-  expect(isTexyonWorker("/assets/texyon-engine-B3xK_9-a.js")).toBe(true)
+  expect(isTexyonWorker("/assets/texyon-engine-worker-B3xK_9-a.js")).toBe(true)
   expect(isTexyonWorker("/assets/editor.worker-B3xK.js")).toBe(false)
 })
 

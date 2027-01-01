@@ -293,6 +293,7 @@ and there is nothing to set:
 So the browsers of your users need to reach these sites. They see the IP address
 of whoever builds a document, which package it needs and the address of your
 server, but not the document. There is no setting for a mirror.
+Older versions kept these files in `/data/packages`, which you can delete.
 
 ## Files on S3
 

@@ -1,3 +1,4 @@
+import { cjkFont } from "@unitex/compiler-typst/policy"
 import type { Page } from "@playwright/test"
 
 import {
@@ -75,6 +76,25 @@ test("loads a package from Typst's registry", async ({
   expect(packageRequests).toContain(
     "https://packages.typst.org/preview/greet-1.2.3.tar.gz"
   )
+})
+
+test.describe("the font for Chinese", () => {
+  // The browser reports the wrong hash.
+  test.use({ allowedErrors: [/integrity/] })
+  test("comes from its site, and no other file is taken for it", async ({
+    page,
+    packageRequests,
+  }) => {
+    await createProject(page, "Font", "Typst")
+    await waitForEditor(page)
+    await addLine(page, "- Another one", "中文")
+    await expect(problemCount(page, "1 warning")).toBeVisible({
+      timeout: 30_000,
+    })
+    await problemCount(page, "1 warning").click()
+    await expect(problems(page)).toContainText("Could not download the font")
+    expect(packageRequests).toContain(cjkFont.url)
+  })
 })
 
 test("sends the policies of the page and of Typst's worker", async ({
