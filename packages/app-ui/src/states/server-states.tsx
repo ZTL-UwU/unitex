@@ -18,6 +18,7 @@ import { useState, type ReactNode, type RefObject } from "react"
 
 import { ConfirmDialog, PathList } from "../dialogs/confirm-dialog.tsx"
 import type { Refusal } from "../dialogs/text-dialog.tsx"
+import { LanguageIcon } from "../language-icon.tsx"
 import { Segmented } from "../segmented.tsx"
 import { useText } from "../text.ts"
 import { Message } from "./message.tsx"
@@ -159,8 +160,18 @@ export function LostAccess({
 }
 
 const languages = [
-  { value: "latex", label: "LaTeX" },
-  { value: "typst", label: "Typst" },
+  {
+    value: "latex",
+    label: "LaTeX",
+    icon: <LanguageIcon language="latex" />,
+    iconOnly: true,
+  },
+  {
+    value: "typst",
+    label: "Typst",
+    icon: <LanguageIcon language="typst" />,
+    iconOnly: true,
+  },
 ] as const
 
 /** A project that was created, and got no content. */

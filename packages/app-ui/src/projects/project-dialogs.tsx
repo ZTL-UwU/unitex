@@ -24,14 +24,25 @@ import { useId, useState } from "react"
 
 import { PathList } from "../dialogs/confirm-dialog.tsx"
 import { TextDialog, type Refusal } from "../dialogs/text-dialog.tsx"
+import { LanguageIcon } from "../language-icon.tsx"
 import { PlaceIcon, type PlaceKind } from "../place-icon.tsx"
 import { Segmented } from "../segmented.tsx"
 import { type Text, useText } from "../text.ts"
 
 type Language = "latex" | "typst"
 const languages = [
-  { value: "latex", label: "LaTeX" },
-  { value: "typst", label: "Typst" },
+  {
+    value: "latex",
+    label: "LaTeX",
+    icon: <LanguageIcon language="latex" />,
+    iconOnly: true,
+  },
+  {
+    value: "typst",
+    label: "Typst",
+    icon: <LanguageIcon language="typst" />,
+    iconOnly: true,
+  },
 ] as const
 
 /** Where projects are stored: locally, or in the cloud on a server. */
