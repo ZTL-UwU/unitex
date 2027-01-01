@@ -21,7 +21,7 @@ type PdfProblem =
   | { type: "with-errors" }
   /** The errors left nothing to save. */
   | { type: "errors" }
-  | { type: "failed"; error: unknown }
+  | { type: "failed"; error: unknown; isOnServer: boolean }
 
 /** Makes the PDF people keep, and has something to say about it. */
 export function usePdf(compile: CompileSession, projectName: string) {
@@ -35,6 +35,8 @@ export function usePdf(compile: CompileSession, projectName: string) {
   const make = useCallback(async () => {
     setMaking(true)
     setProblem(null)
+    const { finalChoice } = compile.getState()
+    const isOnServer = finalChoice?.chosen?.place === "browser"
     try {
       const { data, diagnostics } = await compile.exportPdf()
       if (data) {
@@ -46,7 +48,7 @@ export function usePdf(compile: CompileSession, projectName: string) {
       }
     } catch (error) {
       console.warn("No PDF:", error)
-      setProblem({ type: "failed", error })
+      setProblem({ type: "failed", error, isOnServer })
     } finally {
       setMaking(false)
     }
@@ -106,7 +108,7 @@ function PdfNotice({
         layout="bar"
         icon={<CircleXIcon className="text-destructive!" />}
         title={text.pdfFailed}
-        detail={whyFailed(problem.error, text)}
+        detail={whyFailed(problem, text)}
         actions={
           <Button size="xs" variant="outline" onClick={onRetry}>
             {text.tryAgain}
@@ -133,10 +135,13 @@ function PdfNotice({
   )
 }
 
-function whyFailed(error: unknown, text: Text): string | undefined {
+function whyFailed(
+  { error, isOnServer }: PdfProblem & { type: "failed" },
+  text: Text
+): string | undefined {
   const failure = error instanceof CompilerError ? error.failure : null
   if (!failure) return
   return failure.reason === "missing"
-    ? `${text.missingTitle(failure.missing)}.`
+    ? `${text.missingTitle(failure.missing, isOnServer)}.`
     : text.pdfFailedBecause[failure.reason]
 }

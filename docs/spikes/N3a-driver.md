@@ -3,7 +3,7 @@
 **At N3a, `packages/compiler-tex` opened, typeset and exported LaTeX projects with
 `@unitex/tex-engine` 0.1.0.** Three books and 13 small documents give the
 same pages, links, destinations and PDF as clean runs of the engine, and so
-do the books after 100 updates each. The app does not use the driver yet.
+do the books after 100 updates each. The app did not use the driver then.
 At that point an edit typeset everything after it again. [N3b](N3b-live-edits.md) adds early stops and an idle check with engine 0.2.0. The measurements below are the N3a baseline.
 
 | Document | First page, s | rtex | Settled, s | rtex | Peak, MiB | rtex |

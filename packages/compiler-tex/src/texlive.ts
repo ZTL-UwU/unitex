@@ -30,6 +30,12 @@ export type FetchObject = (hash: string, isAgain?: boolean) => Uint8Array
 /** The server does not have these files, or not now. */
 export class TexliveError extends Error {
   override readonly name = "TexliveError"
+  /** The server says that it has no such file. */
+  readonly isMissing: boolean
+  constructor(message: string, isMissing = false) {
+    super(message)
+    this.isMissing = isMissing
+  }
 }
 
 /** An object of the bundle as it is after unpacking, and what is in it. */
@@ -222,6 +228,9 @@ export const fetchFrom =
         return new Uint8Array(request.response as ArrayBuffer)
       }
       if (request.status !== 404 && attempt < 1) continue
-      throw new TexliveError(`The server answered with ${request.status}`)
+      throw new TexliveError(
+        `The server answered with ${request.status}`,
+        request.status === 404
+      )
     }
   }

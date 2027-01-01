@@ -29,7 +29,7 @@ export function texliveLinks({ from }: NonNullable<Config["texliveSource"]>) {
 }
 
 /**
- * realtime-tex asks for up to 7 files at once. So this is enough for a class
+ * The LaTeX engines ask for up to 7 files at once. So this is enough for a class
  * that opens a project at the same moment.
  */
 const MAX_WAITING = 400

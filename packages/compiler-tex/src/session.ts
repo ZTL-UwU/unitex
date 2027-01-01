@@ -25,6 +25,7 @@ import {
   Engine,
   type EngineParts,
   folder,
+  homeOf,
   NotLines,
   RunError,
 } from "./engine.ts"
@@ -111,7 +112,7 @@ export class TexSession {
       .slice(main.lastIndexOf("/") + 1)
       .replace(/(?<=.)\.[^.]*$/, "")
     this.#project = new ProjectFiles(
-      this.#name,
+      homeOf(main) + this.#name,
       tools.parts.bindings.source,
       files
     )
@@ -122,9 +123,7 @@ export class TexSession {
       read: (path) =>
         path.startsWith("/texmf-dist/")
           ? texlive.read(path)
-          : (this.#engine?.readFile(
-              path.startsWith("/") ? path : folder + path
-            ) ?? null),
+          : (this.#engine?.readFile(path) ?? null),
       search: (name) => texlive.search(name, "/texmf-dist/fonts/"),
       image: (path) => {
         if (!path.startsWith("/texmf-dist/"))
@@ -366,7 +365,7 @@ export class TexSession {
       const items = diagnose(
         last,
         this.#project.files.keys(),
-        this.#name,
+        { home: homeOf(this.#main), name: this.#name },
         this.#timeoutMs
       )
       if (last.failure) {
@@ -477,6 +476,15 @@ export class TexSession {
         }
       }
     }
+    // The preview has run a part of the document, which can make folders.
+    if (
+      id !== null &&
+      !engine.runner.canStartFrom(id, engine.sources(inputs))
+    ) {
+      engine = this.#start(build)
+      this.#isNew = false
+      id = null
+    }
     if (id !== null) engine.restore(id, engine.sources(inputs))
     engine.begin(Math.max(left, 1000), work.signal, drafts)
     let failure: Finished["failure"] = null
@@ -566,7 +574,7 @@ export class TexSession {
   #readLog(engine: Engine): string {
     const data = engine.isBroken
       ? null
-      : engine.readFile(`${folder}${this.#name}.log`)
+      : engine.readFile(`${folder}${engine.home}${this.#name}.log`)
     return data ? new TextDecoder().decode(data) : engine.output
   }
 

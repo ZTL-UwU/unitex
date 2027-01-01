@@ -43,6 +43,7 @@ import {
   type Side,
 } from "../past/marks.ts"
 import { useStore } from "../store.ts"
+import { missingOf } from "./engine-options.ts"
 
 /** What the pages tell. */
 interface PagesListener {
@@ -391,9 +392,9 @@ function Instead(props: PartProps) {
         />
       )
     case "no-engine": {
-      const missing = why.choice.unavailable.flatMap(({ missing }) => missing)
-      return missing.length > 0 ? (
-        <SomethingMissing items={missing} onRetry={onRetry} />
+      const missing = missingOf(why.choice.unavailable)
+      return missing.items.length > 0 ? (
+        <SomethingMissing {...missing} onRetry={onRetry} />
       ) : (
         <NoEngine
           language={why.language === "typst" ? "Typst" : "LaTeX"}
@@ -404,7 +405,13 @@ function Instead(props: PartProps) {
     case "failed": {
       const { failure } = why.failure
       if (failure.reason === "missing")
-        return <SomethingMissing items={failure.missing} onRetry={onRetry} />
+        return (
+          <SomethingMissing
+            items={failure.missing}
+            isOnServer={why.place === "browser"}
+            onRetry={onRetry}
+          />
+        )
       if (search.isSearching)
         return <PagesDoNotBuild moment={name} reason="errors" {...search} />
       return (

@@ -273,12 +273,15 @@ export function EngineFailed({
 /** A package, font or program must be installed before anything is built. */
 export function SomethingMissing({
   items,
+  isOnServer = false,
   other,
   onUseOther,
   onRetry,
   layout,
 }: {
   items: readonly MissingItem[]
+  /** Whoever reads this cannot install it, because the server has to have it. */
+  isOnServer?: boolean
   other?: EngineOption
   onUseOther?: (id: string) => void
   onRetry: () => void
@@ -290,8 +293,8 @@ export function SomethingMissing({
     <Message
       layout={layout}
       icon={<PackageXIcon className="text-destructive!" />}
-      title={text.missingTitle(items)}
-      detail={text.missingFix[kind]}
+      title={text.missingTitle(items, isOnServer)}
+      detail={isOnServer ? undefined : text.missingFix[kind]}
       actions={
         <EngineActions
           other={other}

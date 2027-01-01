@@ -16,6 +16,7 @@
     "@unitex/app-ui": "workspace:*",
     "@unitex/compiler-api": "workspace:*",
     "@unitex/compiler-rtex": "workspace:*",
+    "@unitex/compiler-tex": "workspace:*",
     "@unitex/compiler-texyon": "workspace:*",
     "@unitex/compiler-typst": "workspace:*",
     "@unitex/editor": "workspace:*",

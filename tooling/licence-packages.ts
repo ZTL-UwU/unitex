@@ -2,6 +2,13 @@ import { existsSync, globSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, join, relative, sep } from "node:path"
 import parse from "spdx-expression-parse"
 
+import {
+  luaEngineNames,
+  luaEngines,
+  type EngineFolders,
+  type LuaEngineName,
+} from "./licence-engines.ts"
+
 const allowed = new Set([
   "MIT",
   "ISC",
@@ -86,10 +93,20 @@ export function packages(root: string) {
   const checked = new Map<string, string>()
   const engine = join(root, "packages/compiler-texyon")
   const wasm = dependency(engine, "@texyon/wasm")
-  const rtex = join(root, "packages/compiler-rtex")
-  const rtexEngine = dependency(rtex, "@unitex/rtex-engine")
-  const tex = join(root, "packages/compiler-tex")
-  const texEngine = dependency(tex, "@unitex/tex-engine")
+  const luaDriver = (name: LuaEngineName): EngineFolders => {
+    const driver = join(root, "packages/compiler-" + name)
+    const pkg = "@unitex/" + luaEngines[name].package
+    return { driver, engine: dependency(driver, pkg) }
+  }
+  const lua = { rtex: luaDriver("rtex"), tex: luaDriver("tex") }
+  /** The only folder that may depend on each engine. */
+  const drivers = [
+    { name: "@texyon/wasm", driver: engine, engine: wasm },
+    ...luaEngineNames.map((name) => ({
+      name: "@unitex/" + luaEngines[name].package,
+      ...lua[name],
+    })),
+  ]
   function visit(dir: string, parent = ""): string {
     const seen = checked.get(dir)
     if (seen) return seen
@@ -102,7 +119,7 @@ export function packages(root: string) {
     const external = relative(root, dir).split(sep).includes("node_modules")
     const reason = refused.get(id)
     if (reason) throw new Error(`${chain}: ${reason}.`)
-    const isEngine = dir === wasm || dir === rtexEngine || dir === texEngine
+    const isEngine = drivers.some(({ engine }) => engine === dir)
     if (
       !isEngine &&
       !permitted(pkg.license ?? "") &&
@@ -129,7 +146,7 @@ export function packages(root: string) {
         const local = relative(dir, path).split(sep).join("/")
         if (
           reviewed.has(id + "/" + local) ||
-          ([engine, rtex, tex].includes(dir) &&
+          (drivers.some(({ driver }) => driver === dir) &&
             local === "THIRD_PARTY_NOTICES.txt")
         )
           continue
@@ -175,11 +192,11 @@ export function packages(root: string) {
       // when we already visited the engine through its approved driver.
       if (
         child &&
-        (((child === rtexEngine || name === "@unitex/rtex-engine") &&
-          dir !== rtex) ||
-          ((child === texEngine || name === "@unitex/tex-engine") &&
-            dir !== tex) ||
-          ((child === wasm || name === "@texyon/wasm") && dir !== engine))
+        drivers.some(
+          (known) =>
+            (child === known.engine || name === known.name) &&
+            dir !== known.driver
+        )
       )
         throw new Error(
           `${chain} -> ${name}: only its driver may depend on this engine.`
@@ -198,5 +215,5 @@ export function packages(root: string) {
     }))
       visit(dirname(join(root, file)))
   }
-  return { check, visit, engine, wasm, rtex, rtexEngine, tex, texEngine }
+  return { check, visit, engine, wasm, lua }
 }

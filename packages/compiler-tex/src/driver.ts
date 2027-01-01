@@ -18,13 +18,14 @@ import { loadAhead, objectsAhead, type Ahead } from "./ahead.ts"
 import { assetUrls } from "./assets.ts"
 import { EventQueue } from "./event-queue.ts"
 import { AwakeClock, patienceFor, Watch } from "./heartbeat.ts"
-import type {
-  CallName,
-  Calls,
-  OpenInput,
-  Request,
-  Response,
-  Setup,
+import {
+  missingFormat,
+  type CallName,
+  type Calls,
+  type OpenInput,
+  type Request,
+  type Response,
+  type Setup,
 } from "./messages.ts"
 import { engineVersion, formatHash, texliveVersion } from "./pinned.ts"
 import { StopSignal } from "./stop-signal.ts"
@@ -33,32 +34,38 @@ import { cleanCheckpointFiles } from "./storage.ts"
 export interface TexDriverOptions {
   /**
    * The folder with the files of TeX Live, on the page's own origin: see
-   * `texliveFile` in `@unitex/server-api`. Without them, nothing can be built.
+   * `texliveFile` in `@unitex/server-api`. The format of LuaLaTeX for this engine
+   * is beside them, under `formatHash`. Without all of these, nothing can be built.
    */
   texliveUrl: string
-  /**
-   * The format of LuaLaTeX for this engine, also on the page's own origin. It is
-   * the file with the hash `formatHash`, whose name should never mean another.
-   */
-  formatUrl: string
 }
 
 /** Seconds for BibTeX or MakeIndex, and before that for its download. */
 const programLimit = 5
 const loadLimit = 20
+/** For whether the format is there by now. The other engines wait for it. */
+const formatLimit = 3
 
 /** Our own LuaTeX in a Web Worker, which needs the policy in policy.ts. */
 export function createTexDriver({
   texliveUrl,
-  formatUrl,
 }: TexDriverOptions): CompilerDriver {
   const texlive = { url: ownUrl(texliveUrl), version: texliveVersion }
-  const format = ownUrl(formatUrl)
+  const format = texlive.url + formatHash
   /** Only an answer that the files are there stays true. */
   let isThere = false
   const missing = async (): Promise<EngineInfo["missing"]> => {
     isThere ||= await hasFiles(texlive.url + texlive.version)
     return isThere ? [] : [{ kind: "toolchain", name: "TeX Live" }]
+  }
+  /**
+   * Known once a project was opened. Nobody asks for the format before that,
+   * because most people use another engine and would wait for the answer.
+   */
+  let lacksFormat = false
+  const missingNow = async () => {
+    if (lacksFormat) lacksFormat = !(await hasFormat(format))
+    return lacksFormat ? [missingFormat] : missing()
   }
   return {
     id: "tex",
@@ -69,7 +76,7 @@ export function createTexDriver({
       fingerprint: `${texliveVersion} ${formatHash}`,
       provides: [{ language: "latex", engine: "lualatex", texlive: "2026" }],
       incremental: true,
-      missing: await missing(),
+      missing: await missingNow(),
     }),
     async open({ requirement, files }, options) {
       if (requirement.language !== "latex") {
@@ -77,7 +84,7 @@ export function createTexDriver({
       }
       const lacks = await missing()
       if (lacks.length > 0) {
-        const detail = "The server has no TeX Live files for this engine"
+        const detail = "The server lacks files for this engine"
         throw new CompilerError({ reason: "missing", detail, missing: lacks })
       }
       const contents = new Map(
@@ -95,24 +102,52 @@ export function createTexDriver({
         ahead.stop()
         throw error
       }
-      await session.open(contents, requirement.main)
+      try {
+        await session.open(contents, requirement.main)
+        lacksFormat = false
+      } catch (error) {
+        const { failure } = error as CompilerError
+        lacksFormat ||=
+          failure?.reason === "missing" &&
+          failure.missing.some(({ name }) => name === missingFormat.name)
+        throw error
+      }
       ahead.opened()
       return session
     },
   }
 }
 
-/** Without a connection it says yes, because the browser may have them. */
+/**
+ * Without a connection it says yes, because the browser may have the files. It
+ * reads the whole answer, which is what makes the browser keep it.
+ */
 async function hasFiles(url: string): Promise<boolean> {
   try {
     const response = await fetch(url)
-    // A server may answer with its own page if it has no such file.
-    const isPage = (await response.text()).trimStart().startsWith("<")
-    return response.status !== 404 && !isPage
+    const text = await response.text()
+    return response.status !== 404 && !isPage(text)
   } catch {
     return true
   }
 }
+
+/** Loads no more than the start of its 6 MB. */
+async function hasFormat(url: string): Promise<boolean> {
+  const signal = AbortSignal.timeout(formatLimit * 1000)
+  try {
+    const response = await fetch(url, { cache: "no-store", signal })
+    const reader = response.body!.getReader()
+    const { value } = await reader.read()
+    void reader.cancel()
+    return response.ok && !isPage(new TextDecoder().decode(value))
+  } catch {
+    return false
+  }
+}
+
+/** A server may answer with its own page if it has no such file. */
+const isPage = (text: string) => text.trimStart().startsWith("<")
 
 function ownUrl(url: string): string {
   const { protocol, host, href } = new URL(url, location.href)

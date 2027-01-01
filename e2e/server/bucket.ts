@@ -70,6 +70,7 @@ export const settingsOf = ({ url }: { url: string }) => ({
 /** Where TeX Live's files of the tests are. */
 const texliveFolders = [
   "../../packages/compiler-rtex/test/texlive",
+  "../../packages/compiler-tex/test/texlive",
   // What a new article needs besides.
   "../app/article-fonts",
 ].map((folder) => resolve(import.meta.dirname, folder))

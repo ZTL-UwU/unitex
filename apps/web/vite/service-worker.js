@@ -56,8 +56,9 @@ async function install() {
 }
 
 async function fill(cache) {
-  // Hashed names can all change together. Remember the previous groups so
-  // even a cached driver with an anonymous chunk name counts as use.
+  // Hashed names can all change together, so remember the previous groups. An
+  // engine was used if its worker is there. The driver alone says nothing,
+  // because the app asks each one whether it can build a project.
   const waiting = [...FIRST]
   const used = new Set()
   for (const name of await caches.keys()) {
@@ -72,7 +73,7 @@ async function fill(cache) {
       // Older builds have no list, but their workers have stable prefixes.
       if (
         list
-          ? groups[engine]?.some((path) => paths.has(path))
+          ? groups[engine]?.some((path) => WORKER.test(path) && paths.has(path))
           : [...paths].some((path) =>
               path.startsWith("/assets/" + engine + "-worker-")
             )

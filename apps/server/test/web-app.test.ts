@@ -30,6 +30,7 @@ beforeAll(async () => {
     "texyon-worker-Ab1",
     "texyon-engine-worker-Ab1",
     "rtex-worker-Ab1",
+    "tex-worker-Ab1",
   ]) {
     writeFileSync(join(folder, `web/assets/${name}.js`), "run()")
   }
@@ -60,15 +61,17 @@ test("each script gets the policy that it needs, and no other", async () => {
   expect(await policyOf("/assets/texyon-worker-Ab1.js")).toContain(
     "connect-src https://unitex.test/assets/ https://bundles.texyon.org/texlive2026.ttb;"
   )
-  const rtex = await policyOf("/assets/rtex-worker-Ab1.js")
-  expect(rtex).toContain(
-    "connect-src https://unitex.test/assets/ https://unitex.test/api/v1/texlive/;"
-  )
-  expect(rtex).toContain("script-src 'wasm-unsafe-eval';")
+  for (const name of ["rtex", "tex"]) {
+    const policy = await policyOf(`/assets/${name}-worker-Ab1.js`)
+    expect(policy).toContain(
+      " https://unitex.test/assets/ https://unitex.test/api/v1/texlive/;"
+    )
+    expect(policy).toContain("script-src 'wasm-unsafe-eval';")
+  }
 })
 
 test("browsers ask again for workers, whose policy can change", async () => {
-  for (const name of ["typst", "texyon", "texyon-engine"]) {
+  for (const name of ["typst", "texyon", "texyon-engine", "tex"]) {
     const { headers } = await open(`/assets/${name}-worker-Ab1.js`)
     expect([name, headers.get("cache-control")]).toEqual([name, "no-cache"])
   }

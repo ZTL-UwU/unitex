@@ -32,6 +32,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(packageJson.version),
     __TEXYON__: hasTexyon,
     __RTEX__: hasEngine("UNITEX_RTEX"),
+    __TEX__: hasEngine("UNITEX_TEX"),
   },
   build: {
     // Vite would put small fonts into the CSS as data: URLs, which the content

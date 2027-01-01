@@ -379,6 +379,10 @@ export interface StoreOptions {
   /** Bounds of the write flag reservation, in blocks. */
   readonly flagStartBlock?: number
   readonly flagEndBlock?: number
+  /** Which folders there are with some files. Default: those that they are in. */
+  readonly foldersOf?: (
+    sources: ReadonlyMap<string, SourceVersion>
+  ) => Iterable<string>
 }
 
 export interface StoreStats {

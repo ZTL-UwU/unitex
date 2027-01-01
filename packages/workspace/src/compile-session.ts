@@ -300,12 +300,8 @@ export function createCompileSession({
       engines: probed,
       override,
     })
-    const finalChoice = chooseEngine({
-      requirement,
-      slot: "final",
-      engines: probed,
-    })
     const { chosen: engine, alternatives } = choice
+    const finalChoice = chooseFinal(requirement, probed, engine)
     if (!engine) {
       stopLive()
       return set({ choice, finalChoice, luaMismatch: false, live: null })
@@ -328,13 +324,44 @@ export function createCompileSession({
     })
     live.setView(view)
     const scheduler = live
+    let lacks = false
     scheduler.subscribe(() => {
-      if (scheduler === live) set({ live: scheduler.getState() })
+      if (scheduler !== live) return
+      const state = scheduler.getState()
+      set({ live: state })
+      const { failure, result } = state
+      if (!failure && !result) return
+      const now = failure?.failure.reason === "missing"
+      if (now !== lacks) void askAgain()
+      lacks = now
     })
     set({ choice, finalChoice, luaMismatch, live: scheduler.getState() })
     attachViewer()
     if (isStopped) live.cancel()
     isStopped = false
+  }
+
+  /**
+   * Some engines only know that they lack something once they have tried. The
+   * preview stays as it is, and offers others.
+   */
+  async function askAgain() {
+    const engine = store.getState().choice?.chosen
+    for (const known of probes.keys())
+      if (isSameEngine(known, engine)) probes.delete(known)
+    const { requirement } = snapshot!
+    const engines = await probeAll(requirement.language)
+    const { choice } = store.getState()
+    // Otherwise a newer choice has asked too.
+    if (!engine || choice?.chosen !== engine) return
+    const { alternatives, unavailable } = chooseEngine({
+      requirement,
+      slot: "live",
+      engines,
+      override: { id: engine.driver.id, place: engine.place },
+    })
+    const finalChoice = chooseFinal(requirement, engines, engine)
+    set({ choice: { ...choice, alternatives, unavailable }, finalChoice })
   }
 
   function chooseAgain() {
@@ -544,8 +571,28 @@ export function createCompileSession({
   }
 }
 
+/**
+ * For the PDF that people keep. Of engines that do equally well, the one that
+ * already runs, because two at once take a lot of memory.
+ */
+function chooseFinal(
+  requirement: Requirement,
+  engines: readonly Engine[],
+  running: EngineOffer | null
+) {
+  const isRunning = (other: Engine) => isSameEngine(other, running)
+  return chooseEngine({
+    requirement,
+    slot: "final",
+    engines: [
+      ...engines.filter(isRunning),
+      ...engines.filter((other) => !isRunning(other)),
+    ],
+  })
+}
+
 const isSameEngine = (
-  a: EngineOffer,
+  a: Pick<EngineOffer, "driver" | "place">,
   b: Pick<EngineOffer, "driver" | "place"> | null | undefined
 ) => a.driver === b?.driver && a.place === b.place
 
@@ -558,13 +605,16 @@ const sameProblems = (a: readonly BlobProblem[], b: readonly BlobProblem[]) =>
     )
   })
 
+/** The engines in the browser that build everything with LuaLaTeX. */
+const onlyLua: ReadonlySet<string> = new Set(["rtex", "tex"])
+
 function luaDiffers(
   engine: EngineOffer | null | undefined,
   { requirement, files }: ProjectSnapshot
 ) {
   if (
     engine?.place !== "browser" ||
-    engine.driver.id !== "rtex" ||
+    !onlyLua.has(engine.driver.id) ||
     requirement.language !== "latex"
   )
     return false

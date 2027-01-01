@@ -17,8 +17,6 @@ export const programOutput = 4 * MB
 export const checkpointMemory = 224 * MB
 /** Checkpoints in the browser's file system. */
 export const checkpointFile = 2304 * MB
-/** The same where those files are in memory, as in private windows. */
-export const checkpointFileInMemory = 256 * MB
 
 /** Runs until the references are settled. More would only go round. */
 export const maxRuns = 6

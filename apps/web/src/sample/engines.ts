@@ -12,7 +12,7 @@ type Setup =
   | "exact"
   /** Those of the app. */
   | "real"
-  /** The same, in a build without realtime-tex. */
+  /** The same, in a build without the engines for LuaLaTeX. */
   | "texyon"
   | "approximate"
   /** Two that build it. */
@@ -72,5 +72,5 @@ export const engines: readonly AvailableEngine[] =
   setup === "real"
     ? real
     : setup === "texyon"
-      ? real.filter(({ driver }) => driver.id !== "rtex")
+      ? real.filter(({ driver }) => !["rtex", "tex"].includes(driver.id))
       : [...real.filter(({ driver }) => driver.language === "typst"), ...fakes]

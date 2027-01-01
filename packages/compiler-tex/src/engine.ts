@@ -11,6 +11,8 @@ import {
 } from "./limits.ts"
 import { LuaFiles } from "./lua/files.ts"
 import { LuaPolicy, type LuaState } from "./lua/policy.ts"
+import { parentsOf } from "./fs-tracker.ts"
+import { pathInProject } from "./paths.ts"
 import { PdfFile } from "./pdf-file.ts"
 import { CheckpointRunner, type StepOutcome } from "./runner.ts"
 import { mountTexlive, type MountFs } from "./texlive-fs.ts"
@@ -141,8 +143,8 @@ export class Engine {
   readonly #pdf: PdfFile
   readonly #texlive: Texlive
   readonly #startVersion: SourceVersion
-  /** The folder of the main file, with a slash at the end if it has one. */
-  readonly #home: string
+  /** The folder of the main file, where TeX runs. It ends with a slash, or is "". */
+  readonly home: string
   /** The log and the PDF, which say nothing to the next run. */
   readonly #hidden: ReadonlySet<string>
   readonly #extras = new Map<CheckpointId, Extra>()
@@ -167,12 +169,19 @@ export class Engine {
     project: ReadonlyMap<string, SourceVersion>
   ) {
     const { bindings, texlive, onTick } = parts
-    this.lua = new LuaPolicy(job.main)
+    this.home = homeOf(job.main)
+    const main = job.main.slice(this.home.length)
+    this.lua = new LuaPolicy(main)
     this.#texlive = texlive
-    this.#home = homeOf(job)
     const module = (this.#module = this.#create(parts, job))
     const { FS } = module
-    for (const path of ["/usr/bin", folder, own, "/home/user", "/tmp"])
+    for (const path of [
+      "/usr/bin",
+      folder + this.home,
+      own,
+      "/home/user",
+      "/tmp",
+    ])
       FS.mkdirTree(path)
     FS.writeFile("/usr/bin/luahbtex", new Uint8Array(1))
     for (const [name, data] of parts.lua) FS.writeFile(own + name, data)
@@ -185,11 +194,11 @@ export class Engine {
       this.lua
     )
     mountTexlive(FS, texlive, replacements, job.time)
-    this.#pdf = new PdfFile(FS, `${folder}${job.name}.pdf`, () =>
+    this.#pdf = new PdfFile(FS, `${folder}${this.home}${job.name}.pdf`, () =>
       this.#kill("storage")
     )
     this.#startVersion = bindings.source(
-      new TextEncoder().encode(startText(job.main))
+      new TextEncoder().encode(startText(main))
     )
     const sources = this.#withStart(project)
     for (const [path, { bytes }] of sources) {
@@ -202,10 +211,12 @@ export class Engine {
       )
     }
     this.#makeFolders(sources)
-    FS.chdir(folder)
+    FS.chdir(folder + this.home)
     this.#watchFiles()
 
-    this.#hidden = new Set(["pdf", "log"].map((end) => `${job.name}.${end}`))
+    this.#hidden = new Set(
+      ["pdf", "log"].map((end) => `${this.home}${job.name}.${end}`)
+    )
     this.runner = new CheckpointRunner(module, bindings, sources, {
       args: [
         "-no-shell-escape",
@@ -238,6 +249,7 @@ export class Engine {
         budgetBytes: parts.scratch.memory ?? checkpointMemory,
         file: parts.scratch.file,
         maxFileBytes: Math.min(checkpointFile, parts.scratch.room),
+        foldersOf: this.#foldersOf,
       },
     })
     const { sourceLine } = module
@@ -253,16 +265,28 @@ export class Engine {
 
   /**
    * TeX writes `parts/one.aux` for `parts/one.tex`, which it also finds in the
-   * folder of the main file. That needs a folder of this name in the project's.
+   * project's folder. That needs a folder of this name in that of the main file,
+   * also for `\include{thesis/one}` in `thesis/main.tex`.
    */
-  #makeFolders(sources: ReadonlyMap<string, unknown>) {
-    const home = folder + this.#home
-    if (!this.#home) return
-    for (const path of sources.keys()) {
-      const end = path.lastIndexOf("/")
-      if (path.startsWith(home) && end > home.length)
-        this.#module.FS.mkdirTree(folder + path.slice(home.length, end))
+  #makeFolders(sources: ReadonlyMap<string, SourceVersion>) {
+    if (!this.home) return
+    for (const path of this.#foldersOf(sources)) this.#module.FS.mkdirTree(path)
+  }
+
+  /** Without those whose name is that of a file. */
+  #foldersOf = (sources: ReadonlyMap<string, SourceVersion>) => {
+    const folders = parentsOf(sources)
+    if (!this.home) return folders
+    const all = new Set(folders)
+    const isFree = (path: string): boolean =>
+      path.length < folder.length ||
+      (!sources.has(path) && isFree(path.slice(0, path.lastIndexOf("/"))))
+    for (const path of folders) {
+      if (!path.startsWith(folder)) continue
+      const near = folder + this.home + path.slice(folder.length)
+      if (isFree(near)) all.add(near)
     }
+    return all
   }
 
   #create({ create, wasm }: EngineParts, job: Job): Module {
@@ -305,7 +329,7 @@ export class Engine {
   #watchFiles() {
     const { FS } = this.#module
     const use = (path: string, isWrite: boolean) => {
-      const name = nameOf(path)
+      const name = this.#nameOf(path)
       if (!name) return
       const old = this.#uses.get(name) ?? 0
       const isOwn = old & uses.written && !(old & uses.readFirst)
@@ -317,13 +341,29 @@ export class Engine {
       if ((old | next) !== old) this.#uses.set(name, old | next)
     }
     const { open, stat, write, lookupPath, unlink, rename } = FS
+    // Lua opens files without a search, which for all others is in
+    // `environmentOf`. So what is not in the folder of the main file is looked
+    // for in the project's here. The search never comes here with such a name.
+    const orFromRoot = <T>(path: string, find: (path: string) => T): T => {
+      try {
+        return find(path)
+      } catch (error) {
+        const name = this.home && this.#nameOf(path)
+        if (!name || !name.startsWith(this.home)) throw error
+        const other = folder + name.slice(this.home.length)
+        const isThere = (path: string) => FS.analyzePath(path).exists
+        if (isThere(folder + name) || !isThere(other)) throw error
+        use(other, false)
+        return find(other)
+      }
+    }
     // How the C library asks whether a file is there. The answer that it is not
     // also counts, or a new file would change nothing.
     FS.lookupPath = (path, ...rest) => {
       try {
         return lookupPath.call(FS, path, ...rest)
       } catch (error) {
-        const name = nameOf(path)
+        const name = this.#nameOf(path)
         if (name) {
           use(path, false)
           this.runner?.noteMissing(folder + name)
@@ -343,7 +383,7 @@ export class Engine {
         if (isRead) use(path, false)
         if (isWrite) {
           use(path, true)
-          const name = folder + nameOf(path)
+          const name = folder + this.#nameOf(path)
           const version = this.runner.sources.get(name)
           if (this.#isRunning && version && !version.byteInput) {
             this.#notLines = name
@@ -353,11 +393,12 @@ export class Engine {
             this.#kill("storage")
         }
       }
-      return open.call(FS, path, flags, mode)
+      const find = (path: string) => open.call(FS, path, flags, mode)
+      return isWrite ? find(path) : orFromRoot(path, find)
     }
     FS.stat = (path, ...rest) => {
       if (typeof path === "string") use(path, false)
-      return stat!.call(FS, path, ...rest)
+      return orFromRoot(path, (path) => stat!.call(FS, path, ...rest))
     }
     FS.unlink = (path) => {
       use(path, true)
@@ -373,6 +414,14 @@ export class Engine {
       if (this.#written > writtenBytes) this.#kill("storage")
       return write.call(FS, stream, from, at, length, ...rest)
     }
+  }
+
+  /** The path of a file in the project's folder, or null for one elsewhere. */
+  #nameOf(path: string): string | null {
+    if (typeof path !== "string") return null
+    if (!path.startsWith("/")) return pathInProject(path, this.home) || null
+    if (!path.startsWith(folder)) return null
+    return pathInProject(path.slice(folder.length), "") || null
   }
 
   #withStart(project: ReadonlyMap<string, SourceVersion>) {
@@ -487,6 +536,19 @@ export class Engine {
     }
   }
 
+  /**
+   * The open files of the last step, which saved a checkpoint or not. Throws a
+   * `NotLines` if Lua has left one open.
+   */
+  inputState(id: CheckpointId | undefined) {
+    try {
+      return this.runner.inputState(id)!
+    } catch (error) {
+      this.isBroken = true
+      throw this.#explain(error)
+    }
+  }
+
   #explain(error: unknown): Error {
     const path = this.#notLines
     const detail = String(error)
@@ -537,7 +599,7 @@ export class Engine {
    * for the same content. Null for one that it wrote itself.
    */
   given(path: string): Uint8Array<ArrayBuffer> | null {
-    const name = nameOf(path)
+    const name = this.#nameOf(path)
     if (!name || (this.#uses.get(name) ?? 0) & uses.written) return null
     const found = this.runner.sources.get(folder + name)
     return (found?.bytes as Uint8Array<ArrayBuffer> | undefined) ?? null
@@ -568,27 +630,14 @@ export class Engine {
   }
 }
 
-/** The path of a file in the project's folder, or null for one elsewhere. */
-function nameOf(path: string): string | null {
-  if (typeof path !== "string") return null
-  if (path.startsWith("/") && !path.startsWith(folder)) return null
-  const names: string[] = []
-  const inside = path.startsWith("/") ? path.slice(folder.length) : path
-  for (const part of inside.split("/")) {
-    if (part === "..") names.pop()
-    else if (part && part !== ".") names.push(part)
-  }
-  return names.join("/") || null
-}
-
-const homeOf = ({ main }: Job) => main.slice(0, main.lastIndexOf("/") + 1)
+/** The folder of the main file, with a slash at the end if it has one. */
+export const homeOf = (main: string) => main.slice(0, main.lastIndexOf("/") + 1)
 
 /** A document can name its files as seen from the main file, or from the root. */
 function environmentOf(job: Job) {
-  const home = homeOf(job).slice(0, -1)
-  if (!home) return environment
+  if (!homeOf(job.main)) return environment
   // The empty place at the end stands for the ones that TeX Live has set.
-  const places = `${folder}${home}:`
+  const places = `.:${folder.slice(0, -1)}:`
   const names = ["TEXINPUTS", "LUAINPUTS", "OPENTYPEFONTS", "TTFONTS"]
   return {
     ...environment,

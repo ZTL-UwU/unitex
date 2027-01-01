@@ -182,10 +182,10 @@ test("only the approved packages depend on Monaco and the LaTeX engines", () => 
   expect(binding).not.toHaveProperty("monaco-editor")
 })
 
-test("the server image passes both engine switches to the build and check", () => {
+test("the server image passes the engine switches to the build and check", () => {
   const docker = read("Dockerfile")
   const compose = read("compose.yaml")
-  for (const key of ["UNITEX_RTEX", "UNITEX_TEXYON"]) {
+  for (const key of ["UNITEX_RTEX", "UNITEX_TEX", "UNITEX_TEXYON"]) {
     expect(docker.split("RUN bun run --cwd apps/web build")[0]).toContain(
       "ARG " + key + "=on"
     )

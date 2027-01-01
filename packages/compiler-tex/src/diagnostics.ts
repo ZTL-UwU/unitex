@@ -2,21 +2,36 @@ import type { Diagnostic } from "@unitex/compiler-api"
 import { parseLatexLog } from "@unitex/compiler-node/latex-log"
 
 import type { Finished } from "./build.ts"
-import type { Exceeded } from "./engine.ts"
+import { folder, type Exceeded } from "./engine.ts"
 import { share } from "./limits.ts"
 import * as text from "./text.ts"
 
 export const limit = 500
 
-/** The diagnostics of a run. `files` are the paths in the project. */
-export const readLog = (log: string, files: Iterable<string>): Diagnostic[] =>
-  distinct(readAll(log, files)).slice(0, limit)
+/**
+ * The diagnostics of a run. `files` are the paths in the project, and `home` is
+ * the folder of the main file, with a slash at the end.
+ */
+export const readLog = (
+  log: string,
+  files: Iterable<string>,
+  home = ""
+): Diagnostic[] => distinct(readAll(log, files, home)).slice(0, limit)
 
 /** Also those that are there more than once. */
-export const readAll = (log: string, files: Iterable<string>): Diagnostic[] =>
-  parseLatexLog(log, { files, maxPrintLine: 0 })
+export const readAll = (
+  log: string,
+  files: Iterable<string>,
+  home = ""
+): Diagnostic[] => [
+  ...parseLatexLog(log, { files, cwd: home, root: folder, maxPrintLine: 0 })
     .filter((item) => !isNoise(item))
-    .map(describe)
+    .map(describe),
+  // All that LaTeX says of an `\include` without its file.
+  ...Array.from(log.matchAll(/^No file .+\.tex\.$/gm), ([line]) =>
+    says("warning", line)
+  ),
+]
 
 export const distinct = (items: readonly Diagnostic[]): Diagnostic[] => [
   ...new Map(items.map((item) => [JSON.stringify(item), item])).values(),
@@ -56,12 +71,12 @@ function describe(item: Diagnostic): Diagnostic {
 export function diagnose(
   { log, failure, written, isFatal }: Finished,
   files: Iterable<string>,
-  name: string,
+  { home, name }: { home: string; name: string },
   timeoutMs: number
 ): Diagnostic[] {
-  const items = readLog(log, files)
+  const items = readLog(log, files, home)
   // Also if the project has a .bbl, because that can be old.
-  if (written.has(`${name}.bcf`))
+  if (written.has(`${home}${name}.bcf`))
     items.push(says("warning", text.needsBibliography("Biber")))
   const why = failure && limitMessage(failure.exceeded, timeoutMs)
   if (why) items.unshift(says("error", why))

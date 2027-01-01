@@ -1,5 +1,5 @@
 import { projectPath, type ContentHash } from "@unitex/project-model"
-import { describe, expect } from "vitest"
+import { describe, expect, vi } from "vitest"
 
 import {
   article,
@@ -11,6 +11,8 @@ import {
   write,
   type DrawnPages,
 } from "./setup.ts"
+import { createTexDriver } from "../src/index.ts"
+import { texliveVersion } from "../src/pinned.ts"
 import { done, lastPage, test } from "./session.ts"
 
 const bytesOf = (text: string) => new TextEncoder().encode(text)
@@ -301,6 +303,52 @@ describe("files", () => {
   })
 
   test.concurrent(
+    "can be beside the folder of the main file",
+    async ({ open }) => {
+      const main = article(
+        "Start \\input{../shared/text}\\include{../shared/part}\\input{near/by}"
+      )
+      const bench = await open(
+        {
+          "papers/first/main.tex": main,
+          "papers/shared/text.tex": "Both.",
+          "papers/shared/part.tex":
+            "Part \\ref{here}.\\refstepcounter{section}\\label{here}",
+          "papers/first/near/by.tex": "Near.",
+        },
+        { main: "papers/first/main.tex" }
+      )
+      const { last, previews, messages } = await bench.compile()
+      expect(messages).toEqual([])
+      expect(last).toEqual(done(true))
+      const letters = (previews: DrawnPages[]) =>
+        previews.flatMap(({ pages }) => pages.map(lettersOf)).join()
+      expect(letters(previews)).toContain("StartBoth.")
+      expect(letters(previews)).toContain("Part1.")
+      expect(letters(previews)).toContain("Near.")
+      const path = projectPath("papers/shared/text.tex")
+      const places = await bench.session.sourceToPage!({ path, line: 1 })
+      expect(places).toMatchObject([{ page: 0 }])
+
+      const near = projectPath("papers/first/near/by.tex")
+      const edited = await bench.compile({
+        [path]: "Edited \\nonsense.",
+        [near]: "\\nonsense",
+        "papers/first/main.tex": main.replace(
+          "}\\include",
+          "}\\nonsense\\include"
+        ),
+      })
+      expect(letters(edited.previews)).toContain("StartEdited.")
+      expect(edited.messages).toEqual([
+        `${path}:1 Undefined control sequence.`,
+        "papers/first/main.tex:4 Undefined control sequence.",
+        `${near}:1 Undefined control sequence.`,
+      ])
+    }
+  )
+
+  test.concurrent(
     "a package of the project is read again",
     async ({ open }) => {
       const style = (word: string) => `\\newcommand{\\word}{${word}}`
@@ -571,18 +619,67 @@ describe("the driver", () => {
     await expect.poll(names, { timeout: 15_000 }).not.toContain(own[0])
   })
 
-  test("says that the server has no TeX Live files", async () => {
-    const { createTexDriver } = await import("../src/index.ts")
-    const driver = createTexDriver({
-      texliveUrl: "/nothing-here/",
-      formatUrl: "/nothing-here/format",
-    })
+  test("says what the server has no files for", async () => {
     const missing = [{ kind: "toolchain", name: "TeX Live" }]
+    const driver = createTexDriver({ texliveUrl: "/nothing-here/" })
     expect(await driver.probe()).toMatchObject({ missing })
     const options = { shellEscape: false, clean: true, timeoutMs: 10_000 }
     await expect(
       driver.open(projectOf({ "main.tex": article("Text") }), options)
     ).rejects.toMatchObject({ data: { reason: "missing", missing } })
+
+    // It has TeX Live for another engine only.
+    const other = createTexDriver({ texliveUrl: "/no-format/" })
+    const format = [{ kind: "toolchain", name: "Its LaTeX format" }]
+    const fetching = vi.spyOn(globalThis, "fetch")
+    expect(await other.probe()).toMatchObject({ missing: [] })
+    // Only once someone has chosen it.
+    const asked = fetching.mock.calls.map(([url]) => String(url))
+    fetching.mockRestore()
+    expect(asked).toEqual([expect.stringContaining(texliveVersion)])
+    await expect(
+      other.open(projectOf({ "main.tex": article("Text") }), options)
+    ).rejects.toMatchObject({ data: { reason: "missing", missing: format } })
+    expect(await other.probe()).toMatchObject({ missing: format })
+
+    // Someone uploads it, and it is not loaded whole to know that.
+    const cancel = vi.fn()
+    const answer = (start: string, status = 200) =>
+      new Response(
+        new ReadableStream({
+          start: (body) => body.enqueue(new TextEncoder().encode(start)),
+          cancel,
+        }),
+        { status }
+      )
+    const later = vi.spyOn(globalThis, "fetch")
+    later.mockResolvedValueOnce(answer("<!doctype html>"))
+    expect(await other.probe()).toMatchObject({ missing: format })
+    later.mockRejectedValueOnce(new TypeError("No connection"))
+    expect(await other.probe()).toMatchObject({ missing: format })
+    later.mockResolvedValueOnce(answer("W2TX"))
+    expect(await other.probe()).toMatchObject({ missing: [] })
+    expect(cancel).toHaveBeenCalledTimes(2)
+    later.mockClear()
+    expect(await other.probe()).toMatchObject({ missing: [] })
+    expect(later).not.toHaveBeenCalled()
+    later.mockRestore()
+
+    expect(await createDriver().probe()).toMatchObject({ missing: [] })
+  })
+
+  test("a server in trouble does not lack the files", async () => {
+    const driver = createTexDriver({ texliveUrl: "/broken/" })
+    await expect(
+      driver.open(projectOf({ "main.tex": article("Text") }), {
+        shellEscape: false,
+        clean: true,
+        timeoutMs: 20_000,
+      })
+    ).rejects.toMatchObject({
+      data: { reason: "crash", detail: "The server answered with 503" },
+    })
+    expect(await driver.probe()).toMatchObject({ missing: [] })
   })
 
   test("closes while it opens", async () => {

@@ -20,6 +20,8 @@ function listPeople(names: readonly string[]): string {
 const day = (date: Date) =>
   date.toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })
 
+const notOnServer = (name: string) => `${name} is not on the server`
+
 /**
  * All text the components show, in one object. To translate, write a second
  * object of type `Text` and pass it to `TextProvider`. Text that depends on a
@@ -158,7 +160,7 @@ export const english = {
   local: "Local",
   cloud: "Cloud",
   engineMissing: "Not installed",
-  engineLacks: (name: string) => `${name} is not on the server`,
+  engineLacks: notOnServer,
   engineBroken: "Did not start",
   projectSettings: "Project settings",
   projectSettingsDetail: "Applies to everyone.",
@@ -708,13 +710,16 @@ export const english = {
   switchEngine: (engine: string) => `Use ${engine}`,
   tryAgain: "Try again",
   notDone: "That did not work. Try again.",
-  missingTitle: (items: readonly MissingItem[]) => {
+  /** `isOnServer` for an engine in the browser, which reads its files there. */
+  missingTitle: (items: readonly MissingItem[], isOnServer = false) => {
     const [first] = items
     if (!first || items.length > 1) return `${items.length} things are missing`
     return {
       package: `The package ${first.name} is missing`,
       font: `The font ${first.name} is missing`,
-      toolchain: `${first.name} is not installed`,
+      toolchain: isOnServer
+        ? notOnServer(first.name)
+        : `${first.name} is not installed`,
     }[first.kind]
   },
   missingFix: {

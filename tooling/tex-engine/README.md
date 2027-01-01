@@ -1,6 +1,6 @@
 # Our TeX engine for browsers
 
-`build.sh` makes unitex's own engine: LuaHBTeX from TeX Live 2026 as WebAssembly, with our changes. It can go back to any earlier point of a run, and says what each page read and changed, so that a host can stop early after an edit. The app does not use it yet, and this recipe builds the next version of the package. The name of its files leaves room for other engines, such as pdfTeX.
+`build.sh` makes unitex's own engine: LuaHBTeX from TeX Live 2026 as WebAssembly, with our changes. It can go back to any earlier point of a run, and says what each page read and changed, so that a host can stop early after an edit. The web app offers it as _unitex TeX_, and this recipe builds the next version of the package. The name of its files leaves room for other engines, such as pdfTeX.
 
     sh tooling/tex-engine/build.sh <empty folder outside the repository>
 
@@ -101,7 +101,7 @@ The LaTeX format belongs to the engine that made it, so this engine needs its ow
     node tooling/tex-engine/format.mjs "$OUT" "$TEXLIVE_BUNDLE"
     (cd "$OUT" && sha256sum -c "$OLDPWD/tooling/tex-engine/format-checksum.txt")
 
-The engine runs `lualatex.ini` under the job name `lualatex`, with a fixed clock, and writes format ID `0x55580102`. Mount the new bytes **and size** at `/texmf-dist/web2c/lualatex.fmt`. Leave the shared TeX Live files alone. Key caches by both Wasm and format digests. The format is not in the package.
+The engine runs `lualatex.ini` under the job name `lualatex`, with a fixed clock, and writes format ID `0x55580102`. Mount the new bytes **and size** at `/texmf-dist/web2c/lualatex.fmt`. Leave the shared TeX Live files alone. Key caches by both Wasm and format digests. The format is not in the package. With a folder as a third argument, `format.mjs` writes it there under its hash. That is how [a server gets it](../../docs/SELF_HOSTING.md#the-format-of-unitex-tex).
 
 Create the synchronous module from `luatex.mjs` with an `instantiateWasm` callback for `luatex.wasm`, mount files, then call `attach(m, options)` from [protocol.mjs](protocol.mjs). See [texlive.mjs](texlive.mjs) and [test/book.mjs](test/book.mjs) for the mounting order. Load `tex/page-list.lua` before the document class, because it has to see every box that `\saveboxresource` saves: a page that uses one from before comes from the PDF. Load `tex/pages.lua` once at the LaTeX `begindocument/end` hook. Together they need all five files of [tex/](tex), so TeX has to find those too. Use a trusted loader and protected paths in a product host. The local test harness takes trusted books only.
 

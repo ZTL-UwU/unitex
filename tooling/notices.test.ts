@@ -74,23 +74,29 @@ describe("the notices", () => {
     expect(noticesOf([], { hasTexyon: false })).not.toMatch(/texyon/i)
   })
 
-  test("have the texts and the source of the engine for LuaLaTeX if it is in the build", () => {
-    const engine = join(
-      import.meta.dirname,
-      "../packages/compiler-rtex/node_modules/@unitex/rtex-engine"
-    )
-    const { version } = JSON.parse(
-      readFileSync(join(engine, "package.json"), "utf8")
-    ) as { version: string }
-    const source = `releases/tag/rtex-engine-${version}\n`
-    const notices = noticesOf([engine], withTexyon)
-    expect(notices).toContain(source)
-    expect(notices).toContain("LuaTeX, with parts of pdfTeX")
-    expect(notices).toContain("\n\nFILES OF TEX LIVE FOR LUALATEX\n")
-    // From a page, as text.
-    expect(notices).not.toMatch(/<\/?(?:h2|pre|li)\b|&#\d+;/)
-    expect(noticesOf([], withTexyon)).not.toContain("rtex-engine")
-  })
+  test.each([
+    ["compiler-rtex", "rtex-engine"],
+    ["compiler-tex", "tex-engine"],
+  ])(
+    "have the texts and the source of %s if it is in the build",
+    (driver, name) => {
+      const engine = join(
+        import.meta.dirname,
+        `../packages/${driver}/node_modules/@unitex/${name}`
+      )
+      const { version } = JSON.parse(
+        readFileSync(join(engine, "package.json"), "utf8")
+      ) as { version: string }
+      const source = `releases/tag/${name}-${version}\n`
+      const notices = noticesOf([engine], withTexyon)
+      expect(notices).toContain(source)
+      expect(notices).toContain("LuaTeX, with parts of pdfTeX")
+      expect(notices).toContain("\n\nFILES OF TEX LIVE FOR LUALATEX\n")
+      // From a page, as text.
+      expect(notices).not.toMatch(/<\/?(?:h2|pre|li)\b|&#\d+;/)
+      expect(noticesOf([], withTexyon)).not.toContain(`${name}-`)
+    }
+  )
 
   test("fail if a package has no licence text", () => {
     expect(() => noticesOf([packageWith("bare", {})], withTexyon)).toThrow(

@@ -16,9 +16,20 @@ const writtenLists = [
 ]
 /** Of the optional engine. It has the link to its source, which the AGPL asks for. */
 const texyonList = join(packages, "compiler-texyon/THIRD_PARTY_NOTICES.txt")
-/** The same for realtime-tex and LuaTeX, whose texts are in their package. */
-const rtexList = join(packages, "compiler-rtex/THIRD_PARTY_NOTICES.txt")
-/** What the server passes on to it, from tooling/texlive/licences.mjs. */
+/** The same for the engines with LuaTeX, whose texts are in their packages. */
+const luaEngines = [
+  {
+    engine: "rtex-engine",
+    title: "LuaHBTeX and realtime-tex source",
+    list: join(packages, "compiler-rtex/THIRD_PARTY_NOTICES.txt"),
+  },
+  {
+    engine: "tex-engine",
+    title: "Source of the LuaHBTeX in unitex's own engine",
+    list: join(packages, "compiler-tex/THIRD_PARTY_NOTICES.txt"),
+  },
+]
+/** What the server passes on to them, from tooling/texlive/licences.mjs. */
 const texliveList = join(import.meta.dirname, "./licenses/texlive.txt")
 
 /**
@@ -80,16 +91,24 @@ const withoutTags = (html: string): string =>
     .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(+code))
     .replace(/(?:[ \t]*\n){3,}/g, "\n\n")
 
-/** Keep directions before the thousands of lines of licence texts. */
-export function sourceOffers(rtex?: string, texyon?: string) {
+/**
+ * Keep directions before the thousands of lines of licence texts. Takes the lists
+ * of the engines in the build, those with LuaTeX by the name of their package.
+ */
+export function sourceOffers(
+  lists: Readonly<Record<string, string>>,
+  texyon?: string
+) {
   const offers = []
-  if (rtex) {
-    const link =
-      /^https:\/\/github\.com\/ZTL-UwU\/unitex\/releases\/tag\/rtex-engine-\S+\nas \S+-source\.tar$/m.exec(
-        textOf(rtex)
-      )
-    if (!link) throw new Error("Missing LuaHBTeX source offer")
-    offers.push("LuaHBTeX and realtime-tex source\n" + link[0])
+  for (const { engine, title } of luaEngines) {
+    const list = lists[engine]
+    if (!list) continue
+    const link = new RegExp(
+      `^https://github\\.com/ZTL-UwU/unitex/releases/tag/${engine}-\\S+\\nas \\S+-source\\.tar$`,
+      "m"
+    ).exec(textOf(list))
+    if (!link) throw new Error(`Missing source offer of ${engine}`)
+    offers.push(title + "\n" + link[0])
   }
   if (texyon) {
     const link =
@@ -109,13 +128,13 @@ export function noticesOf(
 ): string {
   const sections = new Map<string, string>()
   const without: string[] = []
-  let hasRtex = false
+  const engines = new Set<string>()
   for (const folder of folders) {
     const { name, version, homepage } = JSON.parse(
       readFileSync(join(folder, "package.json"), "utf8")
     ) as { name: string; version: string; homepage?: string }
     if (listedElsewhere.test(name)) continue
-    if (name === "@unitex/rtex-engine") hasRtex = true
+    engines.add(name.replace("@unitex/", ""))
     const files = licenceFiles(folder)
     if (files.length === 0) without.push(`${name} ${version}`)
     const title = `${name} ${version}${homepage ? ` (${homepage})` : ""}`
@@ -128,11 +147,12 @@ export function noticesOf(
         "Add the text to the lists in tooling/notices.ts."
     )
   }
+  const lua = luaEngines.filter(({ engine }) => engines.has(engine))
   const line = `\n\n${"=".repeat(80)}\n\n`
   return [
     ...[
       sourceOffers(
-        hasRtex ? rtexList : undefined,
+        Object.fromEntries(lua.map(({ engine, list }) => [engine, list])),
         hasTexyon ? texyonList : undefined
       ),
     ].filter(Boolean),
@@ -140,11 +160,12 @@ export function noticesOf(
     ...[...sections].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, s]) => s),
     ...writtenLists.map(textOf),
     ...(hasTexyon ? [texyonList] : []).map(textOf),
-    ...(hasTexyon || hasRtex
+    ...(hasTexyon || lua.length > 0
       ? [join(packages, "bibtex/THIRD_PARTY_NOTICES.txt")]
       : []
     ).map(textOf),
-    ...(hasRtex ? [rtexList, texliveList] : []).map(textOf),
+    ...lua.map(({ list }) => textOf(list)),
+    ...(lua.length > 0 ? [texliveList] : []).map(textOf),
   ]
     .join(line)
     .replace(/\r\n?/g, "\n")

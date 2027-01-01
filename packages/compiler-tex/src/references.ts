@@ -8,6 +8,7 @@ import { says } from "./diagnostics.ts"
 import { TexliveError, type Texlive } from "./texlive.ts"
 import { sha256 } from "./sha256.ts"
 import * as text from "./text.ts"
+import { pathInProject } from "./paths.ts"
 import type { Program, Result } from "./program.ts"
 
 const decoder = new TextDecoder()
@@ -61,7 +62,7 @@ class Auxiliary {
   }
 
   /** Never follows a file twice. */
-  tree(root: string): Tree {
+  tree(root: string, home: string): Tree {
     const files = new Set<string>()
     const found: (Line & { isOwn: boolean })[] = []
     const visit = (path: string) => {
@@ -71,7 +72,8 @@ class Auxiliary {
       this.#left -= lines.length
       if (this.#left < 0) throw new TooMany()
       for (const line of lines) {
-        if (line.command === "@input") visit(line.value.replace(/^\.\//, ""))
+        if (line.command === "@input")
+          visit(pathInProject(line.value, home) ?? "")
         else found.push({ ...line, isOwn: path === root })
       }
     }
@@ -154,7 +156,7 @@ export class References {
    * ours that has to go, because the document no longer needs it.
    */
   async update(
-    { main, name, project, written, log }: FinishedRun,
+    { main, name: title, project, written, log }: FinishedRun,
     stopped: () => boolean,
     /** Whether to load a program again that could not be loaded. */
     tries = true
@@ -177,17 +179,21 @@ export class References {
     }
     /** The folder of the main file, with a slash at the end. */
     const home = main.slice(0, main.lastIndexOf("/") + 1)
+    const name = home + title
+    /** As the document names a file of its folder. */
+    const fromHome = (path: string) =>
+      path.startsWith(home) ? path.slice(home.length) : path
     /** With the path in the project, if it is from there. */
     const input = (file: string) => {
       if (++asked > inputs) throw new TooMany()
       if (file.length > 512 || file.startsWith("/") || file.includes("\0"))
         return null
-      const places = [home + file, file].map(plain)
+      const places = [home, ""].map((from) => pathInProject(file, from))
       // biblatex writes this one in every run. The project's may be older.
-      const fresh = take(written.get(plain(file)))
+      const fresh = take(written.get(places[0] ?? ""))
       if (fresh && file.endsWith("-blx.bib")) return { data: fresh, own: null }
       for (const own of places) {
-        const data = take(project.get(own))
+        const data = own && take(project.get(own))
         if (data) return { data, own }
       }
       if (fresh) return { data: fresh, own: null }
@@ -201,9 +207,9 @@ export class References {
     const used = new Set<string>()
     /** Whether the project has this .bbl, which then takes the place of ours. */
     const usesOwn = (out: string) => {
-      const own = take(project.get(out) ?? project.get(home + out)) ?? null
-      made.set(out, own)
-      return own !== null
+      made.set(out, take(project.get(out)))
+      // TeX finds the second one by itself.
+      return project.has(out) || project.has(fromHome(out))
     }
     /** `names` tells which file of the project the program knows as what. */
     const run = async (
@@ -312,18 +318,18 @@ export class References {
           program = "BibTeX"
         }
       }
-      const whole = aux.tree(name + ".aux")
+      const whole = aux.tree(name + ".aux", home)
       /**
        * Commands in an included file are for the document's bibliography, or with
        * chapterbib for the file's own. LaTeX says which one it wanted to read.
        */
       const isWhole =
-        has(whole, "bibdata") && (whole.isOwn || asks(texLog(), name + ".bbl"))
+        has(whole, "bibdata") && (whole.isOwn || asks(texLog(), title + ".bbl"))
       for (const file of aux.paths) {
         if (stopped()) break
         const out = file.slice(0, -3) + "bbl"
         const isMain = file === name + ".aux"
-        const tree = isMain ? whole : aux.tree(file)
+        const tree = isMain ? whole : aux.tree(file, home)
         const isNeeded = isMain
           ? isWhole
           : tree.isOwn &&
@@ -346,8 +352,11 @@ export class References {
         report(says("warning", text.indexTag(tag)))
       indexesLoop: for (const [file, bytes] of indexes) {
         if (stopped()) break
-        const command = commands.find((line) => line.endsWith(" " + file))
-        const words = command?.slice(0, -file.length).trim().split(/\s+/) ?? []
+        const command = commands.find((line) =>
+          line.endsWith(" " + fromHome(file))
+        )
+        const words =
+          command?.slice(0, -fromHome(file).length).trim().split(/\s+/) ?? []
         const args: string[] = []
         const files = new Map([["book.idx", bytes]])
         const names = new Map<string, string | null>()
@@ -390,16 +399,6 @@ export class References {
 
 const isUnreachable = (result: Result) =>
   "error" in result && result.error === text.unreachable
-
-/** Without `.` and `..`. */
-function plain(path: string) {
-  const names: string[] = []
-  for (const part of path.split("/")) {
-    if (part === "..") names.pop()
-    else if (part && part !== ".") names.push(part)
-  }
-  return names.join("/")
-}
 
 /** Whether LaTeX read a file, or missed it. */
 const asks = (log: string, file: string) =>

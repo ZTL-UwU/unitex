@@ -22,7 +22,7 @@ export const wholeFile = (bytes: Uint8Array): SourceVersion => ({
 
 /** The files that the user has, as the engine takes them. */
 export class ProjectFiles {
-  /** The document's name without its extension. */
+  /** The path of the main file without its extension. */
   readonly #name: string
   readonly #source: EngineBindings["source"]
   readonly #files = new Map<ProjectPath, FileContent>()
@@ -81,8 +81,17 @@ export class ProjectFiles {
     const all = new Map<string, SourceVersion>()
     for (const [path, version] of this.#versions)
       if (!this.#isOutput(path)) all.set(path, version)
-    for (const [path, version] of made) all.set(path, version)
+    for (const [path, version] of made)
+      if (!this.#isInFile(path)) all.set(path, version)
     return all
+  }
+
+  /** The folder that a run made it in can be a file of the project by now. */
+  #isInFile(path: string): boolean {
+    const end = path.lastIndexOf("/")
+    if (end < 0) return false
+    const parent = path.slice(0, end)
+    return this.#files.has(parent as ProjectPath) || this.#isInFile(parent)
   }
 
   bytes = (): Map<string, Uint8Array> =>
