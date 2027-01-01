@@ -213,9 +213,19 @@ A token stored in a list is fetched again when the list runs.
 The rule covers named slots (also beyond `eqtb_size`) and the full range
 of count, attribute and dimension registers. Keep conservative reads for
 internal or mutable local slots such as boxes, glue and token registers,
-font definitions filled in after assignment, an incoming value already
-at this group level, and a local equality test that skips a save.
-At top level an equal assignment still guarantees the assigned value.
+local font definitions, an incoming value already at this group level,
+and a local equality test that skips a save. At top level an equal
+assignment still guarantees the assigned value.
+
+Record a direct write even when the preceding definition skipped a save.
+`\font`, `\letterspacefont` and `\copyfont` first define the name as
+`\nullfont`, then fill in the font ID. If the outer name already means
+`\nullfont`, the ID survives the group. Keep the read and mark the write
+so the page reports the new digest. With a real save, restoration clears
+the write to the temporary binding as usual. A plain local `\let` to the
+same font only reads. Lua's `tex.enableprimitives` also tests a name and
+writes it directly when undefined. Record both operations.
+
 Releasing the old reference needs no TeX meaning. Assignment and restore
 traces that inspect a meaning use the normal read hooks. Lua setters such
 as `token.set_macro` use the same definitions. `token.get_macro`, token

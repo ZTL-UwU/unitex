@@ -345,7 +345,7 @@
  Copyright 2006-2013 Taco Hoekwater <taco@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++This file is part of LuaTeX. Changed by unitex on 2027-01-01.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
@@ -357,9 +357,10 @@
      set_font_max_shrink(f, shrink_limit);
      set_font_max_stretch(f, stretch_limit);
  }
-@@ -1904,7 +1905,8 @@
+@@ -1904,7 +1905,9 @@
         nolig=true;
      f = letter_space_font(k, fix_int(cur_val, -1000, 1000), nolig);
++    record_touch(u, 2); /* Defining an already null font can skip the save. */
      equiv(u) = f;
 -    eqtb[font_id_base + f] = eqtb[u];
 +    record_touch(font_id_base + f, 2);
@@ -367,9 +368,10 @@
      font_id_text(f) = t;
  }
  
-@@ -1932,7 +1934,8 @@
+@@ -1932,7 +1935,9 @@
      k = cur_val;
      f = copy_font_info(k);
++    record_touch(u, 2); /* Defining an already null font can skip the save. */
      equiv(u) = f;
 -    eqtb[font_id_base + f] = eqtb[u];
 +    record_touch(font_id_base + f, 2);
@@ -377,7 +379,7 @@
      font_id_text(f) = t;
  }
  
-@@ -1945,6 +1948,7 @@
+@@ -1945,6 +1950,7 @@
      scan_toks(false, true);
      s2 = tokens_to_string(def_ref);
      delete_token_ref(def_ref);
@@ -2995,11 +2997,20 @@
  Copyright 2008-2010 Taco Hoekwater <taco@@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++This file is part of LuaTeX. Changed by unitex on 2027-01-01.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
-@@ -525,6 +525,7 @@
+@@ -373,6 +373,8 @@
+     /*tex This creates the |text()| string: */
+     cur_val = string_lookup(s, l);
+     no_new_control_sequence = nncs;
++    /* tex.enableprimitives tests for an undefined name and installs it directly. */
++    record_touch(cur_val, 3);
+     eq_level(cur_val) = level_one;
+     eq_type(cur_val) = c;
+     equiv(cur_val) = o;
+@@ -525,6 +527,7 @@
                      goto FOUND;
          if (cs_next(p) == 0) {
              if (no_new_control_sequence) {
@@ -3007,7 +3018,7 @@
                  p = undefined_control_sequence;
              } else {
                  p = insert_id(p, (buffer + j), (unsigned) l);
-@@ -559,6 +560,7 @@
+@@ -559,6 +562,7 @@
                  goto FOUND;
          if (cs_next(p) == 0) {
              if (no_new_control_sequence) {
@@ -3252,13 +3263,14 @@
  Copyright 2008-2010 Taco Hoekwater <taco@@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++This file is part of LuaTeX. Changed by unitex on 2027-01-01.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
-@@ -213,7 +213,8 @@
+@@ -213,7 +213,9 @@
      f = read_font_info(u, fn, s, natural_dir);
      xfree(fn);
++    record_touch(u, 2); /* Defining an already null font can skip the save. */
      equiv(u) = f;
 -    eqtb[font_id_base + f] = eqtb[u];
 +    record_touch(font_id_base + f, 2);

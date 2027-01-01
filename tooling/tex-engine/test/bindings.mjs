@@ -233,6 +233,64 @@ check(initial, tex`\tracingassigns=1 \tracingrestores=1 {\def\probe{B}}`, 1)
   assert.ok(j.pages[1].missing.includes("neverdefined"))
 }
 
+// A direct write must replace the digest even if TeX skipped the usual
+// definition. The intervening page has no use of the name.
+function directWrite(setup, control, action, inspect, key) {
+  const run = (body) => runJob([setup, body, "", inspect, ""].join(page + "\n"))
+  const original = run(control)
+  const edited = run(action)
+  assert.match(original.log.join(" "), /SAME/)
+  assert.match(edited.log.join(" "), /CHANGED/)
+  const [before, after] = edited.records.map((r) =>
+    r.rows.find((row) => row.key === key)
+  )
+  assert.equal(after.flags, 7, action)
+  assert.notDeepEqual([after.lo, after.hi], [before.lo, before.hi], action)
+  const a = trace(original),
+    b = trace(edited)
+  for (const [old, next] of [
+    [a, b],
+    [b, a],
+  ])
+    assert.deepEqual(
+      differences(old, next).blockers.slice(1, 3),
+      [`key ${key}`, `key ${key}`],
+      action
+    )
+}
+
+// The first assignment of nullfont matches the outer binding. With no
+// save, filling in the font id changes the outer binding itself.
+const fontSetup = tex`\directlua{
+  local id = font.define({name="test",size=65536,characters={[65]={width=65536,height=65536,depth=0}}})
+  callback.register("define_font",function() return id end)}
+  \font\base=test \let\foo\nullfont {\font\warm=test }`
+for (const action of [
+  tex`\font\foo=test `,
+  tex`\letterspacefont\foo=\base 10 `,
+  tex`\copyfont\foo=\base `,
+]) {
+  // Allocate the same new font in both runs for the last two commands.
+  // Force a save in the control with a different binding.
+  directWrite(
+    fontSetup,
+    action.startsWith("\\font") ? "" : tex`{\let\foo\relax${action}}`,
+    `{${action}}`,
+    tex`\message{\ifx\foo\nullfont SAME\else CHANGED\fi}`,
+    "foo"
+  )
+}
+check(tex`\let\probe\nullfont`, tex`{\let\probe\nullfont}`, 1)
+
+// Enable a primitive for a name that has an existing undefined digest.
+directWrite(
+  tex`\let\foorelax\missing`,
+  "",
+  tex`\directlua{tex.enableprimitives("foo",{"relax"})}`,
+  tex`\message{\ifx\foorelax\relax CHANGED\else SAME\fi}`,
+  "foorelax"
+)
+
 // Errors forbid reuse. Check that the scanner still reports a missing
 // destination and detects outer commands in unexpanded and skipped text.
 for (const [action, message] of [
