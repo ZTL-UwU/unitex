@@ -168,6 +168,21 @@ The [driver test](../../packages/compiler-tex/src/live-stop.test.ts)
 checks delayed reads and closing code with and without an intervening
 permanent replacement.
 
+A local `\font`, `\letterspacefont` or `\copyfont` can change an outer
+`\nullfont` binding. TeX skips the save when the first assignment is
+equal, then writes a font ID into the same slot. The first build kept
+only bit 1 and reused the old digest. Both 0.4.0 and that build also
+missed a write when `tex.enableprimitives` installed a primitive under a
+name already recorded as undefined. Recording the direct writes gives
+flags 7 and a new digest in all four tests. A comparison on page four
+blocks reuse after pages two and three in both directions.
+
+The audit also covered box, glue and token registers. These numeric slots
+get fresh digests whenever touched, even on reads. Taking a box marks a
+write. In-place list changes and token appends go through the register
+accessors. Lua register setters use the definition functions, as does
+`tex.definefont` for the name. It supplies the final ID in one step.
+
 ## Three books
 
 All 902 page lists, links, destinations, PDFs and auxiliary files
@@ -178,15 +193,18 @@ rows by key. The last column counts names no longer read at close.
 
 | Book | Pages | Rows | Changed flags | Changed boundaries | Fewer closing reads |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| FPGA | 263 | 882,722 | 169,815 | 62 | 16 |
-| HoTT | 462 | 1,413,237 | 227,442 | 56 | 33 |
-| Thesis | 177 | 719,241 | 169,445 | 11 | 14 |
+| FPGA | 263 | 882,722 | 169,820 | 62 | 16 |
+| HoTT | 462 | 1,413,237 | 227,447 | 56 | 33 |
+| Thesis | 177 | 719,241 | 169,451 | 11 | 14 |
 
 The changed boundaries include the cancellation test on live saves.
-Flags lost bit 1, bit 2, or both, except for 20 rows that gained bit 1
-on input level two (`0x80030002`). Narrowing the destination exception
-also removed the blanket suppression of line dependencies during that
-scan. No closing reads were added.
+Most flag changes removed bit 1, bit 2, or both. Enabling primitives
+added bit 2 to 16 rows, all on the first page (five in FPGA, five in
+HoTT and six in the thesis). These include `IFTEX@detokenize` and
+`pgfutil@luaescapestring` in all three books. Another 20 rows gained
+bit 1 on input level two (`0x80030002`). Narrowing the destination
+exception also removed the blanket suppression of line dependencies
+during that scan. No closing reads were added.
 
 The FPGA replay initially found a difference at byte 1,306,112 on page
 217. Its 334,102,528-byte heap has 1,305,088 blocks. With the table
@@ -281,6 +299,11 @@ and peak resident size.
 Two clean runs of `build.sh` with TeX Live passed the engine tests and
 produced the same bytes in all five files.
 
+After correcting the direct writes, we repeated the binding tests,
+the three prose controls, the 1,700 structure edits and the comparison
+of all three books with 0.4.0. The supplemental edits, book replays,
+full restore suite and timings above used the earlier 0.5.0 build.
+
 Move the package, source notice, lockfile and [driver pins](../../packages/compiler-tex/src/pinned.ts)
 together. Regenerate the format with ID `0x55580103` against the same
 TeX Live bundle and invalidate old checkpoints. The driver trials used
@@ -290,13 +313,13 @@ when moving the driver. Keep the checks exact.
 
 | File or startup entry | SHA-256 |
 | --- | --- |
-| `luatex.wasm` | `05ce1d68641dc01022febdb5a18b63c45556a1e1e06254eb7e95384ee2b237cc` |
+| `luatex.wasm` | `bddf98c8ccbfb02e5edc01863b3f917e2f8554735d9c3bd1c33627803946883f` |
 | `luatex.mjs` | `58d76446771c17a024ef3485dff02698a9b2fc32252f963b29053f0b6c39b305` |
-| `tex-engine-0.5.0.tgz` | `a0a90c73b860bb369091e50c9f20bc9b9037b25cea8c4bd313d6f4794a72330a` |
+| `tex-engine-0.5.0.tgz` | `b35c035d546cc76aedbd5ef1a3d8be45fbd91ca3b05be882e0dd5176fa7bb397` |
 | `lualatex.fmt` | `30d81ffc367e4cf43d520f7b69f727cc5c4afc888fe415837808ce27ebfa5eec` |
 | `register` | `eb9f6a680230146d09fc6249521cee720768fef3352ce8c4ccb795665990d962` |
 | `unicode` | `fffe2ffb6355d4b5718b89ddde45abe5c34bf0eb2400c5b3b2dff80c2d7f43b5` |
-| `tex-engine-0.5.0-source.tar` | `dcc8a76be981118cda79e7b2ad06bbb7eb35d4f78fed956b28534651cb33e698` |
+| `tex-engine-0.5.0-source.tar` | `2241d40276ef226a6d80c13e4d843a8bbc00ba4302f994c64b7780e9c8fb5785` |
 
 The generated Unicode module changed order. Loading both registers
 and recursively comparing the integer array, the arguments passed to
