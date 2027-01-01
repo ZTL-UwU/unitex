@@ -214,6 +214,8 @@ async function placeNew(
       return true
     } catch (error) {
       if (codeOf(error) === "EEXIST") return false
+      // A link on the way, on macOS. It says nothing about hard links.
+      if (codeOf(error) === "ELOOP") throw error
     }
     // No hard links here. Whatever else is wrong, the rename reports.
     if (lookSync(target)) return false
@@ -237,6 +239,7 @@ async function replace(
     linkSync(target, old)
   } catch (error) {
     if (codeOf(error) === "ENOENT") return false
+    if (codeOf(error) === "ELOOP") throw error
     linked = false
   }
   let keepOld = false

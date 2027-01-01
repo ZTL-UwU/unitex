@@ -7,7 +7,9 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmdirSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs"
 import path from "node:path"
@@ -222,6 +224,52 @@ describe("a race against links", () => {
     // Some have to get through, or this shows nothing.
     expect(done).toBeGreaterThan(0)
   })
+
+  // The same, but with nothing between the calls, to hit one right in the
+  // middle. Only macOS refuses links on ordinary paths too.
+  const ways = process.platform === "darwin" ? [true, false] : [true]
+  test.skipIf(windows).each(ways)(
+    "leads no single call outside (fixed: %s)",
+    { timeout },
+    async (fixed) => {
+      const disk = makeDisk()
+      mkdirSync(at(disk, "fig"))
+      const { state, before } = bait(disk)
+      const root = await Place.root(disk.folder, { fixed })
+      const fig = await root.enter("fig")
+      const [file, second, moved] = [
+        fig.at("a.tex"),
+        fig.at("second"),
+        fig.at("moved"),
+      ] as const
+      const calls = [
+        () => writeFileSync(file, "ours"),
+        () => linkSync(file, second),
+        () => renameSync(file, moved),
+        () => unlinkSync(moved),
+        () => unlinkSync(second),
+        () => mkdirSync(second),
+        () => rmdirSync(second),
+      ]
+      let done = 0
+      await race(disk, async () => {
+        for (let count = 0; count < 100; count++) {
+          for (const call of calls) {
+            try {
+              call()
+              done++
+            } catch {
+              // The folder was away, or an earlier call has failed.
+            }
+          }
+        }
+        expect(state()).toEqual(before)
+      })
+      expect(done).toBeGreaterThan(0)
+      await fig.close()
+      await root.close()
+    }
+  )
 
   test.skipIf(windows)("does not touch a folder that was entered", async () => {
     const disk = makeDisk()
