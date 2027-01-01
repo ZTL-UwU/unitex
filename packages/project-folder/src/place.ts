@@ -1,4 +1,10 @@
-import { constants, lstatSync, statSync, type BigIntStats } from "node:fs"
+import {
+  constants,
+  existsSync,
+  lstatSync,
+  statSync,
+  type BigIntStats,
+} from "node:fs"
 import { lstat, mkdir, open, type FileHandle } from "node:fs/promises"
 import path from "node:path"
 
@@ -33,20 +39,35 @@ export class BlockedError extends Error {}
 export class SwappedError extends Error {}
 
 /**
+ * In front of an absolute path, makes macOS refuse a link anywhere on the way,
+ * with ELOOP. The last name may be one, for calls that do not follow it. In
+ * newer versions, a path of 256 bytes or more can lose this if the system has to
+ * look a `/.vol` path up again, because the folder moved meanwhile. Since macOS
+ * 15.2. Before that, a link that appears during a call is followed.
+ * https://github.com/apple-oss-distributions/xnu/blob/xnu-11215.61.5/bsd/vfs/vfs_lookup.c
+ */
+const noLinks =
+  process.platform === "darwin" && existsSync("/.nofollow/usr")
+    ? "/.nofollow"
+    : ""
+
+/**
  * A folder that stays the same one, even if someone moves it and puts a link in
  * its place. Paths alone do not have that: the system follows every link in
  * them again on each call. Node has no `openat`, but the systems have a path
  * for a folder that is already open or known:
  *
  * - Linux: `/proc/self/fd/<descriptor>`
- * - macOS: `/.vol/<device>/<inode>`, on its own disk formats
+ * - macOS: `/.vol/<device>/<inode>`, on its own disk formats. The system first
+ *   turns it into the ordinary path and then follows that, in the same call. So
+ *   it can still lead elsewhere if a folder is exchanged between the two, and
+ *   `noLinks` is there to refuse links.
  *
  * Where neither works, `at` uses the ordinary path, and `confirm` compares every
  * folder on it with the one that was entered. Windows never has more than that,
  * but does not rename a folder while a file somewhere in it is open. `hold`
- * uses this. What remains is the time between `confirm` and the next call on
- * other systems, for a Mac with an exFAT or network disk, or Linux without
- * `/proc`. Links that are already there are refused everywhere.
+ * uses this. docs/ARCHITECTURE.md lists what remains on each system. Links that
+ * are already there are refused everywhere.
  */
 export class Place {
   readonly identity: Identity
@@ -70,9 +91,12 @@ export class Place {
     this.fixed = fixed
   }
 
-  /** `fixed: false` uses ordinary paths, as on Windows. For tests. */
+  /**
+   * `folder` has no links in it. `fixed: false` uses ordinary paths, as on
+   * Windows. For tests.
+   */
   static root(folder: string, { fixed = true } = {}): Promise<Place> {
-    return Place.open(folder, [], fixed)
+    return Place.open(noLinks + folder, [], fixed)
   }
 
   private static async open(
@@ -96,7 +120,7 @@ export class Place {
       const base =
         process.platform === "linux"
           ? `/proc/self/fd/${handle.fd}`
-          : `/.vol/${dev}/${ino}`
+          : `${noLinks}/.vol/${dev}/${ino}`
       if (fixed && leadsTo(base, { dev, ino })) {
         return new Place({ dev, ino }, base, handle, null, fixed)
       }
