@@ -9,8 +9,8 @@ matched too.
 
 ## What can stop
 
-The policy adds 21 pinned files and 190 exact command hashes,
-three family lookups and a numeric math-font assignment for
+The policy adds 21 pinned files and 192 exact command hashes,
+plus fixed calls and restricted numeric forms for
 horizontal ctex with Fandol and LuaTeX-ja with Haranoaji. A changed
 function number or a different font setup can require a full run. Only
 the previously reviewed conversions can vary without affecting the
@@ -130,7 +130,64 @@ thesis stopped 507 times, down from 509. Formula edits 510 and 519
 (zero-based) at location nine were cancelled after 387 and 385 ms
 with key 333314 still live. In N3b both had reached page 32 from page 25
 after 490 and 482 ms. This was also the pair that varied between runs
-in N3b. No deadline was extended.
+in N3b. No deadline was extended. An isolated repeat stopped 507 times
+through index 553. It was interrupted before the expected last record
+at index 554, so it cannot establish a full repeat count.
+
+## Browser measurements
+
+Each row uses a new Chromium profile and the built driver with local
+TeX Live and format files. Time to first page includes opening the
+driver. Peak memory is summed proportional set size of the browser
+processes, sampled every 250 ms, including the idle browser. The
+Japanese book is 470 six-line paragraphs of prose in `ltjsbook`.
+These timings predate the additional commands for papers below.
+
+For typing, prepare a paragraph near the middle of each book and
+insert 100 consecutive characters. Start the clock at each update.
+Count a repaint only when the preview actually carries a changed page
+in view. As in N3b, interrupt after a stop and preview or 350 ms after
+the first preview. This measures delivery of the preview page, excluding
+rendering in the viewer and the later check on idle.
+
+| Book and pages in view | First page, ms | Idle / peak MiB | Repaints | Median / p95 repaint, ms | Stops |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chinese, 63 | 6,870 | 168 / 1,262 | 100 | 52 / 56 | 25 |
+| Japanese, 27 | 8,593 | 166 / 1,194 | 36 | 32 / 51 | 33 |
+| Chinese, 63–64 | 6,969 | 168 / 1,224 | 100 | 90 / 96 | 25 |
+| Japanese, 27–28 | 8,645 | 168 / 1,156 | 100 | 62 / 66 | 33 |
+
+The two-page runs capture every insertion and meet both typing targets
+of 100 ms median and 300 ms p95. The 37th Japanese insertion moved
+the change onto page 28. Keeping only page 27 in view misses the last
+64 repaints. The paired run delivered 36 changes on page 27 and 64 on
+page 28. Completing a page in view can be fast even when the insertion
+moves lines on later pages and the engine cannot stop.
+
+Ten one-character replacements at each of ten locations gave 100
+repaints at 25 / 44 ms in Chinese and 90 at 27 / 34 ms in Japanese.
+Both runs stopped 100 times. The 106-page Chinese stress case missed
+both targets. At the middle of its very long paragraph the source
+lookup returned no target page. First responses took 846 / 866 ms,
+with no measured repaint or stop. With ten locations, seven lookups
+failed and only 29 updates repainted the requested page (23 / 847 ms).
+Two of the 100 requests repeated the existing character. The long
+paragraph forces replay from far before the cursor. Paragraph boundaries
+matter even when the resulting pages can be reused.
+
+### Digest cost
+
+In separate Node draft passes, measure from an extra parser notification
+just before publication to another just after it, with checkpoint saving
+off. This includes the digest of kernel and CJK tables and the normal
+notification, plus the timing calls. It excludes mutation hooks between
+pages. Publication stayed below 1% in all three runs.
+
+| Book | Calls | Publication, ms | Run, ms | Share |
+| --- | ---: | ---: | ---: | ---: |
+| Chinese | 128 | 14.16 | 8,026 | 0.176% |
+| Chinese stress case | 106 | 12.35 | 7,519 | 0.164% |
+| Japanese | 56 | 7.44 | 8,359 | 0.089% |
 
 ## Engine and survey
 
