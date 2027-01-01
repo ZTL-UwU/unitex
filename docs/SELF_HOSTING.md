@@ -440,8 +440,9 @@ Keep its `version` file with the engine.
 ### The format of unitex TeX
 
 Unitex TeX starts from a LaTeX format of its own, one file of 5.7 MB beside the
-others. Without it, the menu *Engine* says so, and everything else works. Make it
-from the folder with the files, in a few seconds:
+others. Without it, whoever chooses this engine reads that the format is not on
+the server, and everything else works. Make it from the folder with the files, in
+a few seconds:
 
 ```sh
 node tooling/tex-engine/format.mjs \
@@ -546,8 +547,9 @@ Look at the prices for storage, requests and traffic first.
 
 Put the folder on any web server or behind a public bucket's own domain, by hand
 or with `upload.mjs`, whose second argument may be any destination of rclone.
-It has to allow `GET` from `UNITEX_URL` in its CORS headers. Let it send `Cache-Control: public, max-age=31536000,
-immutable`, so that browsers ask for each file once.
+It has to allow `GET` from `UNITEX_URL` in its CORS headers. Let it send
+`Cache-Control: public, max-age=31536000, immutable`, so that browsers ask for
+each file once.
 
 Then set `UNITEX_TEXLIVE_URL` to the HTTPS address of the folder and
 `UNITEX_TEXLIVE_VERSION` to the hash from the local `version` file. The upload

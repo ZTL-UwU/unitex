@@ -3,7 +3,7 @@ import { join } from "node:path"
 
 import type { Plugin } from "vite"
 
-import { texliveVersion } from "../src/pinned.ts"
+import { formatHash } from "../src/pinned.ts"
 
 /**
  * A folder from tooling/texlive, or the few files of it that the tests need. To
@@ -24,9 +24,10 @@ export const texliveFiles = (): Plugin => ({
     })
     // A server that has never heard of this engine.
     middlewares.use("/no-format", (request, response) => {
-      const name = request.url!.slice(1)
-      response.statusCode = name === texliveVersion ? 200 : 404
-      response.end("{}")
+      const location = "/api/v1/texlive" + request.url!
+      const isFormat = request.url === "/" + formatHash
+      response.writeHead(isFormat ? 404 : 307, isFormat ? {} : { location })
+      response.end()
     })
     middlewares.use("/api/v1/texlive", (request, response) => {
       const name = request.url!.slice(1)

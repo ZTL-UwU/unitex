@@ -18,13 +18,14 @@ import { loadAhead, objectsAhead, type Ahead } from "./ahead.ts"
 import { assetUrls } from "./assets.ts"
 import { EventQueue } from "./event-queue.ts"
 import { AwakeClock, patienceFor, Watch } from "./heartbeat.ts"
-import type {
-  CallName,
-  Calls,
-  OpenInput,
-  Request,
-  Response,
-  Setup,
+import {
+  missingFormat,
+  type CallName,
+  type Calls,
+  type OpenInput,
+  type Request,
+  type Response,
+  type Setup,
 } from "./messages.ts"
 import { engineVersion, formatHash, texliveVersion } from "./pinned.ts"
 import { StopSignal } from "./stop-signal.ts"
@@ -52,17 +53,14 @@ export function createTexDriver({
   /** Only an answer that the files are there stays true. */
   let isThere = false
   const missing = async (): Promise<EngineInfo["missing"]> => {
-    if (isThere) return []
-    const [hasTexlive, hasFormat] = await Promise.all([
-      hasFile(texlive.url + texlive.version),
-      hasFile(format),
-    ])
-    isThere = hasTexlive && hasFormat
-    if (isThere) return []
-    // A server can have the first for another engine.
-    const name = hasTexlive ? "Its LaTeX format" : "TeX Live"
-    return [{ kind: "toolchain", name }]
+    isThere ||= await hasFiles(texlive.url + texlive.version)
+    return isThere ? [] : [{ kind: "toolchain", name: "TeX Live" }]
   }
+  /**
+   * Known once a project was opened. Nobody asks for the format before that,
+   * because most people use another engine and would wait for the answer.
+   */
+  let lacksFormat = false
   return {
     id: "tex",
     language: "latex",
@@ -72,7 +70,7 @@ export function createTexDriver({
       fingerprint: `${texliveVersion} ${formatHash}`,
       provides: [{ language: "latex", engine: "lualatex", texlive: "2026" }],
       incremental: true,
-      missing: await missing(),
+      missing: lacksFormat ? [missingFormat] : await missing(),
     }),
     async open({ requirement, files }, options) {
       if (requirement.language !== "latex") {
@@ -98,7 +96,16 @@ export function createTexDriver({
         ahead.stop()
         throw error
       }
-      await session.open(contents, requirement.main)
+      try {
+        await session.open(contents, requirement.main)
+        lacksFormat = false
+      } catch (error) {
+        const { failure } = error as CompilerError
+        lacksFormat ||=
+          failure?.reason === "missing" &&
+          failure.missing.some(({ name }) => name === missingFormat.name)
+        throw error
+      }
       ahead.opened()
       return session
     },
@@ -106,18 +113,14 @@ export function createTexDriver({
 }
 
 /**
- * Loads no more than the start, because the format has 6 MB and many people use
- * another engine. Without a connection it says yes, because the browser may have
- * the file.
+ * Without a connection it says yes, because the browser may have the files. It
+ * reads the whole answer, which is what makes the browser keep it.
  */
-async function hasFile(url: string): Promise<boolean> {
+async function hasFiles(url: string): Promise<boolean> {
   try {
     const response = await fetch(url)
-    const reader = response.body?.getReader()
-    const start = (await reader?.read())?.value
-    void reader?.cancel()
     // A server may answer with its own page if it has no such file.
-    const isPage = new TextDecoder().decode(start).trimStart().startsWith("<")
+    const isPage = (await response.text()).trimStart().startsWith("<")
     return response.status !== 404 && !isPage
   } catch {
     return true

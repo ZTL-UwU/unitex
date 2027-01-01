@@ -10,7 +10,14 @@ import { move, source } from "@unitex/tex-engine/sources.mjs"
 
 import { loadObjects, type LoadRequest } from "./ahead-load.ts"
 import { Heart } from "./heartbeat.ts"
-import type { Calls, CallName, Request, Response, Setup } from "./messages.ts"
+import {
+  missingFormat,
+  type Calls,
+  type CallName,
+  type Request,
+  type Response,
+  type Setup,
+} from "./messages.ts"
 import { formatHash } from "./pinned.ts"
 import { runProgram, started, type Program, type Result } from "./program.ts"
 import { References } from "./references.ts"
@@ -48,18 +55,26 @@ const load = (url: string) => WebAssembly.compileStreaming(fetch(url))
 
 async function loadFormat(url: string): Promise<Uint8Array> {
   let detail = ""
+  let isMissing = false
   // What the browser kept can be damaged.
   for (const cache of ["default", "reload"] as const) {
     try {
       const response = await fetch(url, { cache })
+      // A server may answer with its own page if it has no such file.
+      isMissing = response.ok || response.status === 404
       if (response.ok) {
         const data = new Uint8Array(await response.arrayBuffer())
         if ((await hashOf(data)) === formatHash) return data
         detail = "The format belongs to another engine"
       } else detail = `The server answered with ${response.status}`
     } catch {
+      isMissing = false
       detail = "The server does not answer"
     }
+  }
+  if (isMissing) {
+    const missing = [missingFormat]
+    throw new CompilerError({ reason: "missing", detail, missing })
   }
   throw new TexliveError(detail)
 }

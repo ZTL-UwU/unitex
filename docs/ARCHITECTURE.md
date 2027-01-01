@@ -429,7 +429,7 @@ On desktop, the built-in latexmk preset offers only the TeX engines found on the
 `chooseEngine` applies these rules, in `@unitex/compiler-api/choose-engine`:
 
 - **Live preview** goes by place alone, so an approximate browser engine comes before an exact local one. **Final build** tries the server before any local or browser engine that does not match. Within one place, exact comes first.
-- **An engine is left out** if its probe fails or does not answer in 10 seconds, or if something it needs is missing. The app says which and why.
+- **An engine is left out** if its probe fails or does not answer in 10 seconds, or if something it needs is missing. The app says which and why. Unitex TeX learns only when it is opened that the server lacks its format, so that nobody else waits for the answer. The preview then says so and offers another engine, and the menu no longer offers this one.
 - **If the user's override cannot build now,** nothing is chosen. The user picks another engine or drops the override.
 - **A running engine changes only when the app asks for it.** A new choice, or an offer after a failure, is shown first.
 

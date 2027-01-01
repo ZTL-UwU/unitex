@@ -253,7 +253,12 @@ function engineFailure(
     layout,
   }
   return failure.reason === "missing" ? (
-    <SomethingMissing items={failure.missing} {...common} />
+    <SomethingMissing
+      items={failure.missing}
+      // What such an engine reads comes from there.
+      isOnServer={live.engine.place === "browser"}
+      {...common}
+    />
   ) : (
     <EngineFailed
       engine={offerOption(live.engine, engines).name}

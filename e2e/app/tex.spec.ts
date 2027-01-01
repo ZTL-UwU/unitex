@@ -20,9 +20,10 @@ import { expect, test } from "./server.ts"
 // packages/compiler-tex/test/texlive.
 test.beforeEach(({ page }) => useEngines(page, "real"))
 
-/** The names that packages/compiler-tex/src/pinned.ts has. */
-const format =
-  "**/api/v1/texlive/f06a19581878f25f92dd80df25cbaf1179ac8f7137aa4a931595e1eb1d63213f"
+/** The name that packages/compiler-tex/src/pinned.ts has. */
+const formatHash =
+  "f06a19581878f25f92dd80df25cbaf1179ac8f7137aa4a931595e1eb1d63213f"
+const format = `**/api/v1/texlive/${formatHash}`
 
 const engine = (page: Page, name: string) =>
   page.getByRole("banner").getByRole("button", { name })
@@ -114,15 +115,64 @@ test("is there to choose, and does all that the others do", async ({
   })
 })
 
+test("nobody waits for its format who uses another engine", async ({
+  page,
+}) => {
+  const asked: string[] = []
+  page.context().on("request", (request) => asked.push(request.url()))
+  // No answer at all, so whoever waits for it waits for ever.
+  await page.route(format, () => {})
+  await openTwoPages(page)
+  await page.reload()
+  await expect(sheet(page, 1)).toContainText("First words.", {
+    timeout: 60_000,
+  })
+  await engine(page, "Engine realtime-tex").click()
+  await expect(choice(page)).toBeEnabled()
+  await page.getByRole("menuitemradio", { name: "Texyon" }).click()
+  await expect(engine(page, "Engine Texyon")).toBeVisible()
+  await isBuilt(page, { timeout: 60_000 })
+  expect(asked.filter((url) => url.endsWith(formatHash))).toEqual([])
+})
+
 test.describe("without its format on the server", () => {
   test.use({ allowedErrors: [/404/] })
-  test("says so where it would be chosen", async ({ page }) => {
-    await page.route(format, (route) => route.fulfill({ status: 404 }))
+  test("says so when it is chosen, and another engine works", async ({
+    page,
+  }) => {
+    let asked = 0
+    await page.route(format, (route) => {
+      asked++
+      return route.fulfill({ status: 404 })
+    })
     await openTwoPages(page)
+    expect(asked).toBe(0)
     await engine(page, "Engine realtime-tex").click()
+    await choice(page).click()
+    const message = page.getByText("Its LaTeX format is not on the server")
+    await expect(message).toBeVisible({ timeout: 30_000 })
+    const before = asked
+
+    // It does not try by itself.
+    await goTo(page, "First words")
+    await page.keyboard.type(" And more")
+    await page.waitForTimeout(1000)
+    expect(asked).toBe(before)
+    await engine(page, "Engine unitex TeX").click()
     await expect(choice(page)).toBeDisabled()
     await expect(choice(page)).toContainText(
       "Its LaTeX format is not on the server"
     )
+    await page.keyboard.press("Escape")
+
+    // After a visit that begins with it, too.
+    await page.reload()
+    await expect(message).toBeVisible({ timeout: 30_000 })
+    await page.getByRole("button", { name: /^Use / }).click()
+    await expect(message).toBeHidden()
+    await expect(engine(page, "Engine unitex TeX")).toBeHidden()
+    await isBuilt(page, { timeout: 60_000 })
+    await expect(sheet(page, 1)).toContainText("And more")
+    await expect(page.getByText("No problems")).toBeVisible()
   })
 })

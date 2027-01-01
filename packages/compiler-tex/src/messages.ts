@@ -17,6 +17,12 @@ import type {
 import type { AssetUrls } from "./assets.ts"
 import type { Beat } from "./heartbeat.ts"
 
+/** What a server lacks that has the files of TeX Live for another engine only. */
+export const missingFormat = {
+  kind: "toolchain" as const,
+  name: "Its LaTeX format",
+}
+
 export interface OpenInput {
   files: Map<ProjectPath, FileContent>
   main: ProjectPath

@@ -21,6 +21,27 @@ const whyNot = (
   return option!.unavailable
 }
 
+test("says what the chosen one turned out to lack", async () => {
+  const driver = createFakeDriver({ id: "one" })
+  const missing = [{ kind: "toolchain" as const, name: "Its format" }]
+  const info = await driver.probe()
+  const chosen = { driver, place: "browser" as const, info, mismatch: null }
+  const [option, ...others] = engineOptions(
+    [{ name: "One", driver, place: "browser" }],
+    {
+      chosen,
+      alternatives: [],
+      problem: null,
+      unavailable: [
+        { id: "one", place: "browser", reason: "missing", missing },
+      ],
+    },
+    text
+  )
+  expect(option!.unavailable).toBe("Its format is not on the server")
+  expect(others).toEqual([])
+})
+
 test("says what the server lacks for an engine in the browser", () => {
   const texlive = { kind: "toolchain" as const, name: "TeX Live" }
   expect(whyNot("browser", "missing", [texlive])).toBe(

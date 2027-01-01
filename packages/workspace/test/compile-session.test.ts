@@ -1,4 +1,5 @@
 import { createFakeDriver, type FakeDriver } from "@unitex/compiler-api/fake"
+import { CompilerError } from "@unitex/compiler-api"
 import { createProject } from "@unitex/project-model"
 import { MemoryBlobStore } from "@unitex/project-model/memory"
 import type { PreviewOptions } from "@unitex/preview"
@@ -194,6 +195,99 @@ test("makes the PDF with the chosen engine if others do no better", async () => 
   expect(callsOf(first, "open")).toHaveLength(1)
   expect(callsOf(first, "close")).toHaveLength(1)
   expect(callsOf(chosen, "open")).toHaveLength(1)
+})
+
+test("makes the PDF with the chosen engine of several that are not exact", async () => {
+  const [first, chosen] = ["first", "chosen"].map((id) =>
+    createFakeDriver({
+      id,
+      info: {
+        provides: [{ language: "latex", engine: "lualatex", texlive: "2026" }],
+      },
+    })
+  ) as [FakeDriver, FakeDriver]
+  const local = exact()
+  let isInstalled = false
+  const { probe } = local
+  local.probe = async () => {
+    if (!isInstalled) throw new Error("Not yet")
+    return probe.call(local)
+  }
+  // For a document of pdfLaTeX.
+  open({ browser: first, local }, [
+    { name: "Chosen", driver: chosen, place: "browser" },
+  ])
+  await isBuilt()
+  session.setOverride({ id: "chosen", place: "browser" })
+  await vi.waitFor(() => expect(callsOf(chosen, "compile")).toHaveLength(1))
+  await isBuilt()
+  expect((await session.exportPdf()).engine.driver.id).toBe("chosen")
+  expect(callsOf(first, "export")).toHaveLength(0)
+
+  isInstalled = true
+  session.lookForEngines()
+  await vi.waitFor(() =>
+    expect(session.getState().finalChoice!.chosen!.driver.id).toBe("exact")
+  )
+  expect(session.getState().choice!.chosen!.driver.id).toBe("chosen")
+  expect((await session.exportPdf()).engine.driver.id).toBe("exact")
+})
+
+test("asks an engine again that lacks something once it is opened", async () => {
+  const chosen = createFakeDriver({ id: "chosen" })
+  const missing = [{ kind: "toolchain" as const, name: "Its format" }]
+  let isMissing = true
+  let isKnown = false
+  const { probe, open: start } = chosen
+  chosen.probe = async () => ({
+    ...(await probe.call(chosen)),
+    missing: isKnown ? missing : [],
+  })
+  let opened = 0
+  chosen.open = async (...input) => {
+    opened++
+    isKnown = isMissing
+    if (!isMissing) return start.apply(chosen, input)
+    throw new CompilerError({ reason: "missing", detail: "", missing })
+  }
+  const first = exact()
+  const project = open({ browser: first }, [
+    { name: "Chosen", driver: chosen, place: "browser" },
+  ])
+  await isBuilt()
+  const choose = (id: string) => session.setOverride({ id, place: "browser" })
+  const ids = () => session.getState().choice!.unavailable.map(({ id }) => id)
+  choose("chosen")
+  await vi.waitFor(() => expect(ids()).toEqual(["chosen"]))
+  const { live, choice, finalChoice } = session.getState()
+  expect(live!.failure).toMatchObject({
+    failure: { reason: "missing", missing },
+    offers: [{ driver: { id: "exact" } }],
+  })
+  expect(choice!.chosen!.driver.id).toBe("chosen")
+  // There still is a PDF.
+  expect(finalChoice!.chosen!.driver.id).toBe("exact")
+  const { main } = project.view
+  if (main?.kind === "text") main.text.insert(5, " you")
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(opened).toBe(1)
+
+  choose("exact")
+  await isBuilt()
+  expect(ids()).toEqual(["chosen"])
+  expect(opened).toBe(1)
+
+  // It is there when someone looks again.
+  isKnown = false
+  choose("chosen")
+  await vi.waitFor(() =>
+    expect(session.getState().live!.failure).not.toBeNull()
+  )
+  isMissing = false
+  session.build()
+  await isBuilt()
+  await vi.waitFor(() => expect(ids()).toEqual([]))
+  expect(opened).toBe(3)
 })
 
 test.each(["rtex", "tex"])(

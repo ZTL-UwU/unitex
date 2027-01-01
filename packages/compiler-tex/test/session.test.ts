@@ -1,5 +1,5 @@
 import { projectPath, type ContentHash } from "@unitex/project-model"
-import { describe, expect } from "vitest"
+import { describe, expect, vi } from "vitest"
 
 import {
   article,
@@ -12,6 +12,7 @@ import {
   type DrawnPages,
 } from "./setup.ts"
 import { createTexDriver } from "../src/index.ts"
+import { texliveVersion } from "../src/pinned.ts"
 import { done, lastPage, test } from "./session.ts"
 
 const bytesOf = (text: string) => new TextEncoder().encode(text)
@@ -629,9 +630,17 @@ describe("the driver", () => {
 
     // It has TeX Live for another engine only.
     const other = createTexDriver({ texliveUrl: "/no-format/" })
-    expect(await other.probe()).toMatchObject({
-      missing: [{ kind: "toolchain", name: "Its LaTeX format" }],
-    })
+    const format = [{ kind: "toolchain", name: "Its LaTeX format" }]
+    const fetching = vi.spyOn(globalThis, "fetch")
+    expect(await other.probe()).toMatchObject({ missing: [] })
+    // Only once someone has chosen it.
+    const asked = fetching.mock.calls.map(([url]) => String(url))
+    fetching.mockRestore()
+    expect(asked).toEqual([expect.stringContaining(texliveVersion)])
+    await expect(
+      other.open(projectOf({ "main.tex": article("Text") }), options)
+    ).rejects.toMatchObject({ data: { reason: "missing", missing: format } })
+    expect(await other.probe()).toMatchObject({ missing: format })
     expect(await createDriver().probe()).toMatchObject({ missing: [] })
   })
 
