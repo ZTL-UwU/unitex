@@ -6,6 +6,36 @@ Babel, microtype, unicode-math and the reviewed Polyglossia configurations
 can now stop. Babel's French callback, bidirectional processing, minted
 and arbitrary user Lua still require a full run. Engine 0.4.0 sufficed.
 
+## Which cases stopped
+
+Change one word on the first of four pages. Of 43 cases, 31 stopped
+and retained 90 pages in total. Every stop matched clean output before
+the idle check. The counts include the recoverable error below. Two
+cache checks and the Arabic font check were run separately.
+
+| Case | Stop | Coverage or blocker |
+| --- | --- | --- |
+| microtype default, tracking, textls, microtypesetup | Yes | Font tests and spacing requests return immediately to TeX. Ligature writes stay ordered |
+| Babel german, ngerman, spanish, russian and greek | Yes | Pinned locale and script setup. These single-language probes use Latin text |
+| Babel English and ngerman | Yes | German shorthand, inline English and a language change |
+| Babel provide=* | Yes | English and German. Replacing german with ngerman produced an ini error, preserved on reuse |
+| Babel french | No | Refuse the locale before installing the unobserved spacing callback |
+| Babel Arabic with and without bidi=basic | No | Unreviewed locale or Arabic setup. The bidi example used Amiri |
+| Babel, microtype, csquotes, biblatex, hyperref and cleveref | Yes | article, scrartcl and scrreprt each kept two pages. No Biber run required |
+| Polyglossia german, ngerman, spanish, french and German with English | Yes | Language IDs compared. French uses the default punctuation options |
+| Polyglossia russian and greek | Yes | With Libertinus Serif and Cyrillic or Greek text. Latin Modern gave script errors and no stop |
+| Polyglossia Arabic | No | Latin Modern gave script errors. Amiri succeeded but its Arabic font probes remain outside the review |
+| unicode-math | Yes | Latin Modern Math by name and filename, fontspec with a Libertinus range and a separate bold version |
+| minted, draft, frozencache and placeholder | No | Shell probe, even with the two supplied cache files |
+| luacode alone | Yes | No additional program |
+| luacode with user directlua and luaexec | No | Unknown user assignment. Keep free code refused, even if a particular snippet appears harmless |
+
+A second group within the 43 cases included a contents page, section,
+list, theorem, table, caption, TikZ, listings, citation and bibliography
+together. Microtype, bilingual Babel, bilingual Polyglossia, French
+Polyglossia, the two maths versions and luacode alone all stopped.
+The minted placeholder still hit the shell probe.
+
 ## Survey before changing the policy
 
 Two pages per case with engine 0.4.0 and TeX Live 20260301. For every
@@ -155,3 +185,17 @@ inside publication in 2,992 ms for German (0.014%), 0.41 ms in 4,933 ms
 for maths (0.008%) and 1.52 ms in 3,371 ms for a German variant with
 Polyglossia in place of Babel and microtype (0.045%). This includes the
 host callback for the digest and excludes policy checks at load time.
+
+## Regression checks
+
+Run `node packages/compiler-tex/test/prove-driver.ts ENGINE TEXLIVE lua`
+for the full-bundle Lua cases and substitute `cjk` for the N3c checks.
+The small unit bundle uses a stand-in for the loaded language map and
+attribute. The policy tests also cover extra statements, malformed
+operands, ordered ligature assignments and a loader after restoration.
+
+The N3c fixed cases matched. Both horizontal classes stopped four
+times in the structure test, kept two pages in the paper and stopped
+three times in the parameter test. Listings retained five Chinese and
+four Japanese pages. The vertical class, ruby and the two directional
+boxes did not stop. No differences were reported.
