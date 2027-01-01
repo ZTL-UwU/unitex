@@ -9,6 +9,8 @@ export interface Segment<T extends string> {
   value: T
   label: string
   icon?: ReactNode
+  /** The icon says it all. The label is still its accessible name. */
+  iconOnly?: boolean
 }
 
 /**
@@ -38,7 +40,7 @@ export function Segmented<T extends string>({
       }}
       className={cn("h-8 rounded-2xl bg-muted p-[3px]", className)}
     >
-      {segments.map(({ value, label, icon }) => (
+      {segments.map(({ value, label, icon, iconOnly }) => (
         <ToggleGroupItem
           key={value}
           value={value}
@@ -49,7 +51,7 @@ export function Segmented<T extends string>({
           )}
         >
           {icon}
-          {label}
+          {!iconOnly && label}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
