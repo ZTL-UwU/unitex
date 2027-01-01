@@ -5,6 +5,8 @@ import { Bench, type Tools } from "./node-session.ts"
 
 export async function proveCjk(tools: Tools, names: string[]) {
   for (const cls of ["ctexart", "ltjsarticle"]) {
+    if (!names.length || names.includes(cls + "-structure"))
+      await proveStructure(tools, cls)
     for (const kind of ["paper", "listings"]) {
       if (!names.length || names.includes(cls + "-" + kind))
         await provePaper(tools, cls, kind === "listings")
@@ -134,6 +136,49 @@ async function provePaper(tools: Tools, cls: string, listings: boolean) {
     assert.equal(stats.differences, 0)
     assert.deepEqual(differences(b.viewer, await b.clean()), [])
     console.log(cls, listings ? "listings" : "paper", stats.last)
+  } finally {
+    b.close()
+  }
+}
+
+// Use the fonts on the first page so that adding a group on the second
+// exercises its effects independently of first-time font loading.
+async function proveStructure(tools: Tools, cls: string) {
+  const list = String.raw`\begin{itemize}\item 文字\end{itemize}`
+  const large = String.raw`{\large 文字}`
+  const doc = (extra: string) => String.raw`\documentclass{${cls}}
+\begin{document}
+文字 ${large} ${list}
+\newpage
+本文
+${extra}
+\newpage
+日本語。\ltjgetparameter{kanjiskip}
+\newpage
+文字。
+\end{document}
+`
+  const b = new Bench(tools, new Map([["main.tex", doc("")]]), "main.tex")
+  try {
+    await b.compile()
+    const stats = b.session.stats
+    const check = async (extra: string, stop: boolean) => {
+      const before = stats.stops
+      b.change({ "main.tex": doc(extra) })
+      await b.compile()
+      assert.deepEqual(b.viewer.errors, [])
+      assert.equal(stats.stops > before, stop, cls + " " + extra)
+      assert.equal(stats.differences, 0)
+      assert.deepEqual(differences(b.viewer, await b.clean()), [])
+    }
+    for (const extra of [large, list]) {
+      await check(extra, true)
+      await check("", true)
+    }
+    await check(String.raw`\ltjglobalsetparameter{kanjiskip=5pt}`, false)
+    await check("", false)
+    await check(String.raw`\ltjdefcharrange{8}{26085-26086}`, false)
+    console.log(cls, "structure", stats.stops, stats.checked)
   } finally {
     b.close()
   }

@@ -253,6 +253,7 @@ it("keeps setup and callbacks ordered while TeX and observed tables cover repeat
     "luatexja.listings.insert_cb()",
     "luatexja.listings.insert_cb()",
     "luatexja.listings.remove_cb()",
+    "luatexja.charrange.add_char_range(128,879, 1)",
   ]) {
     const before = policy.state.digest
     expect(policy.trust(chunk(code))).toBe(true)
