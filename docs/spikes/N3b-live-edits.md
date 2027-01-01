@@ -450,7 +450,7 @@ checking later pages. In a private window, returning to the chapter took
 1,739 reads and 238 writes before the preview, 308 ms in file calls alone.
 The next letter needed 13 reads and 2 ms. The worker now waits up to a
 second before checking a long suffix. An edit still wakes it immediately.
-Where the browser keeps the file in memory, the worker closes it and uses
+Where the browser keeps the file in memory, the worker leaves it empty and uses
 its 256 MiB allowance directly. Together with the usual 224 MiB this gives
 480 MiB for checkpoints, with no separate 64 MiB cache.
 

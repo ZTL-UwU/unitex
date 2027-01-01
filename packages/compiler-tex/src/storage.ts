@@ -112,13 +112,9 @@ export async function openCheckpointFile(): Promise<{
   return new Promise((resolve) => {
     withCheckpointFile((file) => {
       const isSlow = !!file && isInMemory(file)
-      // A private window stores the file in RAM in another process. Give
-      // that space to the worker instead and release the handle and lock.
-      if (isSlow) {
-        resolve({ file: undefined, room: 0, isSlow })
-        return Promise.resolve()
-      }
-      resolve({ file, room, isSlow })
+      // Keep the session's handle and lock until shutdown. Where the file
+      // itself lives in RAM, the worker uses its allowance directly.
+      resolve({ file, room: isSlow ? 0 : room, isSlow })
       return new Promise<never>(() => {})
     }).catch(() => resolve({ file: undefined, room: 0, isSlow: false }))
   })
