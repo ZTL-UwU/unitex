@@ -12,9 +12,9 @@ the load failed. The same applies to unrecognised kinds and caller chains.
 | files under unitex                                        | The driver hook chooses draft output and installs the page writer. The writer walks the shipped list and reads fonts for that list. It also keeps the lists of saved boxes, see below. Compare only runs in the same mode.                                                                                                                                                        |
 | ltluatex, lualatexquotejobname, expl3, l3backend, lua-uni | Job name quoting, function and callback allocation, kernel calls and Unicode transforms. The job, format, time and module initialization are fixed. Scanned arguments are consumed by TeX. The Unicode data and lookups are functions of the pinned files. The callback declarations include error hooks but these packages install no handler that feeds error text into a page. |
 | luaotfload, fontloader, lualibs, fontspec, lualatex-math  | Font selection, shaping, feature and glyph tables. Shaping operates on current nodes and font data. Caches memoize the pinned resources. Require identical setup code, immutable resources and the engine's font comparison. Only exact generated files are allowed back through the file loader, including the seven compiled font caches.                                       |
-| pdftexcmds                                                | String and byte conversions return to TeX immediately. The unescape helper selects the same token register each time and writes its result there. Only these conversions can differ without changing the digest. File queries depend on tracked inputs and writes.                                                                                                                |
+| pdftexcmds                                                | String and byte conversions return to TeX immediately. The unescape helper selects the same token register each time and writes its result there. The ordered digest omits these conversions. File queries depend on tracked inputs and writes.                                                                                                                |
 | PGF, pgfplots, prepcontour                                | Plot construction accumulates Lua tables, so compare the complete sequence including numeric points. Only the reviewed plotting commands and exact code for these examples are listed. Changing a plot can prevent a stop for the whole run.                                                                                                                                      |
-| direct, plots                                             | Exact expanded commands for kernel and package startup, primitives and queries, callbacks, font checks, the job hooks and plots. The variable forms in policy.ts allow only quoted conversion arguments, simple file names, numeric plot data and the actual main path encoded as bytes. No general Lua expression or nested program.                                             |
+| direct, plots                                             | Exact expanded commands for kernel and package startup, primitives and queries, callbacks, font checks, the job hooks and plots. The variable forms in policy.ts allow only quoted conversion arguments, simple file names, numeric plot data, the CJK forms below and the actual main path encoded as bytes. No general Lua expression or nested program.                                             |
 
 `page-list.lua` and `page-list-drawings.lua` start before the document class, to
 see every saved box. These tables outlast a page:
@@ -140,7 +140,7 @@ expanded calls. It pins even the slot numbers in function registrations.
 The pinned fontspec Han script probe reads the selected font and sets
 a TeX switch. The three family searches scan arguments and use the observed tables.
 The math-font setter accepts a decimal font number only for the three
-reviewed size slots and one or two decimal digits for the family. Every digit counts in the digest.
+reviewed size slots and one or two decimal digits for the family. The stack observer compares the resulting slot.
 The ordered digest includes the character ranges, toggles, initial math
 letters, spacing rules, font setup and callback installations. A new
 range, a new JFM or an unknown registration can therefore prevent a stop.
@@ -185,7 +185,36 @@ free and clear a marker's saved list. The engine compares the resulting
 nodes, including marker values and boxes. No pointer from this operation
 is saved in Lua for later use. The character commands' reset of
 `globaldefs` changes a TeX parameter. The plot catcode table number
-is part of the ordered command digest, like the assigned math font.
+stays in the ordered digest.
+
+### Repeated commands in the body
+
+A command can leave the ordered history only if every persistent result
+is accounted for elsewhere. The policy still authenticates each load.
+
+- The last-box hook and the reset above affect only TeX. The four literal
+  list direction setters change marker attributes, list links and the
+  current nest in TeX. The direction observer invalidates on entry and
+  checks page direction. The pool supplies fresh node copies. The setters
+  keep no pending operation, and vertical glyphs still prevent a stop.
+- The two family searches that can cache a miss invalidate the Latin or
+  Japanese family observer on insertion. The declared-family search
+  enumerates the observed encodings. The search results and the four
+  numeric listing queries go back into TeX as tokens or text, where
+  the input stack and subsequent TeX records cover their effects.
+- The math-font setter goes through the same stack writer as parameters.
+  It writes the family and size slot, including all levels for a global
+  assignment. Group counters and the box stack marker belong to TeX.
+  A different surviving assignment therefore still prevents a stop.
+- The only reviewed writers of `luatexja.isglobal` assign the literal
+  global or empty string in the core parameter commands. The checkpoint
+  preserves the last assignment separately, distinguishing an unset
+  value from both strings. The stack and glue setters use it to choose
+  which levels to update. The baseline shift commands pass it to TeX
+  attribute assignments, and the global prefix printer emits a TeX
+  token. Earlier effects survive in the observed stack or TeX record
+  even after another assignment replaces the flag. The parser sees
+  each assignment directly, including after the shipout callback.
 
 The two definitions from `lltjp-listings` are pinned by hash, including
 the character threshold. The input callback builds a fresh string from
