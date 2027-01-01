@@ -284,7 +284,7 @@ await opened.folder.check() // what others have changed
 | System | How a folder stays the same one |
 |---|---|
 | Linux | It is opened, and everything in it is reached through `/proc/self/fd/<n>`. |
-| macOS 15.2 and later | Through `/.nofollow/.vol/<device>/<inode>`. macOS turns this into the ordinary path and then follows that, all in one call. `/.nofollow` makes it refuse a link anywhere on the way. A program can still exchange the folder for another ordinary folder between the two. A step then happens in that one, which is at the place of ours at that moment. |
+| macOS 15.2 and later | Through `/.nofollow/.vol/<device>/<inode>`. macOS turns this into the ordinary path and then follows that, all in one call. `/.nofollow` makes it refuse a link anywhere on the way. A program can still exchange the folder for another ordinary folder between the two. A step then happens in that one, which is at the place of ours at that moment. By its source, newer macOS can also follow a link if the folder moves away and a link takes its place during the call, and the path has 256 bytes or more, so for names of about 220 bytes. |
 | Windows | A file in it is open meanwhile, so Windows renames none of the folders around it. Windows deletes that file by itself. |
 | macOS 15.2 and later, on disks without `/.vol`, such as exFAT | Each folder on the path is compared right before every step, and `/.nofollow` refuses links during it. The time to exchange two ordinary folders is a little longer. |
 | macOS before 15.2 | Through `/.vol` alone, or the comparison where that is missing. A link that appears in the middle of a call is followed, so a program that hits that moment can lead a step outside. |

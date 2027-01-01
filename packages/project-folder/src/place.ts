@@ -40,8 +40,10 @@ export class SwappedError extends Error {}
 
 /**
  * In front of an absolute path, makes macOS refuse a link anywhere on the way,
- * with ELOOP. The last name may be one, for calls that do not follow it. Since
- * macOS 15.2. Before that, a link that appears during a call is followed.
+ * with ELOOP. The last name may be one, for calls that do not follow it. In
+ * newer versions, a path of 256 bytes or more can lose this if the system has to
+ * look a `/.vol` path up again, because the folder moved meanwhile. Since macOS
+ * 15.2. Before that, a link that appears during a call is followed.
  * https://github.com/apple-oss-distributions/xnu/blob/xnu-11215.61.5/bsd/vfs/vfs_lookup.c
  */
 const noLinks =

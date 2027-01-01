@@ -238,8 +238,8 @@ async function replace(
     place.confirm()
     linkSync(target, old)
   } catch (error) {
-    if (codeOf(error) === "ENOENT") return false
-    if (codeOf(error) === "ELOOP") throw error
+    // With ELOOP, on macOS, it became a link or there is one on the way.
+    if (["ENOENT", "ELOOP"].includes(codeOf(error))) return false
     linked = false
   }
   let keepOld = false
