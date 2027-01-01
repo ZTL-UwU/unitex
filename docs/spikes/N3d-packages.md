@@ -56,3 +56,50 @@ ran. Keep shell dispatch and arbitrary user Lua outside the review.
 | Math font resources and feature tables | fontspec and luaotfload | Font probes return booleans to TeX. Existing font comparison and immutable resources |
 | Shell dispatch and cache files | shellesc and external highlighting | Writes and later inputs. Keep refused |
 | User globals, closures, callbacks and external effects | User Lua | Any later code. No finite inventory, keep refused |
+
+## Adding and removing structure
+
+In 1,000 edits with packages, 902 stops kept 1,442 pages. All matched
+clean runs. Plain article stopped on all 100 control edits. The 98 missed
+stops are a gap against that control. The driver still requires matching
+TeX state and safe readback even when the Lua digest agrees.
+
+| Five-page article | Stops in 100 edits | Pages checked | Edits without a stop |
+| --- | ---: | ---: | --- |
+| Control with amsmath | 100 | 130 | None |
+| microtype | 94 | 132 | Turning off protrusion |
+| microtype with tracking | 100 | 200 | None |
+| Babel English and ngerman | 80 | 152 | align* and grouped or global selectlanguage |
+| Babel provide=* with English and German | 80 | 152 | Same |
+| Polyglossia German and English | 88 | 160 | Both forms of selectlanguage |
+| Polyglossia French | 80 | 110 | Heading and footnote |
+| Polyglossia Spanish | 80 | 110 | Heading and footnote |
+| unicode-math by filename | 100 | 142 | None |
+| Latin Modern Math with Libertinus italic range | 100 | 142 | None |
+| Latin Modern Math with Libertinus bold version | 100 | 142 | None |
+
+Use the fonts and structures on page one, then insert and remove each on
+page two in turn. The common sequence is prose, bold, large, center,
+a two-item list, an unnumbered heading, aligned maths, a footnote, a
+two-column table and German compounds in a 106 pt box to exercise
+hyphenation. Repeat to 50 pairs. The bilingual rows also switch with
+`foreignlanguage` and grouped and global `selectlanguage`. The microtype
+rows also insert letterspaced text, disable protrusion and locally
+disable expansion. The math rows add bold symbols, a square root,
+integral and sum. The control covers the common sequence only.
+
+Tracing individual page decisions showed the later reads that matter.
+For Babel with ngerman, adding an alignment left a different `@gtempa`.
+Changing language with `selectlanguage` changed the auxiliary file read
+at close. The inline `foreignlanguage` edits stopped. The French
+Polyglossia heading and footnote left different `reserved@d` and
+`reserved@c` respectively. Microtype's protrusion switch left a different
+`@tempa`. At these comparisons the Lua state already agreed.
+
+As in [N3c](N3c-cjk.md#correctness-checks), capture every page at the
+instant the driver keeps the suffix, before idle work. Compare display
+list hashes, links, destinations and unfollowed links against an
+independent clean run from the first line with the observers removed.
+Reuse the clean result only for byte-identical inputs within a case.
+The ten package rows used 131 distinct inputs. Check the settled viewer
+after every edit too, including full runs. There were no differences.
