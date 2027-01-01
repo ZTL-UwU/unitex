@@ -34,18 +34,19 @@ const cases: Record<string, [preamble: string, first?: string, last?: string]> =
     plain: ["\\setbeamertemplate{navigation symbols}{}"],
     beamer: [""],
     madrid: ["\\usetheme{Madrid}"],
+
+    math: [
+      "\\usepackage{unicode-math}\\setmathfont{latinmodern-math.otf}",
+      "$x=1$",
+    ],
+    microtype: ["\\usepackage{microtype}"],
+    polyglossia: ["\\usepackage{polyglossia}\\setdefaultlanguage{german}"],
+    ngerman: ["\\usepackage[ngerman]{babel}"],
   }
 const refused: typeof cases = {
-  math: [
-    "\\usepackage{unicode-math}\\setmathfont{latinmodern-math.otf}",
-    "$x=1$",
-  ],
-  microtype: ["\\usepackage{microtype}"],
-  ngerman: ["\\usepackage[ngerman]{babel}"],
   french: ["\\usepackage[french]{babel}"],
-  polyglossia: ["\\usepackage{polyglossia}\\setdefaultlanguage{german}"],
   minted: ["\\usepackage{minted}"],
-  luacode: ["\\usepackage{luacode}"],
+  luacode: ["\\usepackage{luacode}", "\\directlua{example=42}"],
 }
 
 export async function proveLua(tools: Tools, names: string[]) {

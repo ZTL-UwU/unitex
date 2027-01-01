@@ -292,3 +292,44 @@ it("restores the last parameter scope independently of the ordered loads", () =>
   expect(policy.boundary).toBe(here)
   expect(policy.trust({ ...local, binary: true })).toBe(false)
 })
+
+it("keeps font queries out of the history but records ligature changes", () => {
+  const policy = new LuaPolicy("main.tex")
+  for (const code of [
+    "microtype.if_str_eq([[TU/LatinModernRoman///]],[[////]])",
+    "microtype.if_int([[/backslash]])",
+    "microtype.if_dimen([[10.95]])",
+    "microtype.add_ls([[50]],[[]])",
+    'fontspec.check_ot_script("TU/latinmodern-math.otf(0)/m/n/10","math")',
+  ]) {
+    expect(policy.trust(chunk(code))).toBe(true)
+    expect(policy.state.digest).toBe("")
+    expect(new LuaPolicy("main.tex").trust(chunk(code + " f()"))).toBe(false)
+  }
+  const write = chunk("microtype.noligatures([[TU/lmr/m/n/10/50ls ]],[[102]])")
+  expect(policy.trust(write)).toBe(true)
+  const first = policy.state.digest
+  expect(first).not.toBe("")
+  expect(policy.trust(write)).toBe(true)
+  expect(policy.state.digest).not.toBe(first)
+  for (const code of [
+    "microtype.if_int([[1]]); f() --]])",
+    "microtype.if_str_eq([[x]],f() or [[y]])",
+    "microtype.add_ls([[50]],[[x]])",
+    'fontspec.check_ot_script("TU/a"..f().."(0)/m/n/10","math")',
+  ])
+    expect(new LuaPolicy("main.tex").trust(chunk(code))).toBe(false)
+})
+
+it("invalidates a published language map on a cached loader call", () => {
+  const policy = new LuaPolicy("main.tex")
+  const load = chunk(
+    "token.set_char('l@german',polyglossia.newloader'german','global')"
+  )
+  const before = { digest: "", tables: "a".repeat(64) }
+  for (let i = 0; i < 2; i++) {
+    policy.state = before
+    expect(policy.trust(load)).toBe(true)
+    expect(policy.boundary).toBeUndefined()
+  }
+})
