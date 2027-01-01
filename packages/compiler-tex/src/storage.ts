@@ -104,6 +104,8 @@ export async function withCheckpointFile<T>(
 export async function openCheckpointFile(): Promise<{
   file: ScratchFile | undefined
   room: number
+  /** Each use of the file takes long: see `isInMemory`. */
+  isSlow: boolean
 }> {
   const nothing: StorageEstimate = {}
   const estimate = navigator.storage?.estimate().catch(() => nothing)
@@ -112,9 +114,10 @@ export async function openCheckpointFile(): Promise<{
   const room = Math.max(0, quota - usage) / 2
   return new Promise((resolve) => {
     withCheckpointFile((file) => {
-      const most = file && isInMemory(file) ? checkpointFileInMemory : Infinity
-      resolve({ file, room: Math.min(room, most) })
+      const isSlow = !!file && isInMemory(file)
+      const most = isSlow ? checkpointFileInMemory : Infinity
+      resolve({ file, room: Math.min(room, most), isSlow })
       return new Promise<never>(() => {})
-    }).catch(() => resolve({ file: undefined, room: 0 }))
+    }).catch(() => resolve({ file: undefined, room: 0, isSlow: false }))
   })
 }

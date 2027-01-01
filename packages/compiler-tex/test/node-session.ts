@@ -109,7 +109,11 @@ export class Bench {
     tools: Tools,
     files: Files,
     main: string,
-    { room = 4e9, memory }: { room?: number; memory?: number } = {}
+    {
+      room = 4e9,
+      memory,
+      isSlow,
+    }: { room?: number; memory?: number; isSlow?: boolean } = {}
   ) {
     this.#tools = tools
     this.files = files
@@ -129,6 +133,7 @@ export class Bench {
             },
             room,
             memory,
+            isSlow,
           },
         },
         references: tools.makeReferences(),

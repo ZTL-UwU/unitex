@@ -398,8 +398,10 @@ took half a second. Five things were behind it, and none needed the engine.
   addition. In the preamble it replaces the list as before.
 - **Checkpoints went to the file and back.** A letter used it more than a
   thousand times. That takes 2 ms in a normal window and over 100 ms in a
-  private one, such as those of our tests. The last 64 MB of packets now stay
-  in memory, and only older ones go into the file.
+  private one, such as those of our tests. There the packets
+  used last now stay in memory, up to 64 MB, and only older ones go into the
+  file. A normal window keeps using the file: copies in memory made a
+  letter in a document of 55 pages take 8 ms more.
 - **The end of the document cannot be stopped.** After the last page, LuaTeX
   writes its auxiliary files and embeds the fonts, even in a draft. A letter
   that came then had to wait. The driver waits 300 ms for it before that.
@@ -407,7 +409,8 @@ took half a second. Five things were behind it, and none needed the engine.
   goes back as soon as it is done.
 
 Unpacked files of TeX Live now have 64 MB instead of 24, and large fonts are
-among them. So a session can take 104 MB more memory than before.
+among them. So a session can take 40 MB more memory than before, and 104 MB
+more in a private window.
 
 Time from the key to the letter on the page, in the built app with headless
 Chromium, median / maximum in ms. Ten letters with 900 ms between them, or

@@ -127,7 +127,8 @@ export class Images {
   /**
    * While someone types, a page is set again and again: the same packets come
    * back, and the new ones soon go. In private windows each use of the file
-   * takes 0.1 ms, which adds up to more than the page itself.
+   * takes 0.1 ms, which adds up to more than the page itself. A quick file is
+   * better than these copies, so there the limit is 0.
    */
   private keep(packet: Packet, bytes: Uint8Array) {
     packet.data = bytes.slice()

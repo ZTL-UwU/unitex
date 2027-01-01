@@ -42,7 +42,8 @@ Typed here. ${first}
 
 Then ${second}.`
     )
-  const bench = open({ "main.tex": text("", "") })
+  const main = { "main.tex": text("", "") }
+  const bench = open(main, "main.tex", { isSlow: true })
   await follow(bench)
   for (const [first, second] of [
     ["a", tex`\textit{italic}`],
