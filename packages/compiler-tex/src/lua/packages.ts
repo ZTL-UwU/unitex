@@ -37,7 +37,7 @@ const language =
   /^token\.set_char\('l@((?!arabic'|hebrew')[a-z]{2,32})',polyglossia\.newloader'\1','global'\)$/
 const font = String.raw`"(?:l_fontspec_font|TU/[A-Za-z0-9.-]+\(\d+\)/m/n/\d+(?:\.\d+)?)"`
 const probe = new RegExp(
-  String.raw`^fontspec\.check_ot_(?:lang\(${font}|feat\(${font},"smcp"),"[A-Z]{3}","(?:latn|grek|cyrl)"\)$`
+  String.raw`^fontspec\.check_ot_(?:lang\(${font}|feat\(${font},"smcp"),"(?:[A-Z]{3}|dflt)","(?:latn|grek|cyrl)"\)$`
 )
 
 export function languageSetup(code: string) {

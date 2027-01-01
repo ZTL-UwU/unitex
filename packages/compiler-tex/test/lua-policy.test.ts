@@ -349,6 +349,11 @@ it("checks matching locale slots, language names and font operands", () => {
   }
   const before = policy.state.digest
   expect(policy.trust(chunk(probe))).toBe(true)
+  expect(
+    policy.trust(
+      chunk('fontspec.check_ot_feat("l_fontspec_font","smcp","dflt","cyrl")')
+    )
+  ).toBe(true)
   expect(policy.state.digest).toBe(before)
   for (const code of [
     setup.replace("[5]", "[6]"),
