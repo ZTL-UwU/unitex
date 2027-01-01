@@ -139,7 +139,7 @@ later page uses may differ.
 expanded calls. It pins even the slot numbers in function registrations.
 The three family searches scan arguments and use the observed tables.
 The math-font setter accepts a decimal font number only for the three
-reviewed size slots in families 4 and 6. Every digit counts in the digest.
+reviewed size slots and one or two decimal digits for the family. Every digit counts in the digest.
 The ordered digest includes the character ranges, toggles, initial math
 letters, spacing rules, font setup and callback installations. A new
 range, a new JFM or an unknown registration can therefore prevent a stop.
@@ -177,3 +177,21 @@ selection. No package file on disk changes.
 - Ruby and Korean modules remain unreviewed. The engine also refuses a
   whatsit whose value is a Lua object. See the [survey and state
   inventory](../../../../docs/spikes/N3c-cjk.md) for the package writers.
+
+The last-box hook works on the current nest. It can insert a direction
+marker on an alignment row, unwrap a box and replace the list tail, or
+free and clear a marker's saved list. The engine compares the resulting
+nodes, including marker values and boxes. No pointer from this operation
+is saved in Lua for later use. The character commands' reset of
+`globaldefs` changes a TeX parameter. The plot catcode table number
+is part of the ordered command digest, like the assigned math font.
+
+The two definitions from `lltjp-listings` are pinned by hash, including
+the character threshold. The input callback builds a fresh string from
+one line, the current catcodes and a TeX count. It keeps no line buffer.
+The patched flag starts unset. Insert adds the callback only when unset,
+and remove clears it only when set. The digest includes each call, even
+a repeated insert. Matching histories therefore agree on the flag and
+callback order at a page boundary inside a listing. Parameter queries
+accept only four names and a decimal argument. The answers come from
+the character ranges and observed parameter stack.

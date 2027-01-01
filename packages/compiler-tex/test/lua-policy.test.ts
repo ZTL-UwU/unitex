@@ -231,3 +231,32 @@ it("tracks Japanese family lookups and the assigned math font number", () => {
   expect(digest(font + "MJT, (f()), 32)")).toBe(false)
   expect(digest(lookup + " f()")).toBe(false)
 })
+
+it("compares the full sequence of box, listing and plot commands", () => {
+  const policy = new LuaPolicy("main.tex")
+  for (const code of [
+    "luatexja.direction.lastbox_hook()",
+    "tex.globaldefs=0",
+    "luatexja.stack.set_stack_font(luatexja.stack_table_index.MJT, (10), 54)",
+    "pgfplots.LOAD_TIME_CATCODETABLE = 20",
+    "pgfplots.LOAD_TIME_CATCODETABLE = 17",
+    "luatexja.listings.insert_cb()",
+    "luatexja.listings.insert_cb()",
+    "luatexja.ext_get_parameter_binary('chartorange', (27880))",
+    "luatexja.listings.remove_cb()",
+  ]) {
+    const before = policy.state.digest
+    expect(policy.trust(chunk(code))).toBe(true)
+    expect(policy.state.digest).not.toBe(before)
+    expect(new LuaPolicy("main.tex").trust(chunk(code + " f()"))).toBe(false)
+  }
+  for (const code of [
+    "luatexja.direction.lastbox_hook(1)",
+    "tex.globaldefs=1",
+    "luatexja.stack.set_stack_font(luatexja.stack_table_index.MJT, (1+1), 54)",
+    "pgfplots.LOAD_TIME_CATCODETABLE = f()",
+    "luatexja.ext_get_parameter_binary('unknown', (4))",
+    "luatexja.ext_get_parameter_binary('jacharrange', (f()))",
+  ])
+    expect(new LuaPolicy("main.tex").trust(chunk(code))).toBe(false)
+})

@@ -95,9 +95,12 @@ const modified =
 // number depends on which other fonts have already been requested.
 // Keep the full command in the digest, including that number.
 const stackFont =
-  /^luatexja\.stack\.set_stack_font\(luatexja\.stack_table_index\.MJ(?:T|SS?), \([46]\), \d{1,5}\)$/
+  /^luatexja\.stack\.set_stack_font\(luatexja\.stack_table_index\.MJ(?:T|SS?), \(\d{1,2}\), \d{1,5}\)$/
 const familyLookup =
   /^luatexja\.jfont\.search_(?:kfam|ffam_declared|ffam_fd)\(\)$/
+const listingQuery =
+  /^luatexja\.ext_get_parameter_binary\('(?:chartorange|jacharrange|postbreakpenalty|prebreakpenalty)', \(\d{1,7}\)\)$/
+const plotTable = /^pgfplots\.LOAD_TIME_CATCODETABLE = \d{1,3}$/
 const point =
   /^pgfplots\.texSurveyPoint\("[-0-9.Ye+\]]*","[-0-9.Ye+\]]*","",""\)$/
 
@@ -118,6 +121,12 @@ function approved(c: LuaChunk, main: string, hash: () => string) {
       return (
         code === main ||
         point.test(code) ||
+        plotTable.test(code) ||
+        code === "tex.globaldefs=0" ||
+        code === "luatexja.direction.lastbox_hook()" ||
+        code === "luatexja.listings.insert_cb()" ||
+        code === "luatexja.listings.remove_cb()" ||
+        listingQuery.test(code) ||
         stackFont.test(code) ||
         familyLookup.test(code) ||
         (modified.test(code) && !code.includes("..")) ||
