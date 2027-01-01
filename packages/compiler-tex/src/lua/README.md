@@ -1,6 +1,6 @@
 # Lua admitted for a preview stop
 
-`review.json` and `cjk.json` list the pinned TeX Live, format and engine inputs. A hash is
+`review.json`, `cjk.json` and `packages.json` list the pinned TeX Live, format and engine inputs. A hash is
 SHA-256 over exactly the bytes the parser got. File names alone, package names,
 and names chosen by Lua are never evidence. Changes to these inputs need a new
 review. A refusal leaves the program alone and rules out a stop, including if
@@ -14,7 +14,7 @@ the load failed. The same applies to unrecognised kinds and caller chains.
 | luaotfload, fontloader, lualibs, fontspec, lualatex-math  | Font selection, shaping, feature and glyph tables. Shaping operates on current nodes and font data. Caches memoize the pinned resources. Require identical setup code, immutable resources and the engine's font comparison. Only exact generated files are allowed back through the file loader, including the seven compiled font caches.                                       |
 | pdftexcmds                                                | String and byte conversions return to TeX immediately. The unescape helper selects the same token register each time and writes its result there. The ordered digest omits these conversions. File queries depend on tracked inputs and writes.                                                                                                                                   |
 | PGF, pgfplots, prepcontour                                | Plot construction accumulates Lua tables, so compare the complete sequence including numeric points. Only the reviewed plotting commands and exact code for these examples are listed. Changing a plot can prevent a stop for the whole run.                                                                                                                                      |
-| direct, plots                                             | Exact expanded commands for kernel and package startup, primitives and queries, callbacks, font checks, the job hooks and plots. The variable forms in policy.ts allow only quoted conversion arguments, simple file names, numeric plot data, the CJK forms below and the actual main path encoded as bytes. No general Lua expression or nested program.                        |
+| direct, plots                                             | Exact expanded commands for kernel and package startup, primitives and queries, callbacks, font checks, the job hooks and plots. The variable forms in policy.ts allow only quoted conversion arguments, simple file names, numeric plot data, the CJK and font forms below and the actual main path encoded as bytes. No general Lua expression or nested program.               |
 
 `page-list.lua` and `page-list-drawings.lua` start before the document class, to
 see every saved box. These tables outlast a page:
@@ -225,3 +225,40 @@ a repeated insert. Matching histories therefore agree on the flag and
 callback order at a page boundary inside a listing. Parameter queries
 accept only four names and a decimal argument. The answers come from
 the character ranges and observed parameter stack.
+
+### Languages and fonts
+
+[The package survey](../../../../docs/spikes/N3d-packages.md) lists the
+loads and the state that survives. In `packages.json`, `files` pins the
+modules, `direct` keeps setup in order, `queries` returns answers to TeX
+and `languages` lists the only admitted calls of the language loader.
+
+- Microtype tests dimensions, integers and string equality. No operand
+  can contain a bracket, so it cannot close a Lua long string. The
+  OpenType check, glyph lookups and letterspacing specification read the
+  current font. TeX receives the result and makes any font assignments.
+  The numeric spacing form accepts an empty feature list only. Keep
+  `noligatures` in order because it appends to the table read by the
+  letterspacing hook. Its two arguments fix both the key and the value.
+- The math script query accepts a generated TU family identifier, a
+  decimal size and the math script. The Greek and Cyrillic script,
+  language and feature probes are exact hashes. They return a boolean
+  or tokens and keep no result of their own.
+- Babel's basic setup initializes functions, script data and locale
+  records. Keep each expanded assignment in order. The empty range
+  calls return immediately. No reviewed call enables locale mapping,
+  bidi processing or the French kerning callback. Ordinary language
+  switches change TeX state. The engine compares patterns and exceptions.
+- Polyglossia loads pinned language data. The alias map is fixed, but
+  the language IDs also depend on TeX's allocation counter. Read the
+  public name-to-language map at every shipout and compare the IDs.
+  The French punctuation module allocates an attribute, also compared
+  by number. Its ordered calls select a fixed set of spacing rules and
+  assign the attribute in TeX. The pre-shaping filter reads that
+  attribute, the rules and the current font. It processes the current
+  list only. No package source needs replacing.
+- The host invalidates the last snapshot at each reviewed loader call
+  and Polyglossia module load, including cache hits after restoring a
+  checkpoint. A call after shipout therefore delays reuse until the
+  next snapshot. The observer reuses the digest of the other tables
+  while they are clean. A failed read disables reuse.
