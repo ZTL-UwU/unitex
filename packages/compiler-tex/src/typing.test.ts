@@ -180,3 +180,27 @@ test("the next letter does not wait for the end of the document", async () => {
     Engine.prototype.step = step
   }
 })
+
+test("a letter interrupts the wait before checking a long suffix", async () => {
+  const text = (word: string) =>
+    article(`Typed ${word}.\n\n` + "\\newpage Another page.\n".repeat(28))
+  const bench = open({ "main.tex": text("A") }, "main.tex", { isSlow: true })
+  await bench.compile()
+  const real = globalThis.setTimeout
+  let waits = 0
+  vi.stubGlobal("setTimeout", (run: () => void, ms: number) => {
+    if (ms === typing.inBook) {
+      waits++
+      queueMicrotask(() => bench.session.cancel())
+    }
+    return real(run, ms)
+  })
+  bench.change({ "main.tex": text("Ab") })
+  await bench.compile()
+  expect(waits).toBe(1)
+  expect(bench.viewer.end).toBe("cancelled")
+  expect(bench.session.stats.checked).toBe(0)
+  vi.unstubAllGlobals()
+  await follow(bench, { "main.tex": text("Abc") })
+  expect(bench.session.stats.checked).toBeGreaterThan(24)
+})
