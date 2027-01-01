@@ -316,6 +316,8 @@ test("says in the same words why there is no PDF, and no older page", async ({
   await fromMenu(page, "File", "Download PDF")
   await expect(message).toHaveCount(2)
   await nameVersion(page, "Lacking")
+  // Without a change since then, the history has no pages to show.
+  await addLine(page, "\\item Another one", "And one more.")
   const title = page.getByText("thing is not on the server", { exact: true })
   const ofEditor = (await title.elementHandle())!
   await openHistory(page)
@@ -324,6 +326,8 @@ test("says in the same words why there is no PDF, and no older page", async ({
   await expect
     .poll(() => ofEditor.evaluate((element) => element.isConnected))
     .toBe(false)
+  await expect(title).toBeVisible()
+  await page.keyboard.press("b")
   await expect(title).toBeVisible()
   await expect(page.getByText("Install it")).toHaveCount(0)
 })
