@@ -4,6 +4,12 @@ import { differences } from "./driver-oracle.ts"
 import { Bench, type Tools } from "./node-session.ts"
 
 export async function proveCjk(tools: Tools, names: string[]) {
+  for (const cls of ["ctexart", "ltjsarticle"]) {
+    for (const kind of ["paper", "listings"]) {
+      if (!names.length || names.includes(cls + "-" + kind))
+        await provePaper(tools, cls, kind === "listings")
+    }
+  }
   for (const name of [
     "ctexart",
     "ltjsarticle",
@@ -67,5 +73,68 @@ End.
     } finally {
       b.close()
     }
+  }
+}
+
+function paper(cls: string, value: string) {
+  return String.raw`\documentclass{${cls}}
+\usepackage{amsmath,amsthm,amssymb,bm,booktabs,tikz,hyperref}
+\newtheorem{thm}{定理}
+\begin{document}
+\begin{abstract}平均値\end{abstract}
+\tableofcontents
+\clearpage
+\section{実験}\label{test}
+\begin{enumerate}
+\item 測定 ${value}\footnote{記録}
+\item 比較
+\end{enumerate}
+\begin{thm}$x>0$\end{thm}
+\begin{align*}y&=x+1\\z&=y^2\end{align*}
+\begin{table}[h]\centering\caption{平均値}
+\begin{tabular}{lr}\toprule $n$&$y$\\\midrule 10&1\\\bottomrule\end{tabular}
+\end{table}
+\begin{center}\begin{tikzpicture}\node[draw]{結果};\end{tikzpicture}\end{center}
+\clearpage
+\ref{test} \cite{a}
+\newpage
+\begin{thebibliography}{9}\bibitem{a}資料\end{thebibliography}
+\end{document}
+`
+}
+
+function listing(cls: string, value: string) {
+  // The environment calls insert again. Its exit should remove the callback once.
+  return String.raw`\documentclass{${cls}}
+\usepackage{listings}
+\begin{document}
+\directlua{luatexja.listings.insert_cb()}
+\begin{lstlisting}[language=C]
+int x = ${value}; // 文字
+${"x++; // 日本語\n".repeat(140)}
+\end{lstlisting}
+\clearpage
+文字。
+\end{document}
+`
+}
+
+async function provePaper(tools: Tools, cls: string, listings: boolean) {
+  const doc = listings ? listing : paper
+  const b = new Bench(tools, new Map([["main.tex", doc(cls, "1")]]), "main.tex")
+  try {
+    await b.compile()
+    const stats = b.session.stats
+    const before = stats.stops
+    b.change({ "main.tex": doc(cls, "2") })
+    await b.compile()
+    assert.deepEqual(b.viewer.errors, [])
+    assert.ok(stats.stops > before, JSON.stringify(stats))
+    if (listings) assert.equal(stats.last?.after, 1)
+    assert.equal(stats.differences, 0)
+    assert.deepEqual(differences(b.viewer, await b.clean()), [])
+    console.log(cls, listings ? "listings" : "paper", stats.last)
+  } finally {
+    b.close()
   }
 }
