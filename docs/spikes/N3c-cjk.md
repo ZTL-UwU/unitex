@@ -1,14 +1,49 @@
 # N3c. Live edits in Chinese and Japanese
 
-**An ordinary horizontal paper can stop after an edit, including
-inside lists, theorems and captioned tables.** The 19-page Chinese and
-18-page Japanese papers stopped on all 100 edits each. All 1,740 reused
+**Chinese and Japanese papers can stop early when an edit adds or
+removes a list, heading, font change, equation or TikZ drawing.**
+All 12 insertion and removal pairs stopped in each language with the
+fonts already loaded. The 19-page Chinese and 18-page Japanese papers
+each stopped on all 100 text replacements. All 1,740 reused
 pages matched clean runs before idle checking. Global spacing changes
 still force a full run when the value persists.
 
 Across 1,624 generated edits, 1,032 early stops kept 3,096 pages.
 All matched clean runs before idle checking. All 1,624 settled previews
 matched too.
+
+## Adding and removing elements
+
+Use five pages with amsmath, booktabs and TikZ. Page one uses all
+the elements so that fonts and packages have already been loaded.
+Insert one element on page two, then remove it. Later pages contain
+a list, math, bold text and centered text. Each entry counts early
+stops for both operations. All insertions matched fresh runs.
+The English column is the same probe with Latin text and `article`.
+
+| Element | English | Chinese | Japanese |
+| --- | ---: | ---: | ---: |
+| Word | 2/2 | 2/2 | 2/2 |
+| One-item list | 2/2 | 2/2 | 2/2 |
+| Two-item list | 2/2 | 2/2 | 2/2 |
+| Inline math | 2/2 | 2/2 | 2/2 |
+| `align*` | 2/2 | 2/2 | 2/2 |
+| Bold text | 2/2 | 2/2 | 2/2 |
+| Grouped `large` | 2/2 | 2/2 | 2/2 |
+| Centered text | 2/2 | 2/2 | 2/2 |
+| Table | 2/2 | 2/2 | 2/2 |
+| Unnumbered heading | 2/2 | 2/2 | 2/2 |
+| TikZ line | 2/2 | 2/2 | 2/2 |
+| Inline and paragraph boxes | 2/2 | 2/2 | 2/2 |
+
+The old ordered history counted every last-box hook, direction probe
+and assignment of local or global scope. A new list could therefore
+prevent a stop even when nothing on later pages could tell the
+difference. The driver now compares the last scope (including unset),
+the surviving writes to observed tables, and the TeX record. The
+[command review](../../packages/compiler-tex/src/lua/README.md#repeated-commands-in-the-body)
+lists the writers and readers. First-time font setup can still prevent
+reuse. This test isolates changes made after setup.
 
 ## Papers and everyday packages
 
@@ -18,8 +53,9 @@ TeX list, sometimes unwrapping a box or freeing and clearing the saved
 dimensions on a direction marker. The resulting box, links between
 nodes and any remaining marker values are part of the engine record.
 Only diagnostic timing survives separately in Lua. The character
-commands reset a TeX parameter. The math family, assigned font and
-pgfplots catcode table numbers remain in the ordered digest.
+commands reset a TeX parameter. The math family and font number
+select an observed stack entry. The pgfplots catcode table number stays
+in the ordered digest.
 
 The longer tests use a 19-page `ctexart` paper and an 18-page
 `ltjsarticle` paper. Both have a title, abstract, contents, 15 numbered
@@ -95,12 +131,10 @@ a copied level without bundling any package sources.
 
 ## What can stop
 
-The policy adds 21 pinned files and 193 exact command hashes,
+The policy adds 21 pinned files and 187 exact command hashes,
 plus fixed calls and restricted numeric forms for
 horizontal ctex with Fandol and LuaTeX-ja with Haranoaji. A changed
-function number or a different font setup can require a full run. Only
-the previously reviewed conversions can vary without affecting the
-ordered digest. A matching load history alone cannot authorize reuse.
+function number or a different font setup can require a full run. A matching load history alone cannot authorize reuse.
 For example, the skip scanners can get a different dimension directly
 from TeX without parsing any new code.
 
