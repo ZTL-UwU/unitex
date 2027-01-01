@@ -11,6 +11,7 @@ import {
 } from "./limits.ts"
 import { LuaFiles } from "./lua/files.ts"
 import { LuaPolicy, type LuaState } from "./lua/policy.ts"
+import { parentsOf } from "./fs-tracker.ts"
 import { pathInProject } from "./paths.ts"
 import { PdfFile } from "./pdf-file.ts"
 import { CheckpointRunner, type StepOutcome } from "./runner.ts"
@@ -248,6 +249,7 @@ export class Engine {
         budgetBytes: parts.scratch.memory ?? checkpointMemory,
         file: parts.scratch.file,
         maxFileBytes: Math.min(checkpointFile, parts.scratch.room),
+        foldersOf: this.#foldersOf,
       },
     })
     const { sourceLine } = module
@@ -266,21 +268,25 @@ export class Engine {
    * project's folder. That needs a folder of this name in that of the main file,
    * also for `\include{thesis/one}` in `thesis/main.tex`.
    */
-  #makeFolders(sources: ReadonlyMap<string, unknown>) {
+  #makeFolders(sources: ReadonlyMap<string, SourceVersion>) {
     if (!this.home) return
-    for (const path of sources.keys()) {
-      const end = path.lastIndexOf("/")
+    for (const path of this.#foldersOf(sources)) this.#module.FS.mkdirTree(path)
+  }
+
+  /** Without those whose name is that of a file. */
+  #foldersOf = (sources: ReadonlyMap<string, SourceVersion>) => {
+    const folders = parentsOf(sources)
+    if (!this.home) return folders
+    const all = new Set(folders)
+    const isFree = (path: string): boolean =>
+      path.length < folder.length ||
+      (!sources.has(path) && isFree(path.slice(0, path.lastIndexOf("/"))))
+    for (const path of folders) {
       if (!path.startsWith(folder)) continue
-      try {
-        this.#module.FS.mkdirTree(
-          folder +
-            this.home +
-            path.slice(folder.length, Math.max(end, folder.length))
-        )
-      } catch {
-        // A file has this name.
-      }
+      const near = folder + this.home + path.slice(folder.length)
+      if (isFree(near)) all.add(near)
     }
+    return all
   }
 
   #create({ create, wasm }: EngineParts, job: Job): Module {
@@ -442,17 +448,6 @@ export class Engine {
     // A document can write to this file and to the Lua files beside it. That only
     // harms its own pages, and going back to a checkpoint also undoes it.
     this.#module.FS.writeFile(draftFile, isDraft ? "1" : "0")
-  }
-
-  /** False if one of the files has the name of a folder that is there by now. */
-  hasRoomFor(sources: ReadonlyMap<string, SourceVersion>): boolean {
-    const { FS } = this.#module
-    for (const path of sources.keys()) {
-      if (this.runner.sources.has(path)) continue
-      const { exists, object } = FS.analyzePath(path)
-      if (exists && !FS.isFile(object.mode)) return false
-    }
-    return true
   }
 
   /** Goes back to a checkpoint, with these files instead of its own. */

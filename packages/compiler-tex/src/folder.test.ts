@@ -2,12 +2,13 @@
 // LaTeX in it.
 import type { Diagnostic } from "@unitex/compiler-api"
 import type { ProjectPath } from "@unitex/project-model"
-import { expect, test, vi } from "vitest"
+import { beforeEach, describe, expect, test, vi } from "vitest"
 
 import { article, follow, open } from "../test/clean-session.ts"
 import type { Bench } from "../test/node-session.ts"
 import { type Colour, png } from "../test/pictures.ts"
 import { lettersOf } from "../test/setup.ts"
+import { Engine } from "./engine.ts"
 
 // Each change also needs a clean run.
 vi.setConfig({ testTimeout: 180_000 })
@@ -297,19 +298,64 @@ test("Lua finds files from both folders, as all others do", async () => {
   expect(shown(bench)).toContain("None.Second.")
 })
 
-test("a file can have the name of a folder for a while", async () => {
-  const bench = open(
-    { [main]: article("One.\\include{sec/a}"), "sec/a.tex": "Two." },
-    main
+describe("a name that was a file and a folder", () => {
+  const filler = (from: number) =>
+    Array.from({ length: 4 }, (_, i) => `Page ${from + i}.\\newpage\n\n`).join(
+      ""
+    )
+  /** Each page has a checkpoint, so an edit at the end goes back to one. */
+  const text = (middle: string, last: string) =>
+    article(`${filler(1)}${middle}\n\n${filler(5)}${last}`)
+  const restored = vi.spyOn(Engine.prototype, "restore")
+  beforeEach(() => void restored.mockClear())
+  /** Also those of which nobody hears, because they are only to save time. */
+  const failed = () =>
+    restored.mock.results.filter(({ type }) => type === "throw")
+
+  test.each([false, true])(
+    "a file can have the name of a folder for a while, caret at rest: %s",
+    async (rests) => {
+      const include = "\\include{sec/a}"
+      const bench = open(
+        { [main]: text(include, "Last."), "sec/a.tex": "Two." },
+        main
+      )
+      const rest = async () => {
+        if (!rests) return
+        const line = text(include, "").split("\n").length - 2
+        const path = main as ProjectPath
+        await bench.session.prepareAt({ path, line })
+      }
+      await follow(bench)
+      await rest()
+      bench.change({ "p/sec": "A file." })
+      await bench.compile()
+      // LaTeX has no place for its .aux file now.
+      expect(bench.viewer.end).toBe("done")
+      expect(bench.viewer.errors[0]).toContain("sec/a.aux")
+      await follow(bench, { "p/sec": null })
+      for (const word of ["First.", "Second.", "Third."]) {
+        await rest()
+        await follow(bench, { [main]: text(include, word) })
+        expect(shown(bench)).toContain(word)
+      }
+      await follow(bench, { "sec/a.tex": "Three." })
+      expect(shown(bench)).toContain("Three.")
+      expect(restored).toHaveBeenCalled()
+      expect(failed()).toEqual([])
+    }
   )
-  await follow(bench)
-  bench.change({ "p/sec": "A file." })
-  await bench.compile()
-  // LaTeX has no place for its .aux file now.
-  expect(bench.viewer.end).toBe("done")
-  expect(bench.viewer.errors[0]).toContain("sec/a.aux")
-  await follow(bench, { "p/sec": null })
-  expect(shown(bench)).toContain("Two.")
-  await follow(bench, { "sec/a.tex": "Three." })
-  expect(shown(bench)).toContain("Three.")
+
+  test("a folder that the document makes", async () => {
+    const make = "\\directlua{os.remove('x.txt') assert(lfs.mkdir('x.txt'))}"
+    const bench = open({ [main]: text(make, "Last."), "p/x.txt": "x" }, main)
+    await follow(bench)
+    for (const word of ["First.", "Second."]) {
+      await follow(bench, { [main]: text(make, word) })
+      expect(shown(bench)).toContain(word)
+    }
+    // And no longer.
+    await follow(bench, { [main]: text("\\input{x.txt}", "Last.") })
+    expect(failed()).toEqual([])
+  })
 })

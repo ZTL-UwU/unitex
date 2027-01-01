@@ -142,6 +142,8 @@ export class CheckpointStore {
       isSource: (path) =>
         this.sources.has(path) && !this.sources.get(path)?.byteInput,
       shared: Array.from(sources.values(), (file) => file.bytes),
+      sources,
+      foldersOf: options.foldersOf,
     })
   }
 
@@ -454,6 +456,7 @@ export class CheckpointStore {
     return result
   }
 
+  /** Every way back to a checkpoint asks this first. */
   canMoveSources(
     id: number,
     sources: ReadonlyMap<string, SourceVersion>,
@@ -461,7 +464,7 @@ export class CheckpointStore {
     line = Infinity
   ): boolean {
     const n = this.nodes.get(id)
-    if (!n || n.invalid) return false
+    if (!n || n.invalid || this.fs.isMixed(sources)) return false
     for (const [name, count] of n.consumed) {
       const original = n.sources.get(name)
       const baseline = (n.aligned ?? n.sources).get(name)

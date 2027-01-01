@@ -38,6 +38,22 @@ interface LiveNodeState {
   cachedLength: number
 }
 
+type Sources = ReadonlyMap<string, SourceVersion>
+/** The folders that an engine with these files has. */
+export type FoldersOf = (sources: Sources) => Iterable<string>
+
+/** The folders that these files are in. */
+export const parentsOf = (sources: Iterable<readonly [string, unknown]>) => {
+  const folders = new Set<string>()
+  for (let [path] of sources)
+    for (;;) {
+      path = path.slice(0, path.lastIndexOf("/"))
+      if (!path || folders.has(path)) break
+      folders.add(path)
+    }
+  return folders
+}
+
 /**
  * Tracks mutable MEMFS files and directories with chunked copy-on-write byte
  * sharing across snapshots and original-FSNode identity preservation on restore.
@@ -65,6 +81,13 @@ export class FsTracker {
   private readonly shared = new WeakSet<Uint8Array>()
   /** Every path that has been a source. */
   private readonly installed = new Set<string>()
+  /** Every path that has been a file or a folder at any time: see `isMixed`. */
+  private readonly wereFiles = new Set<string>()
+  private readonly wereFolders = new Set<string>()
+  private hasBoth = false
+  /** The last answer of `isMixed`, which a search asks for each checkpoint. */
+  private mixed?: { sources: Sources; names: number; answer: boolean }
+  private readonly foldersOf: FoldersOf
 
   private readonly origOpen: EmscriptenFS["open"]
   private readonly origWrite: EmscriptenFS["write"]
@@ -80,9 +103,16 @@ export class FsTracker {
       isSource?: (path: string) => boolean
       isIgnored?: (path: string) => boolean
       shared?: Iterable<Uint8Array>
+      /** What is there from the start. */
+      sources?: Sources
+      foldersOf?: FoldersOf
     }
   ) {
     this.fs = fs
+    this.foldersOf = options?.foldersOf ?? parentsOf
+    const { sources = new Map() } = options ?? {}
+    for (const path of sources.keys()) this.noteFile(path)
+    for (const path of this.foldersOf(sources)) this.noteFolder(path)
     for (const bytes of options?.shared ?? []) this.shared.add(bytes)
     this.isSource = options?.isSource ?? (() => false)
     this.isIgnored =
@@ -103,6 +133,34 @@ export class FsTracker {
     this.origRmdir = fs.rmdir
 
     this.installHooks()
+  }
+
+  private noteFile(path: string): void {
+    this.wereFiles.add(path)
+    this.hasBoth ||= this.wereFolders.has(path)
+  }
+
+  private noteFolder(path: string): void {
+    this.wereFolders.add(path)
+    this.hasBoth ||= this.wereFiles.has(path)
+  }
+
+  /**
+   * Whether a name has been a file and a folder, or would be both with these
+   * sources. Snapshots cannot tell which one it was, so there is no way back to
+   * any of them.
+   */
+  isMixed(sources: Sources): boolean {
+    if (this.hasBoth) return true
+    // Nothing is ever taken out of these.
+    const names = this.wereFiles.size + this.wereFolders.size
+    if (this.mixed?.sources !== sources || this.mixed.names !== names) {
+      const answer =
+        [...sources.keys()].some((path) => this.wereFolders.has(path)) ||
+        [...this.foldersOf(sources)].some((path) => this.wereFiles.has(path))
+      this.mixed = { sources, names, answer }
+    }
+    return this.mixed.answer
   }
 
   private isTrackedPath(path: string): boolean {
@@ -187,6 +245,8 @@ export class FsTracker {
     const origMkdir = this.origMkdir
     const origRmdir = this.origRmdir
 
+    const noteFile = (path: string) => this.noteFile(path)
+    const noteFolder = (path: string) => this.noteFolder(path)
     const own = (path: string) => {
       const { object } = fs.analyzePath(path)
       if (object?.contents instanceof Uint8Array && shared.has(object.contents))
@@ -211,6 +271,7 @@ export class FsTracker {
         own(path)
       }
       const stream = origOpen.call(this, path, flags, mode)
+      if (writable && fs.isFile(stream.node.mode)) noteFile(stream.path)
       if (writable && fs.isFile(stream.node.mode)) {
         const existing = liveFiles.get(stream.path)
         if (!existing || existing.node !== stream.node || truncating) {
@@ -272,6 +333,7 @@ export class FsTracker {
       const fromCanon = src.path
       origRename.call(this, oldPath, newPath)
       const toCanon = fs.analyzePath(newPath).path
+      noteFile(toCanon)
       const moved = liveFiles.get(fromCanon)
       liveFiles.delete(fromCanon)
       if (moved) {
@@ -293,6 +355,7 @@ export class FsTracker {
     fs.mkdir = function (path, mode) {
       const node = origMkdir.call(this, path, mode)
       const canonical = fs.getPath(node)
+      noteFolder(canonical)
       if (isTrackedPath(canonical)) {
         liveDirs.set(canonical, {
           node,
@@ -605,6 +668,7 @@ export class FsTracker {
   ): void {
     // An older checkpoint brings back what was deleted at any time after it.
     for (const path of sources.keys()) this.installed.add(path)
+    for (const path of nextSources.keys()) this.noteFile(path)
     for (const path of [...(keeps ? this.installed : sources.keys())]) {
       if (nextSources.has(path)) continue
       if (!keeps?.(path) && this.fs.analyzePath(path).exists) {

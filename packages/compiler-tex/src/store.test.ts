@@ -1146,6 +1146,40 @@ test("a pre-existing directory survives rewind across rmdir", () => {
   tracker.restore(after)
   expect(fs.analyzePath("/doc/sub").exists).toBe(false)
 })
+test("no checkpoint is for files whose names were folders, or the reverse", () => {
+  const input = (text: string) => ({ ...makeSource(text), byteInput: true })
+  const setup = () => {
+    const eng = createFakeEngine()
+    eng.sources.set("/doc/a", input("a"))
+    const store = new CheckpointStore(
+      eng.m,
+      eng.api,
+      eng.bindings,
+      eng.sources,
+      { flagStartBlock: FLAG_START, flagEndBlock: FLAG_END }
+    )
+    const id = store.save({ kind: "base", pageNumber: 0 }).id!
+    const fits = (...paths: string[]) =>
+      store.canMoveSources(id, new Map(paths.map((path) => [path, input("")])))
+    return { fs: eng.m.FS, fits }
+  }
+  const { fs, fits } = setup()
+  expect(fits("/doc/a", "/doc/b/c")).toBe(true)
+  // A file of the project in a folder with the name of another, and a file where
+  // the run has made a folder, also when that is gone.
+  expect(fits("/doc/a/c")).toBe(false)
+  fs.mkdir("/doc/b")
+  expect(fits("/doc/a", "/doc/b/c")).toBe(true)
+  fs.rmdir("/doc/b")
+  expect(fits("/doc/b")).toBe(false)
+  expect(fits("/doc/a")).toBe(true)
+  // What the run itself has made of one name is enough.
+  fs.writeFile("/doc/d", "d")
+  fs.unlink("/doc/d")
+  expect(fits("/doc/a")).toBe(true)
+  fs.mkdir("/doc/d")
+  expect(fits("/doc/a")).toBe(false)
+})
 test("directory rename is refused before mutation", () => {
   const fs = createFakeEngine().m.FS
   fs.mkdir("/doc/sub")

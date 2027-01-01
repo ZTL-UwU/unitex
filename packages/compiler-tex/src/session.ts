@@ -441,7 +441,6 @@ export class TexSession {
           engine.runner.canStartFrom(root, engine.sources(inputs))
         ? root
         : null
-    if (id !== null && !engine.hasRoomFor(engine.sources(inputs))) id = null
     if (id === null && !this.#isNew) engine = this.#start(build)
     const left = work.startedAt + this.#timeoutMs * share - awake()
     if (this.#isNew) {
@@ -476,6 +475,15 @@ export class TexSession {
           id = null
         }
       }
+    }
+    // The preview has run a part of the document, which can make folders.
+    if (
+      id !== null &&
+      !engine.runner.canStartFrom(id, engine.sources(inputs))
+    ) {
+      engine = this.#start(build)
+      this.#isNew = false
+      id = null
     }
     if (id !== null) engine.restore(id, engine.sources(inputs))
     engine.begin(Math.max(left, 1000), work.signal, drafts)
