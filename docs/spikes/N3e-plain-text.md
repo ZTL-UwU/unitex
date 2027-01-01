@@ -43,8 +43,12 @@ the destination as well accounted for eight.
 | --- | ---: | ---: | --- |
 | English, 0.4.0 | 10 | 26 | As above |
 | English | 18 | 42 | Maths tables |
-| Chinese | 18 | 44 | Maths tables |
+| Chinese | 18 | 44 | Lua state for the footnote |
 | German | 16 | 40 | Maths tables, and closing reads for the heading |
+
+For both Chinese footnote edits the Lua state already differed on
+pages two through four. The driver did not reach the key comparison
+there. The insertion also touched both maths tables on page two.
 
 For the German heading, closing code reads `reserved@c` on insertion
 and both `reserved@c` and `reserved@d` on removal. Tracing Babel's
@@ -124,16 +128,16 @@ each. These 72 edits are outside the 1,700.
 As a diagnostic only, suppress the remaining token fetches inside
 `record_lhs_depth` in a separate build. Repeat each missed insertion and
 removal where only names blocked at a candidate boundary. This gained
-one insertion in the German control, none in English or Chinese where
-only the maths tables blocked, and one heading insertion each in Babel
-French and Turkish. With five repetitions per case those two gains
+one insertion in the German control and one heading insertion each in Babel
+French and Turkish. The English and Chinese misses had other blockers.
+With five repetitions per case those two gains
 would amount to 10 of 1,700 edits. No other sampled pair gained a stop.
 Even an unexpanded token can be outer or act as a delimiter. In skipped
 text a name let to a conditional, `\else`, `\or` or `\fi` can change
 which text is executed. These reads stay in the release build.
 
-The maths tables alone blocked both footnote edits in all three prose
-controls, and 50 edits across Babel Turkish, Polyglossia Czech, Polish
+The maths tables alone blocked both footnote edits in the English and
+German controls, and 50 edits across Babel Turkish, Polyglossia Czech, Polish
 and Ukrainian, and microtype with newpx. The tables contain the family
 fonts and parameters for maths. The superscript in the footnote mark
 can change them even if no later text contains a formula. A separate
@@ -196,6 +200,29 @@ The full suite then matched all 334 restores per book. Of those 1,002
 restores, 120 in FPGA, 173 in HoTT and 197 in the thesis started from
 paragraph waits. Each book also matched at close.
 
+### Book replays
+
+Replay the [N3d sequences](N3d-packages.md#regression-checks) with the same
+cancellations and deadlines. Every stop decision matched across 1,665
+updates. All 9,322 pages checked on idle matched. These are the checks
+that had time to run before cancellation. The books did not get an
+independent clean run for every interrupted edit.
+
+| Book | Edits | Stops in both versions | Pages checked on idle |
+| --- | ---: | ---: | ---: |
+| FPGA | 555 | 450 | 2,384 |
+| HoTT | 555 | 496 | 5,170 |
+| Thesis | 555 | 507 | 1,768 |
+
+For each miss, look for any eligible boundary where only names blocked
+the comparison. Even removing all those reads could help at most seven
+of the observed edits. All seven involved maths. In HoTT the keys were
+the pair `@@math@bgroup` and `@@math@egroup` once and the opening
+parenthesis command twice. In the thesis the four cases involved
+`@gnewline`, `@newline`, `@xnewline` and the line break command.
+This is an upper bound. A name can also have a real consumer and another
+check could still fail.
+
 ## Build and release
 
 Two clean runs of `build.sh` with TeX Live passed the engine tests and
@@ -210,13 +237,13 @@ when moving the driver. Keep the checks exact.
 
 | File or startup entry | SHA-256 |
 | --- | --- |
-| `luatex.wasm` | `4f3488ca9bfc408856a6343f72b06d57db24e94687dbaa9b588be05335d867f4` |
+| `luatex.wasm` | `05ce1d68641dc01022febdb5a18b63c45556a1e1e06254eb7e95384ee2b237cc` |
 | `luatex.mjs` | `58d76446771c17a024ef3485dff02698a9b2fc32252f963b29053f0b6c39b305` |
-| `tex-engine-0.5.0.tgz` | `ef2f90445d1a0ad3be6387876f8220078c061eedf4ca486fc893b592f9d57b60` |
+| `tex-engine-0.5.0.tgz` | `a0a90c73b860bb369091e50c9f20bc9b9037b25cea8c4bd313d6f4794a72330a` |
 | `lualatex.fmt` | `30d81ffc367e4cf43d520f7b69f727cc5c4afc888fe415837808ce27ebfa5eec` |
 | `register` | `eb9f6a680230146d09fc6249521cee720768fef3352ce8c4ccb795665990d962` |
 | `unicode` | `fffe2ffb6355d4b5718b89ddde45abe5c34bf0eb2400c5b3b2dff80c2d7f43b5` |
-| `tex-engine-0.5.0-source.tar` | `fef44cfac3a1f2d29c4cff9e5d17d19589bf5618e5343b8f34a0437e0cb78921` |
+| `tex-engine-0.5.0-source.tar` | `dcc8a76be981118cda79e7b2ad06bbb7eb35d4f78fed956b28534651cb33e698` |
 
 The generated Unicode module changed order. Loading both registers
 and recursively comparing the integer array, the arguments passed to
