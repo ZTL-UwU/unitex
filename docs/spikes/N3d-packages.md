@@ -2,8 +2,12 @@
 
 Babel can now stop in French, German and multilingual documents with
 Latin, Greek or Cyrillic text. Polyglossia can also stop in French,
-German, Czech, Polish and Portuguese. The Arabic and Hebrew cases,
-minted's shell probe and arbitrary user Lua still require a full run.
+German, Czech, Polish and Portuguese. Both support the Turkish examples.
+Microtype stopped with newpx, newtx and Libertinus, and unicode-math
+with STIX Two, Pagella, XITS and Libertinus Math. The tested KOMA,
+memoir, beamer, llncs, elsarticle and revtex4-2 documents stopped.
+IEEEtran needed physical page breaks. The Arabic and Hebrew cases,
+acmart, minted's shell probe and arbitrary user Lua still require a full run.
 The driver uses engine 0.4.0. All 300 edits across three 21-page
 papers stopped and matched clean output.
 
@@ -37,7 +41,7 @@ prose with initials, short words and units (0.143%).
 ### Languages, fonts and classes
 
 The wider sample contained 67 documents. Changing a word on the first
-page stopped in 64. Each language case used text in that language in a
+page stopped in 64. The Lua policy admitted 65, including IEEEtran. Each language case used text in that language in a
 heading, bold and italic text, a footnote and a list. For example, the
 French sample included « Oui ! » and Parle-t-il ?, the Czech sample
 included Př. 5 km v lese and Ch. Novák, and the Ukrainian and Greek
@@ -91,10 +95,33 @@ variants shared one input.
 
 Plain text, text stripped of punctuation, a larger size, a table and
 the unit or maths variant stopped in both directions. Bold text, a list,
-centering, a heading and a footnote ran to the end in every row. The
-French trace still showed incoming reads of `reserved@a` or `reserved@b`
-on page four. These examples leave less work in the suffix to overwrite
-temporary values than the first structural run.
+centering, a heading and a footnote ran to the end in every row. A plain
+English article without language packages gave exactly the same five
+misses on both N3c and N3d. Adding bold text and a list to the following
+page let nine of ten variants stop. Only the footnote still ran to the end.
+
+| English control, one insertion and removal per variant | Stops | Retained pages |
+| --- | ---: | ---: |
+| N3c, prose on later pages | 10/20 | 26 |
+| N3d, prose on later pages | 10/20 | 26 |
+| N3d, bold text and a list on the next page | 18/20 | 42 |
+
+In French the comparison after page four still found a later incoming
+read of `reserved@b` after bold text and headings, and of `reserved@a`
+after lists, centering and footnotes. The same keys blocked removal.
+Tracing assignments and expansions on the unedited French suffix
+showed where LaTeX uses these keys, even on pages of prose.
+
+- After shipout, `\@startcolumn` saves `\reserved@b` in a group,
+  lets it equal the deferred float list, expands that list (empty here)
+  and restores the old binding.
+- At `\end{document}`, `\@checkend` defines `\reserved@a` to be
+  `document` and compares that new value with the current environment
+  before the last page ships.
+
+Neither operation needs the old meaning for the expansion or comparison.
+The page record does not identify the instruction that set its read bit.
+See [why a save can look like a read](#why-the-driver-still-waits).
 
 The French paper used the same 15 experiments and ten edit locations as
 the German paper below, with English and French Babel, French quotations,
@@ -242,12 +269,38 @@ after every edit too, including full runs. There were no differences.
 that uses each key. A write without an incoming read kills the old value.
 But [record flag 1](../../tooling/tex-engine/README.md#recording) also
 covers saving a local definition for restoration. The driver cannot
-distinguish that save from expanding the macro. An engine refinement
-would track the saved value through restoration, marking an incoming
-read only if the old definition can affect an operation, escape in a
-boundary save stack or reach a later read. It must account for nested
-groups and global overwrites. Ignoring a scratch name would also ignore
-real reads by documents and packages. No names were exempted.
+distinguish that save from expanding the macro. No names were exempted.
+
+A proposed engine change would track where each definition came from.
+At page entry tag the current binding as incoming. A local assignment
+pushes the tag with the saved definition when TeX saves it and installs
+a fresh binding. A group exit restores the saved tag with the value.
+A global assignment that survives group exit discards the corresponding
+saved tag. Saving and restoring alone never set the read bit. Expansion,
+a meaning test, a copy, a failed lookup or any other semantic use sets
+it if the binding in use carries the incoming tag. Keep the read even
+if a later write replaces the value.
+
+The page summary must distinguish passing a value through from killing
+it. If a temporary override ends and the incoming value reaches page
+exit unread, omit that key from the page's first-use index so the next
+page can still read it. A write-only entry here would hide that read
+and could keep a wrong page. Initially keep the conservative read for
+any incoming binding still on the save stack at shipout, or when its
+origin is unknown. Removing that restriction needs dependencies through
+saved slots across pages and checkpoints, including restoration after
+a resume. Preserve the existing boundary and final state comparisons.
+
+To test this, generate nested local and global assignments with repeated
+writes at one group level, undefined names, and page breaks before and
+after restoration. Vary the entering definition in paired runs. Require
+a dependency when its restored meaning controls text or a conditional,
+even a page later. Expect reuse when only the temporary value is read
+and a permanent overwrite precedes the next use. Compare the index
+with an explicit binding stack, then compare every newly retained page,
+link and destination against a clean run, including after resume.
+Repeat the prose controls and book replays. This proposal has no
+measured stop gain yet.
 
 ## Paper edits
 
@@ -315,7 +368,8 @@ boxes did not stop. No differences were reported.
 
 The three [book sequences](N3b-live-edits.md#checks) reproduced the
 [N3c decisions](N3c-cjk.md#three-book-replay) at every one of the
-1,665 updates, with the same cancellation deadlines.
+1,665 updates, with the same cancellation deadlines. The replay after
+the wider review also matched every N3c decision and all page counts.
 
 | Book | N3b stops | N3c stops | N3d stops | Pages checked on idle |
 | --- | ---: | ---: | ---: | ---: |
