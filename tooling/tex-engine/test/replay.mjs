@@ -65,13 +65,20 @@ export function replay(h, name, samples, limit, check) {
   const last = Math.min(limit, { fpga: 263, howell: 177, hott: 462 }[name])
   const draws = new Uint32Array(last)
   for (let i = 0; i < samples; i++) draws[1 + random(last - 1)]++
+  // marks.py uses 16- and 32-bit stores. A write in the last heap block
+  // can set up to three more bytes in the reserved mark table. Clear that
+  // padding too so the full-memory comparison starts from identical marks.
+  function clearMarks(flags) {
+    const end = flags.byteOffset + flags.length
+    m.HEAPU8.fill(0, flags.byteOffset, end + 3)
+  }
   function sync(restore) {
     const heap = m.HEAPU8
     if (!shadow || shadow.length < heap.length) {
       const next = new Uint8Array(heap.length)
       if (shadow) next.set(shadow)
       else {
-        marks(m).fill(0)
+        clearMarks(marks(m))
         next.set(heap)
       }
       shadow = next
@@ -88,7 +95,7 @@ export function replay(h, name, samples, limit, check) {
       while (flags[i]) i++
       to.set(from.subarray(start * 256, i * 256), start * 256)
     }
-    flags.fill(0)
+    clearMarks(flags)
     check?.(shadow, heap, pages)
   }
   function advance() {
