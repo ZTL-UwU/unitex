@@ -1,6 +1,6 @@
 import { fontTable } from "./font-table.ts"
 import { sha256 } from "../sha256.ts"
-import { fontQuery, setsLigature } from "./packages.ts"
+import { fontQuery, languageSetup, setsLigature } from "./packages.ts"
 import packages from "./packages.json" with { type: "json" }
 import cjk from "./cjk.json" with { type: "json" }
 import review from "./review.json" with { type: "json" }
@@ -39,12 +39,10 @@ const fixed = new Set([
   ...review.plots,
   ...cjk.direct,
   ...packages.direct,
-  ...packages.languages,
 ])
 // These loads can change the language IDs or punctuation attribute
 // after the shipout callback. Invalidate even on a cache hit.
 const languageWrites = new Set([
-  ...packages.languages.map((hash) => "direct " + hash),
   ...Object.entries(packages.files)
     .filter(([path]) => path.includes("/polyglossia/"))
     .map(([, hash]) => "file " + hash),
@@ -155,6 +153,7 @@ function approved(c: LuaChunk, main: string, hash: () => string) {
       return (
         code === main ||
         setsLigature(code) ||
+        languageSetup(code) ||
         point.test(code) ||
         plotTable.test(code) ||
         code === "luatexja.listings.insert_cb()" ||
@@ -248,7 +247,10 @@ export class LuaPolicy {
         this.state = {
           ...this.state,
           digest: sha256(encoder.encode(this.state.digest + id)),
-          tables: languageWrites.has(id) ? undefined : this.state.tables,
+          tables:
+            languageWrites.has(id) || key?.startsWith("token.set_char(")
+              ? undefined
+              : this.state.tables,
         }
       return true
     } catch {

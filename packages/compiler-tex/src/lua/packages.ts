@@ -18,10 +18,28 @@ export function fontQuery(code: string, hash: () => string) {
     code === "microtype.if_opentype_font() " ||
     spacing.test(code) ||
     math.test(code) ||
+    probe.test(code) ||
     packages.queries.includes(hash())
   )
 }
 
 export function setsLigature(code: string) {
   return ligature.test(code)
+}
+
+// Keep all three writes together, to the same slot. A name cannot
+// escape the literal. The separate script assignment limits the scripts.
+const locale =
+  /^ Babel\.locale_props\[([1-9]\d{0,3})\] = \{\} Babel\.locale_props\[\1\]\.name = '(?!arabic'|hebrew')[a-zA-Z]{2,32}' Babel\.locale_props\[\1\]\.vars = \{\} $/
+const script =
+  /^Babel\.locale_props\[[1-9]\d{0,3}\]\.script = '(?:Latn|Cyrl|Grek)'$/
+const language =
+  /^token\.set_char\('l@((?!arabic'|hebrew')[a-z]{2,32})',polyglossia\.newloader'\1','global'\)$/
+const font = String.raw`"(?:l_fontspec_font|TU/[A-Za-z0-9.-]+\(\d+\)/m/n/\d+(?:\.\d+)?)"`
+const probe = new RegExp(
+  String.raw`^fontspec\.check_ot_(?:lang\(${font}|feat\(${font},"smcp"),"[A-Z]{3}","(?:latn|grek|cyrl)"\)$`
+)
+
+export function languageSetup(code: string) {
+  return locale.test(code) || script.test(code) || language.test(code)
 }
