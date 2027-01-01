@@ -216,9 +216,11 @@ thesis stopped 507 times, down from 509. Formula edits 510 and 519
 (zero-based) at location nine were cancelled after 387 and 385 ms
 with key 333314 still live. In N3b both had reached page 32 from page 25
 after 490 and 482 ms. This was also the pair that varied between runs
-in N3b. No deadline was extended. An isolated repeat stopped 507 times
-through index 553. It was interrupted before the expected last record
-at index 554, so it cannot establish a full repeat count.
+in N3b. No deadline was extended. An isolated repeat was interrupted
+before the final edit. A fresh isolated run completed all 555 edits with
+exactly the same 507 stops as the parallel run. The two missed edits
+were cancelled after 375 and 381 ms. All 1,768 checked pages matched.
+The previous stop count was therefore missed by two in both full runs.
 
 ## Browser measurements
 
