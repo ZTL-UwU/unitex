@@ -360,11 +360,10 @@ under the LGPL.
   library. realtime-tex and unitex TeX each contain a build of their own. The
   realtime-tex core uses MIT and BSD licences. For each of the two, offer the
   exact `-source.tar` archive named at the top of the notices, from the release
-  linked there.
-  It contains our changes and build scripts. GitHub's automatic source archives
-  of the unitex repository alone do not contain them all.
-- The browser drivers share BibTeX under the MIT licence. The drivers
-  of realtime-tex and unitex TeX also include MakeIndex. Keep its distribution notice and the
+  linked there. It contains our changes and build scripts. GitHub's automatic
+  source archives of the unitex repository alone do not contain them all.
+- The browser drivers share BibTeX under the MIT licence. Those of realtime-tex
+  and unitex TeX also include MakeIndex. Keep its distribution notice and the
   directions for downloading its TeX Live 2026 sources and
   [build files](../packages/compiler-rtex/makeindex) with the executable.
   These files are separate from the engine source archive.
@@ -380,7 +379,8 @@ corresponding source. Update the directions beside the download.
 
 To build and start the Compose image without these engines, put
 `UNITEX_RTEX=off`, `UNITEX_TEX=off` and `UNITEX_TEXYON=off` in your Compose
-environment file and run `docker compose up -d --build`. Compose passes them as build arguments.
+environment file and run `docker compose up -d --build`. Compose passes them as
+build arguments.
 To omit only one engine, set only its switch to `off`. For a standalone web
 build, use the same switches:
 
@@ -418,8 +418,9 @@ neither the texts nor the sources.
 
 New LaTeX projects use LuaLaTeX, and realtime-tex builds it exactly in the
 browser. People can choose unitex TeX instead, our own engine, which needs
-[one more file](#the-format-of-unitex-tex). Both need the files below. Without them the menu *Engine* says that TeX
-Live is not on the server, and Texyon previews these projects approximately.
+[one more file](#the-format-of-unitex-tex). Both need the files below. Without
+them the menu *Engine* says that TeX Live is not on the server, and Texyon
+previews these projects approximately.
 
 Build on Linux with 15 GB free, Node from `.node-version`, Python 3.13 or later,
 Bash, curl, xz, GNU coreutils and GnuPG with `--assert-signer`.
@@ -507,7 +508,8 @@ services:
    ```
 
    It checks the files, copies those that are missing or damaged in the bucket,
-   and the manifest last. The format of unitex TeX goes along if it is there. Repeat it after an interruption. It prints the version.
+   and the manifest last. The format of unitex TeX goes along if it is there.
+   Repeat it after an interruption. It prints the version.
 5. Set this in `.env`:
 
    ```
