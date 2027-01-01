@@ -196,6 +196,17 @@ test("gives up on a server that is silent", async () => {
   expect(await during.result).toMatchObject({ message: "Silence" })
 })
 
+test("can wait less for an answer to begin, but not for the rest", async () => {
+  const silent = ask({ isFile: true, answerMs: 10_000 })
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(await silent.result).toMatchObject({ message: "Silence" })
+  const slow = ask({ isFile: true, answerMs: 10_000 })
+  const response = slow.request.answer()
+  await vi.advanceTimersByTimeAsync(59_000)
+  response.emit("end")
+  expect(await slow.result).toMatchObject({ status: 200 })
+})
+
 test("takes a large answer only for a file", async () => {
   const chunk = Buffer.alloc(1024 * 1024)
   /** Only what came of it. Vitest cannot show a difference to 17 MiB. */

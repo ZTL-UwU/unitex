@@ -156,7 +156,7 @@ export function connectToServer({
       return response
     },
     // The policy of a page with a `fetch` of its own, the desktop app's, knows
-    // no other address. And that app follows no redirects, for safety.
+    // no other address. Its main process follows the link by itself.
     ...(!ownFetch && {
       getFile: async (url, hash) => {
         const response = await getDirectly(url, hash)

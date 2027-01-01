@@ -355,6 +355,7 @@ test("gets a file from where a trusted server keeps it", async () => {
   // The cookies are for the server only, and nothing leads further.
   expect(sent.map(({ server }) => server)).toEqual([server, null])
   expect(sent[1]!.request.redirect).toBeUndefined()
+  expect(sent[1]!.request.answerMs).toBe(10_000)
 
   // Nothing else is followed.
   const session = { server, method: "GET", path: "/api/v1/session" }
@@ -382,4 +383,22 @@ test.each([
   // It does not try again for a while.
   expect(await get()).toEqual(file)
   expect(sent).toHaveLength(requests + 1)
+})
+
+test("asks a server for nothing once it is removed", async () => {
+  const servers = create()
+  const server = await added(servers, a)
+  const path = `/api/v1/projects/${project}/files/${"a".repeat(64)}`
+  let giveUp = (_: Error) => {}
+  answers = {
+    [a]: new URL("https://files.example/x"),
+    "https://files.example": new Promise((resolve) => (giveUp = resolve)),
+  }
+  const result = servers.call({ server, method: "GET", path })
+  await vi.waitFor(() => expect(sent.at(-1)!.server).toBeNull())
+  await servers.remove(server)
+  const before = sent.length
+  giveUp(new NoAnswer("unreachable", "Silence"))
+  expect(await result).toEqual({ problem: "unreachable" })
+  expect(sent).toHaveLength(before)
 })

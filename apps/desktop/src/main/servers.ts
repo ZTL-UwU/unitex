@@ -205,6 +205,7 @@ export function createServers(options: ServersOptions) {
   async function remove(server: ServerId): Promise<void> {
     const client = clientOf(server, AbortSignal.timeout(SIGN_OUT_MS))
     stored.set(list().filter(({ id }) => id !== server))
+    linkPauses.delete(server)
     // Without an answer, the session ends by itself on the server.
     await client
       .signOut()
@@ -227,7 +228,7 @@ export function createServers(options: ServersOptions) {
     })
     if (answer.location === undefined) return answer
     const link = URL.parse(answer.location)
-    if (link && isLinkFrom(originOf(server), link)) {
+    if (link && isLinkFrom(url, link)) {
       const file = await ask(null, {
         ...request,
         url: link.href,
@@ -238,6 +239,9 @@ export function createServers(options: ServersOptions) {
       if (file?.status === 200 && (await hashContent(file.body)) === hash) {
         return file
       }
+    }
+    if (!list().some(({ id }) => id === server)) {
+      throw new NoAnswer("unreachable", "Removed meanwhile")
     }
     linkPauses.set(server, Date.now() + LINK_PAUSE_MS)
     return ask(server, request)
