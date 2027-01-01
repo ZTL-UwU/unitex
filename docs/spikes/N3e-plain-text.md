@@ -1,14 +1,15 @@
 # N3e. Stopping before pages of prose
 
 Adding or removing bold text, a list, centering or a heading in an
-English article now leaves the later prose alone. With engine 0.5.0
-the driver stopped on **18 of 20 edits**, up from 10. Both footnote
+English article now lets the driver reuse the last two pages of prose.
+With engine 0.5.0 the driver stopped on **18 of 20 edits**, up from 10. Both footnote
 edits still reached the end. Chinese also stopped 18 times. German
 stopped 16 times, including both changes to bold text but neither
 change to the heading.
 
 Across 1,700 structure edits, 1,488 stopped, up from 1,252. All
-2,832 retained pages matched clean output.
+2,832 retained pages matched clean output. Instruction counts grew by
+at most 0.88%. The [elapsed times](#time) did not establish a 1% bound.
 
 The driver in the repository still uses 0.4.0. All new numbers below
 use the local engine and its matching format.
@@ -222,6 +223,58 @@ parenthesis command twice. In the thesis the four cases involved
 `@gnewline`, `@newline`, `@xnewline` and the line break command.
 This is an upper bound. A name can also have a real consumer and another
 check could still fail.
+
+## Time
+
+**The 1% elapsed-time target is unconfirmed.** Instruction counts were
+repeatable to about 0.1% per engine and book. All three increases were
+under 1%. Wall times varied more than that. Some medians exceeded 1%
+even after pairing the runs. These measurements include full typesetting
+and recording in Node.
+
+As in [N3c](N3c-engine.md#time), alternate the versions, with three runs
+per engine and book and a fresh process each time. Run the three books
+in parallel. Count user-mode instructions of the process. Time the book
+from the first step through closing. The first implementation cost 1.29%
+more instructions for the thesis. Checking the existing flags before
+classifying a token, avoiding repeated writes to the same slot and
+skipping the reset of unchanged save tags reduced that to 0.88%.
+
+| Median | FPGA | HoTT | Thesis |
+| --- | ---: | ---: | ---: |
+| Instructions, 0.4.0, billions | 184.414 | 217.083 | 362.796 |
+| Instructions, 0.5.0, billions | 185.127 | 217.711 | 365.982 |
+| Difference | +0.39% | +0.29% | +0.88% |
+| Time, 0.4.0, seconds | 15.767 | 20.019 | 29.156 |
+| Time, 0.5.0, seconds | 15.904 | 20.392 | 30.920 |
+| Difference | +0.87% | +1.86% | +6.05% |
+| Difference between fastest times | +0.63% | −2.12% | +2.77% |
+
+For a second check, start both versions together on separate physical
+cores and swap cores each time. Run six pairs per book, again with the
+three books in parallel on the same shared machine. The median times
+changed by +1.73%, −0.45% and +0.60% respectively. Taking the change
+within each pair first gave medians of +1.85%, −0.20% and +2.11%.
+The individual FPGA pairs ranged from −0.04% to +17.60%. No pairs
+were dropped. This spread prevents resolving a 1% wall-time change
+reliably here.
+
+### Typing
+
+Use the [N3d papers and controls](N3d-packages.md#typing-in-the-papers),
+one Node process per 21-page document. Insert 100 characters one at a
+time in experiment eight. Measure delivery of the first preview including
+page 10 or 11, before viewer rendering. Cancel once that preview and a
+stop have both arrived or 350 ms after the preview. Every update produced
+a visible page and a stop. Memory is resident process size after opening
+and peak resident size.
+
+| Paper | First page, ms | After open / peak MiB | Median / p95, ms | Stops |
+| --- | ---: | ---: | ---: | ---: |
+| German control | 1,755 | 577 / 607 | 34 / 37 | 100 |
+| German | 2,038 | 621 / 636 | 41 / 46 | 100 |
+| Maths control | 1,777 | 589 / 620 | 30 / 32 | 100 |
+| Maths | 4,466 | 830 / 889 | 31 / 33 | 100 |
 
 ## Build and release
 
