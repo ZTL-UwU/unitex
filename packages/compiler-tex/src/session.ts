@@ -441,6 +441,7 @@ export class TexSession {
           engine.runner.canStartFrom(root, engine.sources(inputs))
         ? root
         : null
+    if (id !== null && !engine.hasRoomFor(engine.sources(inputs))) id = null
     if (id === null && !this.#isNew) engine = this.#start(build)
     const left = work.startedAt + this.#timeoutMs * share - awake()
     if (this.#isNew) {

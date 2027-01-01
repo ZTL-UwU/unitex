@@ -240,3 +240,76 @@ test("a stop while typing in a file of the folder equals a clean run", async () 
     "p/sec/b.tex": pages("Banana").replace("Banana 3", "Berry 3"),
   })
 })
+
+test("files can be named from the project's folder too", async () => {
+  // Also in the folder of the main file, where TeX runs.
+  const bench = open(
+    {
+      "a/p/main.tex": article(
+        "\\input{a/p/one}\\include{a/p/two}\\include{a/p/s/t/three}" +
+          "\\include{s/four}\\newwrite\\out\\immediate\\openout\\out=a/p/s/made " +
+          "\\immediate\\write\\out{Made.}\\immediate\\closeout\\out" +
+          "\\input{a/p/s/made}\\tableofcontents"
+      ),
+      "a/p/one.tex": "One.",
+      "a/p/two.tex": "\\section{Two}",
+      "a/p/s/t/three.tex": "\\section{Three}",
+      "s/four.tex": "\\section{Four}",
+    },
+    "a/p/main.tex"
+  )
+  await follow(bench)
+  expect(bench.viewer.errors).toEqual([])
+  for (const word of ["One.", "Made."]) expect(shown(bench)).toContain(word)
+  // Each is also in the list of contents, so the auxiliary files are read.
+  for (const word of ["Two", "Three", "Four"])
+    expect(shown(bench).split(word)).toHaveLength(3)
+  await follow(bench, { "a/p/s/t/three.tex": "\\section{Third}" })
+  expect(shown(bench).split("Third")).toHaveLength(3)
+})
+
+test("Lua finds files from both folders, as all others do", async () => {
+  const read = (path: string) =>
+    `\\directlua{local f=io.open('${path}') tex.print(f and f:read('*a') or 'None.') if f then f:close() end}`
+  const bench = open(
+    {
+      [main]: article(
+        `${read("s/one.txt")}${read("p/two.txt")}${read("three.txt")}` +
+          "\\directlua{dofile('s/four.lua') tex.print(lfs.isfile('s/one.txt') and 'Five.' or 'None.')}"
+      ),
+      "s/one.txt": "One.",
+      "p/two.txt": "Two.",
+      "p/three.txt": "Three.",
+      "s/four.lua": "tex.print('Four.')",
+    },
+    main
+  )
+  await follow(bench)
+  expect(shown(bench)).toContain("One.Two.Three.Four.Five.")
+  await follow(bench, { "s/one.txt": "First.", "p/two.txt": "Second." })
+  expect(shown(bench)).toContain("First.Second.")
+  // The nearer one comes, and goes.
+  await follow(bench, { "p/s/one.txt": "Near." })
+  expect(shown(bench)).toContain("Near.Second.")
+  await follow(bench, { "p/s/one.txt": null })
+  expect(shown(bench)).toContain("First.Second.")
+  await follow(bench, { "s/one.txt": null })
+  expect(shown(bench)).toContain("None.Second.")
+})
+
+test("a file can have the name of a folder for a while", async () => {
+  const bench = open(
+    { [main]: article("One.\\include{sec/a}"), "sec/a.tex": "Two." },
+    main
+  )
+  await follow(bench)
+  bench.change({ "p/sec": "A file." })
+  await bench.compile()
+  // LaTeX has no place for its .aux file now.
+  expect(bench.viewer.end).toBe("done")
+  expect(bench.viewer.errors[0]).toContain("sec/a.aux")
+  await follow(bench, { "p/sec": null })
+  expect(shown(bench)).toContain("Two.")
+  await follow(bench, { "sec/a.tex": "Three." })
+  expect(shown(bench)).toContain("Three.")
+})

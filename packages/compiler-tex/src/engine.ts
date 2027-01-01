@@ -263,14 +263,14 @@ export class Engine {
 
   /**
    * TeX writes `parts/one.aux` for `parts/one.tex`, which it also finds in the
-   * project's folder. That needs a folder of this name in that of the main file.
+   * project's folder. That needs a folder of this name in that of the main file,
+   * also for `\include{thesis/one}` in `thesis/main.tex`.
    */
   #makeFolders(sources: ReadonlyMap<string, unknown>) {
     if (!this.home) return
     for (const path of sources.keys()) {
       const end = path.lastIndexOf("/")
-      if (path.startsWith(folder + this.home) || !path.startsWith(folder))
-        continue
+      if (!path.startsWith(folder)) continue
       try {
         this.#module.FS.mkdirTree(
           folder +
@@ -335,6 +335,22 @@ export class Engine {
       if ((old | next) !== old) this.#uses.set(name, old | next)
     }
     const { open, stat, write, lookupPath, unlink, rename } = FS
+    // Lua opens files without a search, which for all others is in
+    // `environmentOf`. So what is not in the folder of the main file is looked
+    // for in the project's here. The search never comes here with such a name.
+    const orFromRoot = <T>(path: string, find: (path: string) => T): T => {
+      try {
+        return find(path)
+      } catch (error) {
+        const name = this.home && this.#nameOf(path)
+        if (!name || !name.startsWith(this.home)) throw error
+        const other = folder + name.slice(this.home.length)
+        const isThere = (path: string) => FS.analyzePath(path).exists
+        if (isThere(folder + name) || !isThere(other)) throw error
+        use(other, false)
+        return find(other)
+      }
+    }
     // How the C library asks whether a file is there. The answer that it is not
     // also counts, or a new file would change nothing.
     FS.lookupPath = (path, ...rest) => {
@@ -371,11 +387,12 @@ export class Engine {
             this.#kill("storage")
         }
       }
-      return open.call(FS, path, flags, mode)
+      const find = (path: string) => open.call(FS, path, flags, mode)
+      return isWrite ? find(path) : orFromRoot(path, find)
     }
     FS.stat = (path, ...rest) => {
       if (typeof path === "string") use(path, false)
-      return stat!.call(FS, path, ...rest)
+      return orFromRoot(path, (path) => stat!.call(FS, path, ...rest))
     }
     FS.unlink = (path) => {
       use(path, true)
@@ -425,6 +442,17 @@ export class Engine {
     // A document can write to this file and to the Lua files beside it. That only
     // harms its own pages, and going back to a checkpoint also undoes it.
     this.#module.FS.writeFile(draftFile, isDraft ? "1" : "0")
+  }
+
+  /** False if one of the files has the name of a folder that is there by now. */
+  hasRoomFor(sources: ReadonlyMap<string, SourceVersion>): boolean {
+    const { FS } = this.#module
+    for (const path of sources.keys()) {
+      if (this.runner.sources.has(path)) continue
+      const { exists, object } = FS.analyzePath(path)
+      if (exists && !FS.isFile(object.mode)) return false
+    }
+    return true
   }
 
   /** Goes back to a checkpoint, with these files instead of its own. */

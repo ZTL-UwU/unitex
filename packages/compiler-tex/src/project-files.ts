@@ -81,8 +81,17 @@ export class ProjectFiles {
     const all = new Map<string, SourceVersion>()
     for (const [path, version] of this.#versions)
       if (!this.#isOutput(path)) all.set(path, version)
-    for (const [path, version] of made) all.set(path, version)
+    for (const [path, version] of made)
+      if (!this.#isInFile(path)) all.set(path, version)
     return all
+  }
+
+  /** The folder that a run made it in can be a file of the project by now. */
+  #isInFile(path: string): boolean {
+    const end = path.lastIndexOf("/")
+    if (end < 0) return false
+    const parent = path.slice(0, end)
+    return this.#files.has(parent as ProjectPath) || this.#isInFile(parent)
   }
 
   bytes = (): Map<string, Uint8Array> =>
