@@ -1,11 +1,83 @@
 # N3c. Live edits in Chinese and Japanese
 
-**Horizontal Chinese and Japanese documents can keep later pages after
-an edit.** An ordinary edit in both `ctexart` and `ltjsarticle` kept the
-three remaining pages. A global spacing change prevented that stop.
+**An ordinary horizontal paper can stop after an edit, including
+inside lists, theorems and captioned tables.** The 19-page Chinese and
+18-page Japanese papers stopped on all 100 edits each. All 1,740 reused
+pages matched clean runs before idle checking. Global spacing changes
+still force a full run when the value persists.
+
 Across 1,624 generated edits, 1,032 early stops kept 3,096 pages.
 All matched clean runs before idle checking. All 1,624 settled previews
 matched too.
+
+## Papers and everyday packages
+
+The last-box hook for lists, alignment rows and captions formerly
+prevented any stop in these examples. It changes the tail of the current
+TeX list, sometimes unwrapping a box or freeing and clearing the saved
+dimensions on a direction marker. The resulting box, links between
+nodes and any remaining marker values are part of the engine record.
+Only diagnostic timing survives separately in Lua. The character
+commands reset a TeX parameter. The math family, assigned font and
+pgfplots catcode table numbers remain in the ordered digest.
+
+The longer tests use a 19-page `ctexart` paper and an 18-page
+`ltjsarticle` paper. Both have a title, abstract, contents, 15 numbered
+sections about sampling error, a bibliography and an appendix. Each
+section starts on a fresh page and includes prose, an enumerated list
+with a footnote, a theorem, aligned equations, a captioned table,
+a TikZ drawing, a link to the first section and a citation.
+
+For each paper, change A to B and back at ten sites, then repeat this
+cycle five times. The sites are a heading with a stable short title,
+a list item, its footnote, a theorem, an equation, a caption with a
+stable short form, a table cell, a TikZ node, text beside a reference
+and a bibliography entry. The 100 edits per paper exercise repeated
+restore and reuse over 11 distinct source versions. All 200 stopped.
+Each paper kept 870 pages. At every stop the entire preview matched
+the independent clean result for those files before the idle check.
+All idle checks and settled previews matched too.
+
+For the feature probes, put the feature before a page break, edit
+Latin text on the next page and leave two more pages. A yes means
+the driver stopped and both retained pages matched on idle. These
+are checks of specific examples, not blanket package approvals.
+
+| Feature | Chinese | Japanese |
+| --- | --- | --- |
+| Theorems, proofs, align, amssymb and bm | Yes | Yes |
+| Booktabs, caption, multirow, longtable and tabularx | Yes | Yes |
+| Lists, enumitem, footnotes, quotes and multicol | Yes | Yes |
+| Abstract, center, verbatim, minipage and margin note | Yes | Yes |
+| Underlining, strikeout, color and boxes | Yes | Yes |
+| Hyperref, cleveref, subcaptions and citations | Yes | Yes |
+| Algorithms, siunitx and tcolorbox | Yes | Yes |
+| TikZ and a pgfplots function plot | Yes | Yes |
+| C listing with a non-Latin comment | Yes | Yes |
+| Grouped `ltjsetparameter` in the body | Yes | Yes |
+| BibTeX with `gbt7714-numerical` | Yes | Yes |
+| Chapter, contents and a PNG in `ctexbook` | Yes | — |
+| Explicit Fandol Song with bold and Kai italic | Yes | — |
+| Vertical Japanese and ruby | — | No, excluded direction or module |
+
+
+In the fixed full-bundle test the short papers each stopped on page two
+and kept two pages. A separate 141-line listing explicitly inserts the
+callback before the environment inserts it again. Editing its first
+line stopped inside the listing on page one and kept five Chinese or
+four Japanese pages, including text after removal. The clean and idle
+comparisons matched. A second insert while active does nothing. The
+two pinned definitions and every insert and removal enter the ordered
+digest. The callback builds its output afresh from one line, catcodes
+and the line-end character count. A page break therefore needs no
+separate buffer snapshot.
+
+The unit test uses a synthetic module with the four stack writer sites
+at the pinned line numbers. It substitutes a digest only inside the test,
+checks refusal of the original mismatch and removal on restore and on
+the next parser load, then executes the observed stand-in in the real
+engine. It checks local and global writes and dropping and recreating
+a copied level without bundling any package sources.
 
 ## What can stop
 
@@ -141,7 +213,7 @@ TeX Live and format files. Time to first page includes opening the
 driver. Peak memory is summed proportional set size of the browser
 processes, sampled every 250 ms, including the idle browser. The
 Japanese book is 470 six-line paragraphs of prose in `ltjsbook`.
-These timings predate the additional commands for papers below.
+These timings predate the additional commands for papers above.
 
 For typing, prepare a paragraph near the middle of each book and
 insert 100 consecutive characters. Start the clock at each update.
