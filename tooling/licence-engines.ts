@@ -138,12 +138,15 @@ export function checkEngine(
     if (!outputs.has(name)) throw new Error(`Missing engine output ${name}`)
   for (const name of outputs)
     if (!allowed.has(name)) throw new Error(`Unexpected engine output ${name}`)
-  // The other driver may refer to MakeIndex too, and to nothing else.
-  const own = new Set(
-    [...allowed].filter((name) => !isMakeindex(shell, files[name]!))
-  )
   for (const [name, file] of entries) {
     if (allowed.has(name)) continue
+    // The other driver may refer to MakeIndex too, and to nothing else.
+    const isOther = isDriver(shell, file)
+    const own = new Set(
+      [...allowed].filter(
+        (name) => !isOther || !isMakeindex(shell, files[name]!)
+      )
+    )
     if (
       file.imports.some((target) => own.has(target)) ||
       file.dynamicImports?.some(
@@ -153,6 +156,12 @@ export function checkEngine(
       throw new Error(`${name}: unexpected import of the engine`)
   }
 }
+
+/** Of one of the two engines that run MakeIndex. */
+const isDriver = (shell: string, { sources }: Output) =>
+  sources.some((source) =>
+    /[\\/]compiler-r?tex[\\/]src[\\/]driver\.ts$/.test(resolve(shell, source))
+  )
 
 const isMakeindex = (shell: string, { sources }: Output) =>
   sources.every((source) =>

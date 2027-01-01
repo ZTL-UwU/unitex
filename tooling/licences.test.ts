@@ -548,6 +548,19 @@ test("both engines share MakeIndex, and nothing else", () => {
   expect(check).toThrow(/unexpected import/)
 })
 
+test("only the drivers of these engines have MakeIndex", () => {
+  const { check, files } = engineBuild("rtex", "tex")
+  put("apps/web/dist/other.js", "")
+  put("apps/web/src/other.ts", "")
+  const other = { entry: false, imports: [], sources: ["src/other.ts"] }
+  files["other.js"] = other
+  check()
+  files["other.js"] = { ...other, imports: ["makeindex.wasm"] }
+  expect(check).toThrow(/other.js: unexpected import/)
+  files["other.js"] = { ...other, dynamicImports: ["makeindex.wasm"] }
+  expect(check).toThrow(/other.js: unexpected import/)
+})
+
 test.each([
   "GNU GENERAL PUBLIC LICENSE",
   "Rust terms",
