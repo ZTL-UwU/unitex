@@ -17,7 +17,9 @@ export function createWebApp(
   folder: string,
   origin: string,
   /** Where else the page may get files from. */
-  filesOrigin?: string
+  filesOrigin?: string,
+  /** Where the LaTeX engine may get TeX Live's files from, besides here. */
+  texliveBase?: string
 ): Hono {
   const ownPolicy = filesOrigin
     ? pagePolicy.replace("connect-src 'self'", `$& ${filesOrigin}`)
@@ -31,7 +33,11 @@ export function createWebApp(
             `${origin}/texlive-packages/`,
           ])
         : isRtexWorker(path)
-          ? rtexWorkerPolicy([`${origin}/assets/`, `${origin}/api/v1/texlive/`])
+          ? rtexWorkerPolicy([
+              `${origin}/assets/`,
+              `${origin}/api/v1/texlive/`,
+              ...(texliveBase ? [texliveBase] : []),
+            ])
           : ownPolicy
 
   const app = new Hono()

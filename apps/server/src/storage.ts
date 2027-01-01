@@ -21,6 +21,7 @@ import { hashBytes } from "./blobs/hash.ts"
 import { ConfigError, type Config } from "./config.ts"
 import { logError, patiently, type Database } from "./database.ts"
 import { projectFile } from "./schema.ts"
+import { texliveLinks } from "./texlive.ts"
 import { deleteUnfinished } from "./uploads.ts"
 
 const HOUR_MS = 60 * 60_000
@@ -70,7 +71,8 @@ export const checkPackagesFolder = (folder: string) =>
 export async function checkTexlive({
   texliveFolder,
   texliveSource,
-}: Pick<Config, "texliveFolder" | "texliveSource">) {
+  origin,
+}: Pick<Config, "texliveFolder" | "texliveSource" | "origin">) {
   if (texliveSource) {
     try {
       // Refuses an address that cannot be made from the settings.
@@ -80,6 +82,11 @@ export async function checkTexlive({
       throw new ConfigError(
         `Cannot start:\n  UNITEX_TEXLIVE_S3_ENDPOINT, _BUCKET and _ADDRESSING don't fit together: ${reasonOf(error)}`
       )
+    }
+    const links = texliveLinks(texliveSource)
+    if (links) {
+      const { url } = await links.to(texliveSource.version)
+      return checkTexliveLink(url, origin)
     }
     await checkCache(
       texliveSource.cacheFolder,
@@ -99,6 +106,31 @@ export async function checkTexlive({
     )
   }
 }
+
+/** Nobody could build LaTeX if the link of the first file did not work. */
+async function checkTexliveLink(link: string, origin: string) {
+  const problem = await fetch(link, {
+    headers: { origin },
+    signal: AbortSignal.timeout(10_000),
+  }).then(
+    async (response) => {
+      await response.body?.cancel()
+      if (!response.ok) return `it answered with status ${response.status}`
+      return isAllowed(response, origin)
+        ? null
+        : `with UNITEX_S3_DIRECT, its CORS policy has to allow GET from ${origin}`
+    },
+    () => "there was no answer"
+  )
+  if (problem) {
+    throw new ConfigError(
+      `Cannot start:\n  Browsers can't get TeX Live's files from UNITEX_TEXLIVE_S3_ENDPOINT or UNITEX_TEXLIVE_URL: ${problem}`
+    )
+  }
+}
+
+const isAllowed = ({ headers }: Response, origin: string) =>
+  ["*", origin].includes(headers.get("access-control-allow-origin") ?? "")
 
 async function checkCache(folder: string, what: string, setting: string) {
   const file = join(folder, `${randomBytes(8).toString("hex")}.tmp`)
@@ -156,9 +188,6 @@ async function tryLinks(store: FileStore, bytes: Bytes, origin: string) {
     await response.body?.cancel()
     return response
   }
-  const isAllowed = ({ headers }: Response) =>
-    ["*", origin].includes(headers.get("access-control-allow-origin") ?? "")
-
   const link = await toWrite(hash, bytes.length)
   const longer = new Uint8Array([...bytes, 0])
   if ((await ask("PUT", link, { body: longer })).ok) {
@@ -175,7 +204,11 @@ async function tryLinks(store: FileStore, bytes: Bytes, origin: string) {
     headers: { "access-control-request-method": "PUT" },
   })
   const methods = before.headers.get("access-control-allow-methods") ?? ""
-  if (!isAllowed(got) || !isAllowed(before) || !/\bPUT\b|\*/.test(methods)) {
+  if (
+    !isAllowed(got, origin) ||
+    !isAllowed(before, origin) ||
+    !/\bPUT\b|\*/.test(methods)
+  ) {
     throw new Error(
       `with UNITEX_S3_DIRECT, its CORS policy has to allow GET and PUT from ${origin}`
     )

@@ -1,9 +1,11 @@
+import { readdir, readFile } from "node:fs/promises"
 import {
   createServer,
   type IncomingMessage,
   type ServerResponse,
 } from "node:http"
 import type { AddressInfo } from "node:net"
+import { join, resolve } from "node:path"
 import { buffer } from "node:stream/consumers"
 
 /**
@@ -63,3 +65,25 @@ export const settingsOf = ({ url }: { url: string }) => ({
   UNITEX_S3_SECRET_ACCESS_KEY: "secret",
   UNITEX_S3_DIRECT: "on",
 })
+
+/** TeX Live's files of the tests, in another bucket at the same address. */
+export async function addTexlive({ url, files }: Bucket) {
+  const folder = resolve(
+    import.meta.dirname,
+    "../../packages/compiler-rtex/test/texlive"
+  )
+  for (const name of await readdir(folder)) {
+    files.set(`/texlive/${name}`, await readFile(join(folder, name)))
+  }
+  return {
+    UNITEX_TEXLIVE_S3_ENDPOINT: url,
+    UNITEX_TEXLIVE_S3_BUCKET: "texlive",
+    UNITEX_TEXLIVE_S3_ACCESS_KEY_ID: "reader",
+    UNITEX_TEXLIVE_S3_SECRET_ACCESS_KEY: "secret",
+    UNITEX_TEXLIVE_VERSION: texliveVersion,
+  }
+}
+type Bucket = Awaited<ReturnType<typeof openBucket>>
+/** The manifest of these files. */
+const texliveVersion =
+  "77fda76f861349c08c08e4b0f3874f6eb277adf9525fe95321f26cd925ba8b2d"

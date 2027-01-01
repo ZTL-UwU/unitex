@@ -839,7 +839,7 @@ Our server fetches these files from fixed addresses. While developing the web ap
 | `/texlive-packages/texlive2026.ttb` | Texyon's file with all of TeX Live. The page has to ask for a part of it, with one `Range` of both ends, and gets it with status 206. |
 | `/api/v1/texlive/<hash>` | The files of TeX Live for realtime-tex, if the server has them. Vite takes them from the folder in `UNITEX_TEXLIVE_FOLDER`. See [SELF_HOSTING.md](SELF_HOSTING.md#optional-tex-live-files-for-lualatex). |
 
-Both check names, versions and ranges, pass on no redirects, and stop at 32 MiB. Vite's keep the files in `~/.cache/unitex`.
+Both check names, versions and ranges, pass on no redirects, and stop at 32 MiB. With `UNITEX_S3_DIRECT`, `/api/v1/texlive/` passes on nothing: it redirects to the bucket or the web address, which the policy of the engine's worker then allows too. The link stays the same for three days, because the engines ask for the same files again and count on the browser's cache. They check each file's hash themselves. Vite's keep the files in `~/.cache/unitex`.
 
 Nobody needs to sign in for these files, because projects in the browser work without an account. The server limits each client instead, which is an IPv4 address or a /64 of IPv6:
 

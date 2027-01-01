@@ -3,13 +3,27 @@ import { open } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { Handlers } from "./api.ts"
+import { createSteadyLinks, FOR_EVER } from "./blobs/index.ts"
 import type { Config } from "./config.ts"
 import { errorResponse } from "./http.ts"
 import { createPackageSender } from "./package-routes.ts"
 import { MAX_BYTES } from "./packages/download.ts"
 import { createTexliveMirror } from "./packages/texlive.ts"
 
-export const TEXLIVE_CACHE = "public, max-age=31536000, immutable"
+/**
+ * If the apps get TeX Live's files past this server: where they all are, and
+ * where each one is, with the seconds for which that stays so.
+ */
+export function texliveLinks(source: Config["texliveSource"]) {
+  if (!source?.isDirect) return null
+  const { from } = source
+  if (typeof from !== "string") return createSteadyLinks(from)
+  const base = `${from}/`
+  return {
+    base,
+    to: async (hash: string) => ({ url: base + hash, seconds: 31536000 }),
+  }
+}
 
 /**
  * realtime-tex asks for up to 7 files at once. So this is enough for a class
@@ -21,6 +35,20 @@ export function createTexliveRoute(
   { texliveFolder: folder, texliveSource }: Config,
   addressOf: (request: Request) => string
 ): Handlers["getTexliveObject"] {
+  const links = texliveLinks(texliveSource)
+  if (links) {
+    return async ({ params: { hash } }) => {
+      const { url, seconds } = await links.to(hash)
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: url,
+          // The engines ask again for each file, and count on the browser.
+          "cache-control": `public, max-age=${seconds}`,
+        },
+      })
+    }
+  }
   const mirror = texliveSource && createTexliveMirror(texliveSource)
   const send = createPackageSender(addressOf, undefined, MAX_WAITING)
   return async ({ request, outgoing, params: { hash } }) => {
@@ -71,7 +99,7 @@ function objectResponse(
     headers: {
       "content-type": "application/octet-stream",
       "content-length": String(size),
-      "cache-control": TEXLIVE_CACHE,
+      "cache-control": FOR_EVER,
     },
   })
 }

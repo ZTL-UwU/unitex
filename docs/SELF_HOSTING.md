@@ -327,6 +327,8 @@ Normally, every upload and download passes through the server. With `UNITEX_S3_D
 
 The origin is `UNITEX_URL`, without a slash at the end. The server tries all this when it starts, and stops with a message if something is missing. Someone in a network that blocks the bucket can edit, but gets and sends no files.
 
+TeX Live's files then also go straight from their [bucket or web address](#optional-tex-live-files-for-lualatex) to the browser. A bucket for them needs the same policy, with `GET` only.
+
 The server still decides who may have or send a file. Each link is for one file and works for 60 seconds, for anyone who has it. One for an upload takes only as many bytes as the app announced, at most 50 MiB. Links contain the ID of the access key, and never its secret.
 
 Moving existing files between local disk and S3 is not automatic. On disk, a file is `files/<project>/<first-2-hex-chars>/<sha256>`; in S3, its key is `<prefix><project>/<sha256>`.
@@ -489,6 +491,12 @@ services:
 [Files on S3](#files-on-s3). To copy into a folder of the bucket, write
 `tex:bucket/folder` and set the prefix to `folder`.
 
+With `UNITEX_S3_DIRECT=on`, browsers get these files from the bucket themselves.
+Then it needs a CORS policy that allows `GET` from `UNITEX_URL`, see
+[above](#files-straight-to-and-from-the-bucket). It can stay private: the server
+hands out links that work for up to seven days. They change only every three
+days, so browsers keep the files between builds.
+
 **Cloudflare R2:** the endpoint is `https://<account id>.r2.cloudflarestorage.com`
 and the region `auto`. [Create the keys](https://developers.cloudflare.com/r2/api/tokens/)
 as R2 API tokens with *Object Read & Write* and *Object Read only*.
@@ -504,6 +512,10 @@ Look at the prices for storage, requests and traffic first.
 
 Put the folder on any web server or behind a public bucket's own domain, by hand
 or with `upload.mjs`, whose second argument may be any destination of rclone.
+With `UNITEX_S3_DIRECT=on`, this address has to allow `GET` from `UNITEX_URL` in
+its CORS headers. Let it send `Cache-Control: public, max-age=31536000,
+immutable`, so that browsers ask for each file once.
+
 Then set `UNITEX_TEXLIVE_URL` to the HTTPS address of the folder and
 `UNITEX_TEXLIVE_VERSION` to the hash from the local `version` file. The upload
 script prints that hash and uploads only the objects named by hashes.

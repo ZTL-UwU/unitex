@@ -193,6 +193,8 @@ export interface Config {
     /** A folder on the web, or a bucket. */
     from: string | S3BlobStoreOptions
     version: string
+    /** The apps get the files from there themselves. */
+    isDirect: boolean
     cacheFolder: string
     maxBytes: number
   }
@@ -268,6 +270,17 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     )
   }
 
+  if (
+    isDirect &&
+    data.UNITEX_URL.protocol === "https:" &&
+    texliveBucket &&
+    new URL(texliveBucket.endpoint).protocol === "http:"
+  ) {
+    problems.push(
+      "UNITEX_S3_DIRECT needs a UNITEX_TEXLIVE_S3_ENDPOINT with https://, or browsers refuse it"
+    )
+  }
+
   const places = [
     "UNITEX_TEXLIVE_FOLDER",
     "UNITEX_TEXLIVE_URL",
@@ -303,6 +316,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
       texliveSource: {
         from: texliveFrom,
         version: data.UNITEX_TEXLIVE_VERSION!,
+        isDirect,
         cacheFolder: join(dataFolder, "texlive-cache"),
         maxBytes: data.UNITEX_TEXLIVE_CACHE_MB * 1000000,
       },

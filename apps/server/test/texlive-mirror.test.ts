@@ -8,7 +8,7 @@ import { join } from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { gzipSync } from "node:zlib"
 
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 
 import { MAX_BYTES } from "../src/packages/download.ts"
 import { createTexliveMirror } from "../src/packages/texlive.ts"
@@ -52,6 +52,7 @@ async function fixture() {
   const source = {
     cacheFolder,
     version,
+    isDirect: false,
     maxBytes: MAX_BYTES,
     from:
       "http://127.0.0.1:" +
@@ -253,17 +254,17 @@ test("the server does not start without what it is told to use", async ({
   const data = await fixture()
   onTestFinished(data.close)
   const { cacheFolder, version } = data.source
-  await expect(checkTexlive({ texliveFolder: cacheFolder })).rejects.toThrow(
-    "UNITEX_TEXLIVE_FOLDER"
-  )
+  await expect(
+    checkTexlive({ origin: "", texliveFolder: cacheFolder })
+  ).rejects.toThrow("UNITEX_TEXLIVE_FOLDER")
   await writeFile(join(cacheFolder, "version"), version + "\n")
   await writeFile(join(cacheFolder, version), "{}")
-  await checkTexlive({ texliveFolder: cacheFolder })
+  await checkTexlive({ origin: "", texliveFolder: cacheFolder })
   for (const text of ["", ".", "../"]) {
     await writeFile(join(cacheFolder, "version"), text + "\n")
-    await expect(checkTexlive({ texliveFolder: cacheFolder })).rejects.toThrow(
-      "UNITEX_TEXLIVE_FOLDER"
-    )
+    await expect(
+      checkTexlive({ origin: "", texliveFolder: cacheFolder })
+    ).rejects.toThrow("UNITEX_TEXLIVE_FOLDER")
   }
   const from = {
     endpoint: "http://127.0.0.1:9000",
@@ -274,13 +275,13 @@ test("the server does not start without what it is told to use", async ({
     forcePathStyle: false,
   }
   await expect(
-    checkTexlive({ texliveSource: { ...data.source, from } })
+    checkTexlive({ origin: "", texliveSource: { ...data.source, from } })
   ).rejects.toThrow("UNITEX_TEXLIVE_S3_ENDPOINT")
   const texliveSource = {
     ...data.source,
     cacheFolder: join(cacheFolder, version),
   }
-  await expect(checkTexlive({ texliveSource })).rejects.toThrow(
+  await expect(checkTexlive({ origin: "", texliveSource })).rejects.toThrow(
     "UNITEX_DATA_FOLDER"
   )
 })
@@ -320,5 +321,87 @@ test("a private bucket works like a web address, with signed requests", async ({
     data.files.get(id)
   )
   expect(((await get("f".repeat(64))) as Response).status).toBe(404)
+  expect(data.requests).toEqual([])
+})
+
+test("with direct links, browsers get and keep the files themselves", async ({
+  onTestFinished,
+}) => {
+  const data = await fixture()
+  onTestFinished(data.close)
+  const s3 = await startFakeS3Server(["tex"])
+  onTestFinished(() => s3.close())
+  for (const [id, bytes] of data.files) {
+    const object = { bytes: new Uint8Array(bytes), lastModified: new Date() }
+    s3.buckets.get("tex")!.set(`2026/${id}`, object)
+  }
+  const from = {
+    endpoint: s3.url,
+    bucket: "tex",
+    prefix: "2026",
+    region: s3.region,
+    accessKeyId: s3.accessKeyId,
+    secretAccessKey: s3.secretAccessKey,
+  }
+  const texliveSource = { ...data.source, from, isDirect: true }
+  const server = await startServer({ texliveSource })
+  onTestFinished(() => server.close())
+  const { origin } = server.config
+  await expect(checkTexlive({ origin, texliveSource })).rejects.toThrow(
+    `CORS policy has to allow GET from ${origin}`
+  )
+  s3.corsOrigin = origin
+  await checkTexlive({ origin, texliveSource })
+
+  const day = 24 * 60 * 60_000
+  // Right after the links have changed.
+  const start = Math.ceil(Date.now() / (3 * day)) * 3 * day
+  onTestFinished(() => void vi.useRealTimers())
+  vi.useFakeTimers({ now: start, toFake: ["Date"] })
+  const path = `/api/v1/texlive/${data.ids[0]}`
+  const ask = async () => {
+    const answer = await server.browser().fetch(path)
+    expect(answer.status).toBe(302)
+    const [, seconds] = /^public, max-age=(\d+)$/.exec(
+      answer.headers.get("cache-control")!
+    )!
+    return { link: answer.headers.get("location")!, seconds: Number(seconds) }
+  }
+  const first = await ask()
+  expect(first.seconds * 1000).toBe(3 * day)
+  expect(first.link).not.toContain(s3.secretAccessKey)
+  // The same one until then, so that browsers find it in their cache.
+  vi.setSystemTime(start + 3 * day - 1000)
+  expect(await ask()).toEqual({ link: first.link, seconds: 1 })
+  // Whoever kept the answer until the end still has days to follow it.
+  vi.setSystemTime(start + 6 * day)
+  const file = await fetch(first.link)
+  expect(Buffer.from(await file.arrayBuffer())).toEqual(
+    data.files.get(data.ids[0]!)
+  )
+  expect((await ask()).link).not.toBe(first.link)
+  vi.setSystemTime(start + 7 * day + 1000)
+  expect((await fetch(first.link)).status).toBe(403)
+
+  const policy = async (path: string) =>
+    (await server.browser().fetch(path)).headers.get("content-security-policy")
+  expect(await policy("/assets/rtex-worker-Ab1.js")).toContain(
+    ` ${s3.url}/tex/2026/;`
+  )
+  expect(await policy("/")).not.toContain(s3.url)
+})
+
+test("with direct links, a folder on the web is asked by browsers", async ({
+  onTestFinished,
+}) => {
+  const data = await fixture()
+  onTestFinished(data.close)
+  const texliveSource = { ...data.source, isDirect: true }
+  const server = await startServer({ texliveSource })
+  onTestFinished(() => server.close())
+  const answer = await server.browser().fetch(`/api/v1/texlive/${data.ids[0]}`)
+  expect(answer.headers.get("location")).toBe(
+    `${data.source.from}/${data.ids[0]}`
+  )
   expect(data.requests).toEqual([])
 })

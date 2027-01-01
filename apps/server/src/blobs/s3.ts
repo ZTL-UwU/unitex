@@ -31,6 +31,8 @@ const MAX_RETRIES = 4
 const INITIAL_RETRY_MS = 50
 const IDLE_TIMEOUT_MS = 30_000
 const BYTES_PER_EXTRA_SECOND = 100_000
+/** For what is named after its content. */
+export const FOR_EVER = "public, max-age=31536000, immutable"
 /** The apps follow a link at once. Only the begin has to be in this time. */
 const LINK_SECONDS = 60
 const PART_BYTES = 256 * 1024
@@ -406,6 +408,45 @@ export function createS3Reader(options: S3BlobStoreOptions) {
       // Whatever went wrong could name the key.
       throw new Error("S3 get failed: request signing failed")
     }
+  }
+}
+
+/** All links to a file are the same for so long, so that browsers keep it. */
+const STEADY_MS = 3 * 24 * 60 * 60_000
+/** The longest that S3 allows. */
+const STEADY_LINK_SECONDS = 7 * 24 * 60 * 60
+
+/**
+ * Makes links to files that anyone may read and that never change. They work
+ * for days, and at least four more when they are handed out.
+ */
+export function createSteadyLinks(options: S3BlobStoreOptions) {
+  const { baseUrl, bucket, prefix, forcePathStyle } = validateOptions(options)
+  const client = createClient(options)
+  const urlOf = (name: string) =>
+    buildUrl(baseUrl, bucket, forcePathStyle, prefix + name, {
+      "X-Amz-Expires": String(STEADY_LINK_SECONDS),
+      "response-cache-control": FOR_EVER,
+    })
+  return {
+    /** What all of them begin with. */
+    base: urlOf(".").href.replace(/\.?\?.*$/, ""),
+    async to(hash: string) {
+      const since = Math.floor(Date.now() / STEADY_MS) * STEADY_MS
+      const signed = await client
+        .sign(urlOf(hash).href, {
+          aws: {
+            signQuery: true,
+            datetime: new Date(since).toISOString().replace(/[-:]|\.\d+/g, ""),
+          },
+        })
+        .catch(() => {
+          // Whatever went wrong could name the key.
+          throw new Error("S3 link failed: request signing failed")
+        })
+      const seconds = Math.ceil((since + STEADY_MS - Date.now()) / 1000)
+      return { url: signed.url, seconds }
+    },
   }
 }
 
