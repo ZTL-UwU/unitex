@@ -52,6 +52,12 @@ project root or a PDF in `images/`. These use the same stat hook and a fixed
 clock. In particular, the log and PDF written by the job are outside this
 rule.
 
+Before reading the project, `start.lua` asks the font loader for the data
+of Latin Modern Roman at 8 points by its absolute TeX Live path. This fills
+the same cache as its first use, without defining a font. Only the compiled
+cache stays on disk, as for the other sizes. The call runs with the pinned
+loader and font, before any project code can change either.
+
 The font loader serializes data into table constructors. The database
 loader and saver and the font cache writer must match the reviewed call
 sites, including their caller. Keep the exact hash of the fixed TeX Live
