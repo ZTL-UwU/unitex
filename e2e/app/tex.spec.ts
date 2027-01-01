@@ -22,7 +22,7 @@ test.beforeEach(({ page }) => useEngines(page, "real"))
 
 /** The name that packages/compiler-tex/src/pinned.ts has. */
 const formatHash =
-  "f06a19581878f25f92dd80df25cbaf1179ac8f7137aa4a931595e1eb1d63213f"
+  "30d81ffc367e4cf43d520f7b69f727cc5c4afc888fe415837808ce27ebfa5eec"
 const format = `**/api/v1/texlive/${formatHash}`
 
 const engine = (page: Page, name: string) =>

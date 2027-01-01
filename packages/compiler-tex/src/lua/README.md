@@ -39,6 +39,8 @@ another order, because their generator goes through a Lua table with `next`. For
 0.4.0, all eight modules of `lua-uni-algos` were loaded with both engines and compared
 with sorted keys: all values and all functions with their upvalues are the same. In
 the register that holds the module, only the order and the debug line numbers differ.
+For 0.5.0 the data of that register were compared, and
+[all 472,113 values are the same](../../../../docs/spikes/N3e-plain-text.md#build-and-release).
 
 The two back-reference queries in pdftexcmds are pinned as exact direct
 calls. `filesize` returns the size from a stat and `filemdfivesum` opens,

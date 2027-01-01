@@ -360,6 +360,28 @@ test("hyphenation and links to the next page let a run stop early", async () => 
   expect(bench.session.stats.differences).toBe(0)
 }, 60_000)
 
+test("bold text, lists and headings let a run stop before pages of prose", async () => {
+  const prose = (page: string) => `${page} ${"Only words here. ".repeat(40)}`
+  const main = (text: string) =>
+    article(
+      `\\textbf{Bold}\\begin{itemize}\\item One\\end{itemize}\\section*{Heading}\\newpage\n` +
+        `${text}\\newpage\n` +
+        ["Third.", "Fourth.", "Fifth."].map(prose).join("\\newpage\n")
+    )
+  const bench = open({ "main.tex": main("Second.") })
+  await bench.compile()
+  for (const text of [
+    "\\textbf{Second.}",
+    "\\begin{itemize}\\item Second.\\end{itemize}",
+    "\\section*{Second.}",
+    "Second.",
+  ]) {
+    await follow(bench, { "main.tex": main(text) })
+    expect(bench.session.stats.last?.after, text).toBeLessThan(5)
+  }
+  expect(bench.session.stats.differences).toBe(0)
+}, 90_000)
+
 for (const phase of ["stop", "interruption"] as const) {
   test(`files added, renamed and deleted after a live ${phase}`, async () => {
     const main = (word: string) =>
