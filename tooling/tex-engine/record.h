@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Included once from equivalents.c. Changed by unitex on 2026-12-31.
-// Flags: 1 needs the incoming value, 2 assigned, 4 changed digest,
+// Flags: 1 needs the incoming value, 2 replaced at page end, 4 changed digest,
 // 8 always compare, bits 16..31 incoming input-line levels depended on.
 unsigned char *record_flags;
 static int *ids, used;
@@ -12,6 +12,12 @@ static uint16_t *line_taint;
 static uint8_t *obj_taint;
 static uint16_t *save_line_taint;
 static uint8_t *save_obj_taint;
+/* Zero also describes a save that predates this page. */
+enum { earlier_page, incoming, assigned_here };
+static uint8_t *save_origin;
+/* The slot is already in ids, but its incoming binding is back in scope.
+   Keep the fast read path cold until the next observation or assignment. */
+#define RESTORED 32
 static int *taint_ids, taint_used;
 static unsigned char *line_flags, *line_seen;
 static uint64_t *prev_line_digest;
@@ -93,11 +99,19 @@ static int record_active;
 void record_touch(int p, int f) {
   if (!record_active)
     return;
-  if (!(record_flags[p] & 3))
+  unsigned char flags = record_flags[p];
+  /* Once replaced, neither another read nor a write needs the old value.
+     Avoid dirtying the same slot again on every assignment. */
+  if (flags & 2)
+    return;
+  if (!(flags & (1 | RESTORED)))
     ids[used++] = p;
-  else
-    f &= 2;
-  record_flags[p] |= f;
+  if (flags & RESTORED) {
+    flags &= ~RESTORED;
+    if (!line_taint[p] && !obj_taint[p])
+      flags &= ~128;
+  }
+  record_flags[p] = flags | f;
 }
 
 static void add_aux_line_read(int level, int fd) {
@@ -156,6 +170,7 @@ void record_save_taint(int sp, int p) {
   if (!record_flags || sp < 0 || sp >= save_size)
     return;
   if (p > 0 && p <= eqtb_top) {
+    save_origin[sp] = record_flags[p] & 2 ? assigned_here : incoming;
     save_line_taint[sp] = line_taint[p];
     save_obj_taint[sp] = obj_taint[p];
   } else {
@@ -167,6 +182,7 @@ void record_save_taint(int sp, int p) {
 void record_clear_save_taint(int sp) {
   if (!record_flags || sp < 0 || sp >= save_size)
     return;
+  save_origin[sp] = earlier_page;
   save_line_taint[sp] = 0;
   save_obj_taint[sp] = 0;
 }
@@ -176,9 +192,16 @@ void record_restore_taint(int sp, int p) {
     return;
   uint16_t lm = save_line_taint[sp];
   uint8_t om = save_obj_taint[sp];
-  save_line_taint[sp] = 0;
-  save_obj_taint[sp] = 0;
+  int origin = save_origin[sp];
+  record_clear_save_taint(sp);
   set_slot_taint(p, lm, om);
+  if (origin == incoming) {
+    record_flags[p] &= ~2;
+    if (!(record_flags[p] & 1))
+      record_flags[p] |= RESTORED | 128;
+  } else {
+    record_touch(p, 2);
+  }
 }
 
 /* A number read while expanding a write, a message or an \edef stays
@@ -1530,9 +1553,18 @@ static void boundary(void) {
     if (k == saved_eqtb) {
       int p = save_value(i + 1);
       logical(p, save_word(i), save_level(i + 1));
-    } else if (k == restore_old_value || k == restore_zero)
-      identity(save_value(i));
-    else if (k == insert_token && save_value(i) >= cs_token_flag) {
+    } else if (k == restore_old_value || k == restore_zero) {
+      int p = save_value(i);
+      identity(p);
+      /* A global assignment can leave the same saves on the stack but
+         cancel their restoration. Compare that decision here so popping
+         an older save need not read the value it replaces (often a box
+         that was just shipped). */
+      int level = p >= int_base && p <= eqtb_size ? xeq_level[p]
+                                                  : eq_level_field(eqtb[p]);
+      if (level == level_one)
+        mix64(-1);
+    } else if (k == insert_token && save_value(i) >= cs_token_flag) {
       mix64(cs_token_flag);
       identity(save_value(i) - cs_token_flag);
     } else if (k == saved_math) {
@@ -1961,6 +1993,7 @@ void record_start(void) {
   taint_ids = xmalloc((eqtb_top + 1) * sizeof(int));
   save_line_taint = xcalloc(save_size, sizeof(uint16_t));
   save_obj_taint = xcalloc(save_size, sizeof(uint8_t));
+  save_origin = xcalloc(save_size, sizeof(uint8_t));
   line_flags = xcalloc(max_in_open + 1, 1);
   line_seen = xcalloc(max_in_open + 1, 1);
   prev_line_digest = xcalloc(max_in_open + 1, sizeof(uint64_t));
@@ -1985,6 +2018,17 @@ void record_page(void) {
   }
   count = 0;
   begin_nodes();
+  /* A live save can escape to a later page. Keep it as an incoming
+     read even if the current binding has already been replaced. */
+  for (int i = 0; i < save_ptr; i++) {
+    if (save_origin[i] == earlier_page)
+      continue;
+    if (save_origin[i] == incoming) {
+      int p = save_value(save_type(i) == saved_eqtb ? i + 1 : i);
+      flags[p] |= 1;
+    }
+    save_origin[i] = earlier_page;
+  }
   for (int i = 0; i < used; i++) {
     int p = ids[i], f = flags[p] & 3;
     uint16_t lt = line_taint[p];

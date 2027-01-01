@@ -61,11 +61,14 @@ Nothing here may need the app's other LaTeX engines, their packages or their rec
 | ------------------------ | --------------------------------------------------------------------------------------------------------- |
 | `run.mjs`                | The engine without its adapter: waits, ticks, a stop in a loop, a second run in the same instance         |
 | `smoke.mjs`              | Small TeX jobs: positions in sources, restores, links, writes, what a page reads, and when a run may stop |
+| `bindings.mjs`           | Assignment targets, temporary bindings and later reads, with 24 programs resumed inside nested groups     |
 | `lists.mjs`, `lists.lua` | Page and paragraph lists of boxes with every kind of node, against `expected/lists.txt`                   |
 | `drawings.mjs`           | Pictures over two runs: a later page is the same after an early edit, or its record says that it is not   |
 | `saved.mjs`              | Whatsits, hyphenation and link actions that a later page reads, over two runs                             |
 | `lua.mjs`, `article.mjs` | Lua loads, generators, checkpointed refusal, cleanup, errors and PDF inclusion                            |
 | `marks.py`, `bulk.mjs`   | That no write to memory is missed                                                                         |
+
+To check all 2,048 combinations run `node tooling/tex-engine/test/bindings.mjs "$OUT" 2048`. Each program takes a checkpoint, replaces both local bindings on another branch, then resumes the original branch. Compare bits 1 and 2 on every page against a separate stack of binding identities.
 
 The rest need the format and three books, which are not in the repository. Use absolute paths. `OUT` is the `out` folder of a build and `FIXTURES` a folder with `<book>.bin` and `<book>.json`, which `prepare.mjs` collects from a trusted project. `BOOK` is `fpga`, `howell` or `hott`.
 
@@ -101,7 +104,7 @@ The LaTeX format belongs to the engine that made it, so this engine needs its ow
     node tooling/tex-engine/format.mjs "$OUT" "$TEXLIVE_BUNDLE"
     (cd "$OUT" && sha256sum -c "$OLDPWD/tooling/tex-engine/format-checksum.txt")
 
-The engine runs `lualatex.ini` under the job name `lualatex`, with a fixed clock, and writes format ID `0x55580102`. Mount the new bytes **and size** at `/texmf-dist/web2c/lualatex.fmt`. Leave the shared TeX Live files alone. Key caches by both Wasm and format digests. The format is not in the package. With a folder as a third argument, `format.mjs` writes it there under its hash. That is how [a server gets it](../../docs/SELF_HOSTING.md#the-format-of-unitex-tex).
+The engine runs `lualatex.ini` under the job name `lualatex`, with a fixed clock, and writes format ID `0x55580103`. Mount the new bytes **and size** at `/texmf-dist/web2c/lualatex.fmt`. Leave the shared TeX Live files alone. Key caches by both Wasm and format digests. The format is not in the package. With a folder as a third argument, `format.mjs` writes it there under its hash. That is how [a server gets it](../../docs/SELF_HOSTING.md#the-format-of-unitex-tex).
 
 Create the synchronous module from `luatex.mjs` with an `instantiateWasm` callback for `luatex.wasm`, mount files, then call `attach(m, options)` from [protocol.mjs](protocol.mjs). See [texlive.mjs](texlive.mjs) and [test/book.mjs](test/book.mjs) for the mounting order. Load `tex/page-list.lua` before the document class, because it has to see every box that `\saveboxresource` saves: a page that uses one from before comes from the PDF. Load `tex/pages.lua` once at the LaTeX `begindocument/end` hook. Together they need all five files of [tex/](tex), so TeX has to find those too. Use a trusted loader and protected paths in a product host. The local test harness takes trusted books only.
 
@@ -149,18 +152,87 @@ Pass `recording:false` to disable the equivalent-table recorder before startup. 
 
 `onRecord({risks,errors,rows,boundary,links,pdfFinal,streams,auxLines})` owns its decoded data. With recording off, expect only `risks`, `errors` and empty `streams` and `auxLines`, and no `tail.close` at the end. Each row has a spelling or numeric slot as `key` and two unsigned words `lo,hi` of the logical value digest. Interpret the lower 16 bits of `flags` as a mask, and `flags >>> 16` as the incoming line dependencies of the value at the end of the page. Keep all 32 bits unsigned in the store.
 
-| Flag | Meaning                                                                                                    |
-| ---: | ---------------------------------------------------------------------------------------------------------- |
-|    1 | Value read before assignment. Local saves conservatively read the incoming value; restores overwrite only. |
-|    2 | Assigned, including in-place changes to box registers and input levels reset on file open or close.        |
-|    4 | Install this digest in the host's map. Carry it forward until replaced.                                    |
-|    8 | Always compare the current value, including across pages where this key has no row.                        |
+| Flag | Meaning                                                                                               |
+| ---: | ----------------------------------------------------------------------------------------------------- |
+|    1 | The page may need the binding in force at its start. A temporary assignment alone is not a read.      |
+|    2 | Replaced at page end. Includes in-place box changes and resets of input levels on file open or close. |
+|    4 | Install this digest in the host's map. Carry it forward until replaced.                               |
+|    8 | Always compare the current value, including across pages where this key has no row.                   |
 
 Compare the **union of keys in both runs**, including keys touched on just one side. At a boundary a key with no installed value differs from every digest, even zero. Keep a presence bit when rewinding values. A font or table touched on just one side always blocks while the other has no value. An image handle allocated on just one side blocks when the old suffix needs its binding. A file open on just one side fails the ordered input stack comparison even if its line number is dead. A closed level with an installed reset value is distinct from a level never seen.
 
 Failed lookups in `page.missing` are additional incoming reads by spelling, including failures of `\ifcsname`. Never compare control sequence slot numbers across branches.
 
 Walk the old suffix backwards, with two sets of keys. Start the page set empty and seed the closing set with `step().tail.close.keys`, `tail.missing` and the keys of `tail.auxLines`. For each set, **before** rewinding any row, union `flags >>> 16` for the rows whose keys are in that set. Remove keys with bit 2. For the page set add keys with bit 1 and the missing spellings on this page. Finally add `0x80030000 + k` to each set for each bit `k` in its union. A local definition can escape via a saved slot and be restored several pages later. Bit zero links those saves across pages. Bits 1 through 14 represent open files. Bit 15 is internal and never emitted. Deeper inputs and expansions beyond 64 nested definitions fall back to direct reads. See [the offline comparison](test/reuse.mjs).
+
+### Which binding a page needs
+
+A read of a temporary definition does not need the previous one. For example,
+`{\def\a{B}\a}` leaves the incoming `\a` in force. With no other use on that
+page its row has neither bit 1 nor bit 2. Bit 4 can still install a digest.
+Skip that row when looking for the first later use. A read on the next page
+or at close must still reach the earlier definition. By contrast,
+`\gdef\a{B}\a` replaces it (2), and `\edef\a{\a B}` needs it too (1 and 2).
+
+At page entry every current binding is incoming. Bit 2 tracks whether the
+active binding has been assigned since then. When TeX actually saves an
+`eqtb` entry, `save_origin` records this distinction at the same stack index
+as its line and object dependencies. This includes `restore_zero` for an
+undefined name. Each nesting level gets its own save. Further assignments
+at that level use the same save. On restoration of an incoming value clear
+bit 2, preserve bit 1 and re-enable the first-read hook. An internal flag
+keeps the slot in the list of touched keys exactly once. The flags for this
+bookkeeping never reach the host. A global assignment wins at group exit
+by TeX's usual level test, including with `\globaldefs`. Discard its cancelled
+save. Tokens from `\aftergroup` run with the surviving definitions.
+
+At shipout charge any incoming binding still saved as a read. The boundary
+compares saved values, their levels and names, and whether the current level
+will cancel restoration. This last test matters even when the local and
+global values are identical. A save carried into another page therefore
+restores a known binding and counts as a write on that page. The origin
+bytes (one per save slot) and current flags live in marked Wasm memory.
+Restore them along with the stack even at a wait in the middle of a group.
+The line and object dependencies alone do not tell whether the saved
+binding was the one in scope at page entry.
+
+Only the direct fetch by `get_r_token` in normal scanning, away from an
+alignment delimiter position, can omit the old meaning of a redefinable
+name. The test for a space uses the packed token, even for a name let to
+a space, brace or parameter character. The callers need the slot for
+definitions, `\let`, `\futurelet`, shorthand definitions, `\read`, Lua
+commands, fonts, font copies and letterspacing. The active destination of
+`\letcharcode` comes from a number. Frozen tokens, error recovery, nested
+scanners and callbacks have no general exemption. Errors prevent reuse.
+The right side of a copy, an expansion in `\edef`, arithmetic, `\ifx`,
+`\ifdefined`, `\meaning`, `\csname` and failed lookups still count.
+So do ordinary token scans, including unexpanded bodies, arguments and
+skipped text. They can test for outer commands, conditionals or delimiters.
+A token stored in a list is fetched again when the list runs.
+
+The rule covers named slots (also beyond `eqtb_size`) and the full range
+of count, attribute and dimension registers. Keep conservative reads for
+internal or mutable local slots such as boxes, glue and token registers,
+local font definitions, an incoming value already at this group level,
+and a local equality test that skips a save. At top level an equal
+assignment still guarantees the assigned value.
+
+Record a direct write even when the preceding definition skipped a save.
+`\font`, `\letterspacefont` and `\copyfont` first define the name as
+`\nullfont`, then fill in the font ID. If the outer name already means
+`\nullfont`, the ID survives the group. Keep the read and mark the write
+so the page reports the new digest. With a real save, restoration clears
+the write to the temporary binding as usual. A plain local `\let` to the
+same font only reads. Lua's `tex.enableprimitives` also tests a name and
+writes it directly when undefined. Record both operations.
+
+Releasing the old reference needs no TeX meaning. Assignment and restore
+traces that inspect a meaning use the normal read hooks. Lua setters such
+as `token.set_macro` use the same definitions. `token.get_macro`, token
+scanners and `tex.count` reads in Lua use the ordinary accessors. This
+does not cover arbitrary Lua state. Keep the Lua and callback risk checks.
+
+### Numeric keys
 
 The following unsigned numeric keys track tables, fonts, input line numbers and PDF object counters. Tables and fonts emit flags 15 when touched (including group restorations) and are always compared by logical value, ignoring allocation layout; an assignment followed by restoration to the original value can converge again. Input line numbers and PDF object counters use normal read/write liveness (flags 1, 2 and 4) so shifted lines or shifted object numbers block only when a later page observes them.
 

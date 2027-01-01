@@ -345,7 +345,7 @@
  Copyright 2006-2013 Taco Hoekwater <taco@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++This file is part of LuaTeX. Changed by unitex on 2027-01-01.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
@@ -357,9 +357,10 @@
      set_font_max_shrink(f, shrink_limit);
      set_font_max_stretch(f, stretch_limit);
  }
-@@ -1904,7 +1905,8 @@
+@@ -1904,7 +1905,9 @@
         nolig=true;
      f = letter_space_font(k, fix_int(cur_val, -1000, 1000), nolig);
++    record_touch(u, 2); /* Defining an already null font can skip the save. */
      equiv(u) = f;
 -    eqtb[font_id_base + f] = eqtb[u];
 +    record_touch(font_id_base + f, 2);
@@ -367,9 +368,10 @@
      font_id_text(f) = t;
  }
  
-@@ -1932,7 +1934,8 @@
+@@ -1932,7 +1935,9 @@
      k = cur_val;
      f = copy_font_info(k);
++    record_touch(u, 2); /* Defining an already null font can skip the save. */
      equiv(u) = f;
 -    eqtb[font_id_base + f] = eqtb[u];
 +    record_touch(font_id_base + f, 2);
@@ -377,7 +379,7 @@
      font_id_text(f) = t;
  }
  
-@@ -1945,6 +1948,7 @@
+@@ -1945,6 +1950,7 @@
      scan_toks(false, true);
      s2 = tokens_to_string(def_ref);
      delete_token_ref(def_ref);
@@ -2019,7 +2021,7 @@
  */
  
 -#define FORMAT_ID (907+60)
-+#define FORMAT_ID 0x55580102 /* unitex, checkpoint engine format 2 */
++#define FORMAT_ID 0x55580103 /* unitex, checkpoint engine format 3 */
  #if ((FORMAT_ID>=0) && (FORMAT_ID<=256))
  #error Wrong value for FORMAT_ID.
  #endif
@@ -2030,33 +2032,36 @@
  Copyright 2009-2010 Taco Hoekwater <taco@@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++This file is part of LuaTeX. Changed by unitex on 2026-12-31.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
-@@ -617,8 +617,10 @@
+@@ -616,6 +616,7 @@
+ void eq_save(halfword p, quarterword l)
  {
      check_full_save_stack();
++    record_save_taint(save_ptr, p);
      if (l == level_zero) {
-+        record_clear_save_taint(save_ptr);
          save_type(save_ptr) = restore_zero;
      } else {
-+        record_save_taint(save_ptr, p);
-         save_word(save_ptr) = eqtb[p];
-         save_type(save_ptr) = saved_eqtb;
-         incr(save_ptr);
-@@ -642,8 +644,9 @@
- 
+@@ -643,21 +644,31 @@
  void eq_define(halfword p, quarterword t, halfword e)
  {
-+    record_touch(p, cur_level == level_one ? 2 : 3);
      boolean trace = tracing_assigns_par > 0;
 -    if ((eq_type(p) == t) && (equiv(p) == e)) {
++    /* A fresh local binding can hide the incoming one. Retain reads for
++       a same-level update, fonts filled in after definition, and mutable
++       or internal slots. An identical local assignment can skip the save. */
++    if (cur_level > level_one &&
++        (eq_level_field(eqtb[p]) == cur_level || t == set_font_cmd ||
++         (p >= frozen_control_sequence && p <= eqtb_size)))
++        record_touch(p, 1);
 +    if ((eq_type_field(eqtb[p]) == t) && (equiv_field(eqtb[p]) == e)) {
          if (trace)
              diagnostic_trace(p, "reassigning");
++        record_touch(p, cur_level == level_one ? 2 : 1);
          eq_destroy(eqtb[p]);
-@@ -651,13 +654,14 @@
+         return;
      }
      if (trace)
          diagnostic_trace(p, "changing");
@@ -2069,6 +2074,7 @@
 -    set_eq_type(p, t);
 -    set_equiv(p, e);
 +        eq_save(p, eq_level_field(eqtb[p]));
++    record_touch(p, 2);
 +    record_clear_taint(p);
 +    eq_level_field(eqtb[p]) = cur_level;
 +    eq_type_field(eqtb[p]) = t;
@@ -2076,30 +2082,36 @@
      if (trace)
          diagnostic_trace(p, "into");
  }
-@@ -672,6 +676,7 @@
- 
+@@ -673,9 +684,15 @@
  void eq_word_define(halfword p, int w)
  {
-+    record_touch(p, cur_level == level_one ? 2 : 3);
      boolean trace = tracing_assigns_par > 0;
++    /* Only the ordinary count, attribute and dimension registers. */
++    if (cur_level > level_one &&
++        (xeq_level[p] == cur_level || p < count_base ||
++         (p >= dimen_base && p < scaled_base)))
++        record_touch(p, 1);
      if (eqtb[p].cint == w) {
          if (trace)
-@@ -684,6 +689,7 @@
+             diagnostic_trace(p, "reassigning");
++        record_touch(p, cur_level == level_one ? 2 : 1);
+         return;
+     }
+     if (trace)
+@@ -684,6 +701,8 @@
          eq_save(p, xeq_level[p]);
          xeq_level[p] = cur_level;
      }
++    record_touch(p, 2);
 +    record_clear_taint(p);
      eqtb[p].cint = w;
      if (trace)
          diagnostic_trace(p, "into");
-@@ -700,22 +706,26 @@
- 
- void geq_define(halfword p, quarterword t, halfword e)
- {
-+    record_touch(p, 2);
+@@ -703,10 +722,12 @@
      boolean trace = tracing_assigns_par > 0;
      if (trace)
          diagnostic_trace(p, "globally changing");
++    record_touch(p, 2);
      eq_destroy(eqtb[p]);
 -    set_eq_level(p, level_one);
 -    set_eq_type(p, t);
@@ -2111,18 +2123,16 @@
      if (trace)
          diagnostic_trace(p, "into");
  }
- 
- void geq_word_define(halfword p, int w)
- {
-+    record_touch(p, 2);
+@@ -716,6 +737,8 @@
      boolean trace = tracing_assigns_par > 0;
      if (trace)
          diagnostic_trace(p, "globally changing");
++    record_touch(p, 2);
 +    record_clear_taint(p);
      eqtb[p].cint = w;
      xeq_level[p] = level_one;
      if (trace)
-@@ -786,25 +796,31 @@
+@@ -786,9 +809,10 @@
                      will therefore survive.
                  */
                  if (p < int_base || p > eqtb_size) {
@@ -2134,17 +2144,15 @@
                          if (trace)
                              diagnostic_trace(p, "retaining");
                      } else {
-                         /*tex Destroy the current value: */
+@@ -796,15 +820,18 @@
                          eq_destroy(eqtb[p]);
                          /*tex Restore the saved value: */
-+                        record_touch(p, 2);
                          eqtb[p] = save_word(save_ptr);
 +                        record_restore_taint(save_ptr, p);
                          if (trace)
                              diagnostic_trace(p, "restoring");
                      }
                  } else if (xeq_level[p] != level_one) {
-+                    record_touch(p, 2);
                      eqtb[p] = save_word(save_ptr);
                      xeq_level[p] = l;
 +                    record_restore_taint(save_ptr, p);
@@ -2155,7 +2163,7 @@
                      if (trace)
                          diagnostic_trace(p, "retaining");
                  }
-@@ -1218,3 +1234,5 @@
+@@ -1218,3 +1245,5 @@
          print_char('?');
      }
  }
@@ -2172,11 +2180,12 @@
  
     LuaTeX is free software; you can redistribute it and/or modify it under
     the terms of the GNU General Public License as published by the Free
-@@ -379,6 +379,100 @@
+@@ -379,6 +379,93 @@
  #  define eqtb_size (scaled_base+biggest_reg)                           /* largest subscript of |eqtb| */
  
  extern memory_word *eqtb;
 +extern unsigned char *record_flags;
++extern void get_assignment_token(void);
 +extern void record_touch(int, int);
 +extern void record_read_hit(int, int);
 +extern void record_save_taint(int, int);
@@ -2256,14 +2265,6 @@
 +        record_read_hit(p, 0);
 +    return p;
 +}
-+/* Fetching a control sequence can forward a resource to its consumer.
-+   Reading its definition through another API observes the number. */
-+static inline int record_fetch(int p) {
-+    if (record_flags && (signed char) record_flags[p] <= 0)
-+        record_read_hit(p, 1);
-+    return p;
-+}
-+
 +/* Existence tests do not expand the definition or inspect its body. */
 +static inline int record_defined(int p) {
 +    if (record_flags && !(record_flags[p] & 3))
@@ -2273,7 +2274,7 @@
  
  extern halfword eqtb_top;                                               /* maximum of the |eqtb| */
  
-@@ -389,9 +483,9 @@
+@@ -389,9 +476,9 @@
  #  define eq_type_field(A) (A).hh.b0
  #  define equiv_field(A) (A).hh.rh
  
@@ -2286,7 +2287,7 @@
  
  #  define set_eq_level(A,B) eq_level((A)) = (B)
  #  define set_eq_type(A,B) eq_type((A)) = (B)
-@@ -455,8 +549,8 @@
+@@ -455,8 +542,8 @@
  
  extern void print_save_stack(void);
  
@@ -2792,23 +2793,16 @@
              if (n == no_lig_code) {
                  set_no_ligatures(f);
              } else if (n < lp_code_base) {
-@@ -3490,6 +3543,7 @@
- 
- void get_r_token(void)
+@@ -3492,7 +3545,7 @@
  {
-+    record_lhs_depth++;
    RESTART:
      do {
-         get_token();
-@@ -3510,6 +3564,7 @@
-         ins_error();
-         goto RESTART;
-     }
-+    record_lhs_depth--;
- }
- 
- void assign_internal_value(int a, halfword p, int val)
-@@ -3735,7 +3790,7 @@
+-        get_token();
++        get_assignment_token();
+     } while (cur_tok == space_token);
+     if ((cur_cs == 0) || (cur_cs > eqtb_top) ||
+         ((cur_cs > frozen_control_sequence) && (cur_cs <= eqtb_size))) {
+@@ -3735,7 +3788,7 @@
              else
                  scan_normal_dimen();
              if (q == advance_cmd)
@@ -2817,7 +2811,7 @@
          } else {
              scan_glue(p);
              if (q == advance_cmd) {
-@@ -3771,12 +3826,12 @@
+@@ -3771,12 +3824,12 @@
          if (p < glue_val_level) {
              if (q == multiply_cmd) {
                  if ((p == int_val_level) || (p == attr_val_level)) {
@@ -2833,7 +2827,7 @@
              }
          } else {
              halfword s = equiv(l);
-@@ -3909,7 +3964,7 @@
+@@ -3909,7 +3962,7 @@
      scan_optional_equals();
      scan_normal_dimen();
      if (box(b) != null)
@@ -2842,7 +2836,7 @@
  }
  
  void new_interaction(void)
-@@ -3999,7 +4054,10 @@
+@@ -3999,7 +4052,10 @@
      int c;           /* identifies \.{\\message} and \.{\\errmessage} */
      str_number s;    /* the message */
      c = cur_chr;
@@ -2853,7 +2847,7 @@
      old_setting = selector;
      selector = new_string;
      token_show(def_ref);
-@@ -4123,8 +4181,10 @@
+@@ -4123,8 +4179,10 @@
      int n;      /* level of \.{\\if...\\fi} nesting */
      switch (cur_chr) {
      case show_lists:
@@ -2865,7 +2859,7 @@
          begin_diagnostic();
          show_activities();
          break;
-@@ -4159,14 +4219,18 @@
+@@ -4159,14 +4217,18 @@
          break;
          /*tex Cases for |show_whatever| */
      case show_groups:
@@ -2886,7 +2880,7 @@
          begin_diagnostic();
          tprint_nl("");
          print_ln();
-@@ -4329,7 +4393,7 @@
+@@ -4329,7 +4391,7 @@
              eqtb[k] = eqtb[par_shape_loc];
          for (k = output_routine_loc; k <= toks_base + biggest_reg; k++)
              eqtb[k] = eqtb[undefined_control_sequence];
@@ -3003,11 +2997,20 @@
  Copyright 2008-2010 Taco Hoekwater <taco@@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++This file is part of LuaTeX. Changed by unitex on 2027-01-01.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
-@@ -525,6 +525,7 @@
+@@ -373,6 +373,8 @@
+     /*tex This creates the |text()| string: */
+     cur_val = string_lookup(s, l);
+     no_new_control_sequence = nncs;
++    /* tex.enableprimitives tests for an undefined name and installs it directly. */
++    record_touch(cur_val, 3);
+     eq_level(cur_val) = level_one;
+     eq_type(cur_val) = c;
+     equiv(cur_val) = o;
+@@ -525,6 +527,7 @@
                      goto FOUND;
          if (cs_next(p) == 0) {
              if (no_new_control_sequence) {
@@ -3015,7 +3018,7 @@
                  p = undefined_control_sequence;
              } else {
                  p = insert_id(p, (buffer + j), (unsigned) l);
-@@ -559,6 +560,7 @@
+@@ -559,6 +562,7 @@
                  goto FOUND;
          if (cs_next(p) == 0) {
              if (no_new_control_sequence) {
@@ -3260,13 +3263,14 @@
  Copyright 2008-2010 Taco Hoekwater <taco@@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++This file is part of LuaTeX. Changed by unitex on 2027-01-01.
  
  LuaTeX is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free
-@@ -213,7 +213,8 @@
+@@ -213,7 +213,9 @@
      f = read_font_info(u, fn, s, natural_dir);
      xfree(fn);
++    record_touch(u, 2); /* Defining an already null font can skip the save. */
      equiv(u) = f;
 -    eqtb[font_id_base + f] = eqtb[u];
 +    record_touch(font_id_base + f, 2);
@@ -3448,106 +3452,202 @@
  Copyright 2006-2011 Taco Hoekwater <taco@luatex.org>
  
 -This file is part of LuaTeX.
-+This file is part of LuaTeX. Changed by unitex on 2026-12-28.
++This file is part of LuaTeX. Changed by unitex on 2026-12-31.
  
  LuaTeX is free software; you can redistribute it and/or modify it under the terms
  of the GNU General Public License as published by the Free Software Foundation;
-@@ -1091,8 +1091,8 @@
+@@ -530,7 +530,22 @@
+
+ static boolean process_sup_mark(void);
+
+-static int scan_control_sequence(void);
++static int scan_control_sequence(int destination);
++
++/* get_r_token wants only a name. Pass this fact down this one fetch,
++   never into nested scanners (e.g. a Lua input callback). Outer checks
++   and alignment delimiters can still change which token is returned.
++   Frozen markers, including the noexpand prefix, are not destinations. */
++static inline int fetch_cs(int p, int destination)
++{
++    if (!record_flags || (signed char) record_flags[p] > 0)
++        return p;
++    if (destination && scanner_status == normal && align_state != 0 &&
++        ((p >= hash_base && p < frozen_control_sequence) || p > eqtb_size))
++        return p;
++    record_read_hit(p, 1);
++    return p;
++}
+
+ typedef enum {
+     next_line_ok,
+@@ -1017,7 +1032,7 @@
+
+ */
+
+-static boolean get_next_file(void)
++static boolean get_next_file(int destination)
+ {
+   SWITCH:
+     if (iloc <= ilimit) {
+@@ -1082,7 +1097,7 @@
+             case new_line + escape_cmd:
+             case skip_blanks + escape_cmd:
+                 /*tex Scan a control sequence. */
+-                istate = (unsigned char) scan_control_sequence();
++                istate = (unsigned char) scan_control_sequence(destination);
+                 if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
+                     check_outer_validity();
+                 break;
+@@ -1091,8 +1106,8 @@
              case skip_blanks + active_char_cmd:
                  /*tex Process an active-character.  */
                  cur_cs = active_to_cs(cur_chr, false);
 -                cur_cmd = eq_type(cur_cs);
 -                cur_chr = equiv(cur_cs);
-+                cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++                cur_cmd = eq_type_field(eqtb[fetch_cs(cur_cs, destination)]);
 +                cur_chr = equiv_field(eqtb[cur_cs]);
                  istate = mid_line;
                  if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                      check_outer_validity();
-@@ -1147,8 +1147,8 @@
+@@ -1147,8 +1162,8 @@
                  /*tex Finish line, emit a \.{\\par}; */
                  iloc = ilimit + 1;
                  cur_cs = par_loc;
 -                cur_cmd = eq_type(cur_cs);
 -                cur_chr = equiv(cur_cs);
-+                cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++                cur_cmd = eq_type_field(eqtb[fetch_cs(cur_cs, destination)]);
 +                cur_chr = equiv_field(eqtb[cur_cs]);
                  if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                      check_outer_validity();
                  break;
-@@ -1270,8 +1270,8 @@
+@@ -1222,7 +1237,7 @@
+
+ */
+
+-static boolean get_next_file(void)
++static boolean get_next_file(int destination)
+ {
+     int c = 0;
+   SWITCH:
+@@ -1248,7 +1263,7 @@
+         } else if (c >= new_line) {
+             switch (c-new_line) {
+                 case escape_cmd:
+-                    istate = (unsigned char) scan_control_sequence();
++                    istate = (unsigned char) scan_control_sequence(destination);
+                     if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
+                         check_outer_validity();
+                     return true;
+@@ -1270,8 +1285,8 @@
                      /*tex Finish line, emit a \.{\\par}. */
                      iloc = ilimit + 1;
                      cur_cs = par_loc;
 -                    cur_cmd = eq_type(cur_cs);
 -                    cur_chr = equiv(cur_cs);
-+                    cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++                    cur_cmd = eq_type_field(eqtb[fetch_cs(cur_cs, destination)]);
 +                    cur_chr = equiv_field(eqtb[cur_cs]);
                      if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                          check_outer_validity();
                      return true;
-@@ -1301,8 +1301,8 @@
-                     return true;
-                 case active_char_cmd:
-                     cur_cs = active_to_cs(cur_chr, false);
--                    cur_cmd = eq_type(cur_cs);
--                    cur_chr = equiv(cur_cs);
-+                    cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
-+                    cur_chr = equiv_field(eqtb[cur_cs]);
-                     istate = mid_line;
-                     if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
-                         check_outer_validity();
-@@ -1367,8 +1367,8 @@
+@@ -1301,8 +1316,8 @@
                      return true;
                  case active_char_cmd:
                      cur_cs = active_to_cs(cur_chr, false);
 -                    cur_cmd = eq_type(cur_cs);
 -                    cur_chr = equiv(cur_cs);
-+                    cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++                    cur_cmd = eq_type_field(eqtb[fetch_cs(cur_cs, destination)]);
 +                    cur_chr = equiv_field(eqtb[cur_cs]);
                      istate = mid_line;
                      if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                          check_outer_validity();
-@@ -1444,8 +1444,8 @@
+@@ -1322,7 +1337,7 @@
+             switch (c-skip_blanks) {
+                 case escape_cmd:
+                     /*tex Scan a control sequence. */
+-                    istate = (unsigned char) scan_control_sequence();
++                    istate = (unsigned char) scan_control_sequence(destination);
+                     if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
+                         check_outer_validity();
+                     return true;
+@@ -1367,8 +1382,8 @@
                      return true;
                  case active_char_cmd:
                      cur_cs = active_to_cs(cur_chr, false);
 -                    cur_cmd = eq_type(cur_cs);
 -                    cur_chr = equiv(cur_cs);
-+                    cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++                    cur_cmd = eq_type_field(eqtb[fetch_cs(cur_cs, destination)]);
 +                    cur_chr = equiv_field(eqtb[cur_cs]);
                      istate = mid_line;
                      if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                          check_outer_validity();
-@@ -1681,8 +1681,8 @@
+@@ -1389,7 +1404,7 @@
+         } else if (c >= mid_line) {
+             switch (c-mid_line) {
+                 case escape_cmd:
+-                    istate = (unsigned char) scan_control_sequence();
++                    istate = (unsigned char) scan_control_sequence(destination);
+                     if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
+                         check_outer_validity();
+                     return true;
+@@ -1444,8 +1459,8 @@
+                     return true;
+                 case active_char_cmd:
+                     cur_cs = active_to_cs(cur_chr, false);
+-                    cur_cmd = eq_type(cur_cs);
+-                    cur_chr = equiv(cur_cs);
++                    cur_cmd = eq_type_field(eqtb[fetch_cs(cur_cs, destination)]);
++                    cur_chr = equiv_field(eqtb[cur_cs]);
+                     istate = mid_line;
+                     if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
+                         check_outer_validity();
+@@ -1635,7 +1650,7 @@
+
+ static boolean check_expanded_code(int *kk);    /* below */
+
+-static int scan_control_sequence(void)
++static int scan_control_sequence(int destination)
+ {
+     int retval = mid_line;
+     if (iloc > ilimit) {
+@@ -1681,8 +1696,8 @@
              break;
          }
      }
 -    cur_cmd = eq_type(cur_cs);
 -    cur_chr = equiv(cur_cs);
-+    cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++    cur_cmd = eq_type_field(eqtb[fetch_cs(cur_cs, destination)]);
 +    cur_chr = equiv_field(eqtb[cur_cs]);
      return retval;
  }
  
-@@ -1984,7 +1984,7 @@
+@@ -1976,7 +1991,7 @@
+
+ */
+
+-static boolean get_next_tokenlist(void)
++static boolean get_next_tokenlist(int destination)
+ {
+     register halfword t = token_info(iloc);
+     /*tex Move to next. */
+@@ -1984,7 +1999,7 @@
      if (t >= cs_token_flag) {
          /*tex A control sequence token */
          cur_cs = t - cs_token_flag;
 -        cur_cmd = eq_type(cur_cs);
-+        cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++        cur_cmd = eq_type_field(eqtb[fetch_cs(cur_cs, destination)]);
          if (cur_cmd >= outer_call_cmd) {
              if (cur_cmd == dont_expand_cmd) {
                  /*tex
-@@ -1998,7 +1998,7 @@
+@@ -1998,7 +2013,7 @@
                  */
                  cur_cs = token_info(iloc) - cs_token_flag;
                  iloc = null;
 -                cur_cmd = eq_type(cur_cs);
-+                cur_cmd = eq_type_field(eqtb[record_fetch(cur_cs)]);
++                cur_cmd = eq_type_field(eqtb[fetch_cs(cur_cs, destination)]);
                  if (cur_cmd > max_command_cmd) {
                      cur_cmd = relax_cmd;
                      cur_chr = no_expand_flag;
-@@ -2008,7 +2008,7 @@
+@@ -2008,7 +2023,7 @@
                  check_outer_validity();
              }
          }
@@ -3556,16 +3656,75 @@
      } else {
          cur_cmd = token_cmd(t);
          cur_chr = token_chr(t);
-@@ -2061,6 +2061,8 @@
+@@ -2038,20 +2053,20 @@
+
+ */
+
+-void get_next(void)
++static inline void next_token(int destination)
+ {
+   RESTART:
+     cur_cs = 0;
+     if (istate != token_list) {
+         /*tex Input from external file, |goto restart| if no input found. */
+-        if (!get_next_file())
++        if (!get_next_file(destination))
+             goto RESTART;
+     } else {
+         if (iloc == null) {
+             end_token_list();
+             /*tex List exhausted, resume previous level. */
+             goto RESTART;
+-        } else if (!get_next_tokenlist()) {
++        } else if (!get_next_tokenlist(destination)) {
+             /*tex Parameter needs to be expanded. */
+             goto RESTART;
+         }
+@@ -2061,6 +2076,13 @@
          insert_vj_template();
          goto RESTART;
      }
 +    if (pending_obj_macro || in_obj_macro_token_list)
 +        record_get_next_done(cur_cs);
++}
++
++void get_next(void)
++{
++    next_token(0);
  }
  
  /*tex
-@@ -2677,22 +2679,27 @@
+@@ -2096,10 +2118,10 @@
+
+ */
+
+-void get_token(void)
++static void read_token(int destination)
+ {
+     no_new_control_sequence = false;
+-    get_next();
++    next_token(destination);
+     no_new_control_sequence = true;
+     if (cur_cs == 0)
+         cur_tok = token_val(cur_cmd, cur_chr);
+@@ -2107,6 +2129,16 @@
+         cur_tok = cs_token_flag + cur_cs;
+ }
+
++void get_token(void)
++{
++    read_token(0);
++}
++
++void get_assignment_token(void)
++{
++    read_token(1);
++}
++
+ /*tex This changes the string |s| to a token list. */
+
+ halfword string_to_toks(const char *ss)
+@@ -2677,22 +2709,27 @@
      /*tex color stack init str */
      char *str;
      if (scan_keyword("lastlink")) {
@@ -3593,7 +3752,7 @@
          scan_int();
          check_obj_type(static_pdf, obj_type_xform, cur_val);
          push_selector;
-@@ -2703,6 +2710,7 @@
+@@ -2703,6 +2740,7 @@
          /*tex No further action. */
          return 2;
      } else if (scan_keyword("fontname")) {
@@ -3601,7 +3760,7 @@
          scan_font_ident();
          if (cur_val == null_font)
              normal_error("pdf backend", "invalid font identifier when asking 'fontname'");
-@@ -2714,6 +2722,7 @@
+@@ -2714,6 +2752,7 @@
          print_int(obj_info(static_pdf, pdf_font_num(ff)));
          pop_selector;
      } else if (scan_keyword("fontobjnum")) {
@@ -3609,7 +3768,7 @@
          scan_font_ident();
          if (cur_val == null_font)
              normal_error("pdf backend", "invalid font identifier when asking 'objnum'");
-@@ -2733,6 +2742,7 @@
+@@ -2733,6 +2772,7 @@
          tprint("pt");
          pop_selector;
      } else if (scan_keyword("pageref")) {
@@ -3617,7 +3776,7 @@
          scan_int();
          if (cur_val <= 0)
              normal_error("pdf backend", "invalid page number when asking 'pageref'");
-@@ -3280,27 +3290,35 @@
+@@ -3280,27 +3320,35 @@
      if (get_o_mode() != OMODE_PDF) {
          return 0;
      } else if (scan_keyword("lastlink")) {

@@ -8,7 +8,7 @@ with STIX Two, Pagella, XITS and Libertinus Math. The tested KOMA,
 memoir, beamer, llncs, elsarticle and revtex4-2 documents stopped.
 IEEEtran needed physical page breaks. The Arabic and Hebrew cases,
 acmart, minted's shell probe and arbitrary user Lua still require a full run.
-The driver uses engine 0.4.0. All 300 edits across three 21-page
+These results use engine 0.4.0. All 300 edits across three 21-page
 papers stopped and matched clean output.
 
 ## Wider review
@@ -121,7 +121,7 @@ showed where LaTeX uses these keys, even on pages of prose.
 
 Neither operation needs the old meaning for the expansion or comparison.
 The page record does not identify the instruction that set its read bit.
-See [why a save can look like a read](#why-the-driver-still-waits).
+See [where the read came from](#why-the-driver-still-waits).
 
 The French paper used the same 15 experiments and ten edit locations as
 the German paper below, with English and French Babel, French quotations,
@@ -265,42 +265,18 @@ after every edit too, including full runs. There were no differences.
 
 ### Why the driver still waits
 
-`OnlineStopIndex.isLiveAfter` already looks at the first later page
-that uses each key. A write without an incoming read kills the old value.
-But [record flag 1](../../tooling/tex-engine/README.md#recording) also
-covers saving a local definition for restoration. The driver cannot
-distinguish that save from expanding the macro. No names were exempted.
+In 0.4.0 the first later read of an incoming value blocks a stop.
+Fetching the destination of an assignment already set that read bit,
+even for a definition at the top level where TeX saves nothing.
+A grouped assignment also charged the save as a read. Changing just
+the save would have recovered none of the ten misses in the English
+control.
 
-A proposed engine change would track where each definition came from.
-At page entry tag the current binding as incoming. A local assignment
-pushes the tag with the saved definition when TeX saves it and installs
-a fresh binding. A group exit restores the saved tag with the value.
-A global assignment that survives group exit discards the corresponding
-saved tag. Saving and restoring alone never set the read bit. Expansion,
-a meaning test, a copy, a failed lookup or any other semantic use sets
-it if the binding in use carries the incoming tag. Keep the read even
-if a later write replaces the value.
-
-The page summary must distinguish passing a value through from killing
-it. If a temporary override ends and the incoming value reaches page
-exit unread, omit that key from the page's first-use index so the next
-page can still read it. A write-only entry here would hide that read
-and could keep a wrong page. Initially keep the conservative read for
-any incoming binding still on the save stack at shipout, or when its
-origin is unknown. Removing that restriction needs dependencies through
-saved slots across pages and checkpoints, including restoration after
-a resume. Preserve the existing boundary and final state comparisons.
-
-To test this, generate nested local and global assignments with repeated
-writes at one group level, undefined names, and page breaks before and
-after restoration. Vary the entering definition in paired runs. Require
-a dependency when its restored meaning controls text or a conditional,
-even a page later. Expect reuse when only the temporary value is read
-and a permanent overwrite precedes the next use. Compare the index
-with an explicit binding stack, then compare every newly retained page,
-link and destination against a clean run, including after resume.
-Repeat the prose controls and book replays. This proposal has no
-measured stop gain yet.
+[The follow-up measurement](N3e-plain-text.md) separates both cases.
+In 0.5.0 a temporary assignment followed by restoration can pass an
+unread value through to the next page. The driver already skips such
+rows in its first-use index. The English control now stops on 18 of
+20 edits. Both footnote edits still change the maths tables.
 
 ## Paper edits
 
