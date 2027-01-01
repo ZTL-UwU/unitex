@@ -3,7 +3,9 @@
 **Chinese and Japanese papers can stop early when an edit adds or
 removes a list, heading, font change, equation or TikZ drawing.**
 All 12 insertion and removal pairs stopped in each language with the
-fonts already loaded. The 19-page Chinese and 18-page Japanese papers
+fonts already loaded. Another 120 grouped insertions and removals
+per class also stopped, with no difference from clean runs.
+The 19-page Chinese and 18-page Japanese papers
 each stopped on all 100 text replacements. All 1,740 reused
 pages matched clean runs before idle checking. Global spacing changes
 still force a full run when the value persists.
@@ -35,6 +37,19 @@ The English column is the same probe with Latin text and `article`.
 | Unnumbered heading | 2/2 | 2/2 | 2/2 |
 | TikZ line | 2/2 | 2/2 | 2/2 |
 | Inline and paragraph boxes | 2/2 | 2/2 | 2/2 |
+
+The generated version sets `kanjiskip` globally to 1 pt and locally
+to 2 pt inside a group on page two. Insert each element inside the
+group and remove it again. Print the skip before leaving the group and
+again on page three. Repeat the cycle five times. In each class all
+120 edits stopped after page three and kept two pages. All 480 retained
+pages matched clean typesetting at the stop and again on idle.
+
+Four further edits per class added and removed a persistent 5 pt
+global skip and a new character range. None stopped. The new range
+(U+65E5 to U+65E6 in range 8) triggered an unreviewed command.
+The ordered digest still includes even the known range assignments.
+All eight completed previews matched clean runs.
 
 The old ordered history counted every last-box hook, direction probe
 and assignment of local or global scope. A new list could therefore
