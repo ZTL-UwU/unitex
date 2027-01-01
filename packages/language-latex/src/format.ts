@@ -1,4 +1,13 @@
 import { isVerbatim } from "./scan-tex.ts"
+import { loadTexFmt, type TexFmt } from "./tex-fmt.ts"
+
+let loading: Promise<TexFmt> | null = null
+const load = () =>
+  loadTexFmt().catch((error: unknown) => {
+    // Perhaps the connection comes back.
+    loading = null
+    throw error
+  })
 
 /**
  * Lines up LaTeX or BibTeX with tex-fmt, which loads with the first call. It
@@ -10,7 +19,7 @@ export async function format(
   definitions: Iterable<string>
 ): Promise<string> {
   if (!/\S/.test(text)) return text
-  const { main } = await import("tex-fmt")
+  const main = await (loading ??= load())
   const own = new Set([...definitions].flatMap(codeEnvironments))
   const isCode = (name: string) =>
     isVerbatim(name) || keepsSpaces.test(name) || own.has(name)
@@ -20,7 +29,7 @@ export async function format(
     // Long lines stay, because the editor wraps them, and a paragraph that is
     // broken anew is a change of everybody's lines.
     `wrap = false\ntabsize = 2\nverbatims = ${JSON.stringify(names)}`
-  ) as { output: string }
+  )
   return keepMeaning(text, putBack(showSpaces(output)))
 }
 

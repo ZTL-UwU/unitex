@@ -33,9 +33,6 @@ export function licenceManifest() {
             const ids = chunk
               ? Object.keys(file.modules)
               : file.originalFileNames
-            // One that only passes on what another has contains no module.
-            if (chunk && ids.length === 0 && file.facadeModuleId)
-              ids.push(file.facadeModuleId)
             if (!chunk && file.fileName.endsWith(".css"))
               ids.push(
                 ...[...this.getModuleIds()].filter((id) => id.endsWith(".css"))

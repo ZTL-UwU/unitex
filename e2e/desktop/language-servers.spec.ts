@@ -175,3 +175,16 @@ test("writing goes on when Tinymist's worker ends", async ({ start }) => {
   await page.keyboard.press("Enter")
   await completes(page, "#lowe", "lower")
 })
+
+test("formats LaTeX with what the app brings along", async ({ start }) => {
+  const { page } = await start()
+  await fillNewProject(page, "Short paper", "LaTeX")
+  await waitForEditor(page)
+  await goTo(page, "\\begin{document}")
+  await page.keyboard.press("Enter")
+  await page.keyboard.insertText("      Far from the margin.")
+  const line = lines(page).locator(".view-line").filter({ hasText: "Far from" })
+  await expect.poll(() => line.textContent()).toMatch(/^\s+Far/)
+  await page.keyboard.press("Shift+Alt+f")
+  await expect.poll(() => line.textContent()).toMatch(/^Far/)
+})

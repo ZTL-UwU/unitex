@@ -1,7 +1,22 @@
 import type { ProjectPath } from "@unitex/project-model"
-import { expect, test } from "vitest"
+import { readFile } from "node:fs/promises"
+import { beforeAll, expect, test, vi } from "vitest"
 
 import { TestProject } from "./ask.ts"
+
+const wasm = new URL("../node_modules/tex-fmt/tex_fmt_bg.wasm", import.meta.url)
+beforeAll(() => {
+  const fetch = vi.fn(async () => new Response(await readFile(wasm)))
+  // The connection comes back after the first try.
+  fetch.mockRejectedValueOnce(new Error("Offline"))
+  vi.stubGlobal("fetch", fetch)
+  return () => vi.unstubAllGlobals()
+})
+
+test("loads again after a failure", async () => {
+  await expect(format("a\n")).rejects.toThrow("Offline")
+  expect(await format("a\n")).toBe("a\n")
+})
 
 async function format(text: string, path = "main.tex", files = {}) {
   const { language } = new TestProject({ ...files, [path]: text })

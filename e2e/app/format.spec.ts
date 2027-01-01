@@ -99,13 +99,17 @@ test.describe("LaTeX", () => {
 
   test.describe("without the formatter", () => {
     test.use({ allowedErrors: [/net::ERR_FAILED/] })
-    test("says so", async ({ page }) => {
+    test("says so, and tries again when asked", async ({ page }) => {
       await page.route(/tex_fmt.*\.wasm/, (route) => route.abort())
       await open(page, { "main.tex": latex })
       await goTo(page, "First words.")
       await page.keyboard.press("Shift+Alt+f")
       await expect(message(page)).toContainText("could not be formatted")
       expect(await stored(page, "main.tex")).toBe(latex)
+
+      await page.unroute(/tex_fmt.*\.wasm/)
+      await page.keyboard.press("Shift+Alt+f")
+      await expect.poll(() => stored(page, "main.tex")).toBe(formattedLatex)
     })
   })
 })
