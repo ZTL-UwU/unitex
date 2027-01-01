@@ -1,8 +1,10 @@
 # N3d. Early stops with LaTeX packages
 
-The first survey found no new engine risk on a successful run. The
-driver already accepts some maths documents. The main gaps are package
-initialization, font queries and the state of the language loaders.
+The driver stopped on 902 of 1,000 structural edits and all 200 edits
+in two 21-page papers. Every retained page matched a clean run. German
+Babel, microtype, unicode-math and the reviewed Polyglossia configurations
+can now stop. Babel's French callback, bidirectional processing, minted
+and arbitrary user Lua still require a full run. Engine 0.4.0 sufficed.
 
 ## Survey before changing the policy
 
@@ -103,6 +105,17 @@ independent clean run from the first line with the observers removed.
 Reuse the clean result only for byte-identical inputs within a case.
 The ten package rows used 131 distinct inputs. Check the settled viewer
 after every edit too, including full runs. There were no differences.
+
+## Paper edits
+
+Both papers stopped on all 100 changes and checked 1,040 retained pages
+each, with no difference at the stop or after settlement. Change one
+letter in each of ten places and restore it after each edit. Repeat the
+sequence five times. The targets are the long section title, list item,
+footnote, theorem, aligned formula, long caption, table cell, TikZ node,
+prose by a cross-reference and appendix text. The short titles and
+bibliography database stay fixed. Each paper used 11 separate clean
+inputs with the same comparison as the structural runs.
 
 ## Typing in the papers
 
