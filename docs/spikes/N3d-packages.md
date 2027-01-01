@@ -4,7 +4,8 @@ Babel can now stop in French, German and multilingual documents with
 Latin, Greek or Cyrillic text. Polyglossia can also stop in French,
 German, Czech, Polish and Portuguese. The Arabic and Hebrew cases,
 minted's shell probe and arbitrary user Lua still require a full run.
-The driver uses engine 0.4.0.
+The driver uses engine 0.4.0. All 300 edits across three 21-page
+papers stopped and matched clean output.
 
 ## Wider review
 
@@ -32,6 +33,78 @@ for the write sites and the fields overwritten before node copies.
 In separate 19-page drafts, publication took 0.76 ms in 3,434 ms
 for the French paper (0.022%) and 2.18 ms in 1,521 ms for Czech
 prose with initials, short words and units (0.143%).
+
+### Languages, fonts and classes
+
+The wider sample contained 67 documents. Changing a word on the first
+page stopped in 64. Each language case used text in that language in a
+heading, bold and italic text, a footnote and a list. For example, the
+French sample included « Oui ! » and Parle-t-il ?, the Czech sample
+included Př. 5 km v lese and Ch. Novák, and the Ukrainian and Greek
+samples used Cyrillic and Greek text. The table groups identical outcomes.
+
+| Document | Stop | What was exercised or what blocked reuse |
+| --- | --- | --- |
+| Babel italian, portuguese, brazilian, dutch, polish, czech, slovak, swedish, danish, norsk, finnish | Yes | Locale setup with Latin script |
+| Babel hungarian, romanian, catalan, croatian, slovene, british, american, UKenglish, latin, naustrian, nswissgerman | Yes | Same setup with distinct names |
+| Babel vietnamese, estonian, icelandic, galician, basque | Yes | Local letters and punctuation |
+| Babel ukrainian, bulgarian, russian, greek | Yes | Libertinus Serif, Cyrillic and Greek |
+| Babel turkish, french | Yes | Input conversion and French spacing callbacks respectively |
+| Babel hebrew | No | Locale excluded |
+| Polyglossia italian, dutch, swedish, turkish, latin, english, ukrainian | Yes | Language loaders, font probes and Latin punctuation setup |
+| Polyglossia portuguese, polish, czech | Yes | LuaVlna loaded with each |
+| Microtype with Latin Modern, Libertinus, newpx, newtx, T1 or TeX Gyre Pagella | Yes | Font order, kern settings and diagnostic formatter |
+| Microtype with memoir, scrbook, beamer, final settings or small caps and typewriter | Yes | Beamer used four frames. The comparison captured unfollowed actions from the page event before the viewer discarded them |
+| unicode-math with STIX Two Math, Pagella Math, XITS Math, Libertinus Math or fontsetup | Yes | Included a range of math alphabets and styles |
+| Fira Sans and Fira Mono | Yes | fontspec |
+| German scrartcl with microtype, csquotes, siunitx, listings, graphics, lists, geometry, headers, spacing, notes and hyperref | Yes | Combined setup |
+| llncs, elsarticle, revtex4-2 | Yes | Class with ordinary text and maths |
+| IEEEtran | No with newpage, yes with clearpage | A column break left too few physical pages. Four separate pages kept two |
+| acmart | No | PDF size query. The example also reported an undefined control sequence |
+
+Two additional cases both stopped. One loaded English, Italian,
+Spanish and ngerman, then imported Dutch with `babelprovide` in slot
+five. The other selected automatic punctuation and thin colon space
+with `frenchsetup`. Across these and the 67 original cases, the 66
+stops retained 198 pages. All matched fresh output. The IEEEtran
+repeat with physical page breaks is separate.
+
+### Additional edits
+
+Each row used 100 edits to a five-page article. Insert and remove each
+of ten variants on page two, cycling five times. The first page already
+uses the variants. Compare at the stop and after settlement by the same
+method as the first structural run below. All 700 settled edits and
+all 870 retained pages matched. The seven rows used 76 distinct clean
+inputs. The STIX text had no punctuation to strip, so those two
+variants shared one input.
+
+| Case | Stops | Retained pages |
+| --- | ---: | ---: |
+| Babel French | 50 | 130 |
+| Babel Turkish | 50 | 130 |
+| Polyglossia Czech | 50 | 120 |
+| Polyglossia Polish | 50 | 110 |
+| Polyglossia Ukrainian | 50 | 130 |
+| Microtype with newpx | 50 | 130 |
+| STIX Two Math | 50 | 120 |
+
+Plain text, text stripped of punctuation, a larger size, a table and
+the unit or maths variant stopped in both directions. Bold text, a list,
+centering, a heading and a footnote ran to the end in every row. The
+French trace still showed incoming reads of `reserved@a` or `reserved@b`
+on page four. These examples leave less work in the suffix to overwrite
+temporary values than the first structural run.
+
+The French paper used the same 15 experiments and ten edit locations as
+the German paper below, with English and French Babel, French quotations,
+colons, questions and exclamations. All 100 edits stopped. All 1,050
+retained pages and all 100 settled previews matched the 11 clean inputs.
+In a shorter test, changing Oui to Non inside guillemets kept two pages.
+Replacing the whole page label instead left key 333288 live and ran to
+the end. Applying and restoring each of `NoAutoSpacing`, thin colon
+spacing via `frenchsetup` and a changed `FBcolonspace` via `FBsetspaces`
+gave six full runs. All six matched clean output.
 
 ## First review
 
