@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { gzipSync } from "node:zlib"
 
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 
 import { publish } from "./upload.mjs"
 
@@ -25,6 +25,8 @@ test("only the manifest goes in the last copy, and only after success", ({
     Buffer.from(JSON.stringify({ schema: 1, index, licences }))
   )
   writeFileSync(join(folder, "version"), version + "\n")
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  onTestFinished(() => warn.mockRestore())
   const calls: string[] = []
   publish(
     folder,
@@ -42,6 +44,7 @@ test("only the manifest goes in the last copy, and only after success", ({
     [index, licences, file, ""].join("\n"),
     version + "\n",
   ])
+  expect(warn.mock.calls).toEqual([["The folder has no format for unitex TeX"]])
   let attempts = 0
   const fail = () => {
     attempts++
@@ -55,7 +58,9 @@ test("only the manifest goes in the last copy, and only after success", ({
   const copies: string[] = []
   const note = (_: string, _args: string[], options: { input: string }) =>
     void copies.push(options.input)
+  warn.mockClear()
   publish(folder, "remote:bucket", note, { format })
+  expect(warn).not.toHaveBeenCalled()
   expect(copies.splice(0)).toEqual([
     [index, licences, file, format, ""].join("\n"),
     version + "\n",

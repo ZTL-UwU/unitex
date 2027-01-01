@@ -35,6 +35,8 @@ export function publish(
     copy([format])
     return format
   }
+  // Apart from the version, which scripts read.
+  if (!hasFormat) console.warn("The folder has no format for unitex TeX")
   const version = read("version").toString().trim()
   const manifest = JSON.parse(verified(version))
   if (manifest.schema !== 1) throw new Error("Unknown bundle schema")
