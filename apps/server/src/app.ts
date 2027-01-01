@@ -161,7 +161,7 @@ export function createApp(parts: Parts): Hono {
         getTexliveObject: createTexliveRoute(config, addressOf),
         ...accounts.handlers,
         ...createProjectRoutes(db, sync, guard.accountOf),
-        ...createFileRoutes(db, blobs),
+        ...createFileRoutes(db, blobs, config.directDownloads),
         ...createHistoryRoutes(db, sync),
       },
       guard
@@ -170,7 +170,14 @@ export function createApp(parts: Parts): Hono {
   app.all("/api/*", () => errorResponse("not-found", "There is no such route"))
 
   app.route("/", createPackageRoutes(packages, addressOf))
-  app.route("/", createWebApp(config.webFolder, config.origin))
+  app.route(
+    "/",
+    createWebApp(
+      config.webFolder,
+      config.origin,
+      config.directDownloads ? blobs.links?.origin : undefined
+    )
+  )
 
   app.onError((error) => {
     if (error instanceof RequestError) {

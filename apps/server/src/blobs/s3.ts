@@ -30,6 +30,8 @@ const MAX_RETRIES = 4
 const INITIAL_RETRY_MS = 50
 const IDLE_TIMEOUT_MS = 30_000
 const BYTES_PER_EXTRA_SECOND = 100_000
+/** Browsers follow a link at once. */
+const LINK_SECONDS = 60
 const PART_BYTES = 256 * 1024
 
 /**
@@ -207,6 +209,25 @@ export function createS3BlobStore(options: S3BlobStoreOptions): FileStore {
         },
         () => reader?.cancel().catch(() => {})
       )
+    },
+
+    links: {
+      origin: buildUrl(baseUrl, bucket, forcePathStyle).origin,
+      async to(rawHash) {
+        const hash = contentHashSchema.parse(rawHash)
+        const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash), {
+          "X-Amz-Expires": String(LINK_SECONDS),
+        })
+        try {
+          const signed = await client.sign(url.href, {
+            aws: { signQuery: true },
+          })
+          return signed.url
+        } catch {
+          // Whatever went wrong could name the key.
+          throw new Error("S3 link failed: request signing failed")
+        }
+      },
     },
 
     async has(rawHash: ContentHash): Promise<boolean> {

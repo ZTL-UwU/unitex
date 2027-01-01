@@ -10,6 +10,13 @@ export interface FileStore extends BlobStore {
    * its end or cancel it.
    */
   read(hash: ContentHash): Promise<ReadableStream<Bytes> | null>
+  /** If browsers can get files from the store without this server. */
+  links?: {
+    /** Where all links lead to, for the page's policy. */
+    origin: string
+    /** Lets whoever has it read this one file, for a minute. */
+    to(hash: ContentHash): Promise<string>
+  }
 }
 
 /** Makes a stream of `next`, which returns null at the end. */

@@ -77,6 +77,14 @@ export interface ClientOptions {
   origin?: string
   /** Replaces the global one, for example to send a token. */
   fetch?: Fetch
+  /**
+   * Another way to get a file than through the server, which is asked if this
+   * answers with null.
+   */
+  getFile?: (
+    url: string,
+    hash: string
+  ) => Promise<Awaited<ReturnType<Fetch>> | null>
 }
 
 export function createClient(options: ClientOptions = {}): Client {
@@ -90,19 +98,26 @@ export function createClient(options: ClientOptions = {}): Client {
       encodeURIComponent(input.params![name]!)
     )
     const isBytes = route.body === BYTES
-    const response = await send(origin + API_PREFIX + path, {
-      method: route.method,
-      headers: route.body
-        ? {
-            "content-type": isBytes
-              ? "application/octet-stream"
-              : "application/json",
-          }
-        : {},
-      ...(route.body && {
-        body: isBytes ? (input.body as Bytes) : JSON.stringify(input.body),
-      }),
-    })
+    const url = origin + API_PREFIX + path
+    const file =
+      route === routes.downloadFile
+        ? await options.getFile?.(url, input.params!["hash"]!)
+        : null
+    const response =
+      file ??
+      (await send(url, {
+        method: route.method,
+        headers: route.body
+          ? {
+              "content-type": isBytes
+                ? "application/octet-stream"
+                : "application/json",
+            }
+          : {},
+        ...(route.body && {
+          body: isBytes ? (input.body as Bytes) : JSON.stringify(input.body),
+        }),
+      }))
     if (!response.ok) {
       const answer = errorAnswerSchema.safeParse(
         await response.json().catch(() => null)

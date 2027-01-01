@@ -500,6 +500,10 @@ export const routes = {
     params: inFile,
     body: BYTES,
   },
+  /**
+   * With `?direct=1`, it can answer with a redirect to a link that works for a
+   * minute and leads to where the server keeps its files.
+   */
   downloadFile: {
     method: "GET",
     path: "/projects/:project/files/:hash",

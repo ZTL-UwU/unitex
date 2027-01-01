@@ -118,7 +118,11 @@ async function storeFile(
  * The files of projects. `BlobStore` keeps each content once for the whole
  * server, and the table `project_file` says which project may read it.
  */
-export function createFileRoutes(db: Database, blobs: FileStore) {
+export function createFileRoutes(
+  db: Database,
+  blobs: FileStore,
+  directDownloads: boolean
+) {
   const startUpload = createUploadLimit()
 
   return {
@@ -173,6 +177,15 @@ export function createFileRoutes(db: Database, blobs: FileStore) {
           and(eq(projectFile.projectId, project), eq(projectFile.hash, hash))
         )
       if (!row) throw missing()
+      const { searchParams } = new URL(request.url)
+      if (
+        directDownloads &&
+        blobs.links &&
+        searchParams.get("direct") === "1"
+      ) {
+        const location = await blobs.links.to(hash).catch(storageFailed)
+        return new Response(null, { status: 302, headers: { location } })
+      }
       const stored = await blobs.read(hash).catch(storageFailed)
       if (!stored) {
         console.error(`File ${hash} is missing from storage`)
