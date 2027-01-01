@@ -59,10 +59,19 @@ const cases: Record<string, [preamble: string, first?: string, last?: string]> =
       "Comment ça va ?",
     ],
     polyglossia: ["\\usepackage{polyglossia}\\setdefaultlanguage{german}"],
+    french: ["\\usepackage[french]{babel}", "« Oui ! »", "Pourquoi : oui ?"],
+    czech: [
+      "\\usepackage{polyglossia}\\setdefaultlanguage{czech}",
+      "Př. 5 km v lese a ve městě.",
+      "Ch. Novák",
+    ],
+    locales: [
+      "\\usepackage[english,italian,spanish,ngerman]{babel}\\babelprovide[import]{dutch}",
+      "\\foreignlanguage{dutch}{Een woord}",
+    ],
     ngerman: ["\\usepackage[ngerman]{babel}"],
   }
 const refused: typeof cases = {
-  french: ["\\usepackage[french]{babel}"],
   minted: ["\\usepackage{minted}"],
   luacode: ["\\usepackage{luacode}", "\\directlua{example=42}"],
 }
@@ -102,6 +111,28 @@ ${body}
           [],
           name
         )
+        if (name === "french") {
+          for (const change of [
+            edited.replace("Edited.", "Edited.\\NoAutoSpacing"),
+            edited.replace(
+              "{babel}",
+              "{babel}\\frenchsetup{ThinColonSpace=true}"
+            ),
+            edited.replace("{babel}", "{babel}\\FBsetspaces{colon}{.3}{0}{0}"),
+          ]) {
+            for (const text of [change, edited]) {
+              const before = stats.stops
+              bench.change({ "main.tex": text })
+              await bench.compile()
+              assert.equal(stats.stops, before, change)
+              assert.equal(stats.differences, 0)
+              assert.deepEqual(
+                differences(bench.viewer, await bench.clean()),
+                []
+              )
+            }
+          }
+        }
         if (name === "late" || name === "feature") {
           const changed =
             name === "late"

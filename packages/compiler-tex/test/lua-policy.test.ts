@@ -333,3 +333,32 @@ it("invalidates a published language map on a cached loader call", () => {
     expect(policy.boundary).toBeUndefined()
   }
 })
+
+it("checks matching locale slots, language names and font operands", () => {
+  const setup =
+    " Babel.locale_props[5] = {} Babel.locale_props[5].name = 'dutch' Babel.locale_props[5].vars = {} "
+  const load = "token.set_char('l@czech',polyglossia.newloader'czech','global')"
+  const script = "Babel.locale_props[5].script = 'Latn'"
+  const probe =
+    'fontspec.check_ot_lang("TU/LibertinusSerif-Regular.otf(1)/m/n/7","UKR","cyrl")'
+  const policy = new LuaPolicy("main.tex")
+  for (const code of [setup, load, script]) {
+    const before = policy.state.digest
+    expect(policy.trust(chunk(code))).toBe(true)
+    expect(policy.state.digest).not.toBe(before)
+  }
+  const before = policy.state.digest
+  expect(policy.trust(chunk(probe))).toBe(true)
+  expect(policy.state.digest).toBe(before)
+  for (const code of [
+    setup.replace("[5]", "[6]"),
+    setup.replace("dutch", "a' f() --"),
+    load.replace("czech", "italian"),
+    load.replaceAll("czech", "hebrew"),
+    script.replace("Latn", "Arab"),
+    probe.replace("UKR", 'A"..f().."B'),
+    probe.replace("_lang", "_feat"),
+    probe + " f()",
+  ])
+    expect(new LuaPolicy("main.tex").trust(chunk(code))).toBe(false)
+})
