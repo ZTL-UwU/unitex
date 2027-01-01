@@ -126,6 +126,10 @@ export class LiveEdits {
   /** The page of the cursor, one-based. Zero if it is not known. */
   focus = 0
   #cursor?: { path: string; line: number }
+  /** Where the cursor was last, as a path in the engine. */
+  get place() {
+    return this.#cursor
+  }
   /** The text files that the last run began with. */
   #sources?: ReadonlyMap<string, SourceVersion>
   /** The lines of each page, as the last run that came there read them. */

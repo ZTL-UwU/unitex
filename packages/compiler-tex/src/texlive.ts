@@ -12,8 +12,11 @@ const maxObject = 32 * 2 ** 20
 /** The largest that we know has 6 MB. */
 const maxUnpacked = 128 * 2 ** 20
 
-/** Unpacked objects to keep. The one that every document needs has 7 MB. */
-const keptBytes = 24 * 2 ** 20
+/**
+ * Unpacked objects to keep. The one that every document needs has 7 MB, and the
+ * large fonts of Chinese and Japanese up to 20 MB each.
+ */
+const keptBytes = 64 * 2 ** 20
 
 const hash = z.string().regex(/^[0-9a-f]{64}$/)
 const manifestSchema = z.object({
@@ -147,7 +150,8 @@ export class Texlive {
 
   /**
    * A file by its path, or null. A pack has many small files that a document
-   * reads one after the other, so the last few stay unpacked.
+   * reads one after the other, and each letter that someone types needs the same
+   * fonts again, so the last few stay unpacked.
    */
   read(path: string): Uint8Array<ArrayBuffer> | null {
     const file = this.find(path)
@@ -155,8 +159,7 @@ export class Texlive {
     let data = this.#unpacked.get(file.pack)
     if (data) this.#unpacked.delete(file.pack)
     else data = this.#object(this.#packs[file.pack]!)
-    // A file alone in its pack is large, and whoever asks for it keeps it.
-    if (data.length > file.size) this.#unpacked.set(file.pack, data)
+    this.#unpacked.set(file.pack, data)
     let kept = 0
     for (const { length } of this.#unpacked.values()) kept += length
     for (const [pack, { length }] of this.#unpacked) {

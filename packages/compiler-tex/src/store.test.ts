@@ -1069,6 +1069,82 @@ describe("CheckpointStore", () => {
     expect(store.stats().imageBytes).toBe(0)
   })
 
+  test("keeps what was used last in memory, and the rest in the file", () => {
+    const eng = createFakeEngine(128 * 1024)
+    const disk = new Uint8Array(64 * 65536)
+    let reads = 0
+    const store = new CheckpointStore(
+      eng.m,
+      eng.api,
+      eng.bindings,
+      eng.sources,
+      {
+        flagStartBlock: FLAG_START,
+        flagEndBlock: FLAG_END,
+        recentBytes: 128 * 1024,
+        file: {
+          write(bytes, { at }) {
+            disk.set(bytes, at)
+            return bytes.length
+          },
+          read(bytes, { at }) {
+            reads++
+            bytes.set(disk.subarray(at, at + bytes.length))
+            return bytes.length
+          },
+        },
+      }
+    )
+    let seed = 1
+    const random = () => (seed = (seed * 48271) % 2147483647)
+    const images = new Map<number, Uint8Array>()
+    const change = (page: number) => {
+      // Random bytes, so they stay large.
+      const at = (20 + (random() % 400)) * BLOCK
+      eng.writeMem(at, Uint8Array.from({ length: 20_000 }, random))
+      const { id } = store.save({ kind: "page", pageNumber: page })
+      images.set(id!, eng.m.HEAPU8.slice(20 * BLOCK))
+      expect(store.stats().recentBytes).toBeLessThanOrEqual(128 * 1024)
+      expect(store.stats().imageBytes).toBe(0)
+    }
+    for (let page = 1; page <= 20; page++) change(page)
+    expect(store.stats().diskBytes).toBeGreaterThan(100_000)
+    const check = (id: number) => {
+      store.restore(id)
+      expect(eng.m.HEAPU8.subarray(20 * BLOCK)).toEqual(images.get(id))
+    }
+    for (let i = 0; i < 40; i++) {
+      const ids = [...images.keys()]
+      check(ids[random() % ids.length]!)
+      if (i % 4 === 0) change(20 + i)
+      if (i % 10 === 9) {
+        const kept = ids.filter((_, n) => n % 3)
+        store.pruneDead(kept)
+        for (const id of ids) if (!store.has(id)) images.delete(id)
+      }
+    }
+    expect(reads).toBeGreaterThan(0)
+    // Between the same two places, as when someone types.
+    change(90)
+    change(91)
+    const [a, b] = [...images.keys()].slice(-2) as [number, number]
+    check(a)
+    check(b)
+    check(a)
+    reads = 0
+    check(b)
+    check(a)
+    expect(reads).toBe(0)
+    store.dispose()
+    expect(store.stats()).toMatchObject({
+      imageBytes: 0,
+      recentBytes: 0,
+      compressedPackets: 0,
+      rawPackets: 0,
+      liveDiskBytes: 0,
+    })
+  })
+
   test("short writes fall back to RAM and failed reads require a complete restore", () => {
     const eng = createFakeEngine(32 * 1024)
     const disk = new Uint8Array(3 * 65536)

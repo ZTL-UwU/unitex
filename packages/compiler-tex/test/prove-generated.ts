@@ -29,6 +29,16 @@ const graphicx = tex`\usepackage{graphicx}`
 
 /** A document for each number from 0 to 10. */
 const families: Record<string, (n: number) => Parts> = {
+  fonts: (n) => ({
+    pages: {
+      1: [tex`\textbf{bold}`, tex`$\alpha_${n}$`, tex`\texttt{mono}`][n % 3]!,
+      2:
+        n % 2
+          ? tex`\textit{italic} $x^{${n}}$`
+          : tex`$x^{${n}}$ \textit{italic}`,
+      7: [tex`\textsf{sans}`, "", tex`{\Large\textsc{caps}}`, "text"][n % 4]!,
+    },
+  }),
   counters: (n) => ({
     preamble: tex`\newcounter{alphaX}`,
     pages: { 5: tex`${n} \setcounter{alphaX}{${n}}`, 7: tex`\arabic{alphaX}` },

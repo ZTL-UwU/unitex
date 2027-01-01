@@ -6,6 +6,7 @@ import {
   checkpointMemory,
   engineMemory,
   outputLength,
+  recentMemory,
   writtenBytes,
   writtenFiles,
 } from "./limits.ts"
@@ -118,8 +119,12 @@ const startText = (main: string) =>
   [
     String.raw`\relax`,
     String.raw`\directlua{dofile("${own}start.lua")}`,
-    // The last moment before LaTeX reads the .aux file.
-    String.raw`\AddToHook{begindocument/before}{\directlua{tex.host_wait()}}`,
+    // The last moment before LaTeX reads the .aux file. The empty item only makes
+    // LuaTeX read its list of Type 1 fonts, which has 5 MB. Otherwise it does so
+    // at the first page with mathematics, again after each letter.
+    String.raw`\AddToHook{begindocument/before}{\directlua{pdf.mapline("+ ")tex.host_wait()}}`,
+    // The rest cannot be stopped: see `#tryRun` in session.ts.
+    String.raw`\AddToHook{enddocument/afterlastpage}{\directlua{tex.host_wait()}}`,
     String.raw`\AddToHook{begindocument/end}{\directlua{dofile("${own}start.lua")}}`,
     // As a table of characters, because a path can have any.
     String.raw`\csname @@input\endcsname{\directlua{tex.sprint(-2,${quoted(main)})}}`,
@@ -193,7 +198,7 @@ export class Engine {
       (path) => texlive.read(path),
       this.lua
     )
-    mountTexlive(FS, texlive, replacements, job.time)
+    mountTexlive(FS, texlive, replacements)
     this.#pdf = new PdfFile(FS, `${folder}${this.home}${job.name}.pdf`, () =>
       this.#kill("storage")
     )
@@ -249,6 +254,7 @@ export class Engine {
         budgetBytes: parts.scratch.memory ?? checkpointMemory,
         file: parts.scratch.file,
         maxFileBytes: Math.min(checkpointFile, parts.scratch.room),
+        recentBytes: recentMemory,
         foldersOf: this.#foldersOf,
       },
     })

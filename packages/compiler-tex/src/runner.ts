@@ -456,7 +456,9 @@ export class CheckpointRunner {
     const pageLines = this.stepPages.length ? this.pendingLines : undefined
     let checkpoint: SaveResult | undefined
     if (saveCheckpoints && result.reason !== "end") {
-      const isAsked = result.reasons.includes("explicit")
+      // The one after the last page is only for a pause.
+      const isAsked =
+        result.reasons.includes("explicit") && this.currentPageNumber === 0
       const hasPage =
         this.stepPages.length > 0 || result.reasons.includes("page")
       const hasPara =

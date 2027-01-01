@@ -15,6 +15,8 @@ export const outputLength = 4 * MB
 export const programOutput = 4 * MB
 /** Checkpoints in memory, with their lists and the versions of the files. */
 export const checkpointMemory = 224 * MB
+/** The newest checkpoints, in memory until they go into the browser's file system. */
+export const recentMemory = 64 * MB
 /** Checkpoints in the browser's file system. */
 export const checkpointFile = 2304 * MB
 
