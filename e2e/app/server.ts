@@ -26,8 +26,12 @@ export interface AppServer {
   url: string
 }
 
-/** The files of TeX Live that realtime-tex needs. */
-const texliveFolder = resolve(web, "../../packages/compiler-rtex/test/texlive")
+/** The files of TeX Live that the engines and a new article need. */
+const texliveFolders = [
+  "compiler-rtex/test/texlive",
+  "compiler-tex/test/texlive",
+  "../e2e/app/article-fonts",
+].map((folder) => resolve(web, "../../packages", folder))
 
 export const test = base.extend<
   { errors: string[]; allowedErrors: RegExp[]; packageRequests: string[] },
@@ -42,10 +46,8 @@ export const test = base.extend<
       // Read by apps/web/vite/engine-files.ts.
       if (!process.env.UNITEX_TEXLIVE_FOLDER) {
         const folder = join(cacheDir, "texlive")
-        await cp(texliveFolder, folder, { recursive: true })
-        await cp(join(import.meta.dirname, "article-fonts"), folder, {
-          recursive: true,
-        })
+        for (const part of texliveFolders)
+          await cp(part, folder, { recursive: true })
         process.env.UNITEX_TEXLIVE_FOLDER = folder
       }
       const server = await preview({

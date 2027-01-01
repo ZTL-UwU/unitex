@@ -32,6 +32,7 @@ services:
       context: .
       args:
         UNITEX_RTEX: ${UNITEX_RTEX:-on}
+        UNITEX_TEX: ${UNITEX_TEX:-on}
         UNITEX_TEXYON: ${UNITEX_TEXYON:-on}
     restart: unless-stopped
     # Eight concurrent 50 MiB uploads use up to ~950 MiB, so do not cap memory at

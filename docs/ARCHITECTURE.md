@@ -27,7 +27,7 @@ Not in the first version: two-way sync with a project folder, Git integration, a
 | Collaboration | Yjs 13, the client of Hocuspocus 4, and our own server on `ws` | Mature. Loro's CodeMirror and Monaco bindings are both older than a year. Hocuspocus's own server acknowledges edits before it stores them, see [Editing together](#editing-together). |
 | Monaco binding | Our own | `y-monaco` was last released in July 2024 and has open bugs that affect us. |
 | Typst in the browser | typst.ts 0.8.0-rc4 | Incremental compilation in WASM. Only the release candidate has Typst 0.15.1. Tested in [S5](spikes/S5-typst.md). |
-| LaTeX in the browser | [realtime-tex](RTEX_MIGRATION.md) for LuaLaTeX, and Texyon 0.4.0 | Keeps the document open and redraws only changed pages. Tested in [S2](spikes/S2-texyon.md), which found a [release blocker](#open-risks). |
+| LaTeX in the browser | [realtime-tex](RTEX_MIGRATION.md) for LuaLaTeX, Texyon 0.4.0, and [unitex TeX](spikes/N3a-driver.md), our own engine for LuaLaTeX, for those who choose it | Keeps the document open and redraws only changed pages. Tested in [S2](spikes/S2-texyon.md), which found a [release blocker](#open-risks). |
 | LaTeX on a server | latexmk with pinned TeX Live images | Exact pdfLaTeX, XeLaTeX and LuaLaTeX output. |
 | API | Hono 5, Zod, Better Auth | Better Auth does not depend on Hono, so 5 works with it. |
 | Data | Postgres through Drizzle and `pg` | Metadata, Yjs state and the job queue. |
@@ -54,7 +54,7 @@ packages/
   compiler-typst     typst.ts driver
   bibtex             BibTeX as WebAssembly for both browser drivers
   compiler-rtex      driver for realtime-tex and LuaTeX (see Licensing)
-  compiler-tex       driver for our own TeX engine (see Licensing)
+  compiler-tex       driver for unitex TeX, our own engine (see Licensing)
   compiler-texyon    Texyon driver (see Licensing)
   compiler-node      runs command-line compilers and language servers; used by desktop and compile-worker
   language-typst     completes and explains Typst, with Tinymist
@@ -258,7 +258,7 @@ Signing out deletes the account's database, and closes its projects in all windo
 
 One function, `sweep` in `account-copies.ts`, deletes these databases. It looks again just before it deletes, because it may have waited for a window to close, and the person may have signed in again. From the moment someone signs out until all is deleted, no window can open their database, also if they sign in again. A window that hears of it too late deletes what it has created. Other accounts never see what stays, or its names. The sign-in page only says that something is waiting.
 
-The app itself opens offline through a service worker, `apps/web/vite/service-worker.js`. It keeps the code of the app, about 10 MB, and each engine and font once it was used. A page still comes from the network if that answers within 4 seconds, so a new version arrives as before. The worker keeps nothing that is not what it asked for, such as the sign-in page of a network in place of a script. Each version of the app has a cache of its own. A new one waits until no window runs the old one, because the server has only the new files. An installation that breaks off deletes what it had. TeX Live packages are not kept, so a LaTeX project that needs more than Texyon contains cannot build offline after a restart. Neither can one with realtime-tex, unless the browser still has the files in its own cache.
+The app itself opens offline through a service worker, `apps/web/vite/service-worker.js`. It keeps the code of the app, about 10 MB, and each engine and font once it was used. A page still comes from the network if that answers within 4 seconds, so a new version arrives as before. The worker keeps nothing that is not what it asked for, such as the sign-in page of a network in place of a script. Each version of the app has a cache of its own. A new one waits until no window runs the old one, because the server has only the new files. An installation that breaks off deletes what it had. TeX Live packages are not kept, so a LaTeX project that needs more than Texyon contains cannot build offline after a restart. Neither can one with realtime-tex or unitex TeX, unless the browser still has the files in its own cache.
 
 ### Project folder on desktop
 
@@ -383,7 +383,7 @@ A **driver** knows an engine. A **host** knows where it runs. The same interface
 
 | Host | Transport | Drivers |
 |---|---|---|
-| Browser | Web Worker | Texyon, realtime-tex, typst.ts |
+| Browser | Web Worker | Texyon, realtime-tex, unitex TeX, typst.ts |
 | Desktop | Electron IPC | latexmk, Typst CLI, custom           |
 | Server | WebSocket | latexmk, Typst CLI |
 
@@ -420,7 +420,7 @@ type Requirement =
 | Live preview | User's override, browser, local toolchain, server |
 | Final build | User's override, matching local toolchain, matching browser engine, server |
 
-If nothing matches exactly, the app offers what is available and labels the result **approximate**. Texyon is based on XeTeX, so its preview of a pdfLaTeX or LuaLaTeX project is always approximate. realtime-tex builds LuaLaTeX exactly. The app never switches engines silently. New LaTeX projects ask for LuaLaTeX. Existing projects keep their settings. If the server lacks the TeX Live files that realtime-tex needs, Texyon gives an approximate preview. A preview made by realtime-tex for another engine carries a notice, even if the final PDF can be built exactly. Only people who can edit get a link to the project settings.
+If nothing matches exactly, the app offers what is available and labels the result **approximate**. Texyon is based on XeTeX, so its preview of a pdfLaTeX or LuaLaTeX project is always approximate. realtime-tex and unitex TeX build LuaLaTeX exactly. Of engines that do equally well, a project gets the first one in `apps/web/src/engines.ts`, and that is realtime-tex. The PDF comes from the engine of the preview if no other does better, so that only one holds its memory. The app never switches engines silently. New LaTeX projects ask for LuaLaTeX. Existing projects keep their settings. If the server lacks the TeX Live files that both need, Texyon gives an approximate preview. A preview made by one of these two for another engine carries a notice, even if the final PDF can be built exactly. Only people who can edit get a link to the project settings.
 
 On import, a supported `!TeX program` comment in the main file takes precedence over a literal `$pdf_mode` assignment in a root `latexmkrc` or `.latexmkrc` (1 for pdfLaTeX, 4 for LuaLaTeX, 5 for XeLaTeX). For mode 1, a literal command in $pdflatex can name another engine. Otherwise the app looks at the class, packages and engine checks in the preamble. Older font packages, inputenc and IEEEtran suggest pdfLaTeX. With no hints, the app chooses LuaLaTeX. After import the saved target takes precedence over magic comments. It never runs the configuration file.
 
@@ -852,7 +852,7 @@ The engines in the browser get these files themselves, so they cost the server n
 | `https://packages.typst.org/preview/<name>-<version>.tar.gz` | Typst's packages |
 | `https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@<commit>/…/NotoSansCJKsc-Regular.otf` | One font for Chinese, Japanese and Korean. The browser checks its hash. |
 | `https://bundles.texyon.org/texlive2026.ttb` | Texyon's file with all of TeX Live, 1.9 GB. The engine asks for parts of it. |
-| `/api/v1/texlive/<hash>` on our server | The files of TeX Live for realtime-tex, if the server has them. Vite takes them from the folder in `UNITEX_TEXLIVE_FOLDER`. See [SELF_HOSTING.md](SELF_HOSTING.md#optional-tex-live-files-for-lualatex). |
+| `/api/v1/texlive/<hash>` on our server | The files of TeX Live for realtime-tex and unitex TeX, and the LaTeX format of unitex TeX, if the server has them. Vite takes them from the folder in `UNITEX_TEXLIVE_FOLDER`. See [SELF_HOSTING.md](SELF_HOSTING.md#optional-tex-live-files-for-lualatex). |
 
 The first three addresses are in the `/policy` of `compiler-typst` and `compiler-texyon`. The policies of the page and of Texyon's worker allow just these, and the drivers refuse any other site. All three sites allow requests from any origin, and tell browsers to keep the files for 90 days or longer. They see the IP address of whoever builds a document, which package it needs, and the address of the server in the `Origin` header, but no cookie. If one is down, documents that need something new from it do not build.
 
@@ -957,7 +957,7 @@ Our code is MIT. Five components have other terms.
 |---|---|---|
 | Texyon WASM engine | AGPL 3.0 or later, because it includes MuPDF. The TypeScript in the same npm package is MIT. | Optional engine, downloaded separately |
 | LuaHBTeX and the core of realtime-tex as WebAssembly | GPL 3.0 or later, because of LuaTeX. The core is MIT and BSD. | A package from [a release of ours](../tooling/rtex/README.md), published with its complete source. Loaded when someone turns it on. |
-| Our own TeX engine: LuaHBTeX with checkpoints as WebAssembly | GPL 3.0 or later, because of LuaTeX. The Lua code that lists what a page draws is MIT. | [A recipe](../tooling/tex-engine/README.md) of its own, which needs nothing of realtime-tex. Published in a release with its complete source. Not in any build yet. |
+| Our own TeX engine: LuaHBTeX with checkpoints as WebAssembly | GPL 3.0 or later, because of LuaTeX. The Lua code that lists what a page draws is MIT. | [A recipe](../tooling/tex-engine/README.md) of its own, which needs nothing of realtime-tex. Published in a release with its complete source. Loaded when someone chooses it. |
 | TexLab | GPL 3.0 | Separate process, downloaded when the person asks for it or already installed. Never in a build. |
 | Tinymist's web build | Apache-2.0, but it contains `typst-ansi-hl` (EUPL-1.2) and `ansi_colours` (LGPL-3.0-or-later) for one command that we never use | We build it without that command and those two. The licence check refuses the released one. |
 
@@ -971,17 +971,17 @@ Rules for Texyon:
 2. It loads on demand in its own worker and is never in the main bundle.
 3. The About page links to the source of the exact version in use. If we patch it, we publish the patches.
 4. The desktop build never contains it. `UNITEX_TEXYON=off bun run --filter @unitex/web build` leaves it out. The default is `on`. Other values fail.
-5. CI runs `bun run licences` after the build. Then `bun run licences:off` builds just the web app with both engines switched off under `node_modules/.cache/without-latex` and checks it. Browser tests use the first build.
+5. CI runs `bun run licences` after the build. Then `bun run licences:off` builds just the web app with all three LaTeX engines switched off under `node_modules/.cache/without-latex` and checks it. Browser tests use the first build.
 
-The same rules hold for `@unitex/rtex-engine`, which only `compiler-rtex` refers to and only `apps/web/src/load-rtex.ts` loads. Two parts of that package are ours and free of the engine, so others (except `compiler-tex`) may import them: `policy`, and `storage`, which clears up when the app starts. The notices link to the source of the version in use. The desktop app does not have it, and `UNITEX_RTEX=off` leaves it out of the web app. The switches are independent. Both default to `on`.
+The same rules hold for `@unitex/rtex-engine`, which only `compiler-rtex` refers to and only `apps/web/src/load-rtex.ts` loads. Two parts of that package are ours and free of the engine, so others (except `compiler-tex`) may import them: `policy`, and `storage`, which clears up when the app starts. The notices link to the source of the version in use. The desktop app does not have it, and `UNITEX_RTEX=off` leaves it out of the web app. The switches are independent. All default to `on`.
 
-The same isolation holds for the separate `@unitex/tex-engine` package (GPL), which only `compiler-tex` may refer to and only `apps/web/src/load-tex.ts` may load dynamically. `compiler-tex` and `compiler-rtex` may not import each other or refer to each other's engine. Its `policy` and `storage` are free of the engine too. `compiler-tex` is kept out of startup, server, and desktop builds, and will get its own build switch once the web app loads it.
+The same isolation holds for the separate `@unitex/tex-engine` package (GPL), which only `compiler-tex` may refer to and only `apps/web/src/load-tex.ts` may load dynamically. `compiler-tex` and `compiler-rtex` may not import each other or refer to each other's engine. Its `policy` and `storage` are free of the engine too. The desktop app and the server do not have it, and `UNITEX_TEX=off` leaves it out of the web app.
 
-The service worker caches both engines on use and skips them at installation. The check follows static imports, HTML links and the service worker’s initial list. It requires the dynamic import of the LuaLaTeX driver, its worker and the three matching WebAssembly binaries. It compares the shipped notices to the installed texts and checks the release URL and source archive name against the installed version. See [the hosting guide](SELF_HOSTING.md#licences-and-source-downloads) for the operator’s part.
+The service worker caches each engine on use and skips them at installation. The check follows static imports, HTML links and the service worker’s initial list. For realtime-tex and unitex TeX, it requires the dynamic import of the driver, its worker and the matching WebAssembly binaries. It compares the shipped notices to the installed texts and checks the release URL and source archive name against the installed version. See [the hosting guide](SELF_HOSTING.md#licences-and-source-downloads) for the operator’s part.
 
 The check follows installed production dependencies and reads package metadata and licence files. It accepts MIT, ISC, 0BSD, BSD-2-Clause, BSD-3-Clause, Apache-2.0, OFL-1.1, BlueOak-1.0.0, CC-BY-4.0 and CC0-1.0. One permitted alternative suffices for OR. AND requires both. Missing or unknown terms need a review in `tooling/licence-packages.ts` with the exact version, file and reason.
 
-Vite records modules, assets and imports for the server, each shell and its workers in `dist.licences.json` beside the build. The desktop app has two builds, `dist/page` and `dist/main`, each with such a file. Neither may contain Texyon or realtime-tex. The installer check compares the installed archive with those outputs. The image build checks the server and the web files before copying them into the runtime image. Only the web files may contain the engines. The check scans sources and output bytes for GPL, LGPL and AGPL markers. Only lazy web files from the drivers and engines of Texyon and realtime-tex may contain them. The test TeX bundle and PDF.js's GPL Liberation fonts must never ship. Keep the editor, Typst font and Texyon notices with their packages. Review embedded code when updating binaries. A scan cannot identify unmarked code.
+Vite records modules, assets and imports for the server, each shell and its workers in `dist.licences.json` beside the build. The desktop app has two builds, `dist/page` and `dist/main`, each with such a file. Neither may contain a LaTeX engine. The installer check compares the installed archive with those outputs. The image build checks the server and the web files before copying them into the runtime image. Only the web files may contain the engines. The check scans sources and output bytes for GPL, LGPL and AGPL markers. Only lazy web files from the drivers and engines of Texyon, realtime-tex and unitex TeX may contain them. The test TeX bundle and PDF.js's GPL Liberation fonts must never ship. Keep the editor, Typst font and Texyon notices with their packages. Review embedded code when updating binaries. A scan cannot identify unmarked code.
 
 Electron itself is MIT. Its download contains `LICENSES.chromium.html`, which installers must keep, and FFmpeg as a separate library, `libffmpeg`, under the LGPL 2.1.
 
@@ -1010,9 +1010,9 @@ Prototype these first, because the results could change the plan:
 Also watch:
 
 - **The desktop app** has run only on Linux, in Electron 45.8.2. macOS and Windows are untested.
-- **Bibliographies and indexes.** Texyon and realtime-tex share the MIT BibTeX module. The [realtime-tex driver](RTEX_MIGRATION.md#driver) runs BibTeX and MakeIndex in short-lived workers between full LuaLaTeX passes. It reuses their results while the inputs agree. The page can stop either program without closing the session. Biber still needs a local or server build.
+- **Bibliographies and indexes.** The three browser engines share the MIT BibTeX module. The drivers of [realtime-tex](RTEX_MIGRATION.md#driver) and [unitex TeX](spikes/N3a-driver.md) run BibTeX and MakeIndex in short-lived workers between full LuaLaTeX passes. They reuse their results while the inputs agree. The page can stop either program without closing the session. Biber still needs a local or server build.
 - **Texyon's worker runs documents of other people.** The page's own policy is enough for it. The server and the desktop app still send its two scripts with a narrower one, from `@unitex/compiler-texyon/policy`. It lets them read only the app's assets and the package bundle, which has to answer range requests.
-- **realtime-tex runs documents of other people** too, as programs in Lua. See [RTEX_MIGRATION.md](RTEX_MIGRATION.md#driver) for what holds them.
+- **realtime-tex and unitex TeX run documents of other people** too, as programs in Lua. See [RTEX_MIGRATION.md](RTEX_MIGRATION.md#driver) and [N3a](spikes/N3a-driver.md) for what holds them.
 - **typst.ts is a release candidate.** Move to 0.8.0 when it is out. It needs `'unsafe-eval'`, which only its worker gets. The server and the desktop app send that one script with its own policy, from `@unitex/compiler-typst/policy`. The worker may then connect to nothing, and the page hands it everything. Tinymist's worker gets a policy in the same way, from `@unitex/language-typst/policy`, without `'unsafe-eval'`. Jumps between source and page are still open, because its bindings do not have them.
 
 ## References

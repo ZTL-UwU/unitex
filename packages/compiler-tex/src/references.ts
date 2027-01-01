@@ -8,6 +8,7 @@ import { says } from "./diagnostics.ts"
 import { TexliveError, type Texlive } from "./texlive.ts"
 import { sha256 } from "./sha256.ts"
 import * as text from "./text.ts"
+import { pathInProject } from "./paths.ts"
 import type { Program, Result } from "./program.ts"
 
 const decoder = new TextDecoder()
@@ -61,7 +62,7 @@ class Auxiliary {
   }
 
   /** Never follows a file twice. */
-  tree(root: string): Tree {
+  tree(root: string, home: string): Tree {
     const files = new Set<string>()
     const found: (Line & { isOwn: boolean })[] = []
     const visit = (path: string) => {
@@ -71,7 +72,8 @@ class Auxiliary {
       this.#left -= lines.length
       if (this.#left < 0) throw new TooMany()
       for (const line of lines) {
-        if (line.command === "@input") visit(line.value.replace(/^\.\//, ""))
+        if (line.command === "@input")
+          visit(pathInProject(line.value, home) ?? "")
         else found.push({ ...line, isOwn: path === root })
       }
     }
@@ -312,7 +314,7 @@ export class References {
           program = "BibTeX"
         }
       }
-      const whole = aux.tree(name + ".aux")
+      const whole = aux.tree(name + ".aux", home)
       /**
        * Commands in an included file are for the document's bibliography, or with
        * chapterbib for the file's own. LaTeX says which one it wanted to read.
@@ -323,7 +325,7 @@ export class References {
         if (stopped()) break
         const out = file.slice(0, -3) + "bbl"
         const isMain = file === name + ".aux"
-        const tree = isMain ? whole : aux.tree(file)
+        const tree = isMain ? whole : aux.tree(file, home)
         const isNeeded = isMain
           ? isWhole
           : tree.isOwn &&

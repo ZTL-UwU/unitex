@@ -12,7 +12,15 @@ import type { Output } from "./licence-manifest.ts"
 import { packageFolder, textOf } from "./notices.ts"
 import { brotliDecompressSync, gunzipSync } from "node:zlib"
 import { hasEngine } from "../apps/web/vite/engine-switch.ts"
-import { checkOffers, checkRtex } from "./licence-rtex.ts"
+import {
+  checkEngine,
+  checkOffers,
+  luaEngineNames,
+  luaEngines,
+  makeindexOf,
+  type EngineName,
+  type LuaEngineName,
+} from "./licence-engines.ts"
 import { packages } from "./licence-packages.ts"
 
 // Bare "gpl" also occurs as a language extension in Typst and as three
@@ -72,7 +80,7 @@ function startup(files: Record<string, Output>, dir: string) {
 // Check copied files too, even if someone renames them or puts them in public/.
 function copies(
   root: string,
-  { engine, wasm, rtexEngine, texEngine }: ReturnType<typeof packages>
+  { engine, wasm, lua }: ReturnType<typeof packages>
 ) {
   const bySize = new Map<number, string[]>()
   for (const [cwd, names] of [
@@ -86,8 +94,7 @@ function copies(
       ],
     ],
     [wasm, ["dist/*", "src/**/*"]],
-    [rtexEngine, ["**/*"]],
-    [texEngine, ["**/*"]],
+    ...luaEngineNames.map((name) => [lua[name].engine, ["**/*"]] as const),
   ] as const) {
     if (!cwd || !existsSync(cwd)) continue
     for (const name of globSync(names, { cwd })) {
@@ -122,10 +129,11 @@ export function checkOutput(
   root: string,
   shell: string,
   dir: string,
-  off: boolean,
-  graph = packages(root),
-  rtexEnabled = !off
+  /** What the build may have, and then has to have in full. */
+  engines: ReadonlySet<EngineName>,
+  graph = packages(root)
 ) {
+  const off = !engines.has("texyon")
   const files = JSON.parse(
     readFileSync(dir + ".licences.json", "utf8")
   ) as Record<string, Output>
@@ -138,7 +146,8 @@ export function checkOutput(
   const bibtexBytes = existsSync(bibtexAsset) ? readFileSync(bibtexAsset) : null
   let bibtexCopies = 0
   let hasTexyon = false
-  const rtexOutputs = new Set<string>()
+  /** What is in the build of each engine, whether that is allowed or not. */
+  const outputs = { rtex: new Set<string>(), tex: new Set<string>() }
   const chunks = new Map<string, string[]>()
   const scanned = new Set<string>()
   for (const file of readdirSync(dir, {
@@ -163,28 +172,23 @@ export function checkOutput(
       !data.includes(0)
     const from =
       copied(data) ?? (content !== data ? copied(content) : undefined)
-    const rtexCopy =
+    const copyOf =
       from &&
-      graph.rtexEngine &&
-      resolve(root, from).startsWith(graph.rtexEngine + sep)
-    const texCopy =
-      from &&
-      graph.texEngine &&
-      resolve(root, from).startsWith(graph.texEngine + sep)
+      luaEngineNames.find((name) => {
+        const { engine } = graph.lua[name]
+        return engine && resolve(root, from).startsWith(engine + sep)
+      })
     const atStartup = initial.has(name)
     const fail = (what: string): never => {
       throw new Error(
         `${relative(root, path)}: ${what}. Remove it or replace the source.`
       )
     }
-    if (
-      !rtexEnabled &&
-      (rtexCopy ||
-        /@unitex\/rtex-engine|createRtexDriver|rtex-worker-[\w-]+\.js/.test(
-          text
-        ))
-    )
-      fail("realtime-tex disabled")
+    for (const name of luaEngineNames) {
+      const { title, mark } = luaEngines[name]
+      if (!engines.has(name) && (copyOf === name || mark.test(text)))
+        fail(title + " disabled")
+    }
     if (
       /packages\.ttb$|CJKfntef\.sty/i.test(from ?? name) ||
       text.includes("CJKfntef.sty")
@@ -197,13 +201,13 @@ export function checkOutput(
       fail("GPL PDF.js Liberation font")
     if (
       off &&
-      ((from && !rtexCopy && !texCopy) ||
+      ((from && !copyOf) ||
         /texyon/i.test(name) ||
         /texyon_wasm|texyon-pack|@texyon\/wasm|createTexyonDriver/i.test(text))
     )
       fail("Texyon disabled: " + (from ?? name))
     if (bibtexBytes?.equals(content)) {
-      if ((off && !rtexEnabled) || atStartup) fail("unexpected BibTeX")
+      if (engines.size === 0 || atStartup) fail("unexpected BibTeX")
       if (
         !files[name]?.sources.some(
           (source) => realpathSync(resolve(shell, source)) === bibtexAsset
@@ -219,9 +223,8 @@ export function checkOutput(
         fail("unknown origin, record it in the build manifest")
       sources.push(relative(shell, asset))
     }
-    let texyon = false
-    let rtex = false
-    let tex = false
+    const owners = new Set<EngineName>()
+    let hasMakeindex = false
     let attributed = false
     for (const source of sources) {
       const absolute = resolve(shell, source)
@@ -232,7 +235,7 @@ export function checkOutput(
       const real = realpathSync(absolute)
       if (from && real === resolve(root, from)) attributed = true
       const owner = packageFolder(real)?.split("/").join(sep)
-      if (real.startsWith(bibtex + sep) && ((off && !rtexEnabled) || atStartup))
+      if (real.startsWith(bibtex + sep) && (engines.size === 0 || atStartup))
         fail("unexpected BibTeX")
       const isTexyon =
         (real.startsWith(graph.engine + sep) &&
@@ -242,33 +245,28 @@ export function checkOutput(
           )) ||
         (!!owner && owner === graph.wasm)
       // Only the cleanup and worker policy are independent of the engine.
-      const isRtex =
-        (!!owner && owner === graph.rtexEngine) ||
-        (real.startsWith(graph.rtex + sep) &&
-          !["storage.ts", "policy.ts"].some(
-            (file) => real === join(graph.rtex, "src", file)
-          ))
-      const isTex =
-        (!!owner && owner === graph.texEngine) ||
-        (real.startsWith(graph.tex + sep) &&
-          !["storage.ts", "policy.ts"].some(
-            (file) => real === join(graph.tex, "src", file)
-          ))
-      const isEngine = isTexyon || isRtex || isTex
-      if (isRtex) {
-        if (atStartup) fail("realtime-tex in static imports -> " + source)
-        if (!rtexEnabled) fail("realtime-tex disabled -> " + source)
-        rtex = true
-        rtexOutputs.add(name)
-      }
-      if (isTex) {
-        if (atStartup) fail("tex engine in static imports -> " + source)
-        if (
-          shell === join(root, "apps/server") ||
-          shell === join(root, "apps/desktop")
+      const lua = luaEngineNames.find((name: LuaEngineName) => {
+        const { driver, engine } = graph.lua[name]
+        return (
+          (!!owner && owner === engine) ||
+          (real.startsWith(driver + sep) &&
+            !["storage.ts", "policy.ts"].some(
+              (file) => real === join(driver, "src", file)
+            ))
         )
-          fail("tex engine not allowed in this build -> " + source)
-        tex = true
+      })
+      const isEngine = isTexyon || !!lua
+      if (lua) {
+        const { title } = luaEngines[lua]
+        if (atStartup) fail(title + " in static imports -> " + source)
+        if (!engines.has(lua)) fail(title + " disabled -> " + source)
+        outputs[lua].add(name)
+        if (
+          name.endsWith(".wasm") &&
+          real === makeindexOf(graph.lua[lua].driver)
+        )
+          hasMakeindex = true
+        else owners.add(lua)
       }
       if (isTexyon) {
         if (off || atStartup)
@@ -278,7 +276,7 @@ export function checkOutput(
               source
           )
         hasTexyon = true
-        texyon = true
+        owners.add("texyon")
       }
       if (scanned.has(real)) continue
       scanned.add(real)
@@ -307,22 +305,27 @@ export function checkOutput(
         if (match) fail(chain + " -> " + source + " contains " + match[0])
       }
     }
-    if (rtex && files[name]?.sha256 && files[name].sha256 !== digest)
+    const isLua = owners.has("rtex") || owners.has("tex")
+    if (isLua && files[name]?.sha256 && files[name].sha256 !== digest)
       fail("changed engine script")
-    if ((rtex && texyon) || (tex && texyon) || (tex && rtex))
+    if (owners.size > 1 || (owners.size > 0 && hasMakeindex))
       fail("mixed LaTeX engines")
-    const approved = rtex || texyon || tex
+    const approved = owners.size > 0 || hasMakeindex
     if (!approved && inlineWasm.test(text)) fail("inline WebAssembly")
     if (from && (!approved || !attributed)) fail("unattributed copy " + from)
     const hit = text.match(marker)
     if (hit && !notice && !approved) fail("GPL-family marker " + hit[0])
   }
   for (const names of chunks.values())
-    if (names.length > 1 && names.some((name) => rtexOutputs.has(name)))
+    if (
+      names.length > 1 &&
+      names.some((name) => outputs.rtex.has(name) || outputs.tex.has(name))
+    )
       throw new Error("Duplicate engine output: " + names.join(", "))
-  if (rtexEnabled)
-    checkRtex(shell, dir, files, graph.rtex, graph.rtexEngine, rtexOutputs)
-  if (rtexEnabled || hasTexyon) {
+  const lua = luaEngineNames.filter((name) => engines.has(name))
+  for (const name of lua)
+    checkEngine(name, shell, dir, files, graph.lua[name], outputs[name])
+  if (lua.length > 0 || hasTexyon) {
     if (bibtexBytes) {
       if (bibtexCopies !== 1)
         throw new Error("Missing, changed or duplicate BibTeX")
@@ -337,12 +340,20 @@ export function checkOutput(
     }
     checkOffers(
       dir,
-      graph.rtex,
-      rtexEnabled ? graph.rtexEngine : undefined,
+      Object.fromEntries(lua.map((name) => [name, graph.lua[name]])),
       hasTexyon ? join(graph.engine, "THIRD_PARTY_NOTICES.txt") : undefined
     )
   }
 }
+
+const enginesOfBuild = () =>
+  (
+    [
+      ["rtex", "UNITEX_RTEX"],
+      ["tex", "UNITEX_TEX"],
+      ["texyon", "UNITEX_TEXYON"],
+    ] as const
+  ).flatMap(([name, flag]) => (hasEngine(flag) ? [name] : []))
 
 export function checkWeb(root: string, off: boolean, graph = packages(root)) {
   const web = join(root, "apps/web")
@@ -350,9 +361,8 @@ export function checkWeb(root: string, off: boolean, graph = packages(root)) {
     root,
     web,
     join(web, off ? "node_modules/.cache/without-latex" : "dist"),
-    off || !hasEngine("UNITEX_TEXYON"),
-    graph,
-    !off && hasEngine("UNITEX_RTEX")
+    new Set(off ? [] : enginesOfBuild()),
+    graph
   )
 }
 
@@ -364,19 +374,25 @@ if (import.meta.main) {
     graph.check()
     checkNotices(root)
     const server = join(root, "apps/server")
-    checkOutput(root, server, join(server, "dist"), true, graph)
+    checkOutput(root, server, join(server, "dist"), new Set(), graph)
     if (!process.argv.includes("--server")) {
       const desktop = join(root, "apps/desktop")
-      // Each is a build with a manifest of its own, and Texyon is in neither.
+      // Each is a build with a manifest of its own, and no engine is in either.
       for (const part of ["page", "main"]) {
-        checkOutput(root, desktop, join(desktop, "dist", part), true, graph)
+        checkOutput(
+          root,
+          desktop,
+          join(desktop, "dist", part),
+          new Set(),
+          graph
+        )
       }
     }
   }
   checkWeb(root, off, graph)
   console.log(
     off
-      ? "Web output without either LaTeX engine passed."
+      ? "Web output without any LaTeX engine passed."
       : "Production dependencies and build outputs passed."
   )
 }

@@ -3,6 +3,8 @@ import { join } from "node:path"
 
 import type { Plugin } from "vite"
 
+import { texliveVersion } from "../src/pinned.ts"
+
 /**
  * A folder from tooling/texlive, or the few files of it that the tests need. To
  * choose those again, run the tests with that folder in `UNITEX_TEXLIVE_DIR` and
@@ -19,6 +21,12 @@ export const texliveFiles = (): Plugin => ({
     middlewares.use("/slow", (request, response) => {
       const location = decodeURIComponent(request.url!.split("?")[1]!)
       setTimeout(() => response.writeHead(307, { location }).end(), 5500)
+    })
+    // A server that has never heard of this engine.
+    middlewares.use("/no-format", (request, response) => {
+      const name = request.url!.slice(1)
+      response.statusCode = name === texliveVersion ? 200 : 404
+      response.end("{}")
     })
     middlewares.use("/api/v1/texlive", (request, response) => {
       const name = request.url!.slice(1)

@@ -15,7 +15,6 @@ import {
 } from "@unitex/project-model"
 
 import { createTexDriver } from "../src/driver.ts"
-import { formatHash } from "../src/pinned.ts"
 
 export type DrawnPages = Extract<Preview, { kind: "drawn-pages" }>
 
@@ -33,10 +32,7 @@ export const lettersOf = (page: DrawnPages["pages"][number]) =>
     .join("|")
 
 export const createDriver = () =>
-  createTexDriver({
-    texliveUrl: "/api/v1/texlive/",
-    formatUrl: `/api/v1/texlive/${formatHash}`,
-  })
+  createTexDriver({ texliveUrl: "/api/v1/texlive/" })
 
 export const text = (text: string): FileContent => ({ kind: "text", text })
 export const binary = (bytes: Uint8Array<ArrayBuffer>): FileContent => ({

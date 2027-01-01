@@ -14,6 +14,16 @@ const source = readFileSync(path, "utf8")
 const isFirst = (path: string) =>
   /\.(?:js|css|woff2)$|\/codicon-[^/]*\.ttf$/.test(path)
 
+/** The modules of each engine that the app does not have from the start. */
+const partOf: Record<string, RegExp> = {
+  rtex: /\/(?:compiler-rtex\/src\/(?!storage\.ts|policy\.ts)|@unitex\/rtex-engine\/)/,
+  tex: /\/(?:compiler-tex\/src\/(?!storage\.ts|policy\.ts)|@unitex\/tex-engine\/)/,
+  texyon: /\/(?:compiler-texyon\/|@texyon\/wasm\/)/,
+}
+
+/** What they have in common, which Vite puts into files of its own. */
+const shared = /\/packages\/bibtex\//
+
 /** Writes the service worker, which knows all files of the build. */
 export function offline(workerSources: (name: string) => string[]): Plugin {
   return {
@@ -30,29 +40,25 @@ export function offline(workerSources: (name: string) => string[]): Plugin {
           .filter((name) => name.startsWith("assets/"))
           .map((name) => `/${name}`)
           .sort()
-        // Drivers can both have names like src-<hash>.js. Workers are
+        // Drivers can all have names like src-<hash>.js. Workers are
         // assets here, and Texyon also emits a script from its npm package.
-        const engines: Record<string, string[]> = { rtex: [], texyon: [] }
+        const engines = Object.fromEntries(
+          Object.keys(partOf).map((name): [string, string[]] => [name, []])
+        )
         const first = all.filter((path) => {
           const file = bundle[path.slice(1)]!
           const ids =
             file.type === "chunk"
               ? Object.keys(file.modules)
               : [...workerSources(path.slice(1)), ...file.originalFileNames]
-          const engine = ids.some((id) =>
-            /\/(?:compiler-rtex\/src\/(?!storage\.ts|policy\.ts)|@unitex\/rtex-engine\/)/.test(
-              id
-            )
+          const names = Object.keys(engines)
+          const owner = names.find((name) =>
+            ids.some((id) => partOf[name]!.test(id))
           )
-            ? "rtex"
-            : ids.some((id) =>
-                  /\/(?:compiler-texyon\/|@texyon\/wasm\/)/.test(id)
-                )
-              ? "texyon"
-              : null
-          if (!engine) return isFirst(path)
-          engines[engine]!.push(path)
-          return false
+          const isShared = ids.some((id) => shared.test(id))
+          const users = owner ? [owner] : isShared ? names : []
+          for (const name of users) engines[name]!.push(path)
+          return users.length === 0 && isFirst(path)
         })
         const list = (paths: string[]) =>
           paths.map((path) => JSON.stringify(path)).join(",")

@@ -178,31 +178,56 @@ test("builds nothing if it is stopped before there is an engine", async () => {
   await isBuilt()
 })
 
-test("warns only when the chosen LuaLaTeX preview conflicts with the target or source", async () => {
-  const driver = createFakeDriver({
-    id: "rtex",
-    info: {
-      provides: [{ language: "latex", engine: "lualatex", texlive: "2026" }],
-    },
-  })
-  const project = open({ browser: exact() }, [
-    { name: "realtime-tex", driver, place: "browser" },
+test("makes the PDF with the chosen engine if others do no better", async () => {
+  const chosen = createFakeDriver({ id: "chosen" })
+  const first = exact()
+  open({ browser: first }, [
+    { name: "Chosen", driver: chosen, place: "browser" },
   ])
-  const mismatch = () => session.getState().luaMismatch
   await isBuilt()
-  expect(mismatch()).toBe(false)
-  session.setOverride({ id: "rtex", place: "browser" })
-  await vi.waitFor(() => expect(mismatch()).toBe(true))
-  project.setTarget({ language: "latex", engine: "lualatex", texlive: "2026" })
-  await vi.waitFor(() => expect(mismatch()).toBe(false))
-  const { main } = project.view
-  if (main?.kind !== "text") return expect.fail("No main file")
-  main.text.insert(0, "\\RequireXeTeX\n")
-  await vi.waitFor(() => expect(mismatch()).toBe(true))
-  main.text.insert(0, "%")
-  await vi.waitFor(() => expect(mismatch()).toBe(false))
-  project.setTarget({ language: "latex", engine: "xelatex", texlive: "2026" })
-  await vi.waitFor(() => expect(mismatch()).toBe(true))
-  session.setOverride(null)
-  await vi.waitFor(() => expect(mismatch()).toBe(false))
+  expect((await session.exportPdf()).engine.driver.id).toBe("exact")
+  session.setOverride({ id: "chosen", place: "browser" })
+  await vi.waitFor(() => expect(callsOf(chosen, "compile")).toHaveLength(1))
+  await isBuilt()
+  expect((await session.exportPdf()).engine.driver.id).toBe("chosen")
+  // At most one of them has its memory.
+  expect(callsOf(first, "open")).toHaveLength(1)
+  expect(callsOf(first, "close")).toHaveLength(1)
+  expect(callsOf(chosen, "open")).toHaveLength(1)
 })
+
+test.each(["rtex", "tex"])(
+  "warns only when the LuaLaTeX preview by %s conflicts with the target or source",
+  async (id) => {
+    const driver = createFakeDriver({
+      id,
+      info: {
+        provides: [{ language: "latex", engine: "lualatex", texlive: "2026" }],
+      },
+    })
+    const project = open({ browser: exact() }, [
+      { name: "Lua", driver, place: "browser" },
+    ])
+    const mismatch = () => session.getState().luaMismatch
+    await isBuilt()
+    expect(mismatch()).toBe(false)
+    session.setOverride({ id, place: "browser" })
+    await vi.waitFor(() => expect(mismatch()).toBe(true))
+    project.setTarget({
+      language: "latex",
+      engine: "lualatex",
+      texlive: "2026",
+    })
+    await vi.waitFor(() => expect(mismatch()).toBe(false))
+    const { main } = project.view
+    if (main?.kind !== "text") return expect.fail("No main file")
+    main.text.insert(0, "\\RequireXeTeX\n")
+    await vi.waitFor(() => expect(mismatch()).toBe(true))
+    main.text.insert(0, "%")
+    await vi.waitFor(() => expect(mismatch()).toBe(false))
+    project.setTarget({ language: "latex", engine: "xelatex", texlive: "2026" })
+    await vi.waitFor(() => expect(mismatch()).toBe(true))
+    session.setOverride(null)
+    await vi.waitFor(() => expect(mismatch()).toBe(false))
+  }
+)

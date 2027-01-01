@@ -25,6 +25,7 @@ import {
   Engine,
   type EngineParts,
   folder,
+  homeOf,
   NotLines,
   RunError,
 } from "./engine.ts"
@@ -366,7 +367,7 @@ export class TexSession {
       const items = diagnose(
         last,
         this.#project.files.keys(),
-        this.#name,
+        { home: homeOf(this.#main), name: this.#name },
         this.#timeoutMs
       )
       if (last.failure) {

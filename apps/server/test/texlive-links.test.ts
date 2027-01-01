@@ -151,9 +151,11 @@ test("browsers get the files from a bucket themselves, and keep them", async ({
 
   const policy = async (path: string) =>
     (await server.browser().fetch(path)).headers.get("content-security-policy")
-  expect(await policy("/assets/rtex-worker-Ab1.js")).toContain(
-    ` ${s3.url}/tex/2026/;`
-  )
+  for (const name of ["rtex", "tex"]) {
+    expect(await policy(`/assets/${name}-worker-Ab1.js`)).toContain(
+      ` ${s3.url}/tex/2026/;`
+    )
+  }
   // The page loads files ahead.
   expect(await policy("/")).toContain(`${s3.url}/tex/2026/;`)
   expect(await policy("/assets/typst-worker-Ab1.js")).not.toContain(s3.url)

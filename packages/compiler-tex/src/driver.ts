@@ -33,14 +33,10 @@ import { cleanCheckpointFiles } from "./storage.ts"
 export interface TexDriverOptions {
   /**
    * The folder with the files of TeX Live, on the page's own origin: see
-   * `texliveFile` in `@unitex/server-api`. Without them, nothing can be built.
+   * `texliveFile` in `@unitex/server-api`. The format of LuaLaTeX for this engine
+   * is beside them, under `formatHash`. Without all of these, nothing can be built.
    */
   texliveUrl: string
-  /**
-   * The format of LuaLaTeX for this engine, also on the page's own origin. It is
-   * the file with the hash `formatHash`, whose name should never mean another.
-   */
-  formatUrl: string
 }
 
 /** Seconds for BibTeX or MakeIndex, and before that for its download. */
@@ -50,15 +46,22 @@ const loadLimit = 20
 /** Our own LuaTeX in a Web Worker, which needs the policy in policy.ts. */
 export function createTexDriver({
   texliveUrl,
-  formatUrl,
 }: TexDriverOptions): CompilerDriver {
   const texlive = { url: ownUrl(texliveUrl), version: texliveVersion }
-  const format = ownUrl(formatUrl)
+  const format = texlive.url + formatHash
   /** Only an answer that the files are there stays true. */
   let isThere = false
   const missing = async (): Promise<EngineInfo["missing"]> => {
-    isThere ||= await hasFiles(texlive.url + texlive.version)
-    return isThere ? [] : [{ kind: "toolchain", name: "TeX Live" }]
+    if (isThere) return []
+    const [hasTexlive, hasFormat] = await Promise.all([
+      hasFile(texlive.url + texlive.version),
+      hasFile(format),
+    ])
+    isThere = hasTexlive && hasFormat
+    if (isThere) return []
+    // A server can have the first for another engine.
+    const name = hasTexlive ? "Its LaTeX format" : "TeX Live"
+    return [{ kind: "toolchain", name }]
   }
   return {
     id: "tex",
@@ -77,7 +80,7 @@ export function createTexDriver({
       }
       const lacks = await missing()
       if (lacks.length > 0) {
-        const detail = "The server has no TeX Live files for this engine"
+        const detail = "The server lacks files for this engine"
         throw new CompilerError({ reason: "missing", detail, missing: lacks })
       }
       const contents = new Map(
@@ -102,12 +105,19 @@ export function createTexDriver({
   }
 }
 
-/** Without a connection it says yes, because the browser may have them. */
-async function hasFiles(url: string): Promise<boolean> {
+/**
+ * Loads no more than the start, because the format has 6 MB and many people use
+ * another engine. Without a connection it says yes, because the browser may have
+ * the file.
+ */
+async function hasFile(url: string): Promise<boolean> {
   try {
     const response = await fetch(url)
+    const reader = response.body?.getReader()
+    const start = (await reader?.read())?.value
+    void reader?.cancel()
     // A server may answer with its own page if it has no such file.
-    const isPage = (await response.text()).trimStart().startsWith("<")
+    const isPage = new TextDecoder().decode(start).trimStart().startsWith("<")
     return response.status !== 404 && !isPage
   } catch {
     return true

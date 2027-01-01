@@ -1,4 +1,5 @@
 import { isRtexWorker, rtexWorkerPolicy } from "@unitex/compiler-rtex/policy"
+import { isTexWorker, texWorkerPolicy } from "@unitex/compiler-tex/policy"
 import {
   isTexyonWorker,
   texyonBundleUrl,
@@ -28,7 +29,7 @@ export function createWebApp(
   origin: string,
   /** Where else the page may get files from. */
   filesOrigin?: string,
-  /** Where the LaTeX engine gets TeX Live's files from, if not here. */
+  /** Where the engines for LuaLaTeX get TeX Live's files from, if not here. */
   texliveBase?: string
 ): Hono {
   const ownPolicy = pagePolicyWith([
@@ -37,18 +38,21 @@ export function createWebApp(
     // The page looks for TeX Live, and has a worker that loads some of it ahead.
     ...(texliveBase ? [texliveBase] : []),
   ])
+  const readable = [
+    `${origin}/assets/`,
+    `${origin}/api/v1/texlive/`,
+    ...(texliveBase ? [texliveBase] : []),
+  ]
   const policyOf = (path: string) =>
     isTypstWorker(path)
       ? typstWorkerPolicy
       : isTexyonWorker(path)
         ? texyonWorkerPolicy([`${origin}/assets/`, texyonBundleUrl])
         : isRtexWorker(path)
-          ? rtexWorkerPolicy([
-              `${origin}/assets/`,
-              `${origin}/api/v1/texlive/`,
-              ...(texliveBase ? [texliveBase] : []),
-            ])
-          : ownPolicy
+          ? rtexWorkerPolicy(readable)
+          : isTexWorker(path)
+            ? texWorkerPolicy(readable)
+            : ownPolicy
 
   const app = new Hono()
   app.use(async (context, next) => {

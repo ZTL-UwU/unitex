@@ -296,12 +296,16 @@ export class LiveEdits {
       (previous.index.tail?.close?.errors ?? 0) - (old.record.errors ?? 0)
     const errors = (record.errors ?? 0) + suffixErrors
     const project = [...files]
-    const prefix = distinct(readAll(engine.output, project))
+    const prefix = distinct(readAll(engine.output, project, engine.home))
     // Read as one text: the rest alone does not say which files were open, and
     // may begin halfway through a warning. Only the rest has old lines.
     const known = new Set(prefix.map((item) => JSON.stringify(item)))
     const all = distinct(
-      readAll(engine.output + previous.output.slice(old.printed), project)
+      readAll(
+        engine.output + previous.output.slice(old.printed),
+        project,
+        engine.home
+      )
     ).map((item) =>
       known.has(JSON.stringify(item)) ? item : shift(item, edits)
     )

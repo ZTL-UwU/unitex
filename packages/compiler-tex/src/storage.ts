@@ -1,6 +1,8 @@
-// Per-worker scratch space. No compiler imports, so a shell can also sweep
-// abandoned files before loading the engine.
-import { checkpointFileInMemory } from "./limits.ts"
+// Per-worker scratch space. It is ours and MIT, and imports nothing, so that the
+// app can delete abandoned files without loading the engine.
+
+/** Checkpoints where the browser keeps such files in memory: see `isInMemory`. */
+const checkpointFileInMemory = 256 * 2 ** 20
 
 const folder = "unitex-tex-checkpoints"
 const lockName = (name: string) => folder + "/" + name
@@ -12,12 +14,13 @@ interface ScratchFile {
   close(): void
 }
 
-async function directory() {
+async function directory(options?: FileSystemGetDirectoryOptions) {
   const root = await navigator.storage.getDirectory()
-  return root.getDirectoryHandle(folder, { create: true })
+  return root.getDirectoryHandle(folder, options)
 }
 
-export async function cleanCheckpointFiles() {
+/** Deletes the files that no worker uses any more. Safe to call at any time. */
+export async function cleanCheckpointFiles(): Promise<void> {
   try {
     const dir = await directory()
     for await (const name of (
@@ -33,7 +36,7 @@ export async function cleanCheckpointFiles() {
       )
     }
   } catch {
-    // OPFS or Web Locks may be unavailable in this browsing context.
+    // There is none, or OPFS or Web Locks are unavailable in this context.
   }
 }
 
@@ -70,7 +73,7 @@ export async function withCheckpointFile<T>(
   try {
     const name = "worker-" + crypto.randomUUID()
     return await navigator.locks.request(lockName(name), async () => {
-      const dir = await directory()
+      const dir = await directory({ create: true })
       const handle = await dir.getFileHandle(name, { create: true })
       try {
         const file = await (

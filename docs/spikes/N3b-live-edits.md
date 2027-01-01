@@ -9,7 +9,7 @@ Only 53 stops had time for the idle check. Their 9,322 pages matched.
 We also sampled 72 stops for comparison with clean runs before idle and
 checked all seven stops gained since the first replay.
 The review covers the exact Lua used by these books. Other documents
-can be refused. The app does not load this driver yet.
+can be refused. The app did not load this driver then.
 
 ## From the cursor to a settled document
 

@@ -1,9 +1,10 @@
 import { lazyDriver, type AvailableEngine } from "@unitex/workspace"
 
 import { loadRtex } from "./load-rtex.ts"
+import { loadTex } from "./load-tex.ts"
 import { loadTexyon } from "./load-texyon.ts"
 
-/** These two are not in every build: see Licensing in docs/ARCHITECTURE.md. */
+/** These three are not in every build: see Licensing in docs/ARCHITECTURE.md. */
 const texyon = (load: NonNullable<typeof loadTexyon>): AvailableEngine => ({
   name: "Texyon",
   place: "browser",
@@ -22,7 +23,19 @@ const rtex = (load: NonNullable<typeof loadRtex>): AvailableEngine => ({
   }),
 })
 
-/** The engines that run in the browser. Each loads when a project needs it. */
+const tex = (load: NonNullable<typeof loadTex>): AvailableEngine => ({
+  name: "unitex TeX",
+  place: "browser",
+  driver: lazyDriver({ id: "tex", language: "latex" }, async () => {
+    const { createTexDriver } = await load()
+    return createTexDriver({ texliveUrl: "/api/v1/texlive/" })
+  }),
+})
+
+/**
+ * The engines that run in the browser. Each loads when a project needs it. Of two
+ * that build a project equally well, it gets the first.
+ */
 export const engines: readonly AvailableEngine[] = [
   {
     name: "Typst",
@@ -38,4 +51,5 @@ export const engines: readonly AvailableEngine[] = [
   },
   ...(loadTexyon ? [texyon(loadTexyon)] : []),
   ...(loadRtex ? [rtex(loadRtex)] : []),
+  ...(loadTex ? [tex(loadTex)] : []),
 ]

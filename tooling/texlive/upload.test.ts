@@ -49,6 +49,30 @@ test("only the manifest goes in the last copy, and only after success", ({
   }
   expect(() => publish(folder, "remote:bucket", fail)).toThrow("stopped")
   expect(attempts).toBe(1)
+
+  // The format of our own engine, with the rest or alone.
+  const format = add(Buffer.from("format"))
+  const copies: string[] = []
+  const note = (_: string, _args: string[], options: { input: string }) =>
+    void copies.push(options.input)
+  publish(folder, "remote:bucket", note, { format })
+  expect(copies.splice(0)).toEqual([
+    [index, licences, file, format, ""].join("\n"),
+    version + "\n",
+  ])
+  const onlyFormat = true
+  publish(folder, "remote:bucket", note, { format, onlyFormat })
+  expect(copies).toEqual([format + "\n"])
+  writeFileSync(join(folder, format), "changed")
+  expect(() =>
+    publish(folder, "remote:bucket", fail, { format, onlyFormat })
+  ).toThrow("Corrupt object")
+  rmSync(join(folder, format))
+  expect(() =>
+    publish(folder, "remote:bucket", fail, { format, onlyFormat })
+  ).toThrow("no format")
+  expect(attempts).toBe(1)
+
   writeFileSync(join(folder, file), "changed")
   expect(() => publish(folder, "remote:bucket", fail)).toThrow("Corrupt object")
   expect(attempts).toBe(1)

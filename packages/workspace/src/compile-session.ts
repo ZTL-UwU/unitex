@@ -300,12 +300,18 @@ export function createCompileSession({
       engines: probed,
       override,
     })
+    const { chosen: engine, alternatives } = choice
+    // Of engines that do equally well, the one that already runs, because two
+    // at once take a lot of memory.
+    const isRunning = (other: Engine) => isSameEngine(other, engine)
     const finalChoice = chooseEngine({
       requirement,
       slot: "final",
-      engines: probed,
+      engines: [
+        ...probed.filter(isRunning),
+        ...probed.filter((other) => !isRunning(other)),
+      ],
     })
-    const { chosen: engine, alternatives } = choice
     if (!engine) {
       stopLive()
       return set({ choice, finalChoice, luaMismatch: false, live: null })
@@ -545,7 +551,7 @@ export function createCompileSession({
 }
 
 const isSameEngine = (
-  a: EngineOffer,
+  a: Pick<EngineOffer, "driver" | "place">,
   b: Pick<EngineOffer, "driver" | "place"> | null | undefined
 ) => a.driver === b?.driver && a.place === b.place
 
@@ -558,13 +564,16 @@ const sameProblems = (a: readonly BlobProblem[], b: readonly BlobProblem[]) =>
     )
   })
 
+/** The engines in the browser that build everything with LuaLaTeX. */
+const onlyLua: ReadonlySet<string> = new Set(["rtex", "tex"])
+
 function luaDiffers(
   engine: EngineOffer | null | undefined,
   { requirement, files }: ProjectSnapshot
 ) {
   if (
     engine?.place !== "browser" ||
-    engine.driver.id !== "rtex" ||
+    !onlyLua.has(engine.driver.id) ||
     requirement.language !== "latex"
   )
     return false

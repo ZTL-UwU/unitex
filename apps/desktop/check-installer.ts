@@ -124,7 +124,7 @@ for (const part of ["page", "main"])
     root,
     import.meta.dirname,
     join(import.meta.dirname, "dist", part),
-    true
+    new Set()
   )
 
 const wire = await getCurrentFuseWire(mac ? folder : join(folder, binary))

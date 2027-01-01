@@ -11,10 +11,10 @@ const engine = "/assets/engine-1.wasm"
 /** The service worker that a build with these files gets. */
 function workerOf(page: string, files: string[]): string {
   const { generateBundle } = offline((file) => {
-    const engine = /assets\/(rtex|texyon)-worker-/.exec(file)?.[1]
-    return engine
-      ? [`../../packages/compiler-${engine}/src/${engine}-worker.ts`]
-      : []
+    const engine = /assets\/(rtex|tex|texyon)-(worker|driver)-/.exec(file)
+    if (engine)
+      return [`../../packages/compiler-${engine[1]}/src/${engine[2]}.ts`]
+    return file.includes("/bibtex-") ? ["../../packages/bibtex/src/a.ts"] : []
   })
   if (typeof generateBundle !== "object") throw new Error("No such hook")
   const bundle = Object.fromEntries(
@@ -210,7 +210,7 @@ test("a build with another page is another version", () => {
   expect(workerOf(other, [script])).not.toBe(workerOf(ourPage, [script]))
 })
 
-test.each(["rtex", "texyon"])(
+test.each(["rtex", "tex", "texyon"])(
   "keeps the %s worker only after use",
   async (name) => {
     const path = `/assets/${name}-worker-1.js`
@@ -226,13 +226,13 @@ test.each(["rtex", "texyon"])(
   }
 )
 
-test.each(["rtex", "texyon"])(
+test.each(["rtex", "tex", "texyon"])(
   "updates only previously used %s scripts for offline use",
   async (name) => {
     const caches = fakeCaches()
     const network = { fetch: serve(ourPage) }
     const files = (version: number) =>
-      ["rtex", "texyon"].map(
+      ["rtex", "tex", "texyon"].map(
         (engine) => `/assets/${engine}-worker-${version}.js`
       )
     const old = run(workerOf(ourPage, files(1)), caches, network)
@@ -245,10 +245,30 @@ test.each(["rtex", "texyon"])(
     network.fetch = () => new Response("offline", { status: 502 })
     for (const path of files(2))
       expect(await next.get(path)).toBe(
-        path.includes(name) ? `of ${path}` : "offline"
+        path.includes(`/${name}-`) ? `of ${path}` : "offline"
       )
   }
 )
+
+test("an engine that only said what it can build was not used", async () => {
+  const caches = fakeCaches()
+  const network = { fetch: serve(ourPage) }
+  const files = (version: number) =>
+    ["tex-driver", "tex-worker", "rtex-worker", "bibtex"].map(
+      (name) => `/assets/${name}-${version}.js`
+    )
+  const old = run(workerOf(ourPage, files(1)), caches, network)
+  await old.install()
+  await old.activate()
+  for (const path of files(1)) expect(await caches.match(path)).toBeUndefined()
+  for (const name of ["tex-driver", "rtex-worker"])
+    await old.get(`/assets/${name}-1.js`)
+  const next = run(workerOf(ourPage, files(2)), caches, network)
+  await next.install()
+  await next.activate()
+  const kept = await Promise.all(files(2).map((path) => caches.match(path)))
+  expect(kept.map(Boolean)).toEqual([false, false, true, true])
+})
 
 test("a worker comes from the server each time, because its policy can change", async () => {
   const worker = "/assets/rtex-worker-1.js"

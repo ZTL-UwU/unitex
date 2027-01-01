@@ -348,7 +348,7 @@ This is our reading of the licences, not legal advice.
 
 ### The engines in the web app
 
-The default image serves both LaTeX engines to browsers, even if you never
+The default image serves all three LaTeX engines to browsers, even if you never
 configure a TeX Live folder. Keep `/third-party-notices.txt` accessible. Open
 the notices from About as a visitor and check that the source downloads work
 without extra payment or a separate account. If you pass the image on, give
@@ -357,13 +357,14 @@ recipients the same notices and directions with it. That includes
 under the LGPL.
 
 - LuaHBTeX as built here is GPL 3 or later because it includes MetaPost's
-  library. The realtime-tex core uses MIT and BSD licences. Offer the exact
-  `-source.tar` archive named at the top of the notices, from the release
+  library. realtime-tex and unitex TeX each contain a build of their own. The
+  realtime-tex core uses MIT and BSD licences. For each of the two, offer the
+  exact `-source.tar` archive named at the top of the notices, from the release
   linked there.
   It contains our changes and build scripts. GitHub's automatic source archives
   of the unitex repository alone do not contain them all.
-- The browser drivers share BibTeX under the MIT licence. The realtime-tex
-  driver also includes MakeIndex. Keep its distribution notice and the
+- The browser drivers share BibTeX under the MIT licence. The drivers
+  of realtime-tex and unitex TeX also include MakeIndex. Keep its distribution notice and the
   directions for downloading its TeX Live 2026 sources and
   [build files](../packages/compiler-rtex/makeindex) with the executable.
   These files are separate from the engine source archive.
@@ -377,17 +378,17 @@ your own download if users cannot reach the release. If you change an engine,
 include the changes, their dates and the scripts needed to rebuild it in the
 corresponding source. Update the directions beside the download.
 
-To build and start the Compose image without either engine, put
-`UNITEX_RTEX=off` and `UNITEX_TEXYON=off` in your Compose environment file
-and run `docker compose up -d --build`. Compose passes them as build arguments.
+To build and start the Compose image without these engines, put
+`UNITEX_RTEX=off`, `UNITEX_TEX=off` and `UNITEX_TEXYON=off` in your Compose
+environment file and run `docker compose up -d --build`. Compose passes them as build arguments.
 To omit only one engine, set only its switch to `off`. For a standalone web
 build, use the same switches:
 
 ```sh
-UNITEX_RTEX=off UNITEX_TEXYON=off bun run --cwd apps/web build
+UNITEX_RTEX=off UNITEX_TEX=off UNITEX_TEXYON=off bun run --cwd apps/web build
 ```
 
-Each switch defaults to `on`. Setting either on a running container leaves the
+Each switch defaults to `on`. Setting one on a running container leaves the
 files in that image unchanged.
 
 ### The TeX Live files you serve separately
@@ -416,7 +417,8 @@ neither the texts nor the sources.
 ## Optional TeX Live files for LuaLaTeX
 
 New LaTeX projects use LuaLaTeX, and realtime-tex builds it exactly in the
-browser. It needs the files below. Without them the menu *Engine* says that TeX
+browser. People can choose unitex TeX instead, our own engine, which needs
+[one more file](#the-format-of-unitex-tex). Both need the files below. Without them the menu *Engine* says that TeX
 Live is not on the server, and Texyon previews these projects approximately.
 
 Build on Linux with 15 GB free, Node from `.node-version`, Python 3.13 or later,
@@ -433,6 +435,30 @@ Its file `version` has to say the same as `texliveVersion` in
 `packages/compiler-rtex/src/pinned.ts`, because the app asks for exactly that one.
 Allow 2 GB on the server for about 22,400 objects.
 Keep its `version` file with the engine.
+
+### The format of unitex TeX
+
+Unitex TeX starts from a LaTeX format of its own, one file of 5.7 MB beside the
+others. Without it, the menu *Engine* says so, and everything else works. Make it
+from the folder with the files, in a few seconds:
+
+```sh
+node tooling/tex-engine/format.mjs \
+  packages/compiler-tex/node_modules/@unitex/tex-engine /srv/texlive /srv/texlive
+```
+
+Its name is the hash in `packages/compiler-tex/src/pinned.ts`, which changes with
+the engine. So make it again after an update that changes that line, **before**
+you start the new version, and keep the old file for tabs that are still open.
+For a [bucket](#a-bucket) that has the other files already, upload just this one:
+
+```sh
+node tooling/texlive/upload.mjs /srv/texlive tex:bucket --format
+```
+
+If you no longer have the folder, get it back from the bucket with
+`rclone copy tex:bucket /srv/texlive`, and write `UNITEX_TEXLIVE_VERSION` into
+its file `version`.
 
 ### Choose where the files lie
 
@@ -481,7 +507,7 @@ services:
    ```
 
    It checks the files, copies those that are missing or damaged in the bucket,
-   and the manifest last. Repeat it after an interruption. It prints the version.
+   and the manifest last. The format of unitex TeX goes along if it is there. Repeat it after an interruption. It prints the version.
 5. Set this in `.env`:
 
    ```
