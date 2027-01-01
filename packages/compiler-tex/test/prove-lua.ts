@@ -40,6 +40,24 @@ const cases: Record<string, [preamble: string, first?: string, last?: string]> =
       "$x=1$",
     ],
     microtype: ["\\usepackage{microtype}"],
+    tracking: [
+      "\\usepackage[tracking=true]{microtype}",
+      "\\textls{Test}\\microtypesetup{protrusion=false}",
+    ],
+    languages: [
+      "\\usepackage[english,ngerman]{babel}\\usepackage{microtype,csquotes,hyperref,cleveref}",
+      '\\enquote{Gr"uße} \\foreignlanguage{english}{Sample}',
+      "\\selectlanguage{english}Result",
+    ],
+    versions: [
+      "\\usepackage{unicode-math}\\setmathfont{Latin Modern Math}\\setmathfont[version=bold]{Libertinus Math}",
+      "\\mathversion{bold}$x^2$",
+    ],
+    punctuation: [
+      "\\usepackage{polyglossia}\\setdefaultlanguage{french}",
+      "Bonjour !",
+      "Comment ça va ?",
+    ],
     polyglossia: ["\\usepackage{polyglossia}\\setdefaultlanguage{german}"],
     ngerman: ["\\usepackage[ngerman]{babel}"],
   }
