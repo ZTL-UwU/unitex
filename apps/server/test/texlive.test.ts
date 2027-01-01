@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { hashContent } from "@unitex/project-model"
 import { afterAll, beforeAll, expect, test } from "vitest"
 
-import { MAX_BYTES } from "../src/packages/download.ts"
+import { MAX_BYTES } from "../src/texlive.ts"
 import { startServer, type TestServer } from "./server.ts"
 
 const data = new TextEncoder().encode("sample object")

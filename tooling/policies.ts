@@ -1,15 +1,22 @@
 import { isRtexWorker, rtexWorkerPolicy } from "@unitex/compiler-rtex/policy"
 import {
   isTexyonWorker,
+  texyonBundleUrl,
   texyonWorkerPolicy,
 } from "@unitex/compiler-texyon/policy"
-import { isTypstWorker, typstWorkerPolicy } from "@unitex/compiler-typst/policy"
+import {
+  isTypstWorker,
+  typstSites,
+  typstWorkerPolicy,
+} from "@unitex/compiler-typst/policy"
 import {
   isTinymistWorker,
   tinymistWorkerPolicy,
 } from "@unitex/language-typst/policy"
-import { pagePolicy } from "@unitex/workspace/policy"
+import { pagePolicyWith } from "@unitex/workspace/policy"
 import type { Connect, Plugin } from "vite"
+
+const pagePolicy = pagePolicyWith(typstSites)
 
 /** Vite's own client and React's need scripts in the page while developing. */
 const devPagePolicy = pagePolicy.replace(
@@ -18,7 +25,7 @@ const devPagePolicy = pagePolicy.replace(
 )
 /** There, a worker is many files, which Vite serves one by one. */
 const devWorkerPolicy = (scripts: string) =>
-  `default-src 'none'; script-src 'self' ${scripts}; worker-src 'self'; connect-src 'self'`
+  `default-src 'none'; script-src 'self' ${scripts}; worker-src 'self'; connect-src 'self' ${texyonBundleUrl}`
 
 const devPolicy = (path: string) =>
   path.endsWith("/typst-worker.ts")
@@ -33,7 +40,7 @@ const policy = (path: string, origin: string) =>
   isTypstWorker(path)
     ? typstWorkerPolicy
     : isTexyonWorker(path)
-      ? texyonWorkerPolicy([`${origin}/assets/`, `${origin}/texlive-packages/`])
+      ? texyonWorkerPolicy([`${origin}/assets/`, texyonBundleUrl])
       : isRtexWorker(path)
         ? rtexWorkerPolicy([`${origin}/assets/`, `${origin}/api/v1/texlive/`])
         : isTinymistWorker(path)

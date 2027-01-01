@@ -12,7 +12,7 @@ import {
   type Database,
 } from "./database.ts"
 import { noProject, RequestError } from "./http.ts"
-import { sendInParts } from "./package-routes.ts"
+import { sendInParts } from "./send-files.ts"
 import { requireAccess } from "./projects.ts"
 import { projectFile } from "./schema.ts"
 import { lockForUpload } from "./storage.ts"

@@ -15,12 +15,13 @@ import type { FileChange, ProjectSnapshot } from "@unitex/project-model"
 import { assetUrls } from "./assets.ts"
 import { EventQueue } from "./event-queue.ts"
 import type { CallName, Calls, Request, Response } from "./messages.ts"
+import { texyonBundleUrl } from "./policy.ts"
 
 export interface TexyonDriverOptions {
   /**
-   * Texyon's package bundle for TeX Live 2026, on the page's own origin. The
-   * server must answer range requests with 206. Without it, only the common
-   * packages in the engine's own pack can be used.
+   * Texyon's package bundle for TeX Live 2026: `texyonBundleUrl`, or one on the
+   * page's own origin. The server must answer range requests with 206. Without
+   * it, only the common packages in the engine's own pack can be used.
    */
   bundleUrl?: string
 }
@@ -29,7 +30,7 @@ export interface TexyonDriverOptions {
 export function createTexyonDriver({
   bundleUrl,
 }: TexyonDriverOptions = {}): CompilerDriver {
-  const bundle = bundleUrl === undefined ? null : ownUrl(bundleUrl)
+  const bundle = bundleUrl === undefined ? null : knownUrl(bundleUrl)
   return {
     id: "texyon",
     language: "latex",
@@ -58,10 +59,11 @@ export function createTexyonDriver({
   }
 }
 
-function ownUrl(url: string): string {
+function knownUrl(url: string): string {
   const { protocol, host, href } = new URL(url, location.href)
-  if (protocol !== location.protocol || host !== location.host) {
-    throw usage(`Not on this page's origin: ${href}`)
+  const isOwn = protocol === location.protocol && host === location.host
+  if (!isOwn && href !== texyonBundleUrl) {
+    throw usage(`Neither on this page's origin nor Texyon's bundle: ${href}`)
   }
   return href
 }

@@ -155,7 +155,7 @@ test("browsers get the files from a bucket themselves, and keep them", async ({
     ` ${s3.url}/tex/2026/;`
   )
   // The page loads files ahead.
-  expect(await policy("/")).toContain(`connect-src 'self' ${s3.url}/tex/2026/;`)
+  expect(await policy("/")).toContain(`${s3.url}/tex/2026/;`)
   expect(await policy("/assets/typst-worker-Ab1.js")).not.toContain(s3.url)
 })
 

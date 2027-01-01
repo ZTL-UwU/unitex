@@ -1,4 +1,4 @@
-import { join, resolve } from "node:path"
+import { resolve } from "node:path"
 import { z } from "zod"
 
 import type { S3BlobStoreOptions } from "./blobs/index.ts"
@@ -18,9 +18,6 @@ const httpUrl = z
   .url({ protocol: /^https?$/, error: "is not an http or https address" })
   .transform((value) => new URL(value))
   .refine(isSecure, "has to start with https://, except on localhost")
-
-/** An address that others are appended to. */
-const folderUrl = httpUrl.transform((url) => url.href.replace(/\/$/, ""))
 
 /** Often in the same private network, so it may have no HTTPS. */
 const s3Endpoint = z
@@ -83,10 +80,6 @@ const environment = z.object({
     .regex(/^[0-9a-f]{64}$/)
     .optional(),
   UNITEX_TEXLIVE_FOLDER: z.string().optional(),
-  UNITEX_PACKAGES_FOLDER: z.string().optional(),
-  UNITEX_PACKAGES_MAX_GB: number(1, 10_000).default(4),
-  UNITEX_TYPST_REGISTRY: folderUrl.optional(),
-  UNITEX_TEXYON_PACKAGES: folderUrl.optional(),
   UNITEX_SIGN_UP: z
     .enum(["invitation", "oidc", "open"], {
       error: "has to be invitation, oidc or open",
@@ -192,13 +185,6 @@ export interface Config {
     from: string | S3BlobStoreOptions
     version: string
   }
-  /** The packages that browsers need. They can be fetched again. */
-  packages: {
-    folder: string
-    maxBytes: number
-    /** Mirrors, if they don't come from the usual addresses. */
-    sources: { typstPackages?: string; texlivePackages?: string }
-  }
   /** Who may create an account. The first account always can. */
   signUp: "invitation" | "oidc" | "open"
   /** How many reverse proxies in front add to `X-Forwarded-For`. */
@@ -302,20 +288,6 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     ...(data.UNITEX_TEXLIVE_FOLDER && {
       texliveFolder: resolve(data.UNITEX_TEXLIVE_FOLDER),
     }),
-    packages: {
-      folder: resolve(
-        data.UNITEX_PACKAGES_FOLDER ?? join(dataFolder, "packages")
-      ),
-      maxBytes: data.UNITEX_PACKAGES_MAX_GB * 1e9,
-      sources: {
-        ...(data.UNITEX_TYPST_REGISTRY && {
-          typstPackages: data.UNITEX_TYPST_REGISTRY,
-        }),
-        ...(data.UNITEX_TEXYON_PACKAGES && {
-          texlivePackages: data.UNITEX_TEXYON_PACKAGES,
-        }),
-      },
-    },
     signUp: data.UNITEX_SIGN_UP,
     trustedProxies: data.UNITEX_TRUSTED_PROXIES,
     google: data.UNITEX_GOOGLE_CLIENT_ID

@@ -687,7 +687,7 @@ Everything is bundled and served by us, because desktop must work offline and se
 - **Themes:** `themes.ts` has one light and one dark theme in the app's greys. A test compares them with `globals.css` and checks the contrast of every text colour. The editor follows the `dark` class of the page.
 - **Font:** Geist Mono, served by us. Latin text needs 23 kB, and italics 26 kB more.
 - **Isolation:** only `packages/editor` imports `monaco-editor`. Tests in `packages/monaco-yjs` may too.
-- **Security policy:** the editor works under the policy below, which is `pagePolicy` in `@unitex/workspace/policy`. The development servers and the end-to-end tests send it too. `connect-src 'self'` is there for the [preview viewer](#preview-viewer). The rest of the app adds what it needs, such as WebSockets. Vite must not put fonts into the CSS as `data:` URLs, so each app sets `assetsInlineLimit`.
+- **Security policy:** the editor works under the policy below, which is `pagePolicy` in `@unitex/workspace/policy`. The development servers and the end-to-end tests send it too. `connect-src 'self'` is there for the [preview viewer](#preview-viewer). `pagePolicyWith` adds other sites, which the web app needs for packages and files. Vite must not put fonts into the CSS as `data:` URLs, so each app sets `assetsInlineLimit`.
 
 ```
 default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -795,7 +795,7 @@ A native one would also read the disk itself, and its released programs contain 
 
 - **Files:** it has every text of the project open. Changes are sent as one small edit, before a question or when someone stops typing, because it builds the document after each. Files use `untitled:` URIs, because it does not decode `file:` ones in a browser. It says which binary files it needs. Pictures are sent empty.
 - **A main file of our own:** it has no fonts, and formulas without any stop the build, which labels and citations come from. So it builds a hidden file that includes the main file and hides formulas and pictures.
-- **Packages** come from `/typst-packages/`, with the code of `compiler-typst`. They arrive after the first question about them.
+- **Packages** come from Typst's registry in the web app, with the code of `compiler-typst`. They arrive after the first question about them. The desktop app has none yet, because its page cannot reach a network.
 - **What we add:** paths of files and names of fonts, because its browser build lists neither. We cannot complete the names of packages, because we have no index of the registry.
 - **Documentation** is Markdown from packages and other people's files. HTML, pictures and links other than to websites are removed, and Monaco does not trust the rest.
 - **When it fails:** a crash, a failed download or 20 seconds without an answer restart it once. After that the editor goes on without it.
@@ -827,29 +827,31 @@ The default install is a Docker Compose file with two containers: our server and
 - **Compile worker:** an optional third container for LaTeX and Typst CLI builds.
 - **Sign-in:** email and password, plus Google and a configurable OpenID Connect provider.
 - **HTTPS:** needed except on localhost, because browsers offer the hashing we use for files and the service worker only there.
-- **Packages and fonts:** the app contains the text and maths fonts that Typst needs, 17 files of 9.6 MB. They are those of the Typst 0.15.1 command line, except New Computer Modern Regular, which is an older version because the newer one is under the GPL. Fonts for Chinese, Japanese and Korean are extra. A project can bring its own fonts: the browser finds every `.ttf`, `.otf`, `.ttc` and `.otc` file in it, and the Typst command line does the same with `--font-path` set to the project's folder. The server fetches and caches Texyon's files and Typst's packages and fonts, so browsers never contact another site. A full mirror of Texyon's files is about 1.9 GB.
+- **Packages and fonts:** the app contains the text and maths fonts that Typst needs, 17 files of 9.6 MB. They are those of the Typst 0.15.1 command line, except New Computer Modern Regular, which is an older version because the newer one is under the GPL. Fonts for Chinese, Japanese and Korean are extra. A project can bring its own fonts: the browser finds every `.ttf`, `.otf`, `.ttc` and `.otc` file in it, and the Typst command line does the same with `--font-path` set to the project's folder. Browsers get Texyon's files, Typst's packages and the extra font from their original sites.
 - **No required cloud services.**
 
-Our server fetches these files from fixed addresses. While developing the web app, Vite's servers do the same:
+The engines in the browser get these files themselves, so they cost the server nothing:
 
-| Path | Serves |
+| Address | Has |
 |---|---|
-| `/typst-packages/<name>-<version>.tar.gz` | Typst's packages |
-| `/typst-fonts/NotoSansCJKsc-Regular.otf` | One font for Chinese, Japanese and Korean |
-| `/texlive-packages/texlive2026.ttb` | Texyon's file with all of TeX Live. The page has to ask for a part of it, with one `Range` of both ends, and gets it with status 206. |
-| `/api/v1/texlive/<hash>` | The files of TeX Live for realtime-tex, if the server has them. Vite takes them from the folder in `UNITEX_TEXLIVE_FOLDER`. See [SELF_HOSTING.md](SELF_HOSTING.md#optional-tex-live-files-for-lualatex). |
+| `https://packages.typst.org/preview/<name>-<version>.tar.gz` | Typst's packages |
+| `https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@<commit>/…/NotoSansCJKsc-Regular.otf` | One font for Chinese, Japanese and Korean. The browser checks its hash. |
+| `https://bundles.texyon.org/texlive2026.ttb` | Texyon's file with all of TeX Live, 1.9 GB. The engine asks for parts of it. |
+| `/api/v1/texlive/<hash>` on our server | The files of TeX Live for realtime-tex, if the server has them. Vite takes them from the folder in `UNITEX_TEXLIVE_FOLDER`. See [SELF_HOSTING.md](SELF_HOSTING.md#optional-tex-live-files-for-lualatex). |
 
-Both check names, versions and ranges, pass on no redirects, and stop at 32 MiB. `/api/v1/texlive/` only passes on the files of a folder. Otherwise it redirects to the bucket or the web address, which the policy of the engine's worker then allows too. A web address is asked for again after an hour. The link into a bucket stays the same for three days, because the engines ask for the same files again and count on the browser's cache. They check each file's hash themselves. Vite's keep the files in `~/.cache/unitex`.
+The first three addresses are in the `/policy` of `compiler-typst` and `compiler-texyon`. The policies of the page and of Texyon's worker allow just these, and the drivers refuse any other site. All three sites allow requests from any origin, and tell browsers to keep the files for 90 days or longer. They see the IP address of whoever builds a document, which package it needs, and the address of the server in the `Origin` header, but no cookie. If one is down, documents that need something new from it do not build.
 
-Nobody needs to sign in for these files, because projects in the browser work without an account. The server limits each client that it sends files to instead, which is an IPv4 address or a /64 of IPv6:
+`/api/v1/texlive/` only passes on the files of a folder. Otherwise it redirects to the bucket or the web address, which the policy of the engine's worker then allows too. A web address is asked for again after an hour. The link into a bucket stays the same for three days, because the engines ask for the same files again and count on the browser's cache. They check each file's hash themselves.
+
+Nobody needs to sign in for these files, because projects in the browser work without an account. If the server sends TeX Live's files from a folder, it limits each client instead, which is an IPv4 address or a /64 of IPv6:
 
 | Limit | For each client | For all |
 |---|---|---|
-| Downloads that requests wait for | 3 requests | 8 downloads, and 32 waiting |
+| Requests whose file is being opened | 3 | |
 | Answers being sent, with those above | 16 | 128 |
-| Further requests that wait their turn | 100, or 400 for `/api/v1/texlive`, then status 429 | |
+| Further requests that wait their turn | 400, then status 429 | |
 
-With Texyon, a project with seven larger packages asked for 67 files and 8.4 MB, one after the other, whether they were cached or not. So several people behind one address fit in: four building at once took 2 to 3 seconds each, and one alone 2 seconds. The driver of realtime-tex asks for five files at once ahead of time, and its two workers for one each. So 40 people can open a project at the same moment before anyone is refused. A browser that leaves doesn't free the place of its download, and a missing file keeps its place for a second, against guessing names. A connection that takes less than 64 KiB in a minute is closed, and so is any answer after 15 minutes. When all 128 places are taken, clients take turns. How much someone downloads in a day is not limited, nor how many addresses they use, such as many /64 of one provider. Whoever runs a server can limit both in the reverse proxy.
+The driver of realtime-tex asks for five files at once ahead of time, and its two workers for one each. So 40 people can open a project at the same moment before anyone is refused. A missing file keeps its place for a second, against guessing names. A connection that takes less than 64 KiB in a minute is closed, and so is any answer after 15 minutes. When all 128 places are taken, clients take turns. How much someone downloads in a day is not limited, nor how many addresses they use, such as many /64 of one provider. Whoever runs a server can limit both in the reverse proxy.
 
 A local desktop project has no server in between, so it downloads missing packages directly from Texyon's site or Typst's package registry. The app asks first and offers Texyon's full download for offline use.
 
@@ -864,19 +866,16 @@ The server reads these environment variables. It does not start if one is wrong,
 | `DATABASE_URL` | required | `postgres://…` |
 | `UNITEX_HOST`, `UNITEX_PORT` | `127.0.0.1`, `3000` | Where it listens. A container needs `0.0.0.0`. |
 | `UNITEX_WEB_FOLDER` | `apps/web/dist` | The build of the web app |
-| `UNITEX_DATA_FOLDER` | `apps/server/data` | Uploaded files in `files/` and packages in `packages/`. The server has to be able to write here. |
+| `UNITEX_DATA_FOLDER` | `apps/server/data` | Uploaded files in `files/`. The server has to be able to write here. |
 | `UNITEX_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY` | none | Keeps uploaded files in S3 instead. All four or none. The key needs the rights to read, write and delete objects and to list the bucket. The apps exchange files with it themselves, so it needs a [CORS policy](SELF_HOSTING.md#files-straight-to-and-from-the-bucket). |
 | `UNITEX_S3_REGION`, `UNITEX_S3_PREFIX` | `us-east-1`, none | The prefix is a folder in the bucket. |
 | `UNITEX_S3_ADDRESSING` | `path` | `host` puts the bucket's name into the host name. |
-| `UNITEX_PACKAGES_FOLDER` | `packages/` in the data folder | Can be deleted at any time, and needs no backup. |
-| `UNITEX_PACKAGES_MAX_GB` | `4` | What was used longest ago is deleted first. All of TeX Live is 1.9 GB. |
-| `UNITEX_TYPST_REGISTRY`, `UNITEX_TEXYON_PACKAGES` | `https://packages.typst.org/preview`, `https://bundles.texyon.org` | Mirrors of the packages. HTTPS except on localhost. |
 | `UNITEX_SIGN_UP` | `invitation` | Who can create an account: people with an invitation, also everyone from `UNITEX_OIDC_ISSUER` (`oidc`), or everyone (`open`). With `invitation`, any member can still bring in people, by inviting them to a project of their own, and the administrator can invite people without a project. |
 | `UNITEX_TRUSTED_PROXIES` | `0` | How many reverse proxies in front add to `X-Forwarded-For`. Too few, and all people share one rate limit. With `0`, the log warns once if a request has that header. Too many, and anyone can evade it. |
 | `UNITEX_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | none | A sign-in provider. It has to allow `<UNITEX_URL>/api/v1/auth/callback/oidc`. If it is down, the server still runs and passwords still work. |
 | `UNITEX_GOOGLE_CLIENT_ID`, `_CLIENT_SECRET` | none | Set both to offer Google. Register `<UNITEX_URL>/api/v1/auth/callback/google` for both apps. |
 
-It updates its tables when it starts. It also stores, lists and deletes a small file, writes to the folder for packages, and stops if one of these fails. With buckets, it follows its own links and checks that browsers may, too. If only the host of TeX Live is down, it warns and goes on.
+It updates its tables when it starts. It also stores, lists and deletes a small file, and stops if that fails. With buckets, it follows its own links and checks that browsers may, too. If only the host of TeX Live is down, it warns and goes on.
 
 Once a day it deletes uploaded files that no project has and that are over a day old, also those of deleted projects. An upload stores its file first. Then, in one short transaction with a lock on the hash, it checks that the file is still there and records it. If the clean-up was faster, it stores the file again. The clean-up checks and deletes under the same lock.
 
@@ -997,7 +996,7 @@ Also watch:
 
 - **The desktop app** has run only on Linux, in Electron 45.8.2. macOS and Windows are untested.
 - **Bibliographies and indexes.** Texyon and realtime-tex share the MIT BibTeX module. The [realtime-tex driver](RTEX_MIGRATION.md#driver) runs BibTeX and MakeIndex in short-lived workers between full LuaLaTeX passes. It reuses their results while the inputs agree. The page can stop either program without closing the session. Biber still needs a local or server build.
-- **Texyon's worker runs documents of other people.** The page's own policy is enough for it. The server and the desktop app still send its two scripts with a narrower one, from `@unitex/compiler-texyon/policy`. It lets them read only the app's assets and the package bundle, which has to be on the app's origin and answer range requests.
+- **Texyon's worker runs documents of other people.** The page's own policy is enough for it. The server and the desktop app still send its two scripts with a narrower one, from `@unitex/compiler-texyon/policy`. It lets them read only the app's assets and the package bundle, which has to answer range requests.
 - **realtime-tex runs documents of other people** too, as programs in Lua. See [RTEX_MIGRATION.md](RTEX_MIGRATION.md#driver) for what holds them.
 - **typst.ts is a release candidate.** Move to 0.8.0 when it is out. It needs `'unsafe-eval'`, which only its worker gets. The server and the desktop app send that one script with its own policy, from `@unitex/compiler-typst/policy`. The worker may then connect to nothing, and the page hands it everything. Tinymist's worker gets a policy in the same way, from `@unitex/language-typst/policy`, without `'unsafe-eval'`. Jumps between source and page are still open, because its bindings do not have them.
 

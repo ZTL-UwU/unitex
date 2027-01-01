@@ -6,8 +6,10 @@ import type { Handlers } from "./api.ts"
 import { createSteadyLinks, FOR_EVER } from "./blobs/index.ts"
 import type { Config } from "./config.ts"
 import { errorResponse } from "./http.ts"
-import { createPackageSender } from "./package-routes.ts"
-import { MAX_BYTES } from "./packages/download.ts"
+import { createFileSender } from "./send-files.ts"
+
+/** Of one file, which are far smaller. */
+export const MAX_BYTES = 32 * 2 ** 20
 
 /**
  * Where the apps get TeX Live's files: where all of them are, and where each one
@@ -52,7 +54,7 @@ export function createTexliveRoute(
       })
     }
   }
-  const send = createPackageSender(addressOf, undefined, MAX_WAITING)
+  const send = createFileSender(addressOf, undefined, MAX_WAITING)
   return async ({ request, outgoing, params: { hash } }) => {
     if (!folder) return errorResponse("not-found", "TeX Live is not installed")
     return send(request, outgoing, async () => {

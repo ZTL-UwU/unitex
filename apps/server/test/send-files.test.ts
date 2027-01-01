@@ -1,5 +1,5 @@
 import { once } from "node:events"
-import { request, type IncomingMessage } from "node:http"
+import { request, type IncomingMessage, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
 import { setImmediate as settle } from "node:timers/promises"
 
@@ -7,36 +7,35 @@ import { serve } from "@hono/node-server"
 import { Hono } from "hono"
 import { afterEach, expect, test, vi } from "vitest"
 
-import {
-  createPackageRoutes,
-  limitLog,
-  networkOf,
-  type Packages,
-} from "../src/package-routes.ts"
+import { createFileSender, networkOf } from "../src/send-files.ts"
 
-const path = "/typst-packages/a-1.0.0.tar.gz"
+type Load = () => Promise<Response>
+
+const path = "/file"
+/** An app with one file. */
+function appWith(load: Load, ...options: Parameters<typeof createFileSender>) {
+  const send = createFileSender(...options)
+  return new Hono<{ Bindings: { outgoing?: ServerResponse } }>().get(
+    path,
+    ({ req, env }) => send(req.raw, env?.outgoing, load)
+  )
+}
 const ok = () => new Response("x")
 
-/** A proxy whose downloads end when the test says so. */
-function holdDownloads() {
+/** Files that open when the test says so. */
+function holdFiles() {
   const running: ((response: Response) => void)[] = []
-  const packages: Packages = ({ signal }) =>
-    new Promise((resolve, reject) => {
-      running.push(resolve)
-      // As the real one does, although its download goes on.
-      signal.addEventListener("abort", () => reject(signal.reason as Error))
-    })
-  const app = createPackageRoutes(packages, (request) =>
-    request.headers.get("x-address")!
-  )
+  const load = () =>
+    new Promise<Response>((resolve) => void running.push(resolve))
+  const app = appWith(load, (request) => request.headers.get("x-address")!)
   app.onError((error) => new Response(String(error), { status: 429 }))
   const get = async (address: string, signal?: AbortSignal) =>
     app.request(path, { headers: { "x-address": address }, signal })
   return { running, get }
 }
 
-test("one client can't take all downloads, and leaving frees none", async () => {
-  const { running, get } = holdDownloads()
+test("one client can't take all places, and leaving frees none", async () => {
+  const { running, get } = holdFiles()
   const leaving = new AbortController()
   // One customer has all addresses of a /64.
   const stranger = Array.from({ length: 103 }, (_, i) =>
@@ -51,7 +50,7 @@ test("one client can't take all downloads, and leaving frees none", async () => 
   running[3]!(ok())
   expect(await (await other).text()).toBe("x")
 
-  // The downloads go on, so new requests can't start more.
+  // The files still open, so new requests can't start more.
   leaving.abort()
   const next = get("2001:db8::1")
   await settle()
@@ -66,7 +65,7 @@ test("one client can't take all downloads, and leaving frees none", async () => 
 })
 
 test("clients take turns when all places are taken", async () => {
-  const { running, get } = holdDownloads()
+  const { running, get } = holdFiles()
   const answers: Response[] = []
   // 8 clients with 16 places each, who all want more.
   for (let i = 0; i < 128; i++) {
@@ -94,8 +93,8 @@ test("clients take turns when all places are taken", async () => {
 })
 
 test("a failure gives back its place, and who has left takes none", async () => {
-  const fail = vi.fn<Packages>().mockRejectedValue(new Error("broken"))
-  const app = createPackageRoutes(fail, () => "one")
+  const fail = vi.fn<Load>().mockRejectedValue(new Error("broken"))
+  const app = appWith(fail, () => "one")
   app.onError(() => new Response(null, { status: 500 }))
   await app.request(path, { signal: AbortSignal.abort() })
   expect(fail).not.toHaveBeenCalled()
@@ -123,7 +122,7 @@ test("a client is an IPv4 address or a /64, however it is written", () => {
 
 test("whoever guesses names gets few answers", async () => {
   vi.useFakeTimers()
-  const { running, get } = holdDownloads()
+  const { running, get } = holdFiles()
   for (let i = 0; i < 3; i++) {
     const answer = get("a")
     await settle()
@@ -142,7 +141,7 @@ test("whoever guesses names gets few answers", async () => {
 })
 
 test("answers that nobody reads use up only their own client's places", async () => {
-  const { running, get } = holdDownloads()
+  const { running, get } = holdFiles()
   const answers: Response[] = []
   for (let i = 0; i < 16; i++) {
     const answer = get("a")
@@ -177,14 +176,12 @@ async function serveBody(source: {
   pull(controller: ReadableStreamDefaultController<Uint8Array>): void
 }) {
   const cancel = vi.fn()
-  const packages: Packages = async () =>
+  const load = async () =>
     new Response(new ReadableStream({ ...source, cancel }), {
       headers: { "content-length": String(2 ** 30) },
     })
-  const app = new Hono().route(
-    "/",
-    createPackageRoutes(packages, () => "one", { stallMs: 300, totalMs: 5000 })
-  )
+  const timeouts = { stallMs: 300, totalMs: 5000 }
+  const app = appWith(load, () => "one", timeouts)
   const http = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 })
   closing.push(async () => {
     const end = once(http, "close")
@@ -260,17 +257,4 @@ test("an answer that fails in the middle doesn't look complete", async () => {
   // Visitors could fill the log with these.
   expect(log).not.toHaveBeenCalled()
   log.mockRestore()
-})
-
-test("logs a few problems and counts the others", () => {
-  vi.useFakeTimers()
-  const lines: string[] = []
-  const log = limitLog((line) => lines.push(line))
-  for (let i = 0; i < 100; i++) log("Could not get it", new Error("down"))
-  expect(lines).toHaveLength(5)
-  expect(lines[0]).toBe("Could not get it: down")
-  vi.advanceTimersByTime(60_000)
-  expect(lines[5]).toMatch(/^95 more/)
-  log("Could not get it", new Error("down"))
-  expect(lines).toHaveLength(7)
 })

@@ -14,15 +14,8 @@ import { createApp } from "./app.ts"
 import type { FileStores } from "./blobs/index.ts"
 import { ConfigError, readConfig, type Config } from "./config.ts"
 import { openDatabase, type Database } from "./database.ts"
-import { limitLog } from "./package-routes.ts"
-import { createPackageProxy } from "./packages/index.ts"
 import { resetPassword } from "./reset-password.ts"
-import {
-  checkPackagesFolder,
-  checkTexlive,
-  openFileStores,
-  startCleanUp,
-} from "./storage.ts"
+import { checkTexlive, openFileStores, startCleanUp } from "./storage.ts"
 import { createSync } from "./sync/sync.ts"
 
 /** Long enough for the largest file over a slow connection. */
@@ -36,7 +29,6 @@ const SHUTDOWN_MS = 10_000
 async function start() {
   const config = readConfig(process.env)
   const stores = await openFileStores(config)
-  await checkPackagesFolder(config.packages.folder)
   await checkTexlive(config)
   const { db, close } = await openDatabase(config.databaseUrl)
   try {
@@ -57,13 +49,7 @@ async function startServer(
   const setupCode = createSetupCode()
   const auth = createAuth(db, config, setupCode)
   const sync = createSync({ config, db, auth, stores })
-  const packages = createPackageProxy({
-    cacheFolder: config.packages.folder,
-    maxCacheBytes: config.packages.maxBytes,
-    sources: config.packages.sources,
-    log: limitLog(console.warn),
-  })
-  const app = createApp({ config, db, auth, stores, packages, sync })
+  const app = createApp({ config, db, auth, stores, sync })
   const isNew = !(await hasAccounts(db))
   // Only probe the configured issuer. Contact Google when someone chooses it.
   if (config.oidc) void checkProvider(config.oidc)

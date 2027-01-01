@@ -1,12 +1,17 @@
 import { isRtexWorker, rtexWorkerPolicy } from "@unitex/compiler-rtex/policy"
 import {
   isTexyonWorker,
+  texyonBundleUrl,
   texyonWorkerPolicy,
 } from "@unitex/compiler-texyon/policy"
-import { isTypstWorker, typstWorkerPolicy } from "@unitex/compiler-typst/policy"
+import {
+  isTypstWorker,
+  typstSites,
+  typstWorkerPolicy,
+} from "@unitex/compiler-typst/policy"
 import { createHash } from "node:crypto"
 
-import { pagePolicy } from "@unitex/workspace/policy"
+import { pagePolicyWith } from "@unitex/workspace/policy"
 import { serveStatic } from "@hono/node-server/serve-static"
 import { Hono } from "hono"
 
@@ -26,19 +31,17 @@ export function createWebApp(
   /** Where the LaTeX engine gets TeX Live's files from, if not here. */
   texliveBase?: string
 ): Hono {
-  // The page looks for TeX Live, and has a worker that loads some of it ahead.
-  const others = [filesOrigin, texliveBase].filter(Boolean)
-  const ownPolicy = pagePolicy.replace("connect-src 'self'", (self) =>
-    [self, ...others].join(" ")
-  )
+  const ownPolicy = pagePolicyWith([
+    ...typstSites,
+    ...(filesOrigin ? [filesOrigin] : []),
+    // The page looks for TeX Live, and has a worker that loads some of it ahead.
+    ...(texliveBase ? [texliveBase] : []),
+  ])
   const policyOf = (path: string) =>
     isTypstWorker(path)
       ? typstWorkerPolicy
       : isTexyonWorker(path)
-        ? texyonWorkerPolicy([
-            `${origin}/assets/`,
-            `${origin}/texlive-packages/`,
-          ])
+        ? texyonWorkerPolicy([`${origin}/assets/`, texyonBundleUrl])
         : isRtexWorker(path)
           ? rtexWorkerPolicy([
               `${origin}/assets/`,

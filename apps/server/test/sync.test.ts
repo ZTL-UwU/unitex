@@ -417,7 +417,7 @@ describe("permissions", () => {
     let address: string
     let owner: Person
     beforeAll(async () => {
-      quiet = await startServer({}, undefined, undefined, 200)
+      quiet = await startServer({}, undefined, 200)
       address = await quiet.listen()
       owner = await quiet.person("owner")
     })
@@ -565,7 +565,7 @@ describe("permissions", () => {
 
     test("a request that waits for the database ends with the server", async () => {
       vi.spyOn(console, "error").mockImplementation(() => {})
-      const stopped = await startServer({}, undefined, undefined, 200)
+      const stopped = await startServer({}, undefined, 200)
       const at = await stopped.listen()
       const person = await stopped.person("person")
       const { id } = await person.client.createProject({

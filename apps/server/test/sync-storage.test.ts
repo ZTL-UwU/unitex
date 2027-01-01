@@ -480,11 +480,7 @@ test.runIf(postgresUrl)(
     const proxy = await Proxy.start(address.hostname, Number(address.port))
     address.host = `127.0.0.1:${proxy.port}`
     const giveUpMs = 1500
-    const other = await startServer(
-      {},
-      undefined,
-      openDatabase(address.href, giveUpMs)
-    )
+    const other = await startServer({}, openDatabase(address.href, giveUpMs))
     try {
       const person = await other.person("ann")
       const id = await newProject(person)

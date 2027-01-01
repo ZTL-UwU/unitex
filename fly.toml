@@ -10,8 +10,6 @@ swap_size_mb = 512
 [env]
 # Fly's proxy adds the client's address and then its own.
 UNITEX_TRUSTED_PROXIES = "2"
-# The disk is empty after each start, and has 8 GB.
-UNITEX_PACKAGES_MAX_GB = "2"
 
 [http_service]
 internal_port = 3000

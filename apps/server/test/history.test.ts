@@ -907,7 +907,6 @@ test("a small project needs at most 5 database round trips after the session che
   const db = pgliteDb as Database
   const trackedServer = await startServer(
     {},
-    async () => null,
     Promise.resolve({ db, close: () => lite.close() })
   )
   try {

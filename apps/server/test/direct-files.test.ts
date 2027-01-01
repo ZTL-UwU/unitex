@@ -42,7 +42,7 @@ beforeAll(async () => {
   s3 = await startFakeS3Server(["papers"])
   s3.corsOrigin = testConfig.origin
   const stores = await openFileStores(config())
-  server = await startServer(undefined, undefined, undefined, undefined, stores)
+  server = await startServer(undefined, undefined, undefined, stores)
   ann = await server.person("ann")
   eve = await server.person("eve")
 })
@@ -241,7 +241,7 @@ test("the page may connect to the bucket, and its workers may not", async () => 
   const policyOf = async (path: string) =>
     (await ann.fetch(path)).headers.get("content-security-policy")
   const { origin } = new URL(settings().UNITEX_S3_ENDPOINT)
-  expect(await policyOf("/")).toContain(`connect-src 'self' ${origin};`)
+  expect(await policyOf("/")).toContain(`${origin};`)
   expect(await policyOf("/assets/typst-worker-Ab1.js")).not.toContain(origin)
 })
 

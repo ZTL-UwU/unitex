@@ -24,7 +24,6 @@ function appOn(db: Database, healthTimeoutMs?: number) {
   const parts = { config: testConfig, db, auth, stores: new MemoryFileStores() }
   return createApp({
     ...parts,
-    packages: async () => null,
     sync: createSync(parts),
     healthTimeoutMs,
   })

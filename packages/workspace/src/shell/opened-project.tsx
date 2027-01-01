@@ -26,6 +26,7 @@ export function OpenedProject({
   | "id"
   | "engines"
   | "connectLatexServer"
+  | "typstPackagesUrl"
   | "accountMenu"
   | "place"
   | "report"

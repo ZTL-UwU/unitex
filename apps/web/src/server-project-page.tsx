@@ -1,4 +1,5 @@
 import { useText } from "@unitex/app-ui"
+import { typstPackagesUrl } from "@unitex/compiler-typst/policy"
 import { projectIdSchema, type ProjectId } from "@unitex/project-model"
 import { OpenedProject } from "@unitex/workspace/opened-project"
 import type { ServerHome } from "@unitex/workspace/server"
@@ -44,6 +45,7 @@ function Opened({
         home={home}
         id={id}
         engines={engines}
+        typstPackagesUrl={typstPackagesUrl}
         menu={menu}
         accountMenu={account.menu}
         report={
