@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 import { article, open } from "../test/clean-session.ts"
-import { nextModule } from "./lua/cjk.ts"
+import { LuaFiles } from "./lua/files.ts"
 import review from "./lua/cjk.json" with { type: "json" }
 import { sha256 } from "./sha256.ts"
 
@@ -17,19 +17,40 @@ test("the pinned stack reports a copied level, global write and replacement", as
     "local function global(i,m,x) for _,row in pairs(charprop_stack_table) do row[m]=x end"
   const bytes = new TextEncoder().encode(lines.join("\n"))
   const root = "/texmf-dist/tex/luatex/luatexja/"
-  const load = () => nextModule("@" + root + "ltj-charrange.lua", () => bytes)
-  expect(load()).toBeUndefined()
-  const original = review.original["ltj-stack.lua"]
-  const replacement = (() => {
-    try {
-      review.original["ltj-stack.lua"] = sha256(bytes)
-      return load()
-    } finally {
-      review.original["ltj-stack.lua"] = original
+  const files = new Map<string, Uint8Array>()
+  const path = root + "ltj-stack.lua"
+  const overrides = new LuaFiles(
+    files,
+    (name) => (name === path ? bytes : null),
+    {
+      trust: (chunk) => chunk.kind === "file",
     }
-  })()
-  expect(replacement?.file).toBe(root + "ltj-stack.lua")
-  const source = new TextDecoder().decode(replacement!.bytes)
+  )
+  const load = (name: string) =>
+    overrides.trust({
+      kind: "file",
+      name: "@" + root + name,
+      bytes,
+      binary: false,
+      callers: [],
+    })
+  load("ltj-charrange.lua")
+  expect(files.has(path)).toBe(false)
+  const original = review.original["ltj-stack.lua"]
+  let source: string
+  try {
+    review.original["ltj-stack.lua"] = sha256(bytes)
+    load("ltj-charrange.lua")
+    expect(files.has(path)).toBe(true)
+    overrides.restore(true)
+    expect(files.has(path)).toBe(false)
+    load("ltj-charrange.lua")
+    source = new TextDecoder().decode(files.get(path))
+    load("ltj-stack.lua")
+    expect(files.has(path)).toBe(false)
+  } finally {
+    review.original["ltj-stack.lua"] = original
+  }
   const script = `local luatexja = {}
 ${source}
 end

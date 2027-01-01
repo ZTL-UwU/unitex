@@ -9,8 +9,7 @@ import {
   writtenBytes,
   writtenFiles,
 } from "./limits.ts"
-import { nextModule } from "./lua/cjk.ts"
-import { instrument, kernel } from "./lua/kernel.ts"
+import { LuaFiles } from "./lua/files.ts"
 import { LuaPolicy, type LuaState } from "./lua/policy.ts"
 import { PdfFile } from "./pdf-file.ts"
 import { CheckpointRunner, type StepOutcome } from "./runner.ts"
@@ -157,9 +156,7 @@ export class Engine {
   /** Whether the run writes no PDF, decided when it reaches the text. */
   #isDraft = false
   #isInText = false
-  #clearModule: () => void = () => {}
-  #isKernelNext = true
-  readonly #setKernelNext: (isNext: boolean) => void
+  readonly #luaFiles: LuaFiles
   /** The document is at work, and not the host. */
   #isRunning = false
   #isCancelled: () => boolean = () => false
@@ -182,15 +179,11 @@ export class Engine {
     const replacements = new Map<string, Uint8Array>([
       [formatPath, parts.format],
     ])
-    const original = texlive.read(kernel)
-    const instrumented = original && instrument(original)
-    // Only the kernel gets this version, and it loads the file once in each run.
-    this.#setKernelNext = (isNext) => {
-      if (isNext && instrumented) replacements.set(kernel, instrumented)
-      else replacements.delete(kernel)
-      this.#isKernelNext = isNext
-    }
-    this.#setKernelNext(true)
+    this.#luaFiles = new LuaFiles(
+      replacements,
+      (path) => texlive.read(path),
+      this.lua
+    )
     mountTexlive(FS, texlive, replacements, job.time)
     this.#pdf = new PdfFile(FS, `${folder}${job.name}.pdf`, () =>
       this.#kill("storage")
@@ -225,25 +218,7 @@ export class Engine {
       ],
       savePreamble: true,
       recording: true,
-      trustLua: (chunk) => {
-        if (chunk.name === "@" + kernel) this.#setKernelNext(false)
-        this.#clearModule()
-        const allowed = this.lua.trust(chunk)
-        if (allowed && chunk.kind === "file") {
-          const next = nextModule(
-            chunk.name,
-            (path) => texlive.read(path) ?? undefined
-          )
-          if (next) {
-            replacements.set(next.file, next.bytes)
-            this.#clearModule = () => {
-              replacements.delete(next.file)
-              this.#clearModule = () => {}
-            }
-          }
-        }
-        return allowed
-      },
+      trustLua: this.#luaFiles.trust,
       auxiliary: (path) =>
         path.startsWith(folder) && !this.#hidden.has(path.slice(folder.length)),
       onTick: () => {
@@ -444,8 +419,7 @@ export class Engine {
     this.lua.state = extra.lua
     this.output = extra.output
     this.#terminal.output = extra.line.slice()
-    this.#clearModule()
-    this.#setKernelNext(extra.isKernelNext)
+    this.#luaFiles.restore(extra.isKernelNext)
     this.#isDraft = extra.isDraft
     this.#isInText = extra.isInText
   }
@@ -497,7 +471,7 @@ export class Engine {
           pdf: this.#pdf.length,
           output: this.output,
           line: this.#terminal.output.slice(),
-          isKernelNext: this.#isKernelNext,
+          isKernelNext: this.#luaFiles.kernelNext,
           isDraft: this.#isDraft,
           isInText: this.#isInText,
         })
@@ -507,7 +481,7 @@ export class Engine {
       this.isBroken = true
       throw this.#explain(error)
     } finally {
-      this.#clearModule()
+      this.#luaFiles.clearModule()
       this.#pauseAt = Infinity
       this.#isRunning = false
     }

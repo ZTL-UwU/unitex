@@ -95,7 +95,7 @@ const hooks: Record<string, [keyof typeof review.original, Hook[]]> = {
 
 export function nextModule(
   path: string,
-  read: (path: string) => Uint8Array | undefined
+  read: (path: string) => Uint8Array | null
 ) {
   if (!path.startsWith("@" + root)) return
   const prev = path.slice(root.length + 1)
