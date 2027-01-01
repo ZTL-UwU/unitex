@@ -115,6 +115,8 @@ export interface ProjectWindowProps {
   engines: readonly AvailableEngine[]
   /** If this machine has one. */
   connectLatexServer?: ConnectLatexServer
+  /** Where the editor reads Typst's packages, if the page may connect there. */
+  typstPackagesUrl?: string
   onAllProjects: () => void
   /** For the menus. */
   app: AppCommands
@@ -144,7 +146,11 @@ export function ProjectWindow(props: ProjectWindowProps) {
   const shellEscape = props.computer?.shellEscape ?? false
   // Changing it does not open the project again: `OpenProject` passes it on.
   const open = useEffectEvent(() =>
-    openWorkbench(home, id, engines, { connectLatexServer, shellEscape })
+    openWorkbench(home, id, engines, {
+      connectLatexServer,
+      shellEscape,
+      typstPackagesUrl: props.typstPackagesUrl,
+    })
   )
 
   useEffect(() => {

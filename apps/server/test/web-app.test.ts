@@ -28,6 +28,7 @@ beforeAll(async () => {
     "index-Ab1",
     "typst-worker-Ab1",
     "texyon-worker-Ab1",
+    "texyon-engine-worker-Ab1",
     "rtex-worker-Ab1",
   ]) {
     writeFileSync(join(folder, `web/assets/${name}.js`), "run()")
@@ -51,10 +52,13 @@ const policyOf = async (path: string) =>
 test("each script gets the policy that it needs, and no other", async () => {
   expect(await policyOf("/")).toMatch(/script-src 'self' 'wasm-unsafe-eval';/)
   expect(await policyOf("/")).toMatch(/frame-ancestors 'none'/)
+  expect(await policyOf("/")).toContain(
+    "connect-src 'self' https://packages.typst.org/preview/ https://cdn.jsdelivr.net/gh/notofonts/"
+  )
   expect(await policyOf("/assets/index-Ab1.js")).toBe(await policyOf("/"))
   expect(await policyOf("/assets/typst-worker-Ab1.js")).toMatch(/'unsafe-eval'/)
   expect(await policyOf("/assets/texyon-worker-Ab1.js")).toContain(
-    "connect-src https://unitex.test/assets/ https://unitex.test/texlive-packages/;"
+    "connect-src https://unitex.test/assets/ https://bundles.texyon.org/texlive2026.ttb;"
   )
   const rtex = await policyOf("/assets/rtex-worker-Ab1.js")
   expect(rtex).toContain(
@@ -64,6 +68,10 @@ test("each script gets the policy that it needs, and no other", async () => {
 })
 
 test("browsers ask again for workers, whose policy can change", async () => {
+  for (const name of ["typst", "texyon", "texyon-engine"]) {
+    const { headers } = await open(`/assets/${name}-worker-Ab1.js`)
+    expect([name, headers.get("cache-control")]).toEqual([name, "no-cache"])
+  }
   const path = "/assets/rtex-worker-Ab1.js"
   const first = await open(path)
   expect(first.headers.get("cache-control")).toBe("no-cache")
@@ -92,7 +100,7 @@ test("addresses in the app get its page, and missing files do not", async () => 
 
   for (const [path, accept] of [
     ["/assets/index-Old.js", "text/html"],
-    ["/typst-packages/cetz-0.4.2.tar.gz", "*/*"],
+    ["/missing-0.4.2.tar.gz", "*/*"],
     ["/api/v1/nothing", "text/html"],
     ["/api/v2/projects", "text/html"],
   ] as const) {

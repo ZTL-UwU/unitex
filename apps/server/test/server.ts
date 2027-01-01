@@ -21,7 +21,6 @@ import {
   openDatabase,
   type Database,
 } from "../src/database.ts"
-import type { Packages } from "../src/package-routes.ts"
 import { projectMember } from "../src/schema.ts"
 import { createSync } from "../src/sync/sync.ts"
 
@@ -76,7 +75,6 @@ export const testConfig: Config = {
   webFolder: import.meta.dirname,
   dataFolder: "",
   s3: null,
-  packages: { folder: "", maxBytes: 0, sources: {} },
   signUp: "invitation",
   // So that each person can have an address, and with it rate limits.
   trustedProxies: 1,
@@ -153,7 +151,6 @@ export interface Person extends Browser {
 
 export async function startServer(
   options: Partial<Config> = {},
-  packages: Packages = async () => null,
   database = openTestDatabase(),
   quietMs?: number,
   stores: FileStores = new MemoryFileStores()
@@ -162,7 +159,7 @@ export async function startServer(
   const config = { ...testConfig, ...options }
   const auth = createAuth(db, config, SETUP_CODE)
   const sync = createSync({ config, db, auth, stores, quietMs })
-  const app = createApp({ config, db, auth, stores, packages, sync })
+  const app = createApp({ config, db, auth, stores, sync })
   let http: Server | undefined
   // The first account, so that everyone later is an ordinary one.
   let admin: Person | undefined
@@ -191,7 +188,6 @@ export async function startServer(
     auth,
     config,
     db,
-    packages,
     signUp,
     /** As `MemoryFileStores`, if the test has not given others. */
     filesOf: (project: ProjectId) => stores.of(project) as MemoryFileStore,

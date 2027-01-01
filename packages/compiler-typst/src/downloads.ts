@@ -1,6 +1,7 @@
 import type { Bytes } from "@unitex/project-model"
 
 import { concat } from "./archive.ts"
+import { cjkFont } from "./policy.ts"
 
 export type DownloadProblem = "not-found" | "unreachable" | "too-large"
 export type Download =
@@ -12,7 +13,7 @@ const maxKeptBytes = 128 * 2 ** 20
 const retryAfterMs = 5_000
 const timeoutMs = 120_000
 
-/** Files that never change, from our own origin. */
+/** Files that never change. */
 export class Downloads {
   readonly #entries = new Map<
     string,
@@ -49,6 +50,7 @@ async function fetchFile(url: string, maxBytes: number): Promise<Download> {
     const response = await fetch(url, {
       // A redirect could lead to another site.
       redirect: "error",
+      integrity: url === cjkFont.url ? cjkFont.integrity : undefined,
       signal: AbortSignal.timeout(timeoutMs),
     })
     if (response.status === 404) return { ok: false, problem: "not-found" }

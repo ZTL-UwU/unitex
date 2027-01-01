@@ -605,7 +605,7 @@ test("projects from before keep their text and get a first part", async () => {
   )
 
   const database = await old.update()
-  const updated = await startServer({}, undefined, Promise.resolve(database))
+  const updated = await startServer({}, Promise.resolve(database))
   try {
     const { db } = updated
     const person = await updated.person("ann")

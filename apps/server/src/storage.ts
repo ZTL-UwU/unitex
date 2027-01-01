@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import {
@@ -47,23 +47,6 @@ export async function openFileStores({
       : `${folder}, which is in UNITEX_DATA_FOLDER`
     throw new ConfigError(
       `Cannot start:\n  Files can't be kept in ${place}: ${reasonOf(error)}`
-    )
-  }
-}
-
-/**
- * Rejects if packages can't be kept. The proxy itself goes on without its
- * cache, so nobody would notice how slow each build is.
- */
-export async function checkPackagesFolder(folder: string) {
-  const file = join(folder, `${randomBytes(8).toString("hex")}.tmp`)
-  try {
-    await mkdir(folder, { recursive: true })
-    await writeFile(file, "")
-    await rm(file)
-  } catch (error) {
-    throw new ConfigError(
-      `Cannot start:\n  Packages can't be kept in ${folder}, which is UNITEX_PACKAGES_FOLDER or in UNITEX_DATA_FOLDER: ${reasonOf(error)}`
     )
   }
 }

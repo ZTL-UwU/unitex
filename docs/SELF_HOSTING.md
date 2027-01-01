@@ -4,11 +4,10 @@ Run unitex on your own Linux server with Docker Compose.
 
 ## What you need
 
-- **Machine:** any Linux server (`x86_64` or `arm64`). Browsers compile Typst and LaTeX (Texyon or LuaLaTeX) locally in WebAssembly, so the server only handles accounts, projects, file storage, and package caching.
+- **Machine:** any Linux server (`x86_64` or `arm64`). Browsers compile Typst and LaTeX (Texyon or LuaLaTeX) locally in WebAssembly, so the server only handles accounts, projects, and file storage. Packages for both come [straight from their original sites](#where-browsers-get-packages).
 - **Memory:** at least 2 GB RAM. At idle, the server container uses about 80 MiB and Postgres about 28 MiB. Eight uploads of 50 MiB at once bring the server to about 700 MiB, or 950 MiB with S3, so do not cap its container at 1 GB without swap. With less memory it frees some earlier: 256 MB with 512 MB of swap were enough, but took 11 s instead of 2 s. Downloads are passed on in parts and need little.
 - **Disk:**
   - Container images: about 940 MB (487 MB for the server image and 449 MB for `postgres:18.7-alpine`), plus temporary build cache while building.
-  - Package cache: up to 4 GB by default (`UNITEX_PACKAGES_MAX_GB=4`; a full Texyon TeX Live mirror is about 1.9 GB).
   - TeX Live's files for LuaLaTeX, if you [add them](#optional-tex-live-files-for-lualatex): 2 GB.
   - Uploaded project files (up to 50 MiB each), Postgres data, and backups. In Postgres, a project takes its text and its history, which is usually far below its limit of 32 MiB. It can be more if there is little in it that can be left out.
 - **Docker:** Docker Engine with the Compose plugin (`docker compose`).
@@ -72,7 +71,7 @@ Both examples below satisfy unitex's requirements:
 
 - **WebSockets:** collaborative editing uses `wss://unitex.example/api/v1/projects/<id>/sync`. Connections stay open for hours, the server pings every 10 seconds, and a single message can be up to about 21 MB.
 - **Large uploads:** file uploads can be up to 50 MiB and take up to 30 minutes; new-project requests can be up to 20 MiB. Request bodies are streamed without buffering.
-- **Compression:** unitex serves static files uncompressed. The proxy compresses JavaScript, CSS, WebAssembly, and uncompressed fonts, without compressing HTTP `Range` responses (Texyon fetches TeX Live packages using `Range` requests that return `206 Partial Content`).
+- **Compression:** unitex serves static files uncompressed. The proxy compresses JavaScript, CSS, WebAssembly, and uncompressed fonts.
 - **HSTS:** sets `Strict-Transport-Security`.
 - **Client IP forwarding:** sets `X-Forwarded-For` so clients cannot forge it. Match `UNITEX_TRUSTED_PROXIES` in `.env` to the number of reverse proxies in front of unitex (usually `1`). If the number is too low, unitex sees the proxy's address for every user and everyone shares one rate limit. If the number is too high, clients can forge earlier entries in `X-Forwarded-For` and bypass rate limits.
 - **Security headers:** do not add or override `Content-Security-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`, `Referrer-Policy`, or `X-Content-Type-Options`. unitex sends its own policies per route (including narrower policies for its WebAssembly compiler workers) and breaks if a proxy replaces them.
@@ -83,10 +82,7 @@ Both examples below satisfy unitex's requirements:
 unitex.example {
 	header Strict-Transport-Security "max-age=31536000"
 
-	@no_range {
-		not header Range *
-	}
-	encode @no_range zstd gzip
+	encode zstd gzip
 
 	reverse_proxy 127.0.0.1:3000
 }
@@ -154,7 +150,7 @@ server {
 }
 ```
 
-`proxy_set_header X-Forwarded-For $remote_addr;` discards any forged header when nginx faces the internet directly (use `UNITEX_TRUSTED_PROXIES=1`). If another trusted proxy sits in front of nginx, use `$proxy_add_x_forwarded_for` and increase `UNITEX_TRUSTED_PROXIES` to match. nginx's `gzip` module never compresses `206 Partial Content` responses, so Texyon range requests stay uncompressed.
+`proxy_set_header X-Forwarded-For $remote_addr;` discards any forged header when nginx faces the internet directly (use `UNITEX_TRUSTED_PROXIES=1`). If another trusted proxy sits in front of nginx, use `$proxy_add_x_forwarded_for` and increase `UNITEX_TRUSTED_PROXIES` to match.
 
 ## On Fly.io, with Neon and R2
 
@@ -283,6 +279,22 @@ docker compose exec server bun dist/main.js reset-password user@unitex.example
 
 This prints a new random password and ends all active sessions for that account. It only works for accounts created with a password.
 
+## Where browsers get packages
+
+Browsers download these themselves. They cost your server no traffic and no disk,
+and there is nothing to set:
+
+| From | What |
+|---|---|
+| `packages.typst.org` | Typst's packages |
+| `cdn.jsdelivr.net` | A font for Typst documents with Chinese, Japanese or Korean text, once 16 MB |
+| `bundles.texyon.org` | TeX Live for Texyon, in small parts |
+
+So the browsers of your users need to reach these sites. They see the IP address
+of whoever builds a document, which package it needs and the address of your
+server, but not the document. There is no setting for a mirror.
+Older versions kept these files in `/data/packages`, which you can delete.
+
 ## Files on S3
 
 By default, uploaded files are stored on local disk in the `unitex_data` volume under `/data/files`. To store them in an S3-compatible bucket instead, set these four variables together in `.env`:
@@ -380,10 +392,8 @@ files in that image unchanged.
 
 ### The TeX Live files you serve separately
 
-By default the server also passes on ranges of Texyon's TeX Live file at
-`/texlive-packages/texlive2026.ttb`. Keep the notices and corresponding
-sources for that distribution available too. The build switches control
-the web app. They do not turn off the server's package routes.
+Your server does not pass on Texyon's TeX Live file or Typst's packages.
+Browsers get those [from their original sites](#where-browsers-get-packages).
 
 The LuaLaTeX bundle below is outside the app and image. Whether you use a
 folder, a private bucket or an HTTPS address, **your server passes files on**.
@@ -520,7 +530,7 @@ script prints that hash and uploads only the objects named by hashes.
 Back up three things:
 
 1. **Postgres** (accounts, projects, permissions, and file records).
-2. **Uploaded files** in `/data/files` inside the `unitex_data` volume (or your S3 bucket if using S3). The cache in `/data/packages` needs no backup.
+2. **Uploaded files** in `/data/files` inside the `unitex_data` volume (or your S3 bucket if using S3).
 3. **`.env`**, which holds `POSTGRES_PASSWORD` and `UNITEX_SECRET` (losing `UNITEX_SECRET` signs every user out).
 
 **Order while the server is running:** dump Postgres first, then archive `files/`. Because unitex writes an uploaded file before inserting its row in Postgres, every file referenced in the database dump is already on disk; any extra file uploaded while archiving `files/` is harmless and removed by the daily clean-up once it is over 24 hours old.
@@ -534,7 +544,7 @@ STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 # 1. Dump Postgres in custom format
 docker compose exec -T postgres pg_dump -U unitex -d unitex -Fc > "backups/db-${STAMP}.dump"
 
-# 2. Archive uploaded files (skipping the packages/ cache)
+# 2. Archive uploaded files
 docker compose exec -T server tar -C /data -czf - files > "backups/files-${STAMP}.tar.gz"
 
 # 3. Copy .env with restricted permissions
@@ -633,7 +643,7 @@ docker compose logs -f postgres
 ### Common messages and fixes
 
 - **`Cannot start:` followed by a variable name** (for example `UNITEX_URL has to start with https://, except on localhost`, `UNITEX_URL has to be only the host, without a path`, or `UNITEX_SECRET has to be at least 32 random characters`): fix the value in `.env` and run `docker compose up -d`.
-- **`Files can't be kept in ...` or `Packages can't be kept in ...`**: the server could not write to `/data` (check volume permissions for uid `1000`) or could not put, read, list, and delete in the S3 bucket (check endpoint, bucket name, credentials, and key permissions).
+- **`Files can't be kept in ...`**: the server could not write to `/data` (check volume permissions for uid `1000`) or could not put, read, list, and delete in the S3 bucket (check endpoint, bucket name, credentials, and key permissions).
 - **Forgotten setup code (no account created yet):** restart the server to generate a new code and read it from the logs:
   ```sh
   docker compose restart server

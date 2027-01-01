@@ -1,6 +1,7 @@
 import type { Browser, Locator, Page } from "@playwright/test"
 
 import { findProblems } from "../accessibility.ts"
+import { playPackageSites } from "../package-sites.ts"
 import { expect, password, people, test } from "./server.ts"
 
 const button = (within: Page | Locator, name: string | RegExp) =>
@@ -49,8 +50,11 @@ async function expectDead(page: Page, link: string) {
 }
 
 /** Another person, at another computer. */
-const newPage = async (browser: Browser, baseURL: string | undefined) =>
-  (await browser.newContext({ baseURL })).newPage()
+async function newPage(browser: Browser, baseURL: string | undefined) {
+  const context = await browser.newContext({ baseURL })
+  await playPackageSites(context)
+  return context.newPage()
+}
 
 test("the first account needs the code from the log", async ({
   page,

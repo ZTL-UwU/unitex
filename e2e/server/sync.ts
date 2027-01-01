@@ -2,6 +2,7 @@ import type { Browser, Page } from "@playwright/test"
 
 import { lines, replaceAll, waitForEditor } from "../app/app.ts"
 import { expect, test as base } from "../fixtures.ts"
+import { playPackageSites } from "../package-sites.ts"
 import { openGate, type Gate } from "./gate.ts"
 import {
   password,
@@ -96,6 +97,7 @@ async function arrive(browser: Browser, { url }: UnitexServer, gate: Gate) {
     // The app opens without a connection through one.
     serviceWorkers: "allow",
   })
+  await playPackageSites(context)
   return new Person(await context.newPage(), url, gate)
 }
 

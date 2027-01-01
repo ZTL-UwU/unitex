@@ -61,7 +61,6 @@ test.each([
   ["UNITEX_S3_ENDPOINT", "https://user:pg-pass@s3.test"],
   // Without the others.
   ["UNITEX_S3_BUCKET", "papers"],
-  ["UNITEX_PACKAGES_MAX_GB", "0"],
 ])("refuses %s=%s without repeating it", (name, value) => {
   const message = refusal({ ...good, [name]: value })
   expect(message).toContain(name)

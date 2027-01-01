@@ -9,6 +9,7 @@ import { PGlite } from "@electric-sql/pglite"
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket"
 
 import { expect, test as base } from "../fixtures.ts"
+import { playPackageSites } from "../package-sites.ts"
 import { keepQueriesWhole } from "./whole-queries.ts"
 
 const main = resolve(import.meta.dirname, "../../apps/server/dist/main.js")
@@ -96,7 +97,10 @@ export const people = {
 export const password = "correct horse"
 
 export const test = base.extend<
-  { signIn: (page: Page, who: keyof typeof people) => Promise<void> },
+  {
+    signIn: (page: Page, who: keyof typeof people) => Promise<void>
+    packageRequests: string[]
+  },
   { server: UnitexServer }
 >({
   server: [
@@ -109,6 +113,12 @@ export const test = base.extend<
     { scope: "worker" },
   ],
   baseURL: ({ server }, use) => use(server.url),
+  /** What the engines asked other sites for. */
+  packageRequests: [
+    async ({ context, sameOriginOnly: _ }, use) =>
+      use(await playPackageSites(context)),
+    { auto: true },
+  ],
   /** Without the form. Makes the first account if there is none. */
   signIn: ({ server }, use) =>
     use(async (page, who) => {

@@ -1,3 +1,4 @@
+import { typstPackagesUrl } from "@unitex/compiler-typst/policy"
 import { CannotOpen } from "@unitex/app-ui"
 import { projectIdSchema } from "@unitex/project-model"
 import { OpenedProject } from "@unitex/workspace/opened-project"
@@ -21,6 +22,7 @@ function ProjectPage() {
       id={id}
       home={storage}
       engines={engines}
+      typstPackagesUrl={typstPackagesUrl}
       menu={menu}
     />
   ) : (

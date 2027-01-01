@@ -3,7 +3,7 @@ import bibtexUrl from "../node_modules/@unitex/bibtex/assets/bibtex.wasm?url&no-
 // By path, because the package does not export them.
 import packUrl from "../node_modules/@texyon/wasm/dist/texyon-pack.tar.gz?url&no-inline"
 import moduleUrl from "../node_modules/@texyon/wasm/dist/texyon_wasm.wasm?url&no-inline"
-import engineUrl from "./texyon-engine.ts?worker&url"
+import engineUrl from "./texyon-engine-worker.ts?worker&url"
 
 const styles = import.meta.glob<string>("../assets/bst/*.bst", {
   query: "?url&no-inline",

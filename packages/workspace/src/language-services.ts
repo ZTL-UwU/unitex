@@ -15,9 +15,6 @@ export interface LanguageServices {
 /** How long nothing happens before the texts are read, in milliseconds. */
 const PAUSE = 1000
 
-/** On the page's own origin. Every shell serves Typst's packages there. */
-const PACKAGES_URL = "/typst-packages/"
-
 /** Completes and explains the texts of one project. */
 export function languageServices({
   project,
@@ -28,7 +25,12 @@ export function languageServices({
   project: Project
   compile: Pick<CompileSession, "getState" | "subscribe" | "commands">
   /** Typst is not completed without it. */
-  typst?: { blobs: BlobStore; preview: CompileSession["preview"] }
+  typst?: {
+    blobs: BlobStore
+    preview: CompileSession["preview"]
+    /** Without it, nothing is known about packages. */
+    packagesUrl?: string
+  }
   /** It is closed with the project. */
   latexServer?: LatexServer
 }): LanguageServices {
@@ -105,7 +107,7 @@ export function languageServices({
     typst = createTypstLanguage({
       project,
       blobs: forTypst.blobs,
-      packagesUrl: PACKAGES_URL,
+      packagesUrl: forTypst.packagesUrl,
     })
     startTypst()
     return [typst]

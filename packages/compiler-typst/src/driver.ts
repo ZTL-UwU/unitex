@@ -21,7 +21,7 @@ import { loadAssets, type Assets } from "./assets.ts"
 import { Downloads } from "./downloads.ts"
 import { EventQueue } from "./event-queue.ts"
 import type { BuildResult, PackageArchive } from "./messages.ts"
-import { ownFolder, ownUrl } from "./own-url.ts"
+import { knownFolder, knownUrl } from "./known-url.ts"
 import { archiveName, packageLimits } from "./packages.ts"
 import { cjkMessages, packageMessages, type PackageProblem } from "./text.ts"
 import { WorkerClient } from "./worker-client.ts"
@@ -37,15 +37,17 @@ const maxWaitMs = 20_000
 
 export interface TypstDriverOptions {
   /**
-   * The folder with the packages of Typst's `@preview` registry, on the page's
-   * own origin. `@preview/cetz:0.3.4` is `<packagesUrl>/cetz-0.3.4.tar.gz`.
+   * The folder with the packages of Typst's `@preview` registry:
+   * `typstPackagesUrl`, or one on the page's own origin. `@preview/cetz:0.3.4`
+   * is `<packagesUrl>/cetz-0.3.4.tar.gz`.
    * Without it, no package can be used.
    */
   packagesUrl?: string
   /**
-   * Fonts for Chinese, Japanese and Korean, on the page's own origin. They load
-   * when a project first has such text and no font of its own for it. Noto Sans
-   * CJK is the one to use, because documents ask for it by name.
+   * Fonts for Chinese, Japanese and Korean: `cjkFont.url`, or others on the
+   * page's own origin. They load when a project first has such text and no font
+   * of its own for it. Noto Sans CJK is the one to use, because documents ask for
+   * it by name.
    */
   cjkFontUrls?: string[]
 }
@@ -85,8 +87,8 @@ class Resources {
   #assets: Promise<Assets> | null = null
 
   constructor({ packagesUrl, cjkFontUrls = [] }: TypstDriverOptions) {
-    this.packagesUrl = packagesUrl ? ownFolder(packagesUrl) : null
-    this.cjkFontUrls = cjkFontUrls.map(ownUrl)
+    this.packagesUrl = packagesUrl ? knownFolder(packagesUrl) : null
+    this.cjkFontUrls = cjkFontUrls.map(knownUrl)
   }
 
   assets(): Promise<Assets> {

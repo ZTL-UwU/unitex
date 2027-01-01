@@ -1,5 +1,6 @@
 import { resolve } from "node:path"
 import tailwindcss from "@tailwindcss/vite"
+import { typstSites } from "@unitex/compiler-typst/policy"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
@@ -20,7 +21,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    policies(),
+    policies(typstSites),
     engineFiles(),
     offline(manifest.workerSources),
     inApp,

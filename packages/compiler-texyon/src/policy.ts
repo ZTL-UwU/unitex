@@ -21,6 +21,12 @@ export const texyonWorkerPolicy = (readable: readonly string[]): string =>
     "base-uri 'none'",
   ].join("; ")
 
-/** Whether a URL path is one of the scripts, as Vite names them in a build. */
+/** Texyon's own site, with all of TeX Live 2026 in one file of 1.9 GB. */
+export const texyonBundleUrl = "https://bundles.texyon.org/texlive2026.ttb"
+
+/**
+ * Whether a URL path is one of the scripts, as Vite names them in a build. Their
+ * names contain `worker-`, so that browsers ask again for them and their policy.
+ */
 export const isTexyonWorker = (path: string): boolean =>
-  /(^|\/)texyon-(?:worker|engine)-[\w-]+\.js$/.test(path)
+  /(^|\/)texyon-(?:engine-)?worker-[\w-]+\.js$/.test(path)

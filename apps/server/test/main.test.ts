@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { once } from "node:events"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, rm } from "node:fs/promises"
 import { createServer, type AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -33,19 +33,6 @@ async function failToStart(settings: Record<string, string>) {
   clearTimeout(giveUp)
   return { code, output }
 }
-
-test("a folder for packages that can't be written stops the start", async () => {
-  const folder = await mkdtemp(join(tmpdir(), "unitex-data-"))
-  await writeFile(join(folder, "file"), "")
-  const { code, output } = await failToStart({
-    DATABASE_URL: "postgres://127.0.0.1:1/none",
-    UNITEX_DATA_FOLDER: folder,
-    UNITEX_PACKAGES_FOLDER: join(folder, "file"),
-  })
-  expect(output).toMatch(/UNITEX_PACKAGES_FOLDER/)
-  expect(code).toBe(1)
-  await rm(folder, { recursive: true })
-})
 
 test.runIf(postgresUrl)(
   "a port in use ends the process",

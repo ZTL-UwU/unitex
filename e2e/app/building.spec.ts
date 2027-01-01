@@ -1,3 +1,4 @@
+import { cjkFont } from "@unitex/compiler-typst/policy"
 import type { Page } from "@playwright/test"
 
 import {
@@ -58,9 +59,9 @@ test("shows an error where it is, keeps the preview, and recovers", async ({
   ).toBeHidden()
 })
 
-test("loads a package through the server of the page", async ({
+test("loads a package from Typst's registry", async ({
   page,
-  appServer,
+  packageRequests,
 }) => {
   await createProject(page, "Package", "Typst")
   await waitForEditor(page)
@@ -72,43 +73,28 @@ test("loads a package through the server of the page", async ({
   // Only a build with the package has a second page.
   await expect(drawing(page, 2)).toBeVisible({ timeout: 30_000 })
   await isBuilt(page)
-  expect(appServer.registryRequests).toContain("/greet-1.2.3.tar.gz")
-  // Kept on the disk: the registry is asked once.
-  const before = appServer.registryRequests.length
-  const again = await page.request.get("/typst-packages/greet-1.2.3.tar.gz")
-  expect(again.status()).toBe(200)
-  expect(appServer.registryRequests).toHaveLength(before)
+  expect(packageRequests).toContain(
+    "https://packages.typst.org/preview/greet-1.2.3.tar.gz"
+  )
 })
 
-test("asks the registry for nothing but packages", async ({
-  request,
-  appServer,
-}) => {
-  const get = async (path: string) =>
-    (await request.get(`/typst-packages/${path}`)).status()
-  const before = appServer.registryRequests.length
-  for (const path of [
-    "",
-    "index.json",
-    "Greet-1.2.3.tar.gz",
-    "greet-1.2.tar.gz",
-    "greet-1.2.3.tar.gz/more",
-    "..%2Fgreet-1.2.3.tar.gz",
-    "greet-1.2.3.tar.gz%00",
-  ]) {
-    expect(await get(path), path).toBe(404)
-  }
-  expect(appServer.registryRequests).toHaveLength(before)
-  expect(await get("absent-1.0.0.tar.gz")).toBe(404)
-  // It redirects, and it is larger than allowed.
-  expect(await get("moved-1.0.0.tar.gz")).toBe(502)
-  expect(await get("large-1.0.0.tar.gz")).toBe(502)
-  // Of the redirect, only the first half was asked for.
-  expect(appServer.registryRequests.slice(before)).toEqual([
-    "/absent-1.0.0.tar.gz",
-    "/moved-1.0.0.tar.gz",
-    "/large-1.0.0.tar.gz",
-  ])
+test.describe("the font for Chinese", () => {
+  // The browser reports the wrong hash.
+  test.use({ allowedErrors: [/integrity/] })
+  test("comes from its site, and no other file is taken for it", async ({
+    page,
+    packageRequests,
+  }) => {
+    await createProject(page, "Font", "Typst")
+    await waitForEditor(page)
+    await addLine(page, "- Another one", "中文")
+    await expect(problemCount(page, "1 error")).toBeVisible({
+      timeout: 30_000,
+    })
+    await problemCount(page, "1 error").click()
+    await expect(problems(page)).toContainText("Could not download the font")
+    expect(packageRequests).toContain(cjkFont.url)
+  })
 })
 
 test("sends the policies of the page and of Typst's worker", async ({

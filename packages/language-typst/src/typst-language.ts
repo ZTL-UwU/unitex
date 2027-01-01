@@ -4,7 +4,7 @@ import {
   Downloads,
   load,
   MemoryWatch,
-  ownFolder,
+  knownFolder,
   packageLimits,
 } from "@unitex/compiler-typst/shared"
 import type { LanguageService, TextPlace } from "@unitex/editor/services"
@@ -117,7 +117,7 @@ class Language {
     this.#project = project
     this.#blobs = blobs
     this.#startServer = startServer
-    this.#packagesUrl = packagesUrl ? ownFolder(packagesUrl) : null
+    this.#packagesUrl = packagesUrl ? knownFolder(packagesUrl) : null
     let letAsk = () => {}
     this.#started = new Promise((resolve) => (letAsk = resolve))
     this.#letAsk = () => letAsk()

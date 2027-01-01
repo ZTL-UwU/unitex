@@ -1,3 +1,4 @@
+import { texyonBundleUrl } from "@unitex/compiler-texyon/policy"
 import type { Page } from "@playwright/test"
 
 import {
@@ -65,13 +66,13 @@ for (const deviceScaleFactor of [1, 2]) {
       // As on a slow connection: the first pages are there before the list of
       // packages, and LaTeX typesets them again after it.
       let isHeld = false
-      await page.route("**/texlive-packages/**", async (route) => {
+      await page.route(texyonBundleUrl, async (route) => {
         if (!isHeld) {
           isHeld = true
           await drawing(page).waitFor()
           await page.waitForTimeout(1000)
         }
-        await route.continue()
+        await route.fallback()
       })
       const isSharp = async () => {
         await expect(drawing(page)).toBeVisible({ timeout: 30_000 })
@@ -169,23 +170,17 @@ test("goes from Texyon's pages to the text, and back", async ({ page }) => {
 })
 
 test.describe("packages of TeX Live", () => {
-  test("come through the server of the page, once", async ({
+  test("come from Texyon's site, in parts", async ({
     page,
-    appServer,
+    packageRequests,
   }) => {
     await createProject(page, "Package", "LaTeX")
     await waitForEditor(page)
     await replaceAll(page, article("\\usepackage{fontspec}", "With a package."))
     await expect(drawing(page)).toBeVisible({ timeout: 30_000 })
     await isBuilt(page, { timeout: 30_000 })
-    const asked = () =>
-      appServer.registryRequests.filter((url) => url === "/texlive2026.ttb")
-        .length
-    const before = asked()
-    expect(before).toBeGreaterThan(1)
-    await page.reload()
-    await isBuilt(page, { timeout: 30_000 })
-    expect(asked()).toBe(before)
+    const parts = packageRequests.filter((url) => url === texyonBundleUrl)
+    expect(parts.length).toBeGreaterThan(1)
   })
 
   test("are named when there are none", async ({ page }) => {
@@ -198,38 +193,6 @@ test.describe("packages of TeX Live", () => {
       "File `no-such-thing.sty' not found"
     )
   })
-
-  test("are read in small parts, and from one file only", async ({
-    request,
-    appServer,
-  }) => {
-    const get = (path: string, range?: string) =>
-      request.get(`/texlive-packages/${path}`, {
-        headers: range ? { range } : {},
-      })
-    const before = appServer.registryRequests.length
-    const name = "texlive2026.ttb"
-    for (const range of [
-      undefined,
-      "bytes=0-",
-      "bytes=-5",
-      "bytes=9-8",
-      "bytes=0-1,4-5",
-      `bytes=0-${32 * 2 ** 20}`,
-    ]) {
-      expect((await get(name, range)).status(), range).toBe(404)
-    }
-    expect((await get("texlive2025.ttb", "bytes=0-65")).status()).toBe(404)
-    expect((await get(`${name}/more`, "bytes=0-65")).status()).toBe(404)
-    expect(appServer.registryRequests).toHaveLength(before)
-
-    const part = await get(name, "bytes=10-14")
-    expect(part.status()).toBe(206)
-    expect(part.headers()["content-range"]).toBe("bytes 10-14/*")
-    expect(await part.body()).toHaveLength(5)
-    // Less than what was asked for: after the end of the file.
-    expect((await get(name, "bytes=900000000-900000009")).status()).toBe(502)
-  })
 })
 
 test("sends the policy of Texyon's two workers", async ({ request, page }) => {
@@ -238,7 +201,7 @@ test("sends the policy of Texyon's two workers", async ({ request, page }) => {
   page.on("response", async (response) => {
     if (!response.url().endsWith(".js")) return
     const code = await response.text().catch(() => "")
-    const names = code.match(/texyon-(?:worker|engine)-[\w-]+\.js/g) ?? []
+    const names = code.match(/texyon-(?:engine-)?worker-[\w-]+\.js/g) ?? []
     for (const name of names) named.add(name)
   })
   await createProject(page, "Policy", "LaTeX")
@@ -251,7 +214,7 @@ test("sends the policy of Texyon's two workers", async ({ request, page }) => {
     ]
     expect(policy).toContain("script-src 'wasm-unsafe-eval'")
     expect(policy).toContain(
-      `connect-src ${origin}/assets/ ${origin}/texlive-packages/;`
+      `connect-src ${origin}/assets/ ${texyonBundleUrl};`
     )
   }
 })

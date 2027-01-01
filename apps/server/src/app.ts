@@ -18,7 +18,6 @@ import { logError, type Database } from "./database.ts"
 import { createFileRoutes } from "./files.ts"
 import { createHistoryRoutes } from "./history-routes.ts"
 import { clientAddress, errorResponse, RequestError } from "./http.ts"
-import { createPackageRoutes, type Packages } from "./package-routes.ts"
 import { createProjectRoutes } from "./project-routes.ts"
 import { requireMembership } from "./projects.ts"
 import type { Sync } from "./sync/sync.ts"
@@ -34,7 +33,6 @@ export interface Parts {
   auth: Auth
   stores: FileStores
   sync: Sync
-  packages: Packages
   healthTimeoutMs?: number
 }
 
@@ -83,7 +81,7 @@ const createGuard = ({ config, db, auth }: Parts): Guard => ({
 
 /** Everything that answers HTTP requests. */
 export function createApp(parts: Parts): Hono {
-  const { config, db, auth, stores, packages, sync } = parts
+  const { config, db, auth, stores, sync } = parts
   const addresses = new WeakMap<Request, string>()
   const addressOf = (request: Request) => addresses.get(request) ?? ""
   const guard = createGuard(parts)
@@ -170,7 +168,6 @@ export function createApp(parts: Parts): Hono {
   )
   app.all("/api/*", () => errorResponse("not-found", "There is no such route"))
 
-  app.route("/", createPackageRoutes(packages, addressOf))
   app.route(
     "/",
     createWebApp(

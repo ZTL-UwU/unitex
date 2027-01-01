@@ -20,3 +20,7 @@ export const pagePolicy = [
   "form-action 'none'",
   "frame-ancestors 'none'",
 ].join("; ")
+
+/** The same for a page that also gets files from other sites. */
+export const pagePolicyWith = (sites: readonly string[]): string =>
+  pagePolicy.replace("connect-src 'self'", (self) => [self, ...sites].join(" "))

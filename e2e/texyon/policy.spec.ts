@@ -34,7 +34,7 @@ test("loads each file once, from our own origin", async ({
   const first = loaded()
   for (const name of [
     "texyon-worker.js",
-    "texyon-engine.js",
+    "texyon-engine-worker.js",
     "texyon_wasm.wasm",
     "texyon-pack.tar.gz",
   ]) {
@@ -90,7 +90,7 @@ test("lets the workers read nothing but their files", async ({
   const workers = page.workers()
   expect(workers.map((worker) => worker.url())).toEqual([
     expect.stringMatching(/\/texyon-worker-/),
-    expect.stringMatching(/\/texyon-engine-/),
+    expect.stringMatching(/\/texyon-engine-worker-/),
   ])
   texyonServer.requests.length = 0
   for (const worker of workers) {

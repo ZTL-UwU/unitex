@@ -75,7 +75,12 @@ export async function openWorkbench(
   {
     connectLatexServer,
     shellEscape = false,
-  }: { connectLatexServer?: ConnectLatexServer; shellEscape?: boolean } = {}
+    typstPackagesUrl,
+  }: {
+    connectLatexServer?: ConnectLatexServer
+    shellEscape?: boolean
+    typstPackagesUrl?: string
+  } = {}
 ): Promise<
   | { ok: true; workbench: Workbench }
   | { ok: false; problem: ServerDocumentProblem }
@@ -100,7 +105,11 @@ export async function openWorkbench(
   const languages = languageServices({
     project,
     compile,
-    typst: { blobs: storage.blobs, preview: compile.preview },
+    typst: {
+      blobs: storage.blobs,
+      preview: compile.preview,
+      packagesUrl: typstPackagesUrl,
+    },
     latexServer: connectLatexServer?.(id),
   })
   const files = openFiles({
