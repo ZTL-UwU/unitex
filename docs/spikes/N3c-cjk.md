@@ -38,6 +38,14 @@ Each paper kept 870 pages. At every stop the entire preview matched
 the independent clean result for those files before the idle check.
 All idle checks and settled previews matched too.
 
+Another six edits per paper changed and restored the contents heading,
+a cross-reference target and a citation key. Both cross-reference changes
+stopped in each language, keeping eight pages each time. The contents
+heading changes kept 16 pages each in Japanese. In Chinese the input
+stacks differed. Changing the citation key in either language required
+a new pass with different auxiliary inputs. These six stops and all
+12 settled previews matched clean runs.
+
 For the feature probes, put the feature before a page break, edit
 Latin text on the next page and leave two more pages. A yes means
 the driver stopped and both retained pages matched on idle. These
@@ -58,8 +66,14 @@ are checks of specific examples, not blanket package approvals.
 | BibTeX with `gbt7714-numerical` | Yes | Yes |
 | Chapter, contents and a PNG in `ctexbook` | Yes | — |
 | Explicit Fandol Song with bold and Kai italic | Yes | — |
+| Chinese numerals, family, spacing and size | Yes | — |
+| Explicit Harano Aji Mincho via `luatexja-fontspec` | — | Yes |
 | Vertical Japanese and ruby | — | No, excluded direction or module |
 
+The Chinese formatting probe initially included `\punctstyle`, which
+was undefined in this configuration. The successful retry omitted that
+command. The explicit Japanese font initially triggered an unreviewed
+fontspec Han script query. Pinning the single call made the retry stop.
 
 In the fixed full-bundle test the short papers each stopped on page two
 and kept two pages. A separate 141-line listing explicitly inserts the
@@ -81,7 +95,7 @@ a copied level without bundling any package sources.
 
 ## What can stop
 
-The policy adds 21 pinned files and 192 exact command hashes,
+The policy adds 21 pinned files and 193 exact command hashes,
 plus fixed calls and restricted numeric forms for
 horizontal ctex with Fandol and LuaTeX-ja with Haranoaji. A changed
 function number or a different font setup can require a full run. Only

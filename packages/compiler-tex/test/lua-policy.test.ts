@@ -237,6 +237,7 @@ it("compares the full sequence of box, listing and plot commands", () => {
   for (const code of [
     "luatexja.direction.lastbox_hook()",
     "tex.globaldefs=0",
+    'fontspec.check_ot_script("l_fontspec_font","hani")',
     "luatexja.stack.set_stack_font(luatexja.stack_table_index.MJT, (10), 54)",
     "pgfplots.LOAD_TIME_CATCODETABLE = 20",
     "pgfplots.LOAD_TIME_CATCODETABLE = 17",

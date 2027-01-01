@@ -137,7 +137,8 @@ later page uses may differ.
 
 `cjk.json` extends the same policy for the pinned CJK modules, JFMs and
 expanded calls. It pins even the slot numbers in function registrations.
-The three family searches scan arguments and use the observed tables.
+The pinned fontspec Han script probe reads the selected font and sets
+a TeX switch. The three family searches scan arguments and use the observed tables.
 The math-font setter accepts a decimal font number only for the three
 reviewed size slots and one or two decimal digits for the family. Every digit counts in the digest.
 The ordered digest includes the character ranges, toggles, initial math
