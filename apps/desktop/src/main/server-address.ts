@@ -6,6 +6,15 @@ const isThisComputer = ({ hostname }: URL) =>
 export const isPrivate = (url: URL) =>
   url.protocol === "https:" || (url.protocol === "http:" && isThisComputer(url))
 
+/**
+ * Whether a server at `origin` may send the app to `link` for a file. People
+ * trust it to choose the address, but not to let others read on the way.
+ */
+export function isLinkFrom(origin: string, link: URL): boolean {
+  const isSecure = new URL(origin).protocol === "https:"
+  return isSecure ? link.protocol === "https:" : isPrivate(link)
+}
+
 const longest = 2000
 
 /** Reads the address of a server as people write it, or a link to it. */

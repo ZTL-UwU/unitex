@@ -49,7 +49,7 @@ test("keeps the projects of this computer and of two servers apart", async ({
   start,
 }) => {
   const { app, page } = await start()
-  await answerDialogs(app, { button: "Connect" })
+  await answerDialogs(app, { button: "Trust and connect" })
   await fillNewProject(page, "Paper", "LaTeX")
   await waitForEditor(page)
   await replaceAll(page, "Words on this computer")
@@ -59,8 +59,8 @@ test("keeps the projects of this computer and of two servers apart", async ({
   await join(page, a, "ann")
   await join(page, b, "ben")
   expect(await askedIn(app)).toEqual([
-    `Connect to ${a.url}?`,
-    `Connect to ${b.url}?`,
+    `Do you trust ${a.url}?`,
+    `Do you trust ${b.url}?`,
   ])
 
   // One goes up from here, and one begins there.

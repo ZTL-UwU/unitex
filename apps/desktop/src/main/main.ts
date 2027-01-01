@@ -143,7 +143,7 @@ if (app.requestSingleInstanceLock()) {
         askToConfirm(window, {
           message: text.addServer(origin.replace(/^https:\/\//, "")),
           detail: text.addServerDetail,
-          confirm: text.connect,
+          confirm: text.trust,
         }),
       storeCookies,
       clearSession,

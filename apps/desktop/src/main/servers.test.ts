@@ -4,9 +4,16 @@ import { join } from "node:path"
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
+import { hashContent } from "@unitex/project-model"
+
 import { requests } from "../messages.ts"
 import type { ServerId } from "../project-key.ts"
-import { NoAnswer, type Ask, type NetRequest } from "./server-answer.ts"
+import {
+  NoAnswer,
+  type Ask,
+  type NetAnswer,
+  type NetRequest,
+} from "./server-answer.ts"
 import { createServers } from "./servers.ts"
 
 const project = "0190b6a5-6d5c-7a3e-9b57-0d5a7c1e4f21"
@@ -16,6 +23,8 @@ const b = "https://b.example"
 let home: string
 /** What each address answers. An error is thrown. */
 let answers: Record<string, unknown>
+/** Comes before `answers`, for one exact address. */
+let plain: (url: string) => NetAnswer | null
 /** Everything that was sent, and with whose cookies. */
 let sent: { server: ServerId | null; request: NetRequest }[]
 const askToAdd = vi.fn<(origin: string) => Promise<boolean>>()
@@ -27,11 +36,17 @@ const onSignedOut =
 
 const ask: Ask = async (server, request) => {
   sent.push({ server, request })
+  const exact = plain(request.url)
+  if (exact) return exact
   const { origin, pathname } = new URL(request.url)
   const answer =
     (await answers[`${origin}${pathname}`]) ?? (await answers[origin])
   if (answer instanceof Error) throw answer
   if (answer === undefined) throw new NoAnswer("unreachable", "Nobody there")
+  if (answer instanceof URL) {
+    if (request.redirect !== "answer") throw new NoAnswer("moved", "Redirected")
+    return { status: 302, body: new Uint8Array(), location: answer.href }
+  }
   const text = typeof answer === "string" ? answer : JSON.stringify(answer)
   return { status: 200, body: new TextEncoder().encode(text) }
 }
@@ -56,6 +71,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {})
   home = mkdtempSync(join(tmpdir(), "unitex-servers-"))
   answers = { [a]: unitex(), [b]: unitex() }
+  plain = () => null
   sent = []
   askToAdd.mockReset().mockResolvedValue(true)
   storeCookies.mockReset().mockResolvedValue()
@@ -314,4 +330,56 @@ test("a damaged list names no server", () => {
   // next start, when the damaged file has another name.
   expect(servers.isRead).toBe(false)
   expect(create().isRead).toBe(false)
+})
+
+test("gets a file from where a trusted server keeps it", async () => {
+  const servers = create()
+  const server = await added(servers, a)
+  const hash = await hashContent(new TextEncoder().encode("file"))
+  const path = `/api/v1/projects/${project}/files/${hash}`
+  const get = async () => {
+    sent = []
+    const answer = await servers.call({ server, method: "GET", path })
+    if ("problem" in answer) return answer
+    const from = sent.at(-1)!
+    return [new TextDecoder().decode(answer.body), from.request.url]
+  }
+  const link = "https://files.example/x?signed"
+
+  // One that keeps its files itself.
+  answers = { [a]: "file" }
+  expect(await get()).toEqual(["file", `${a}${path}?direct=1`])
+
+  answers = { [a]: new URL(link), "https://files.example": "file" }
+  expect(await get()).toEqual(["file", link])
+  // The cookies are for the server only, and nothing leads further.
+  expect(sent.map(({ server }) => server)).toEqual([server, null])
+  expect(sent[1]!.request.redirect).toBeUndefined()
+
+  // Nothing else is followed.
+  const session = { server, method: "GET", path: "/api/v1/session" }
+  expect(await servers.call(session)).toEqual({ problem: "moved" })
+})
+
+test.each([
+  ["nobody answers", "https://files.example/x", undefined, 3],
+  ["it leads on", "https://files.example/x", new URL(b), 3],
+  ["it is another file", "https://files.example/x", "changed", 3],
+  ["others could read it", "http://files.example/x", "file", 2],
+  ["it is no website", "file:///etc/passwd", "file", 2],
+])("the server sends a file itself if %s", async (_, link, there, requests) => {
+  const servers = create()
+  const server = await added(servers, a)
+  const hash = await hashContent(new TextEncoder().encode("file"))
+  const path = `/api/v1/projects/${project}/files/${hash}`
+  const file = { status: 200, body: new TextEncoder().encode("file") }
+  answers = { [a]: new URL(link), [new URL(link).origin]: there }
+  plain = (url) => (url === a + path ? file : null)
+  sent = []
+  const get = () => servers.call({ server, method: "GET", path })
+  expect(await get()).toEqual(file)
+  expect(sent).toHaveLength(requests)
+  // It does not try again for a while.
+  expect(await get()).toEqual(file)
+  expect(sent).toHaveLength(requests + 1)
 })

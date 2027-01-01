@@ -35,10 +35,10 @@ export const text = {
   shellEscapeDetail:
     "When this project is built, its document can then do everything on this computer that you can: read, change, delete and send your files. This also holds for whatever anyone adds to the project later.\n\nSome LaTeX packages need it, such as minted. Allow it only if you trust everyone who can edit the project. It applies to this project on this computer, and you can take it back in the settings.",
   allow: "Allow",
-  addServer: (server: string) => `Connect to ${server}?`,
+  addServer: (server: string) => `Do you trust ${server}?`,
   addServerDetail:
-    "The app asks this server whether unitex runs on it. Add it only if you trust whoever runs it: they can read and change every project that you put there or open from there.",
-  connect: "Connect",
+    "Whoever runs this server can read and change every project that you put there or open from there. They also decide from which address the app downloads the files of these projects.\n\nIf you trust them, the app connects and checks whether unitex runs there.",
+  trust: "Trust and connect",
   /** The page that a browser shows after signing in. */
   backToApp: "Go back to unitex",
   backToAppDetail: "You can close this tab.",

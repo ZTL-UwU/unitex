@@ -83,7 +83,7 @@ test("says what is wrong with a server, and follows it nowhere", async ({
   const url = `http://127.0.0.1:${port}`
 
   const { app, page } = await start()
-  await answerDialogs(app, { button: "Connect" })
+  await answerDialogs(app, { button: "Trust and connect" })
   const dialog = await addServer(page, "http://127.0.0.1:1")
   await expect(dialog).toContainText("There is no server at this address")
   const add = async (address: string) => {
@@ -165,7 +165,7 @@ test("goes on writing while the server is away, and sends it later", async ({
 
   const first = await start()
   let { page } = first
-  await answerDialogs(first.app, { button: "Connect" })
+  await answerDialogs(first.app, { button: "Trust and connect" })
   await joinServer(page, server, "ann")
   await button(page, "New project").click()
   await field(page, "Name").fill("Paper")
@@ -252,7 +252,7 @@ for (const name of ["Lab", "Google"]) {
     )
     later(server.stop)
     const { app, page } = await start()
-    await answerDialogs(app, { button: "Connect" })
+    await answerDialogs(app, { button: "Trust and connect" })
     await addServer(page, server.url)
     await field(page, "Setup code").fill(server.setupCode)
     // In place of the browser.

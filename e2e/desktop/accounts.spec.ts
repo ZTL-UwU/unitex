@@ -82,7 +82,7 @@ test("what one account allowed does not hold for the next one", async ({
     const openSettings = () =>
       fromMenu(page, "File", "Settings on this computer")
 
-    await answerDialogs(app, { button: "Connect" })
+    await answerDialogs(app, { button: "Trust and connect" })
     await joinServer(page, server, "ann")
     await button(page, "New project").click()
     await field(page, "Name").fill("Paper")

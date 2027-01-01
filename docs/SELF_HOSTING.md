@@ -301,7 +301,7 @@ Optional S3 settings:
 - `UNITEX_S3_REGION`: region name (default `us-east-1`).
 - `UNITEX_S3_PREFIX`: key prefix inside the bucket (no leading slash).
 - `UNITEX_S3_ADDRESSING`: `path` (default, path-style URLs) or `host` (virtual-hosted-style URLs).
-- `UNITEX_S3_DIRECT_DOWNLOADS`: `on` lets browsers download files from the bucket (default `off`). See below.
+- `UNITEX_S3_DIRECT_DOWNLOADS`: `on` lets the web and desktop apps download files from the bucket (default `off`). See below.
 
 The access key needs these permissions on the bucket and its objects:
 
@@ -314,15 +314,15 @@ At startup, unitex writes, reads, lists, and deletes a small test object and ref
 
 ### Downloads straight from the bucket
 
-Normally, every download passes through the server. With `UNITEX_S3_DIRECT_DOWNLOADS=on`, the web app gets files from the bucket, which saves the server CPU time and traffic. For that, `UNITEX_S3_ENDPOINT` has to be an `https://` address that browsers can reach, and the bucket needs a CORS policy. On Cloudflare R2 it is under **Settings > CORS policy**:
+Normally, every download passes through the server. With `UNITEX_S3_DIRECT_DOWNLOADS=on`, the web and desktop apps get files from the bucket, which saves the server CPU time and traffic. For that, `UNITEX_S3_ENDPOINT` has to be an `https://` address that people's computers can reach. For the web app, the bucket also needs a CORS policy. On Cloudflare R2 it is under **Settings > CORS policy**:
 
 ```json
 [{ "AllowedOrigins": ["https://unitex.example"], "AllowedMethods": ["GET"] }]
 ```
 
-The origin is `UNITEX_URL`, without a slash at the end. If the policy is missing, the server says so in its log when it starts. The app then gets its files through the server, as it also does in a network that blocks the bucket.
+The origin is `UNITEX_URL`, without a slash at the end. If the policy is missing, the server says so in its log when it starts. The web app then gets its files through the server, as both apps also do in a network that blocks the bucket.
 
-The server still decides who may have a file. It answers with a link to that one file, which works for 60 seconds for anyone who has it. The link contains the ID of the access key, and never its secret. Uploads and the desktop app always go through the server.
+The server still decides who may have a file. It answers with a link to that one file, which works for 60 seconds for anyone who has it. The link contains the ID of the access key, and never its secret. Uploads always go through the server.
 
 Moving existing files between local disk and S3 is not automatic. On disk, files are sharded under `files/<first-2-hex-chars>/<sha256>`; in S3, objects are stored flat under `<prefix><sha256>`.
 

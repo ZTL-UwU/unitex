@@ -10,7 +10,7 @@ import { NoAnswer, type Ask, type OpenSocket } from "./server-answer.ts"
  * page, whose policy allows no network at all. Each server has a session of its
  * own, with its cookies: none reaches the page, or another server.
  *
- * Nothing follows a redirect, so a server cannot make the app ask another one.
+ * Nothing here follows a redirect. `servers.ts` does, for files only.
  */
 
 /** A download can be slow, but one that stands still has ended. */
@@ -134,7 +134,7 @@ export const askServer: Ask = (server, { method, url, body, ...rest }) =>
     // A large upload says nothing until all of it has arrived.
     timer = setTimeout(
       () => fail("unreachable", "Silence"),
-      SILENCE_MS + sending / BYTES_PER_MS
+      (rest.answerMs ?? SILENCE_MS) + sending / BYTES_PER_MS
     )
     if (body === undefined) request.end()
     else request.end(typeof body === "string" ? body : Buffer.from(body))
