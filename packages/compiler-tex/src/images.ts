@@ -113,15 +113,15 @@ export class Images {
     const raw = this.plain.subarray(0, length)
     const n = this.codec.encode(length)
     const bytes = n < 0 || n >= length ? raw : this.compressed.subarray(0, n)
+    const isRecent = this.recentLimit > 0 && !!this.file
+    // Without memory for the copy, this throws before the packet has a length.
+    if (isRecent || !this.spill(packet, bytes)) packet.data = bytes.slice()
     packet.stored = bytes.length
     packet.length = length
     if (bytes.length === length) this.rawCount++
     else this.compressedCount++
-    if (this.recentLimit && this.file) this.keep(packet, bytes)
-    else if (!this.spill(packet, bytes)) {
-      packet.data = bytes.slice()
-      this.dataBytes += bytes.length
-    }
+    if (isRecent) this.keep(packet)
+    else if (packet.data) this.dataBytes += bytes.length
   }
 
   /**
@@ -130,10 +130,9 @@ export class Images {
    * takes 0.1 ms, which adds up to more than the page itself. A quick file is
    * better than these copies, so there the limit is 0.
    */
-  private keep(packet: Packet, bytes: Uint8Array) {
-    packet.data = bytes.slice()
+  private keep(packet: Packet) {
     this.recent.add(packet)
-    this.recentBytes += bytes.length
+    this.recentBytes += packet.stored!
     for (const old of this.recent) {
       if (this.recentBytes <= this.recentLimit) return
       this.forget(old)
@@ -357,7 +356,14 @@ export class Images {
         this.writable = false
         throw error
       }
-      if (this.recentLimit) this.keep(packet, data)
+      if (this.recentLimit) {
+        try {
+          packet.data = data.slice()
+          this.keep(packet)
+        } catch {
+          // No memory for a copy. The file still has it.
+        }
+      }
     } else if (this.recent.delete(packet)) this.recent.add(packet)
     if (data.length === packet.length) return data
 

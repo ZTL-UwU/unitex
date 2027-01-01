@@ -1,7 +1,10 @@
-import { expect, test, vi } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 
 import { article, follow, open } from "../test/clean-session.ts"
+import { differences } from "../test/driver-oracle.ts"
+import type { Bench } from "../test/node-session.ts"
 import { Engine } from "./engine.ts"
+import { typing } from "./session.ts"
 
 const tex = String.raw
 /** What luaotfload has in its cache. It writes Lua beside what it makes itself. */
@@ -30,6 +33,8 @@ test("takes the fonts of TeX Live from its cache", async () => {
   for (const log of logs) {
     expect(log).toContain("CACHE lmroman10-bold.luc")
     expect(log).not.toContain("REBUILT")
+    // Read before the text, although no Type 1 font is used.
+    expect(log).toContain("/pdftex.map}")
   }
 })
 
@@ -56,27 +61,94 @@ Then ${second}.`
     await follow(bench, { "main.tex": text(first, second) })
 })
 
+/** Calls `onPause` whenever a session waits for the next letter before the end. */
+function watchPauses(onPause: () => void) {
+  const real = globalThis.setTimeout
+  vi.stubGlobal("setTimeout", (run: () => void, ms: number) => {
+    if (ms === typing.atEnd) onPause()
+    return real(run, ms)
+  })
+}
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
 test("a new page does not wait for the next letter", async () => {
   const text = (count: number) => article("Some words. ".repeat(count) + "End.")
   const bench = open({ "main.tex": text(200) })
   await bench.compile()
   expect(bench.viewer.count).toBe(1)
+  // When it waits for the next letter, both pages are there.
+  const shown: number[] = []
+  watchPauses(() => shown.push(bench.viewer.pages.size))
+  await follow(bench, { "main.tex": text(330) })
+  expect(shown).toEqual([2])
+})
+
+test("a page that only the PDF has does not wait for the next letter", async () => {
+  // A list has no operators for text.
+  const text = (first: string, second: string) =>
+    article(tex`${first}\newpage ${second}\pdfextension literal page{0 Tr}`)
+  const bench = open({ "main.tex": text("One.", "Two.") })
+  await bench.compile()
   let pauses = 0
-  const real = globalThis.setTimeout
-  vi.stubGlobal("setTimeout", (run: () => void, ms: number) => {
-    // When it waits for the next letter, both pages are there.
-    if (ms === 300) {
-      pauses++
-      expect(bench.viewer.pages.size).toBe(2)
-    }
-    return real(run, ms)
-  })
-  try {
-    await follow(bench, { "main.tex": text(330) })
-  } finally {
-    vi.unstubAllGlobals()
+  watchPauses(() => pauses++)
+  const compile = async (page: number, files: Record<string, string>) => {
+    pauses = 0
+    bench.change(files)
+    await bench.session.compile(
+      { revision: 100, viewport: { first: page, last: page } },
+      () => false,
+      (event) => bench.viewer.take(event)
+    )
+    expect(bench.viewer.end).toBe("done")
+    return pauses
   }
-  expect(pauses).toBe(1)
+  expect(await compile(1, { "main.tex": text("One.", "Two. A") })).toBe(0)
+  // The other page is drawn, so the letter is there before the PDF.
+  expect(await compile(0, { "main.tex": text("One. A", "Two. A") })).toBe(1)
+  // Now this one needs the PDF for the first time.
+  const now = text(tex`One.\pdfextension literal page{0 Tr}`, "Two. A")
+  expect(await compile(0, { "main.tex": now })).toBe(0)
+  expect(differences(bench.viewer, await bench.clean())).toEqual([])
+})
+
+describe("after the document is done", () => {
+  /** Edits a file, and returns what the engine did after the end. */
+  async function edit(bench: Bench, files: Record<string, string>) {
+    const restore = vi.spyOn(Engine.prototype, "restore")
+    const step = vi.spyOn(Engine.prototype, "step")
+    bench.change(files)
+    await bench.compile()
+    expect(bench.viewer.end).toBe("done")
+    restore.mockClear()
+    step.mockClear()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const engine = restore.mock.contexts[0] as Engine | undefined
+    return { engine, steps: step.mock.calls.length }
+  }
+  const text = (word: string, end = "") =>
+    article(`First.\n\nTyped ${word}\n\nLast.`) + end
+
+  test("the engine is back at the cursor", async () => {
+    const bench = open({ "main.tex": text("") })
+    await bench.compile()
+    const { engine } = await edit(bench, { "main.tex": text("here") })
+    const line = text("").split("\n").indexOf("Typed ") + 1
+    expect(engine!.runner.hasDelivered("/doc/main.tex", line - 1)).toBe(true)
+    expect(engine!.runner.hasDelivered("/doc/main.tex", line)).toBe(false)
+  })
+
+  test("it does not look for a place that the document never reads", async () => {
+    const bench = open({ "main.tex": text(""), "other.tex": "One.\n\nTwo." })
+    await bench.compile()
+    const nothing = { engine: undefined, steps: 0 }
+    const other = { "other.tex": "One.\n\nTwo. A" }
+    expect(await edit(bench, other)).toEqual(nothing)
+    const end = { "main.tex": text("", "\nNotes.\n\nMore.\n") }
+    expect(await edit(bench, end)).toEqual(nothing)
+  })
 })
 
 test("the next letter does not wait for the end of the document", async () => {

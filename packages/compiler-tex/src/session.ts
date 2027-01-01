@@ -47,7 +47,7 @@ import type { SourceVersion } from "./types.ts"
 const slice = 20
 const commandFiles = 400
 /** Time in ms for the next letter to come before work that cannot be stopped. */
-const typing = { atStop: 150, atEnd: 300 }
+export const typing = { atStop: 150, atEnd: 300 }
 
 const isFont = (path: string) => /\.(?:otf|ttf|ttc|pfb|enc|map)$/i.test(path)
 /** The run found a mistake in an auxiliary file, which it wrote itself. */
@@ -168,7 +168,9 @@ export class TexSession {
     const { place } = this.#live
     const token = this.#preparation
     await this.#tools.turn()
-    if (place && this.#preparation === token)
+    if (!place || this.#preparation !== token) return
+    // The document would run to its end without coming to any other place.
+    if (this.#live.pageOf(place.path, place.line))
       await this.#prepare(place.path, place.line)
   }
 
@@ -552,7 +554,9 @@ export class TexSession {
         const isNearEnd = pages > 0 && result.reasons.includes("explicit")
         if (isNearEnd && !work.hasWaited) {
           work.hasWaited = true
-          await this.#pause(work, typing.atEnd)
+          // The letter itself may only be in the PDF, which comes at the end.
+          if (!(await this.#pages.waitsForPdf(work.show!.view)))
+            await this.#pause(work, typing.atEnd)
         }
         await this.#turn()
       }

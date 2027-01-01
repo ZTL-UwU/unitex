@@ -158,12 +158,18 @@ export class LiveEdits {
   }
   #exit?: StepResult
 
+  /** The first page that has read as far as this line, or 0. */
+  pageOf(path: string, line: number) {
+    return (
+      1 +
+      this.#lines.findIndex((lines) => (lines?.get(path)?.maxLine ?? 0) >= line)
+    )
+  }
+
   /** The cursor is there now, so an edit is likely. */
   moveTo(engine: Engine, path: string, line: number) {
     this.#cursor = { path, line }
-    this.focus =
-      1 +
-      this.#lines.findIndex((lines) => (lines?.get(path)?.maxLine ?? 0) >= line)
+    this.focus = this.pageOf(path, line)
     if (this.focus) engine.runner.setPlace(this.focus)
   }
 

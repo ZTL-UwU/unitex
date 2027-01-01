@@ -392,10 +392,13 @@ took half a second. Five things were behind it, and none needed the engine.
   first used after the cursor.
 - **The list of Type 1 fonts was read again.** It has 5 MB, and LuaTeX reads
   it at the first page with mathematics. It now reads it before the text, so
-  the checkpoint there has it. One case differs from LuaTeX outside of
-  unitex: a document that replaces the whole list in its text, with
-  `\pdfextension mapfile` and a name without `+`, `-` or `=`, gets that list in
-  addition. In the preamble it replaces the list as before.
+  the checkpoint there has it. This differs from LuaTeX outside of unitex for
+  `\pdfextension mapfile` and `\pdfextension mapline` without a sign, if they
+  come in the text, in `\AtBeginDocument` or in `begindocument/end`. There
+  they replace the whole list, and here they only add to it. An entry that the
+  list has already wins: "entry for 'cmr10' already exists, duplicates
+  ignored". Used directly in the preamble, they replace the list as before.
+  `+` and `=` in the text also work as before.
 - **Checkpoints went to the file and back.** A letter used it more than a
   thousand times. That takes 2 ms in a normal window and over 100 ms in a
   private one, such as those of our tests. There the packets
@@ -404,7 +407,8 @@ took half a second. Five things were behind it, and none needed the engine.
   letter in a document of 55 pages take 8 ms more.
 - **The end of the document cannot be stopped.** After the last page, LuaTeX
   writes its auxiliary files and embeds the fonts, even in a draft. A letter
-  that came then had to wait. The driver waits 300 ms for it before that.
+  that came then had to wait. The driver waits 300 ms for it before that,
+  unless a page in view can only be shown from the PDF.
 - **The way back to the cursor** waited for the next letter. The driver now
   goes back as soon as it is done.
 

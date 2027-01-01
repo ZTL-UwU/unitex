@@ -1,5 +1,5 @@
 import { FsTracker } from "./fs-tracker.ts"
-import { describe, expect, test } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 import { CheckpointStore } from "./store.ts"
 import type {
   EmscriptenFS,
@@ -1141,6 +1141,83 @@ describe("CheckpointStore", () => {
       recentBytes: 0,
       compressedPackets: 0,
       rawPackets: 0,
+      liveDiskBytes: 0,
+    })
+  })
+
+  test.each([
+    { name: "a slow file", recentBytes: 64 * 1024, isFull: false },
+    { name: "a full file", recentBytes: 0, isFull: true },
+  ])("skips what it has no memory to copy, with $name", (options) => {
+    const eng = createFakeEngine(64 * 1024)
+    const disk = new Uint8Array(16 * 65536)
+    const { isFull } = options
+    const store = new CheckpointStore(
+      eng.m,
+      eng.api,
+      eng.bindings,
+      eng.sources,
+      {
+        flagStartBlock: FLAG_START,
+        flagEndBlock: FLAG_END,
+        recentBytes: options.recentBytes,
+        file: {
+          write(bytes, { at }) {
+            if (isFull) return 0
+            disk.set(bytes, at)
+            return bytes.length
+          },
+          read(bytes, { at }) {
+            bytes.set(disk.subarray(at, at + bytes.length))
+            return bytes.length
+          },
+        },
+      }
+    )
+    let seed = 1
+    const save = (page: number) => {
+      const random = () => (seed = (seed * 48271) % 2147483647)
+      eng.writeMem(20 * BLOCK, Uint8Array.from({ length: 40_000 }, random))
+      return store.save({ kind: "page", pageNumber: page })
+    }
+    const withoutMemory = <T>(run: () => T) => {
+      const { slice } = Uint8Array.prototype
+      const spy = vi
+        .spyOn(Uint8Array.prototype, "slice")
+        .mockImplementation(function (this: Uint8Array, ...range) {
+          if (this.length >= BLOCK) throw new RangeError("No memory")
+          return slice.apply(this, range) as Uint8Array<ArrayBuffer>
+        })
+      try {
+        return run()
+      } finally {
+        spy.mockRestore()
+      }
+    }
+    const first = save(1).id!
+    const content = eng.m.HEAPU8.slice(20 * BLOCK)
+    const before = store.stats()
+    expect(withoutMemory(() => save(2))).toEqual({
+      saved: false,
+      reason: "budget",
+    })
+    const { imageBytes, recentBytes, rawPackets, compressedPackets } = before
+    expect(store.stats()).toMatchObject({
+      imageBytes,
+      recentBytes,
+      rawPackets,
+      compressedPackets,
+    })
+    // By now the first one is only in the file, if there is room in it.
+    for (let page = 2; page < 6; page++) expect(save(page).saved).toBe(true)
+    withoutMemory(() => store.restore(first))
+    expect(eng.m.HEAPU8.subarray(20 * BLOCK)).toEqual(content)
+    store.dispose()
+    expect(store.stats()).toMatchObject({
+      imageBytes: 0,
+      recentBytes: 0,
+      rawPackets: 0,
+      compressedPackets: 0,
       liveDiskBytes: 0,
     })
   })
