@@ -12,7 +12,7 @@ import packageJson from "../package.json" with { type: "json" }
 import { createAccountRoutes } from "./account-routes.ts"
 import { sessionOf, type Auth } from "./accounts.ts"
 import { createApi, type Guard } from "./api.ts"
-import type { FileStore } from "./blobs/index.ts"
+import type { FileStores } from "./blobs/index.ts"
 import type { Config } from "./config.ts"
 import { logError, type Database } from "./database.ts"
 import { createFileRoutes } from "./files.ts"
@@ -32,7 +32,7 @@ export interface Parts {
   config: Config
   db: Database
   auth: Auth
-  blobs: FileStore
+  stores: FileStores
   sync: Sync
   packages: Packages
   healthTimeoutMs?: number
@@ -83,7 +83,7 @@ const createGuard = ({ config, db, auth }: Parts): Guard => ({
 
 /** Everything that answers HTTP requests. */
 export function createApp(parts: Parts): Hono {
-  const { config, db, auth, blobs, packages, sync } = parts
+  const { config, db, auth, stores, packages, sync } = parts
   const addresses = new WeakMap<Request, string>()
   const addressOf = (request: Request) => addresses.get(request) ?? ""
   const guard = createGuard(parts)
@@ -161,7 +161,7 @@ export function createApp(parts: Parts): Hono {
         getTexliveObject: createTexliveRoute(config, addressOf),
         ...accounts.handlers,
         ...createProjectRoutes(db, sync, guard.accountOf),
-        ...createFileRoutes(db, blobs, config.directDownloads),
+        ...createFileRoutes(db, stores, config.isDirect),
         ...createHistoryRoutes(db, sync),
       },
       guard
@@ -175,7 +175,7 @@ export function createApp(parts: Parts): Hono {
     createWebApp(
       config.webFolder,
       config.origin,
-      config.directDownloads ? blobs.links?.origin : undefined
+      config.isDirect ? stores.linksOrigin : undefined
     )
   )
 

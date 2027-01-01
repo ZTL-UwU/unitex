@@ -4,14 +4,15 @@ import { startUnitexServer } from "../server/server.ts"
 import { answerDialogs, expect, test } from "./desktop.ts"
 import { button, field, hostOf, join } from "./servers.ts"
 
-test("gets files from the bucket of a server that the person trusts", async ({
+test("exchanges files with the bucket of a server that the person trusts", async ({
   start,
 }, { parallelIndex }) => {
   const bucket = await openBucket()
-  const server = await startUnitexServer(
-    4270 + parallelIndex,
-    settingsOf(bucket)
-  )
+  const port = 4270 + parallelIndex
+  bucket.allowed = `http://127.0.0.1:${port}`
+  const server = await startUnitexServer(port, settingsOf(bucket))
+  // The server tried its links when it started.
+  bucket.linked.length = 0
   try {
     const { app, page } = await start()
     await answerDialogs(app, { button: "Trust and connect" })
@@ -41,17 +42,10 @@ test("gets files from the bucket of a server that the person trusts", async ({
         } as never)) as { status: number; body: Uint8Array }
         return { status: answer.status, bytes: [...answer.body] }
       }, path!.split("/").at(-1)!)
-    // The server tries one itself when it starts.
-    bucket.linked.length = 0
     const file = { status: 200, bytes: [0, 1, 2, 255] }
-    // The row can be a moment behind the bytes.
+    // The project has it a moment after the bucket.
     await expect.poll(download).toEqual(file)
-    expect(bucket.linked).toEqual([path])
-
-    // Without links that work, the server sends it.
-    bucket.refusesLinks = true
-    expect(await download()).toEqual(file)
-    expect(bucket.linked).toEqual([path])
+    expect(bucket.linked).toEqual([`PUT ${path}`, `GET ${path}`])
   } finally {
     await server.stop()
     bucket.close()

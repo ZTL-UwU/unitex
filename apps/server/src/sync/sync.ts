@@ -5,7 +5,6 @@ import {
   openProject,
   projectIdSchema,
   takeSnapshot,
-  type BlobStore,
   type ContentHash,
   type ProjectId,
   type SnapshotResult,
@@ -23,7 +22,7 @@ import { WebSocketServer, type WebSocket } from "ws"
 import { sessionOf, type Auth } from "../accounts.ts"
 import type { Config } from "../config.ts"
 import { logError, type Database } from "../database.ts"
-import { projectBlobs } from "../files.ts"
+import type { FileStores } from "../blobs/index.ts"
 import { isFromOwnPage, noProject, RequestError } from "../http.ts"
 import { requireAccess } from "../projects.ts"
 import { project, projectMember, session } from "../schema.ts"
@@ -79,7 +78,7 @@ export interface SyncOptions {
   config: Pick<Config, "origin">
   db: Database
   auth: Auth
-  blobs: BlobStore
+  stores: FileStores
   quietMs?: number
   /** Instead of `MAX_HISTORY_BYTES`. */
   maxHistoryBytes?: number
@@ -91,7 +90,7 @@ export type Sync = ReturnType<typeof createSync>
 
 /** Lets people edit projects together. The parts of the server use it too. */
 export function createSync(options: SyncOptions) {
-  const { config, db, auth, blobs, quietMs = QUIET_MS } = options
+  const { config, db, auth, stores, quietMs = QUIET_MS } = options
   const history = createHistoryKeeper(db, options.maxHistoryBytes)
   const visits = createVisits(db)
   const rooms = new Map<ProjectId, Room>()
@@ -480,10 +479,7 @@ export function createSync(options: SyncOptions) {
           const opened = openProject(doc)
           if (!opened.ok) return { ok: false, problem: "meta", problems: [] }
           // It reads the document before its first `await`.
-          const files = takeSnapshot(
-            opened.project,
-            projectBlobs(db, blobs, id)
-          )
+          const files = takeSnapshot(opened.project, stores.of(id))
           opened.project.close()
           return files
         })

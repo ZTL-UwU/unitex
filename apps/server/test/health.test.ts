@@ -13,7 +13,7 @@ import { createApp } from "../src/app.ts"
 import type { Database } from "../src/database.ts"
 import { createSync } from "../src/sync/sync.ts"
 import {
-  MemoryFileStore,
+  MemoryFileStores,
   openTestDatabase,
   SETUP_CODE,
   testConfig,
@@ -21,7 +21,7 @@ import {
 
 function appOn(db: Database, healthTimeoutMs?: number) {
   const auth = createAuth(db, testConfig, SETUP_CODE)
-  const parts = { config: testConfig, db, auth, blobs: new MemoryFileStore() }
+  const parts = { config: testConfig, db, auth, stores: new MemoryFileStores() }
   return createApp({
     ...parts,
     packages: async () => null,

@@ -193,8 +193,8 @@ You need:
    UNITEX_S3_BUCKET=<bucket for uploaded files>
    UNITEX_S3_ACCESS_KEY_ID=<key that may read and write>
    UNITEX_S3_SECRET_ACCESS_KEY=<its secret>
-   # Needs a CORS policy, see "Downloads straight from the bucket".
-   UNITEX_S3_DIRECT_DOWNLOADS=on
+   # Needs a CORS policy, see "Files straight to and from the bucket".
+   UNITEX_S3_DIRECT=on
    UNITEX_TEXLIVE_S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
    UNITEX_TEXLIVE_S3_REGION=auto
    UNITEX_TEXLIVE_S3_BUCKET=<bucket with TeX Live>
@@ -301,7 +301,7 @@ Optional S3 settings:
 - `UNITEX_S3_REGION`: region name (default `us-east-1`).
 - `UNITEX_S3_PREFIX`: key prefix inside the bucket (no leading slash).
 - `UNITEX_S3_ADDRESSING`: `path` (default, path-style URLs) or `host` (virtual-hosted-style URLs).
-- `UNITEX_S3_DIRECT_DOWNLOADS`: `on` lets the web and desktop apps download files from the bucket (default `off`). See below.
+- `UNITEX_S3_DIRECT`: `on` lets the web and desktop apps exchange files with the bucket (default `off`). See below.
 
 The access key needs these permissions on the bucket and its objects:
 
@@ -312,19 +312,24 @@ The access key needs these permissions on the bucket and its objects:
 
 At startup, unitex writes, reads, lists, and deletes a small test object and refuses to start if any of these fail.
 
-### Downloads straight from the bucket
+### Files straight to and from the bucket
 
-Normally, every download passes through the server. With `UNITEX_S3_DIRECT_DOWNLOADS=on`, the web and desktop apps get files from the bucket, which saves the server CPU time and traffic. For that, `UNITEX_S3_ENDPOINT` has to be an `https://` address that people's computers can reach. For the web app, the bucket also needs a CORS policy. On Cloudflare R2 it is under **Settings > CORS policy**:
+Normally, every upload and download passes through the server. With `UNITEX_S3_DIRECT=on`, the web and desktop apps exchange files with the bucket, and the server only signs the links. That saves it memory, CPU time and traffic. `UNITEX_S3_ENDPOINT` then has to be an `https://` address that people's computers can reach, and the bucket needs a CORS policy. On Cloudflare R2 it is under **Settings > CORS policy**:
 
 ```json
-[{ "AllowedOrigins": ["https://unitex.example"], "AllowedMethods": ["GET"] }]
+[
+  {
+    "AllowedOrigins": ["https://unitex.example"],
+    "AllowedMethods": ["GET", "PUT"]
+  }
+]
 ```
 
-The origin is `UNITEX_URL`, without a slash at the end. If the policy is missing, the server says so in its log when it starts. The web app then gets its files through the server, as both apps also do in a network that blocks the bucket.
+The origin is `UNITEX_URL`, without a slash at the end. The server tries all this when it starts, and stops with a message if something is missing. Someone in a network that blocks the bucket can edit, but gets and sends no files.
 
-The server still decides who may have a file. It answers with a link to that one file, which works for 60 seconds for anyone who has it. The link contains the ID of the access key, and never its secret. Uploads always go through the server.
+The server still decides who may have or send a file. Each link is for one file and works for 60 seconds, for anyone who has it. One for an upload takes only as many bytes as the app announced, at most 50 MiB. Links contain the ID of the access key, and never its secret.
 
-Moving existing files between local disk and S3 is not automatic. On disk, files are sharded under `files/<first-2-hex-chars>/<sha256>`; in S3, objects are stored flat under `<prefix><sha256>`.
+Moving existing files between local disk and S3 is not automatic. On disk, a file is `files/<project>/<first-2-hex-chars>/<sha256>`; in S3, its key is `<prefix><project>/<sha256>`.
 
 ## Licences and source downloads
 

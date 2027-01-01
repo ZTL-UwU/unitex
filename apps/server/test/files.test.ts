@@ -28,7 +28,7 @@ test("knowing a hash does not give the file to another project", async () => {
     params: { ...annsProject, hash },
     body: secret,
   })
-  expect(await server.blobs.has(hash)).toBe(true)
+  expect(await server.filesOf(annsProject.project).has(hash)).toBe(true)
 
   const params = { ...(await newProject(eve)), hash }
   const has = async () =>
@@ -79,7 +79,7 @@ test("a download says its size, and a damaged file never arrives", async () => {
   expect(new Uint8Array(await whole.arrayBuffer())).toEqual(content)
 
   const log = vi.spyOn(console, "error").mockImplementation(() => {})
-  server.blobs.stored.get(hash)!.bytes[0]! ^= 1
+  server.filesOf(params.project).stored.get(hash)!.bytes[0]! ^= 1
   const damaged = await ann.fetch(path)
   await expect(damaged.arrayBuffer()).rejects.toThrow()
   expect(log).toHaveBeenCalledTimes(1)
@@ -92,19 +92,21 @@ test("a download is read only as it is taken, and ends with its reader", async (
   const path = `/api/v1/projects/${params.project}/files/${hash}`
   let parts = 0
   const cancelled = vi.fn()
-  const read = vi.spyOn(server.blobs, "read").mockImplementation(
-    async () =>
-      new ReadableStream(
-        {
-          pull(controller) {
-            parts++
-            controller.enqueue(new Uint8Array(1))
+  const read = vi
+    .spyOn(server.filesOf(params.project), "read")
+    .mockImplementation(
+      async () =>
+        new ReadableStream(
+          {
+            pull(controller) {
+              parts++
+              controller.enqueue(new Uint8Array(1))
+            },
+            cancel: cancelled,
           },
-          cancel: cancelled,
-        },
-        { highWaterMark: 0 }
-      )
-  )
+          { highWaterMark: 0 }
+        )
+    )
   const reader = (await ann.fetch(path)).body!.getReader()
   await reader.read()
   // The first part only goes out once there is a second.
@@ -173,7 +175,7 @@ test("someone removed during an upload does not finish it", async () => {
 
 test("a project deleted during an upload is gone, and no mistake", async () => {
   const params = await newProject(ann)
-  const { blobs } = server
+  const blobs = server.filesOf(params.project)
   const put = blobs.put.bind(blobs)
   const spy = vi.spyOn(blobs, "put").mockImplementationOnce(async (bytes) => {
     await ann.client.deleteProject({ params })

@@ -1,16 +1,25 @@
 import { randomUUID } from "node:crypto"
 import { constants as fsConstants } from "node:fs"
-import { lstat, mkdir, open, opendir, rename, unlink } from "node:fs/promises"
+import {
+  lstat,
+  mkdir,
+  open,
+  opendir,
+  readdir,
+  rename,
+  unlink,
+} from "node:fs/promises"
 import path from "node:path"
 
 import {
   contentHashSchema,
+  projectIdSchema,
   type Bytes,
   type ContentHash,
   type StoredBlob,
 } from "@unitex/project-model"
 
-import { streamOf, type FileStore } from "./file-store.ts"
+import { streamOf, type FileStore, type FileStores } from "./file-store.ts"
 import { hashBytes } from "./hash.ts"
 
 const DIR_MODE = 0o700
@@ -20,6 +29,28 @@ const STALE_TMP_MS = 60 * 60 * 1000
 const SHARD_PATTERN = /^[0-9a-f]{2}$/
 const TMP_PATTERN =
   /^\.tmp-[0-9a-f]{64}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/** Gives each project a folder with its ID as the name. */
+export function createDiskStores(folder: string): FileStores {
+  const of: FileStores["of"] = (project) =>
+    createDiskBlobStore(path.join(folder, project))
+  return {
+    of,
+    async *list() {
+      for (const name of await namesIn(folder)) {
+        const project = projectIdSchema.safeParse(name).data
+        if (!project) continue
+        for await (const file of of(project).list()) yield { ...file, project }
+      }
+    },
+  }
+}
+
+const namesIn = (folder: string) =>
+  readdir(folder).catch((error: unknown) => {
+    if (errorCode(error) === "ENOENT") return []
+    throw new Error("Failed to list file stores", { cause: error })
+  })
 
 /** Stores files under `<folder>/<hash[0..2]>/<hash>` with crash-safe atomic writes. */
 export function createDiskBlobStore(folder: string): FileStore {

@@ -1,14 +1,10 @@
-import {
-  type BlobStore,
-  type ContentHash,
-  type ProjectId,
-} from "@unitex/project-model"
+import { type ContentHash, type ProjectId } from "@unitex/project-model"
 import { MAX_FILE_BYTES } from "@unitex/server-api"
 import { and, eq, inArray } from "drizzle-orm"
 
 import type { Handlers } from "./api.ts"
 import { hashBytes } from "./blobs/hash.ts"
-import { checkedParts, type FileStore } from "./blobs/index.ts"
+import { checkedParts, type FileStore, type FileStores } from "./blobs/index.ts"
 import {
   isMissingReference,
   logError,
@@ -57,27 +53,11 @@ export function createUploadLimit() {
   }
 }
 
-const hasFile = async (db: Database, project: ProjectId, hash: ContentHash) =>
-  (await db.$count(
-    projectFile,
-    and(eq(projectFile.projectId, project), eq(projectFile.hash, hash))
-  )) > 0
+const tooLarge = () => new RequestError("too-large", "The file is too large")
 
-/**
- * The store as code that works for one project may see it. Collaborators can
- * write any hash into a document, also that of another project's file.
- */
-export const projectBlobs = (
-  db: Database,
-  blobs: BlobStore,
-  project: ProjectId
-): BlobStore =>
-  Object.create(blobs, {
-    get: {
-      value: async (hash: ContentHash) =>
-        (await hasFile(db, project, hash)) ? blobs.get(hash) : null,
-    },
-  }) as BlobStore
+/** Asks for the other way than the one that `beginUpload` says. */
+const noLinks = () =>
+  new RequestError("invalid-request", "Ask first how to send a file")
 
 /** A full disk, say, or an S3 that is down. The server goes on without. */
 function storageFailed(error: unknown): never {
@@ -97,7 +77,7 @@ function storageFailed(error: unknown): never {
  */
 async function storeFile(
   db: Database,
-  blobs: BlobStore,
+  blobs: FileStore,
   { bytes, hash }: { bytes: Uint8Array; hash: ContentHash },
   addRow: (tx: Database) => Promise<unknown>
 ) {
@@ -115,15 +95,18 @@ async function storeFile(
 }
 
 /**
- * The files of projects. `BlobStore` keeps each content once for the whole
- * server, and the table `project_file` says which project may read it.
+ * The files of projects. Only those in the table `project_file` are there for
+ * anyone. Others may still be on their way.
  */
 export function createFileRoutes(
   db: Database,
-  blobs: FileStore,
-  directDownloads: boolean
+  stores: FileStores,
+  isDirect: boolean
 ) {
   const startUpload = createUploadLimit()
+  /** Null if files go through this server. */
+  const linksOf = (project: ProjectId) =>
+    isDirect ? stores.of(project).links! : null
 
   return {
     async findMissingFiles({ params: { project }, body: { hashes } }) {
@@ -140,7 +123,53 @@ export function createFileRoutes(
       return { missing: hashes.filter((hash) => !present.has(hash)) }
     },
 
+    async beginUpload({ params: { project, hash }, body: { size } }) {
+      if (size > MAX_FILE_BYTES) throw tooLarge()
+      const links = linksOf(project)
+      if (!links) return { to: "server" }
+      // Nobody may replace a file that others rely on, and nobody checks what
+      // arrives. Old versions need it too.
+      const isStored = await db.$count(
+        projectFile,
+        and(eq(projectFile.projectId, project), eq(projectFile.hash, hash))
+      )
+      if (isStored) return { to: "stored" }
+      const link = await links.toWrite(hash, size).catch(storageFailed)
+      return { to: "link", link }
+    },
+
+    async finishUpload({ params: { project, hash }, account }) {
+      const links = linksOf(project)
+      if (!links) throw noLinks()
+      // Each holds a connection to the database while the bucket answers.
+      const end = startUpload(account.id)
+      await db
+        .transaction(async (tx) => {
+          // The clean-up must not delete it before it has a row.
+          await lockForUpload(tx, hash).catch(storageFailed)
+          const size = await links.sizeOf(hash).catch(storageFailed)
+          if (size === null) {
+            // Also if the clean-up was faster. Sending it again helps.
+            throw new RequestError(
+              "storage-unavailable",
+              "The file has not arrived"
+            )
+          }
+          // The link only takes what was announced, if the bucket checks that.
+          if (size > MAX_FILE_BYTES) throw tooLarge()
+          await tx
+            .insert(projectFile)
+            .values({ projectId: project, hash, size })
+            .onConflictDoNothing()
+        }, patiently)
+        .catch((error: unknown) => {
+          throw isMissingReference(error) ? noProject() : error
+        })
+        .finally(end)
+    },
+
     async uploadFile({ params: { project, hash }, account, readBytes }) {
+      if (isDirect) throw noLinks()
       const endUpload = startUpload(account.id)
       try {
         const bytes = await readBytes(MAX_FILE_BYTES)
@@ -154,7 +183,7 @@ export function createFileRoutes(
         await requireAccess(db, project, account.id, "edit")
         // Stored again even if some project has it. That tells the clean-up of
         // unused files that it is in use, and does not tell the sender anything.
-        await storeFile(db, blobs, { bytes, hash }, (tx) =>
+        await storeFile(db, stores.of(project), { bytes, hash }, (tx) =>
           tx
             .insert(projectFile)
             .values({ projectId: project, hash, size: bytes.length })
@@ -177,16 +206,11 @@ export function createFileRoutes(
           and(eq(projectFile.projectId, project), eq(projectFile.hash, hash))
         )
       if (!row) throw missing()
-      const { searchParams } = new URL(request.url)
-      if (
-        directDownloads &&
-        blobs.links &&
-        searchParams.get("direct") === "1"
-      ) {
-        const location = await blobs.links.to(hash).catch(storageFailed)
+      const location = await linksOf(project)?.toRead(hash).catch(storageFailed)
+      if (location) {
         return new Response(null, { status: 302, headers: { location } })
       }
-      const stored = await blobs.read(hash).catch(storageFailed)
+      const stored = await stores.of(project).read(hash).catch(storageFailed)
       if (!stored) {
         console.error(`File ${hash} is missing from storage`)
         throw missing()

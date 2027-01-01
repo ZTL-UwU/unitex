@@ -17,7 +17,7 @@ export async function openBucket() {
     files,
     /** The origin of the page that may read from it. */
     allowed: "",
-    /** The files that someone got with a link. */
+    /** What came with a link, such as `GET /papers/…`. */
     linked: [] as string[],
     refusesLinks: false,
     close: () => http.close(),
@@ -29,7 +29,11 @@ export async function openBucket() {
     const { pathname, searchParams } = new URL(request.url!, bucket.url)
     if (request.headers.origin === bucket.allowed) {
       response.setHeader("access-control-allow-origin", bucket.allowed)
+      response.setHeader("access-control-allow-methods", "GET, PUT")
     }
+    const isLinked = searchParams.has("X-Amz-Signature")
+    if (isLinked && bucket.refusesLinks) return response.writeHead(403).end()
+    if (isLinked) bucket.linked.push(`${request.method} ${pathname}`)
     response.setHeader("etag", '"x"')
     if (searchParams.has("list-type")) {
       return response.end(
@@ -41,10 +45,6 @@ export async function openBucket() {
     const content = files.get(pathname)
     if (request.method === "GET" || request.method === "HEAD") {
       if (!content) return response.writeHead(404).end()
-      if (searchParams.has("X-Amz-Signature")) {
-        if (bucket.refusesLinks) return response.writeHead(403).end()
-        bucket.linked.push(pathname)
-      }
       response.setHeader("content-length", content.length)
       return response.end(request.method === "GET" ? content : undefined)
     }
@@ -61,5 +61,5 @@ export const settingsOf = ({ url }: { url: string }) => ({
   UNITEX_S3_BUCKET: "papers",
   UNITEX_S3_ACCESS_KEY_ID: "key",
   UNITEX_S3_SECRET_ACCESS_KEY: "secret",
-  UNITEX_S3_DIRECT_DOWNLOADS: "on",
+  UNITEX_S3_DIRECT: "on",
 })

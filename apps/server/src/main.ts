@@ -11,7 +11,7 @@ import {
   hasAccounts,
 } from "./accounts.ts"
 import { createApp } from "./app.ts"
-import type { FileStore } from "./blobs/index.ts"
+import type { FileStores } from "./blobs/index.ts"
 import { ConfigError, readConfig, type Config } from "./config.ts"
 import { openDatabase, type Database } from "./database.ts"
 import { limitLog } from "./package-routes.ts"
@@ -20,7 +20,7 @@ import { resetPassword } from "./reset-password.ts"
 import {
   checkPackagesFolder,
   checkTexlive,
-  openBlobStore,
+  openFileStores,
   startCleanUp,
 } from "./storage.ts"
 import { createSync } from "./sync/sync.ts"
@@ -35,12 +35,12 @@ const SHUTDOWN_MS = 10_000
 
 async function start() {
   const config = readConfig(process.env)
-  const blobs = await openBlobStore(config)
+  const stores = await openFileStores(config)
   await checkPackagesFolder(config.packages.folder)
   await checkTexlive(config)
   const { db, close } = await openDatabase(config.databaseUrl)
   try {
-    await startServer(config, blobs, db, close)
+    await startServer(config, stores, db, close)
   } catch (error) {
     // Its connections would keep the process running.
     await close()
@@ -50,20 +50,20 @@ async function start() {
 
 async function startServer(
   config: Config,
-  blobs: FileStore,
+  stores: FileStores,
   db: Database,
   close: () => Promise<void>
 ) {
   const setupCode = createSetupCode()
   const auth = createAuth(db, config, setupCode)
-  const sync = createSync({ config, db, auth, blobs })
+  const sync = createSync({ config, db, auth, stores })
   const packages = createPackageProxy({
     cacheFolder: config.packages.folder,
     maxCacheBytes: config.packages.maxBytes,
     sources: config.packages.sources,
     log: limitLog(console.warn),
   })
-  const app = createApp({ config, db, auth, blobs, packages, sync })
+  const app = createApp({ config, db, auth, stores, packages, sync })
   const isNew = !(await hasAccounts(db))
   // Only probe the configured issuer. Contact Google when someone chooses it.
   if (config.oidc) void checkProvider(config.oidc)
@@ -83,7 +83,7 @@ async function startServer(
       `There is no account yet. The first one becomes the administrator and needs this setup code: ${setupCode}`
     )
   }
-  const stopCleanUp = startCleanUp(db, blobs)
+  const stopCleanUp = startCleanUp(db, stores)
 
   sync.attach(server as Server)
 

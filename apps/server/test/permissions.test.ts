@@ -186,6 +186,11 @@ const table: Record<Exclude<RouteName, "signOut">, [Call, ...string[]]> = {
                                                               ok,   ok,    ok,       ok,    ok,     ok,      out],
   findMissingFiles: [(c, { params }) => c.findMissingFiles({ params, body: { hashes: [hash] } }),
                                                               ok,   ok,    ok,       ok,    gone,   gone,    out],
+  beginUpload:      [(c, { params }) => c.beginUpload({ params: { ...params, hash }, body: { size: 1 } }),
+                                                              ok,   ok,    no,       no,    gone,   gone,    out],
+  // This server takes the files itself, so there is nothing to finish.
+  finishUpload:     [(c, { params }) => c.finishUpload({ params: { ...params, hash } }),
+                                                              "invalid-request", "invalid-request", no, no, gone, gone, out],
   uploadFile:       [(c, { params }) => c.uploadFile({ params: { ...params, hash }, body: content }),
                                                               ok,   ok,    no,       no,    gone,   gone,    out],
   downloadFile:     [(c, { params }) => c.downloadFile({ params: { ...params, hash } }),

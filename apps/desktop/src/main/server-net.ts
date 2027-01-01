@@ -134,7 +134,7 @@ export const askServer: Ask = (server, { method, url, body, ...rest }) =>
     // A large upload says nothing until all of it has arrived.
     timer = setTimeout(
       () => fail("unreachable", "Silence"),
-      (rest.answerMs ?? SILENCE_MS) + sending / BYTES_PER_MS
+      SILENCE_MS + sending / BYTES_PER_MS
     )
     if (body === undefined) request.end()
     else request.end(typeof body === "string" ? body : Buffer.from(body))

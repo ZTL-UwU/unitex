@@ -1,8 +1,31 @@
 import { createHash } from "node:crypto"
 
-import type { BlobStore, Bytes, ContentHash } from "@unitex/project-model"
+import type {
+  BlobStore,
+  Bytes,
+  ContentHash,
+  ProjectId,
+  StoredBlob,
+} from "@unitex/project-model"
 
-/** A store that can also send a file without having all of it in memory. */
+/**
+ * The files of all projects, each in a place of its own. With links, nobody here
+ * has seen what someone uploaded. So the files of one project must never stand
+ * in for those of another, also not if they say that they are the same.
+ */
+export interface FileStores {
+  of(project: ProjectId): FileStore
+  /** Every file that is stored, in no particular order. */
+  list(): AsyncIterable<StoredFile>
+  /** If there are links: where all of them lead to, for the page's policy. */
+  linksOrigin?: string
+}
+
+export interface StoredFile extends StoredBlob {
+  project: ProjectId
+}
+
+/** The files of one project. */
 export interface FileStore extends BlobStore {
   /**
    * The content in parts, read only as fast as it is taken. Nothing has checked
@@ -10,12 +33,17 @@ export interface FileStore extends BlobStore {
    * its end or cancel it.
    */
   read(hash: ContentHash): Promise<ReadableStream<Bytes> | null>
-  /** If browsers can get files from the store without this server. */
+  /** If the apps can reach the store without this server. */
   links?: {
-    /** Where all links lead to, for the page's policy. */
-    origin: string
     /** Lets whoever has it read this one file, for a minute. */
-    to(hash: ContentHash): Promise<string>
+    toRead(hash: ContentHash): Promise<string>
+    /**
+     * Lets whoever has it `PUT` this one file, for a minute, with just as many
+     * bytes. Nobody checks that they have this hash, except whoever reads it.
+     */
+    toWrite(hash: ContentHash, size: number): Promise<string>
+    /** Null if there is no such file. */
+    sizeOf(hash: ContentHash): Promise<number | null>
   }
 }
 

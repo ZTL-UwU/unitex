@@ -67,7 +67,7 @@ const environment = z.object({
   UNITEX_DATA_FOLDER: z
     .string()
     .default(resolve(import.meta.dirname, "../data")),
-  UNITEX_S3_DIRECT_DOWNLOADS: z
+  UNITEX_S3_DIRECT: z
     .enum(["on", "off"], { error: "has to be on or off" })
     .default("off"),
   UNITEX_TEXLIVE_URL: httpUrl
@@ -128,10 +128,7 @@ function readBucket(
 ): S3BlobStoreOptions | null {
   const given = Object.fromEntries(
     Object.entries(set)
-      .filter(
-        ([name]) =>
-          name.startsWith(start) && name !== "UNITEX_S3_DIRECT_DOWNLOADS"
-      )
+      .filter(([name]) => name.startsWith(start) && name !== "UNITEX_S3_DIRECT")
       .map(([name, value]) => [name.slice(start.length), value])
   )
   if (Object.keys(given).length === 0) return null
@@ -188,8 +185,8 @@ export interface Config {
   dataFolder: string
   /** Where uploaded files go, or null for the data folder. */
   s3: S3BlobStoreOptions | null
-  /** Whether browsers get files from the bucket, and not through the server. */
-  directDownloads: boolean
+  /** Whether the apps exchange files with the bucket, and none with us. */
+  isDirect: boolean
   /** Read-only objects for the LuaLaTeX engine. */
   texliveFolder?: string
   texliveSource?: {
@@ -254,20 +251,20 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   const s3 = readBucket(set, "UNITEX_S3_", problems)
   const texliveBucket = readBucket(set, "UNITEX_TEXLIVE_S3_", problems)
 
-  const directDownloads = data?.UNITEX_S3_DIRECT_DOWNLOADS === "on"
-  if (directDownloads && !("UNITEX_S3_ENDPOINT" in set)) {
+  const isDirect = data?.UNITEX_S3_DIRECT === "on"
+  if (isDirect && !("UNITEX_S3_ENDPOINT" in set)) {
     problems.push(
-      "UNITEX_S3_DIRECT_DOWNLOADS only works together with UNITEX_S3_ENDPOINT"
+      "UNITEX_S3_DIRECT only works together with UNITEX_S3_ENDPOINT"
     )
   }
   if (
-    directDownloads &&
+    isDirect &&
     data.UNITEX_URL.protocol === "https:" &&
     s3 &&
     new URL(s3.endpoint).protocol === "http:"
   ) {
     problems.push(
-      "UNITEX_S3_DIRECT_DOWNLOADS needs a UNITEX_S3_ENDPOINT with https://, or browsers refuse it"
+      "UNITEX_S3_DIRECT needs a UNITEX_S3_ENDPOINT with https://, or browsers refuse it"
     )
   }
 
@@ -301,7 +298,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     webFolder: resolve(data.UNITEX_WEB_FOLDER),
     dataFolder,
     s3,
-    directDownloads,
+    isDirect,
     ...(texliveFrom && {
       texliveSource: {
         from: texliveFrom,

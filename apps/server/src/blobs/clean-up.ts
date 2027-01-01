@@ -1,8 +1,8 @@
-import type { BlobStore, ContentHash } from "@unitex/project-model"
+import type { FileStores, StoredFile } from "./file-store.ts"
 
 /** `Lock` is what `exclusively` hands on to `isUsed`, such as a transaction. */
 export interface DeleteUnusedBlobsOptions<Lock> {
-  isUsed(hash: ContentHash, lock: Lock): Promise<boolean>
+  isUsed(file: StoredFile, lock: Lock): Promise<boolean>
   /**
    * Files stored at or after this timestamp (ms since 1970, UTC) are kept.
    * Leave a margin of at least a day, because S3 timestamps have whole-second
@@ -10,13 +10,13 @@ export interface DeleteUnusedBlobsOptions<Lock> {
    */
   olderThan: number
   /**
-   * Runs `work` while nobody else can start to use or delete `hash` (for
+   * Runs `work` while nobody else can start to use or delete `file` (for
    * example via a per-hash database lock also taken by uploads). Both `isUsed` and
    * `delete` run inside this lock so a file referenced while `isUsed`
    * is in flight cannot be deleted.
    */
   exclusively(
-    hash: ContentHash,
+    file: StoredFile,
     work: (lock: Lock) => Promise<void>
   ): Promise<void>
 }
@@ -31,7 +31,7 @@ export interface CleanUpResult {
  * immediately without deleting further files if `isUsed` rejects.
  */
 export async function deleteUnusedBlobs<Lock>(
-  store: BlobStore,
+  stores: FileStores,
   { isUsed, olderThan, exclusively }: DeleteUnusedBlobsOptions<Lock>
 ): Promise<CleanUpResult> {
   if (!Number.isFinite(olderThan)) {
@@ -41,16 +41,16 @@ export async function deleteUnusedBlobs<Lock>(
   let deleted = 0
   let kept = 0
 
-  for await (const file of store.list()) {
+  for await (const file of stores.list()) {
     if (!(file.storedAt < olderThan)) {
       kept++
       continue
     }
-    await exclusively(file.hash, async (lock) => {
-      if (await isUsed(file.hash, lock)) {
+    await exclusively(file, async (lock) => {
+      if (await isUsed(file, lock)) {
         kept++
       } else {
-        await store.delete(file.hash)
+        await stores.of(file.project).delete(file.hash)
         deleted++
       }
     })

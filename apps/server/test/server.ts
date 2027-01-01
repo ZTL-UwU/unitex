@@ -14,7 +14,7 @@ import { Client as PgClient } from "pg"
 
 import { createAuth } from "../src/accounts.ts"
 import { createApp } from "../src/app.ts"
-import type { FileStore } from "../src/blobs/index.ts"
+import type { FileStore, FileStores } from "../src/blobs/index.ts"
 import type { Config } from "../src/config.ts"
 import {
   migrationsFolder,
@@ -76,7 +76,7 @@ export const testConfig: Config = {
   webFolder: import.meta.dirname,
   dataFolder: "",
   s3: null,
-  directDownloads: false,
+  isDirect: false,
   packages: { folder: "", maxBytes: 0, sources: {} },
   signUp: "invitation",
   // So that each person can have an address, and with it rate limits.
@@ -89,6 +89,20 @@ export class MemoryFileStore extends MemoryBlobStore implements FileStore {
   async read(hash: ContentHash) {
     const blob = this.stored.get(hash)
     return blob ? new Blob([blob.bytes]).stream() : null
+  }
+}
+
+export class MemoryFileStores implements FileStores {
+  readonly stores = new Map<ProjectId, MemoryFileStore>()
+  of(project: ProjectId) {
+    const store = this.stores.get(project) ?? new MemoryFileStore()
+    this.stores.set(project, store)
+    return store
+  }
+  async *list() {
+    for (const [project, store] of [...this.stores]) {
+      for await (const file of store.list()) yield { ...file, project }
+    }
   }
 }
 
@@ -143,13 +157,13 @@ export async function startServer(
   packages: Packages = async () => null,
   database = openTestDatabase(),
   quietMs?: number,
-  blobs = new MemoryFileStore()
+  stores: FileStores = new MemoryFileStores()
 ) {
   const { db, close } = await database
   const config = { ...testConfig, ...options }
   const auth = createAuth(db, config, SETUP_CODE)
-  const sync = createSync({ config, db, auth, blobs, quietMs })
-  const app = createApp({ config, db, auth, blobs, packages, sync })
+  const sync = createSync({ config, db, auth, stores, quietMs })
+  const app = createApp({ config, db, auth, stores, packages, sync })
   let http: Server | undefined
   // The first account, so that everyone later is an ordinary one.
   let admin: Person | undefined
@@ -176,11 +190,13 @@ export async function startServer(
   return {
     app,
     auth,
-    blobs,
     config,
     db,
     packages,
     signUp,
+    /** As `MemoryFileStores`, if the test has not given others. */
+    filesOf: (project: ProjectId) => stores.of(project) as MemoryFileStore,
+    stores,
     sync,
 
     /** Opens a port, which only WebSockets need. Returns its address. */

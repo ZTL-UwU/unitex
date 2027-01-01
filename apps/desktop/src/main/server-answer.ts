@@ -35,8 +35,6 @@ export interface NetRequest {
   isHistory?: boolean
   /** Answers with a redirect. Otherwise it counts as no answer. */
   redirect?: "answer"
-  /** How long to wait for the beginning of an answer, if not a minute. */
-  answerMs?: number
 }
 
 /** Null for a server that the person has not added yet. */

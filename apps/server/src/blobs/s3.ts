@@ -2,16 +2,17 @@ import http from "node:http"
 import https from "node:https"
 import { Readable } from "node:stream"
 
-import { AwsClient } from "aws4fetch"
+import { AwsClient, AwsV4Signer } from "aws4fetch"
 
 import {
   contentHashSchema,
+  projectIdSchema,
   type Bytes,
   type ContentHash,
   type StoredBlob,
 } from "@unitex/project-model"
 
-import { streamOf, type FileStore } from "./file-store.ts"
+import { streamOf, type FileStore, type FileStores } from "./file-store.ts"
 import { hashBytes } from "./hash.ts"
 
 export interface S3BlobStoreOptions {
@@ -30,23 +31,49 @@ const MAX_RETRIES = 4
 const INITIAL_RETRY_MS = 50
 const IDLE_TIMEOUT_MS = 30_000
 const BYTES_PER_EXTRA_SECOND = 100_000
-/** Browsers follow a link at once. */
+/** The apps follow a link at once. Only the begin has to be in this time. */
 const LINK_SECONDS = 60
 const PART_BYTES = 256 * 1024
 
+/** Stores files under `<prefix><project>/<hash>`. */
+export function createS3Stores(options: S3BlobStoreOptions): FileStores {
+  const bucket = openBucket(options)
+  return {
+    of: (project) => storeIn(bucket, `${project}/`),
+    list: () =>
+      bucket.list((name) => {
+        const [folder, file, ...rest] = name.split("/")
+        const project = projectIdSchema.safeParse(folder).data
+        const hash = contentHashSchema.safeParse(file).data
+        return project && hash && !rest.length ? { project, hash } : null
+      }),
+    linksOrigin: bucket.urlOf().origin,
+  }
+}
+
+/** Stores files under `<prefix><hash>`. */
+export const createS3BlobStore = (options: S3BlobStoreOptions): FileStore =>
+  storeIn(openBucket(options), "")
+
 /**
- * Stores files in an S3-compatible bucket under `<prefix><hash>`.
+ * An S3-compatible bucket, and in it only what begins with the prefix.
  *
  * The access key needs `s3:ListBucket` permission in addition to object
  * permissions: without `s3:ListBucket`, Amazon S3 answers 403 instead of 404
  * for a file that is not there.
  */
-export function createS3BlobStore(options: S3BlobStoreOptions): FileStore {
+function openBucket(options: S3BlobStoreOptions) {
   const { baseUrl, bucket, prefix, forcePathStyle } = validateOptions(options)
-
   const client = createClient(options)
-
-  const objectKey = (hash: ContentHash) => `${prefix}${hash}`
+  /** Without a name, it is the address of the bucket. */
+  const urlOf = (name?: string, query?: Record<string, string>) =>
+    buildUrl(
+      baseUrl,
+      bucket,
+      forcePathStyle,
+      name === undefined ? undefined : prefix + name,
+      query
+    )
 
   async function send(
     operation: string,
@@ -116,8 +143,8 @@ export function createS3BlobStore(options: S3BlobStoreOptions): FileStore {
     }
   }
 
-  async function assertBucketExists(operation: string): Promise<void> {
-    const url = buildUrl(baseUrl, bucket, forcePathStyle)
+  async function assertExists(operation: string): Promise<void> {
+    const url = urlOf()
     const { response, timer } = await send(operation, "HEAD", url)
     timer.clear()
     await response.body?.cancel().catch(() => {})
@@ -128,9 +155,64 @@ export function createS3BlobStore(options: S3BlobStoreOptions): FileStore {
     }
   }
 
+  /** `read` says what a file is from the rest of its key, or null. */
+  async function* list<T>(
+    read: (name: string) => T | null
+  ): AsyncGenerator<T & Omit<StoredBlob, "hash">> {
+    let continuationToken: string | undefined
+    const seenTokens = new Set<string>()
+
+    for (;;) {
+      const query: Record<string, string> = { "list-type": "2" }
+      if (prefix) query.prefix = prefix
+      if (continuationToken) query["continuation-token"] = continuationToken
+
+      const url = urlOf(undefined, query)
+      const { response, timer } = await send("list", "GET", url)
+      if (!response.ok) {
+        throw await s3ResponseError("list", response, timer)
+      }
+
+      const xml = await readTextWithIdleTimeout("list", response, timer)
+      const page = parseListPage(xml, prefix, read)
+      for (const item of page.items) {
+        yield item
+      }
+
+      if (!page.isTruncated) break
+      if (!page.nextContinuationToken) {
+        throw new Error(
+          "S3 list response was truncated without a continuation token"
+        )
+      }
+      if (seenTokens.has(page.nextContinuationToken)) {
+        throw new Error("S3 list response repeated a continuation token")
+      }
+      seenTokens.add(page.nextContinuationToken)
+      continuationToken = page.nextContinuationToken
+    }
+  }
+
+  return { client, urlOf, send, assertExists, list }
+}
+
+/** The files whose keys go on with `folder`, and then only their hash. */
+function storeIn(
+  bucket: ReturnType<typeof openBucket>,
+  folder: string
+): FileStore {
+  const { client, send } = bucket
+  const urlOf = (hash: ContentHash, query?: Record<string, string>) =>
+    bucket.urlOf(folder + hash, query)
+  const parseName = (name: string) => {
+    if (!name.startsWith(folder)) return null
+    const hash = contentHashSchema.safeParse(name.slice(folder.length)).data
+    return hash ? { hash } : null
+  }
+
   /** Asks for a file. Null if there is none. */
   async function startGet(hash: ContentHash) {
-    const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash))
+    const url = urlOf(hash)
 
     const { response, timer } = await send("get", "GET", url)
     if (response.status === 404) {
@@ -142,7 +224,7 @@ export function createS3BlobStore(options: S3BlobStoreOptions): FileStore {
       }
       // Some S3-compatible servers omit the XML body on 404. Verify the
       // bucket exists so a wrong bucket is never reported as a missing file.
-      await assertBucketExists("get")
+      await bucket.assertExists("get")
       return null
     }
     if (!response.ok) {
@@ -152,13 +234,69 @@ export function createS3BlobStore(options: S3BlobStoreOptions): FileStore {
     return { response, timer }
   }
 
+  async function sizeOf(rawHash: ContentHash): Promise<number | null> {
+    const hash = contentHashSchema.parse(rawHash)
+    const { response, timer } = await send("has", "HEAD", urlOf(hash))
+    timer.clear()
+    await response.body?.cancel().catch(() => {})
+    if (response.ok) {
+      const contentLength = response.headers.get("content-length")
+      if (!response.headers.get("etag")) {
+        throw new Error("S3 has failed: response missing ETag header")
+      }
+      if (!contentLength || !/^\d+$/.test(contentLength.trim())) {
+        throw new Error(
+          "S3 has failed: response missing valid Content-Length header"
+        )
+      }
+      return Number(contentLength)
+    }
+    if (response.status === 404) {
+      // HEAD has no body, so check the bucket to tell NoSuchKey from NoSuchBucket.
+      await bucket.assertExists("has")
+      return null
+    }
+    throw new Error(`S3 has failed (status ${response.status})`)
+  }
+
+  /** Whoever uses the link has to send the same `headers`. */
+  async function sign(
+    method: "GET" | "PUT",
+    rawHash: ContentHash,
+    {
+      headers,
+      query,
+    }: { headers?: Record<string, string>; query?: Record<string, string> }
+  ): Promise<string> {
+    const url = urlOf(contentHashSchema.parse(rawHash), {
+      ...query,
+      "X-Amz-Expires": String(LINK_SECONDS),
+    })
+    try {
+      const signer = new AwsV4Signer({
+        ...{ method, url: url.href, headers, service: "s3" },
+        accessKeyId: client.accessKeyId,
+        secretAccessKey: client.secretAccessKey,
+        region: client.region!,
+        cache: client.cache,
+        signQuery: true,
+        // Otherwise it leaves out the length, which limits what arrives.
+        allHeaders: true,
+      })
+      return (await signer.sign()).url.href
+    } catch {
+      // Whatever went wrong could name the key.
+      throw new Error("S3 link failed: request signing failed")
+    }
+  }
+
   return {
     async put(content: Uint8Array): Promise<ContentHash> {
       // Not copied, because it can be large and come eight times at once. So
       // the caller must not change it until this is done.
       const bytes = content as Bytes
       const hash = await hashBytes(bytes)
-      const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash))
+      const url = urlOf(hash)
 
       const { response, timer } = await send("put", "PUT", url, {
         body: bytes,
@@ -212,55 +350,25 @@ export function createS3BlobStore(options: S3BlobStoreOptions): FileStore {
     },
 
     links: {
-      origin: buildUrl(baseUrl, bucket, forcePathStyle).origin,
-      async to(rawHash) {
-        const hash = contentHashSchema.parse(rawHash)
-        const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash), {
-          "X-Amz-Expires": String(LINK_SECONDS),
-        })
-        try {
-          const signed = await client.sign(url.href, {
-            aws: { signQuery: true },
-          })
-          return signed.url
-        } catch {
-          // Whatever went wrong could name the key.
-          throw new Error("S3 link failed: request signing failed")
-        }
-      },
+      toRead: (hash) =>
+        sign("GET", hash, {
+          query: {
+            // Whoever sent the file could say that it is a page, and the link
+            // would show it.
+            "response-content-type": "application/octet-stream",
+            "response-content-disposition": "attachment",
+          },
+        }),
+      toWrite: (hash, size) =>
+        sign("PUT", hash, { headers: { "content-length": String(size) } }),
+      sizeOf,
     },
 
-    async has(rawHash: ContentHash): Promise<boolean> {
-      const hash = contentHashSchema.parse(rawHash)
-      const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash))
-
-      const { response, timer } = await send("has", "HEAD", url)
-      timer.clear()
-      await response.body?.cancel().catch(() => {})
-      if (response.ok) {
-        const etag = response.headers.get("etag")
-        const contentLength = response.headers.get("content-length")
-        if (!etag) {
-          throw new Error("S3 has failed: response missing ETag header")
-        }
-        if (!contentLength || !/^\d+$/.test(contentLength.trim())) {
-          throw new Error(
-            "S3 has failed: response missing valid Content-Length header"
-          )
-        }
-        return true
-      }
-      if (response.status === 404) {
-        // HEAD has no body, so check the bucket to tell NoSuchKey from NoSuchBucket.
-        await assertBucketExists("has")
-        return false
-      }
-      throw new Error(`S3 has failed (status ${response.status})`)
-    },
+    has: async (hash) => (await sizeOf(hash)) !== null,
 
     async delete(rawHash: ContentHash): Promise<void> {
       const hash = contentHashSchema.parse(rawHash)
-      const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash))
+      const url = urlOf(hash)
 
       const { response, timer } = await send("delete", "DELETE", url)
       if (response.ok) {
@@ -277,40 +385,7 @@ export function createS3BlobStore(options: S3BlobStoreOptions): FileStore {
       throw await s3ResponseError("delete", response, timer)
     },
 
-    async *list(): AsyncGenerator<StoredBlob> {
-      let continuationToken: string | undefined
-      const seenTokens = new Set<string>()
-
-      for (;;) {
-        const query: Record<string, string> = { "list-type": "2" }
-        if (prefix) query.prefix = prefix
-        if (continuationToken) query["continuation-token"] = continuationToken
-
-        const url = buildUrl(baseUrl, bucket, forcePathStyle, undefined, query)
-        const { response, timer } = await send("list", "GET", url)
-        if (!response.ok) {
-          throw await s3ResponseError("list", response, timer)
-        }
-
-        const xml = await readTextWithIdleTimeout("list", response, timer)
-        const page = parseListPage(xml, prefix)
-        for (const item of page.items) {
-          yield item
-        }
-
-        if (!page.isTruncated) break
-        if (!page.nextContinuationToken) {
-          throw new Error(
-            "S3 list response was truncated without a continuation token"
-          )
-        }
-        if (seenTokens.has(page.nextContinuationToken)) {
-          throw new Error("S3 list response repeated a continuation token")
-        }
-        seenTokens.add(page.nextContinuationToken)
-        continuationToken = page.nextContinuationToken
-      }
-    },
+    list: () => bucket.list(parseName),
   }
 }
 
@@ -599,13 +674,17 @@ async function s3ResponseError(
   )
 }
 
-interface ListPage {
-  items: StoredBlob[]
+interface ListPage<T> {
+  items: T[]
   isTruncated: boolean
   nextContinuationToken?: string
 }
 
-function parseListPage(xml: string, prefix: string): ListPage {
+function parseListPage<T>(
+  xml: string,
+  prefix: string,
+  read: (name: string) => T | null
+): ListPage<T & Omit<StoredBlob, "hash">> {
   if (
     !/<ListBucketResult(?:\s|>)/.test(xml) ||
     !xml.includes("</ListBucketResult>")
@@ -618,7 +697,7 @@ function parseListPage(xml: string, prefix: string): ListPage {
     throw new Error("S3 list response missing valid IsTruncated element")
   }
 
-  const items: StoredBlob[] = []
+  const items: (T & Omit<StoredBlob, "hash">)[] = []
   const contentsPattern = /<Contents>([\s\S]*?)<\/Contents>/g
   let match: RegExpExecArray | null
   while ((match = contentsPattern.exec(xml)) !== null) {
@@ -626,28 +705,27 @@ function parseListPage(xml: string, prefix: string): ListPage {
     const key = extractXmlTag(block, "Key")
     if (key == null || !key.startsWith(prefix)) continue
 
-    const parsedHash = contentHashSchema.safeParse(key.slice(prefix.length))
-    if (!parsedHash.success) continue
+    const name = key.slice(prefix.length)
+    const file = read(name)
+    if (!file) continue
 
     const sizeText = extractXmlTag(block, "Size")
     const lastModified = extractXmlTag(block, "LastModified")
     if (sizeText == null || !/^\d+$/.test(sizeText.trim())) {
-      throw new Error(`S3 list entry for ${parsedHash.data} has invalid Size`)
+      throw new Error(`S3 list entry for ${name} has invalid Size`)
     }
     const size = Number(sizeText)
     if (!Number.isSafeInteger(size)) {
-      throw new Error(`S3 list entry for ${parsedHash.data} has invalid Size`)
+      throw new Error(`S3 list entry for ${name} has invalid Size`)
     }
 
     const storedAt =
       lastModified != null ? Date.parse(lastModified) : Number.NaN
     if (!Number.isFinite(storedAt)) {
-      throw new Error(
-        `S3 list entry for ${parsedHash.data} has invalid LastModified`
-      )
+      throw new Error(`S3 list entry for ${name} has invalid LastModified`)
     }
 
-    items.push({ hash: parsedHash.data, size, storedAt })
+    items.push({ ...file, size, storedAt })
   }
 
   const nextContinuationToken = extractXmlTag(xml, "NextContinuationToken")

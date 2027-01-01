@@ -10,6 +10,7 @@ import type { AddressInfo } from "node:net"
 export interface FakeS3Object {
   bytes: Uint8Array
   lastModified: Date
+  contentType?: string
 }
 
 export interface FakeS3Server {
@@ -165,6 +166,10 @@ async function handleRequest(
 
   if (state.corsOrigin && req.headers.origin === state.corsOrigin) {
     res.setHeader("Access-Control-Allow-Origin", state.corsOrigin)
+    if (req.method === "OPTIONS") {
+      res.setHeader("Access-Control-Allow-Methods", "GET, PUT")
+      return void res.writeHead(200).end()
+    }
   }
   const sigError = req.url?.includes("X-Amz-Signature=")
     ? verifyLink(req, state)
@@ -225,7 +230,11 @@ async function handleRequest(
   switch (req.method) {
     case "PUT": {
       const bytes = new Uint8Array(body)
-      bucket.set(key, { bytes, lastModified: new Date() })
+      bucket.set(key, {
+        bytes,
+        lastModified: new Date(),
+        contentType: req.headers["content-type"],
+      })
       const etag = `"${md5Hex(bytes)}"`
       res.writeHead(200, { ETag: etag }).end()
       return
@@ -236,8 +245,13 @@ async function handleRequest(
         sendXmlError(res, 404, "NoSuchKey", "The specified key does not exist")
         return
       }
+      const disposition = url.searchParams.get("response-content-disposition")
+      if (disposition) res.setHeader("Content-Disposition", disposition)
       res.writeHead(200, {
-        "Content-Type": "application/octet-stream",
+        "Content-Type":
+          url.searchParams.get("response-content-type") ??
+          object.contentType ??
+          "application/octet-stream",
         "Content-Length": String(object.bytes.byteLength),
         ETag: `"${md5Hex(object.bytes)}"`,
       })
@@ -390,7 +404,7 @@ function verifySigV4(
   return null
 }
 
-/** A link that carries its signature, for `GET` only. */
+/** A link that carries its signature. */
 function verifyLink(
   req: IncomingMessage,
   expected: { region: string; accessKeyId: string; secretAccessKey: string }
@@ -418,8 +432,12 @@ function verifyLink(
     .map(([name, value]) => `${encode(name)}=${encode(value)}`)
     .sort()
     .join("&")
-  if (get("X-Amz-SignedHeaders") !== "host") return refuse("AccessDenied")
-  const canonical = `${req.method}\n${url.pathname}\n${query}\nhost:${req.headers.host}\n\nhost\nUNSIGNED-PAYLOAD`
+  const signed = get("X-Amz-SignedHeaders")
+  const headers = signed
+    .split(";")
+    .map((name) => `${name}:${headerValue(req, name) ?? ""}\n`)
+    .join("")
+  const canonical = `${req.method}\n${url.pathname}\n${query}\n${headers}\n${signed}\nUNSIGNED-PAYLOAD`
   const toSign = `AWS4-HMAC-SHA256\n${date}\n${scope}\n${sha256Hex(canonical)}`
   const key = scope
     .split("/")
