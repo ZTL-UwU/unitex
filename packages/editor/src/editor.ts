@@ -88,6 +88,18 @@ export function createEditor(
     lineNumbersMinChars: 4,
   })
 
+  /** Monaco leaves no space before the longest line number by itself. */
+  let numberWidth = 4
+  function fitLineNumbers() {
+    const digits = String(editor.getModel()?.getLineCount() ?? 1).length
+    const width = Math.max(4, digits + 1)
+    if (width === numberWidth) return
+    numberWidth = width
+    editor.updateOptions({ lineNumbersMinChars: width })
+  }
+  editor.onDidChangeModel(fitLineNumbers)
+  editor.onDidChangeModelContent(fitLineNumbers)
+
   // The command palette lists these.
   const allActions = editor.getSupportedActions.bind(editor)
   editor.getSupportedActions = () => {

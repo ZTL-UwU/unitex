@@ -12,6 +12,7 @@ interface Range {
 /** The parts of Monaco's API and of the sample page that these tests use. */
 interface Editor {
   getValue(): string
+  getModel(): { setValue(text: string): void }
   getPosition(): { lineNumber: number; column: number }
   setPosition(position: { lineNumber: number; column: number }): void
   getSelection(): Range
@@ -264,6 +265,37 @@ test("a hidden file keeps its caret at the text that others move", async ({
         .filter(({ options }) => options.description === "remembered-place")
     )
   ).toEqual([])
+})
+
+test("line numbers keep their distance from the edge", async ({
+  page,
+  openSample,
+}) => {
+  await openSample("main")
+  await expect(editorText(page)).toContainText("We measured")
+  /** The space before the longest number, in pixels. */
+  const gap = () =>
+    page.evaluate(() => {
+      const margin = document.querySelector(".monaco-editor .margin")!
+      const numbers = [...margin.querySelectorAll(".line-numbers")]
+      const starts = numbers.map((number) => {
+        const range = document.createRange()
+        range.selectNodeContents(number)
+        return range.getBoundingClientRect().left
+      })
+      return Math.min(...starts) - margin.getBoundingClientRect().left
+    })
+  for (const lines of [1200, 12_000]) {
+    await page.evaluate((lines) => {
+      const editor = monaco.editor.getEditors()[0]!
+      editor.getModel().setValue("text\n".repeat(lines))
+      editor.setScrollTop(lines * 21)
+    }, lines)
+    await expect(
+      page.locator(".line-numbers", { hasText: String(lines) })
+    ).toBeVisible()
+    await expect.poll(gap).toBeGreaterThan(5)
+  }
 })
 
 test("the theme follows the app in an open editor", async ({
