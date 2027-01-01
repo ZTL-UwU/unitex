@@ -357,6 +357,9 @@ it("checks matching locale slots, language names and font operands", () => {
   expect(policy.state.digest).toBe(before)
   for (const code of [
     setup.replace("[5]", "[6]"),
+    setup.replace("dutch", "Arabic"),
+    setup.replace("dutch", "HEBREW"),
+    load.replaceAll("czech", "ArAbIc"),
     setup.replace("dutch", "a' f() --"),
     load.replace("czech", "italian"),
     load.replaceAll("czech", "hebrew"),

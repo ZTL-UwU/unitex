@@ -277,7 +277,7 @@ as the CJK modules. The original files remain visible to the document.
 
 - French Babel reads three glue definitions from TeX. Invalidate on
   entry to the glue parser and on insertion into the font cache.
-  Compare the resulting spacing table, language number, four attribute
+  Compare the resulting spacing table, language number, three attribute
   numbers, penalty and each cached font's space, stretch and shrink.
   Each copy of the glyph template gets its character, font and attributes
   before copying. The penalty gets fresh attributes too. The euphonic
