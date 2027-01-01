@@ -60,6 +60,8 @@ export interface OpenFiles extends Store<OpenFilesState> {
   open(id: FileId): void
   close(id: FileId): void
   focus(): void
+  /** Formats the file that is shown. */
+  format(): void
   /** Opens the file, too. */
   jumpTo(location: SourceLocation): void
   /** Makes a new file of the text of one that was deleted. */
@@ -315,6 +317,7 @@ export function openFiles({
     open,
     close,
     focus: () => withEditor((editor) => editor.focus()),
+    format: () => withEditor((editor) => editor.format()),
     jumpTo(location) {
       const file = project.fileAt(location.path)
       if (file?.kind !== "text") return

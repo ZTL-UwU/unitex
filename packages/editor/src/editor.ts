@@ -2,7 +2,8 @@ import type { Diagnostic } from "@unitex/compiler-api"
 import type { FileId, ProjectPath } from "@unitex/project-model"
 
 import type { GrammarName } from "./grammars.ts"
-import { languageOf, languageRules } from "./languages.ts"
+import { editsBetween, offsetAfter } from "./edits-between.ts"
+import { canFormat, languageOf, languageRules } from "./languages.ts"
 import { createModel, monaco, setLanguage } from "./monaco.ts"
 import { baseOptions, createElement } from "./options.ts"
 import { rememberPlaces } from "./places.ts"
@@ -41,6 +42,10 @@ const severities = {
 /** Monaco's name for the condition of our own command. */
 const canShowKey = "unitex.canShowInPreview"
 
+const canFormatKey = "unitex.canFormat"
+/** How often to format again because others typed meanwhile. */
+const formatTries = 5
+
 /** Commands of the features we use that need something we do not have. */
 const useless = new Set([
   "editor.action.marker.nextInFiles",
@@ -57,6 +62,11 @@ monaco.editor.addKeybindingRules([
     command: "editor.action.marker.prev",
   },
 ])
+
+/** Monaco shows with it why a file is read-only, and has no types for it. */
+interface MessageController extends monaco.editor.IEditorContribution {
+  showMessage(message: string, position: monaco.IPosition): void
+}
 
 let count = 0
 
@@ -113,10 +123,20 @@ export function createEditor(
   }
 
   const canShowInPreview = editor.createContextKey<boolean>(canShowKey, true)
+  const canFormatNow = editor.createContextKey<boolean>(canFormatKey, false)
+
+  const formatterOf = ({ path, model }: File) =>
+    canFormat(path)
+      ? services.find(({ language }) => language === model.getLanguageId())
+          ?.format
+      : undefined
+  const readOnlyReason = () =>
+    shown?.readOnly ?? (settings.readOnly ? "viewer" : null)
 
   function applyOptions() {
     canShowInPreview.set(settings.canShowInPreview ?? true)
-    const reason = shown?.readOnly ?? (settings.readOnly ? "viewer" : null)
+    const reason = readOnlyReason()
+    canFormatNow.set(!reason && !!shown && !!formatterOf(shown))
     editor.updateOptions({
       ...baseOptions(settings),
       ariaLabel: shown?.path,
@@ -180,6 +200,133 @@ export function createEditor(
       go()
     })
   }
+
+  /** At the caret, until it moves. */
+  function say(message: string) {
+    const position = editor.getPosition()!
+    editor.revealPositionInCenterIfOutsideViewport(position)
+    editor
+      .getContribution<MessageController>("editor.contrib.messageController")
+      ?.showMessage(message, position)
+  }
+
+  let isComposing = false
+  editor.onDidCompositionStart(() => (isComposing = true))
+  // `editor.inComposition` is wrong after some of these.
+  const compositionEnds = [
+    editor.onDidCompositionEnd,
+    editor.onDidBlurEditorText,
+    editor.onDidChangeModel,
+    editor.onDidDispose,
+  ]
+  for (const on of compositionEnds) on(() => (isComposing = false))
+
+  /** An input method replaces the wrong characters if its line changes. */
+  async function compositionEnd() {
+    while (isComposing) {
+      await new Promise<void>((resolve) => {
+        const waiting = compositionEnds.map((on) =>
+          on(() => {
+            for (const listener of waiting) listener.dispose()
+            // The text of the input method may still come.
+            setTimeout(resolve)
+          })
+        )
+      })
+    }
+  }
+
+  /** What is being formatted. */
+  let formatted: File | null = null
+  const closed = new AbortController()
+
+  async function format() {
+    const file = shown
+    if (!file || formatted === file || readOnlyReason()) return
+    formatted = file
+    const { model } = file
+    const isThere = () =>
+      !closed.signal.aborted && shown === file && readOnlyReason() === null
+    try {
+      const formatText = formatterOf(file)
+      if (!formatText) throw new Error("Nothing can format it")
+      for (let i = 0; i < formatTries; i++) {
+        const version = model.getVersionId()
+        const before = model.getValue()
+        const after = await formatText(
+          { path: file.path, text: before },
+          closed.signal
+        )
+        await compositionEnd()
+        if (!isThere()) return
+        // Someone else typed in the meantime, or the one who waits.
+        if (model.getVersionId() !== version) continue
+        if (after === null) say(text.hasMistakes)
+        else replace(model, after)
+        return
+      }
+      throw new Error("The text did not stop changing")
+    } catch (error) {
+      if (!isThere()) return
+      console.warn("The file could not be formatted:", error)
+      say(text.notFormatted)
+    } finally {
+      if (formatted === file) formatted = null
+    }
+  }
+
+  /** The caret keeps its height on the screen. */
+  function replace(model: TextModel, after: string) {
+    const edits = editsBetween(model.getValue(), after)
+    if (edits.length === 0) return
+    const height = () => {
+      const { lineNumber, column } = editor.getPosition()!
+      return editor.getTopForPosition(lineNumber, column)
+    }
+    const offset = height() - editor.getScrollTop()
+    // Monaco joins very many edits into one, in which it cannot follow a caret.
+    const selections = editor.getSelections()!.map((selection) => {
+      const { lineNumber, column } = selection.getPosition()
+      const start = {
+        lineNumber: selection.selectionStartLineNumber,
+        column: selection.selectionStartColumn,
+      }
+      return [start, { lineNumber, column }].map((position) =>
+        offsetAfter(edits, model.getOffsetAt(position))
+      )
+    })
+    editor.pushUndoStop()
+    editor.executeEdits(
+      "unitex.format",
+      edits.map(({ from, to, text }) => ({
+        range: monaco.Range.fromPositions(
+          model.getPositionAt(from),
+          model.getPositionAt(to)
+        ),
+        text,
+      })),
+      () =>
+        selections.map(([start, caret]) =>
+          monaco.Selection.fromPositions(
+            model.getPositionAt(start!),
+            model.getPositionAt(caret!)
+          )
+        )
+    )
+    editor.pushUndoStop()
+    editor.setScrollTop(height() - offset)
+  }
+
+  editor.addAction({
+    id: "unitex.format",
+    label: text.formatFile,
+    precondition: canFormatKey,
+    keybindings: [
+      monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF,
+    ],
+    contextMenuGroupId: "1_modification",
+    run: format,
+  })
 
   if (onShowInPreview) {
     const report = ({ lineNumber, column }: monaco.IPosition) => {
@@ -257,12 +404,14 @@ export function createEditor(
       }, markTime)
       return file.id
     },
+    format: () => void format(),
     updateSettings(changes) {
       Object.assign(settings, changes)
       applyOptions()
     },
     focus: () => editor.focus(),
     dispose() {
+      closed.abort()
       disconnect()
       for (const id of [...files.keys()]) closeFile(id)
       editor.dispose()

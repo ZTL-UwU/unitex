@@ -49,7 +49,7 @@ apps/compile-worker   sandboxed LaTeX and Typst builds
 packages/ui               shadcn components and theme, no app logic
 packages/app-ui           screens shared by both shells, built from ui
 packages/editor           Monaco setup and language features
-packages/language-latex   completes and explains LaTeX and BibTeX
+packages/language-latex   completes, explains and formats LaTeX and BibTeX
 packages/server-api       routes, roles and client of the server's API
 packages/monaco-yjs       Yjs binding for Monaco
 packages/project-folder   writes a project into a folder on disk, only for Node
@@ -61,7 +61,7 @@ packages/compiler-rtex    driver for realtime-tex, which runs LuaLaTeX
 packages/compiler-tex     driver for our own TeX engine, which runs LuaLaTeX
 packages/compiler-texyon  Texyon driver
 packages/compiler-node    runs command-line compilers and language servers
-packages/language-typst   completes and explains Typst, with Tinymist
+packages/language-typst   completes, explains and formats Typst, with Tinymist
 packages/preview          page viewer for every output format
 packages/workspace        connects storage, editor, compilers and preview
 e2e                       Playwright tests

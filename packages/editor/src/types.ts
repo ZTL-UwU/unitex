@@ -82,7 +82,7 @@ export interface EditorOptions extends EditorSettings {
    */
   onShowInPreview?: (location: SourceLocation) => void
   /**
-   * What completes and explains the text, at most one for each language. With a
+   * What completes, explains and formats the text, at most one for each language. With a
    * promise, they load beside the editor, which waits for them.
    */
   services?: readonly LanguageService[] | Promise<readonly LanguageService[]>
@@ -128,6 +128,11 @@ export interface ProjectEditor {
    * file, to select its tab, or null if it is not open.
    */
   jumpTo(location: SourceLocation): FileId | null
+  /**
+   * Puts the white space of the file that is shown in order, as one step to
+   * undo. If that is not possible, a message at the caret says why.
+   */
+  format(): void
   updateSettings(settings: EditorSettings): void
   focus(): void
   /** Closes all files and frees the editor. */

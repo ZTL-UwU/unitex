@@ -7,7 +7,11 @@ import {
   knownFolder,
   packageLimits,
 } from "@unitex/compiler-typst/shared"
-import type { LanguageService, TextPlace } from "@unitex/editor/services"
+import type {
+  FileText,
+  LanguageService,
+  TextPlace,
+} from "@unitex/editor/services"
 import type { BlobStore, ContentHash, Project } from "@unitex/project-model"
 import wasmUrl from "tinymist-web/pkg/tinymist_bg.wasm?url"
 
@@ -17,9 +21,11 @@ import type {
   CompletionItem,
   CompletionList,
   Hover,
+  LspTextEdit,
   SignatureHelp,
 } from "./lsp.ts"
 import { Place } from "./place.ts"
+import { withEdits } from "./positions.ts"
 import { ProjectFiles } from "./project-files.ts"
 import { initialize } from "./session.ts"
 import { isInFont, suggestFonts, suggestPaths } from "./suggest-files.ts"
@@ -46,7 +52,7 @@ export interface TypstLanguageOptions {
 export interface TypstLanguage extends LanguageService {
   /**
    * Downloads Tinymist, 32 MB, and starts it. Questions from before wait for
-   * it. Calling it again does nothing.
+   * it. Calling it again does nothing. Formatting a file starts it as well.
    */
   start(): void
   dispose(): void
@@ -79,6 +85,7 @@ export function createTypstLanguage(
     explain: (at, signal) => language.explain(at, signal),
     callTriggers: "(,",
     describeCall: (at, signal) => language.describeCall(at, signal),
+    format: (file, signal) => language.format(file, signal),
     start: () => language.start(),
     dispose: () => language.dispose(),
   }
@@ -106,6 +113,7 @@ class Language {
   #session: Promise<Session | null> = Promise.resolve(null)
   #current: Session | null = null
   #restarts = 1
+  #isGivenUp = false
   #memory = new MemoryWatch()
   readonly #stopFollowing: () => void
   #idleTimer: ReturnType<typeof setTimeout> | undefined
@@ -184,8 +192,23 @@ class Language {
     return callOf(answer)
   }
 
+  /** Also in a project that LaTeX builds. It only needs the one file. */
+  async format(file: FileText, signal: AbortSignal): Promise<string | null> {
+    this.start()
+    this.#tryAgain()
+    const result = await this.#request<LspTextEdit[] | null>(
+      "formatting",
+      file,
+      { options: { tabSize: 2, insertSpaces: true } },
+      signal
+    )
+    if (!result) throw new Error("Tinymist is not there")
+    // It formats nothing that it cannot read.
+    return result.answer ? withEdits(file.text, result.answer) : null
+  }
+
   /** Null if there is no answer or nobody waits for it. */
-  #ask<Answer>(
+  async #ask<Answer>(
     question: string,
     { path }: TextPlace,
     { text, position }: Place,
@@ -193,9 +216,24 @@ class Language {
     more: object = {}
   ): Promise<Answer | null> {
     // Nobody starts it for a project that LaTeX builds.
-    if (this.#project.view.target?.language === "latex") {
-      return Promise.resolve(null)
-    }
+    if (this.#project.view.target?.language === "latex") return null
+    const params = { position, ...more }
+    const result = await this.#request<Answer>(
+      question,
+      { path, text },
+      params,
+      signal
+    )
+    return result && result.answer
+  }
+
+  /** Null if it was not asked. */
+  #request<Answer>(
+    question: string,
+    { path, text }: FileText,
+    params: object,
+    signal: AbortSignal
+  ): Promise<{ answer: Answer } | null> {
     const turn = this.#lastTurn.then(async () => {
       await this.#started
       const session = await this.#session
@@ -209,12 +247,11 @@ class Language {
         session,
         server.request<Answer>(`textDocument/${question}`, {
           textDocument: { uri: uriOf(path) },
-          position,
-          ...more,
+          ...params,
         })
       )
       if (this.#memory.hasGrown(server.memoryBytes)) this.#replace(session)
-      return answer
+      return { answer }
     })
     this.#lastTurn = turn.catch(() => {})
     return turn
@@ -265,10 +302,19 @@ class Language {
       : Promise.resolve(null)
   }
 
+  /** Someone asked for it, and perhaps the connection is back. */
+  #tryAgain() {
+    if (!this.#isGivenUp || this.#isDisposed) return
+    this.#isGivenUp = false
+    this.#restarts = 1
+    this.#session = this.#open()
+  }
+
   /** The editor goes on without it if this happens again. */
   #mayRestart(reason: unknown): boolean {
     if (this.#isDisposed) return false
     const goesOn = this.#restarts-- > 0
+    this.#isGivenUp = !goesOn
     const next = goesOn ? "It starts again." : "There is no completion now."
     console.warn(`Tinymist failed. ${next}`, reason)
     return goesOn

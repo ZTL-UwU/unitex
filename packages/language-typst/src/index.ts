@@ -1,5 +1,5 @@
 /**
- * Completes and explains Typst with Tinymist, which runs in a worker. Nothing
+ * Completes, explains and formats Typst with Tinymist, which runs in a worker. Nothing
  * of it loads before `start`.
  *
  * - `typst-language.ts`: when it runs, and what it is asked.

@@ -10,7 +10,7 @@ export interface ProjectText {
   text(): string | null
 }
 
-const isTex = (path: string) =>
+export const isTex = (path: string) =>
   /\.(?:tex|ltx|latex|sty|cls|clo|def|cfg|tikz|pgf|bbl)$/i.test(path)
 const isBib = (path: string) => /\.bib$/i.test(path)
 

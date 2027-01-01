@@ -1,7 +1,7 @@
 import type { ProjectPath } from "@unitex/project-model"
 
 /**
- * What completes and explains the text of one language. The editor asks, and a
+ * What completes, explains and formats the text of one language. The editor asks, and a
  * package that knows the language answers, so neither has to know the other's
  * parts. Lines and columns count from 1, and columns are UTF-16 units.
  *
@@ -26,6 +26,17 @@ export interface LanguageService {
   /** Each of these characters asks for the parameters of a call. */
   callTriggers?: string
   describeCall?(at: TextPlace, signal: AbortSignal): Promise<Call | null>
+  /**
+   * The whole text with its white space in order. Null if the text has a
+   * mistake that has to be corrected first. Unlike the questions above, someone
+   * waits for this one, so it says so if it fails.
+   */
+  format?(file: FileText, signal: AbortSignal): Promise<string | null>
+}
+
+export interface FileText {
+  path: ProjectPath
+  text: string
 }
 
 /** A place between two characters, and the text at the time of the question. */

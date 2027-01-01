@@ -15,6 +15,7 @@
   "dependencies": {
     "@unitex/compiler-api": "workspace:*",
     "@unitex/editor": "workspace:*",
-    "@unitex/project-model": "workspace:*"
+    "@unitex/project-model": "workspace:*",
+    "tex-fmt": "catalog:"
   }
 }

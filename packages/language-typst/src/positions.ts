@@ -1,4 +1,4 @@
-import type { Position } from "./lsp.ts"
+import type { LspTextEdit, Position } from "./lsp.ts"
 
 /** What Typst takes for the end of a line. The editor knows only the first. */
 const lineEnds = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/g
@@ -30,6 +30,23 @@ export class Lines {
     const start = this.#starts[line] ?? this.text.length
     return Math.min(start + character, this.text.length)
   }
+}
+
+/** The text after edits that do not overlap, in any order. */
+export function withEdits(text: string, edits: readonly LspTextEdit[]): string {
+  const lines = new Lines(text)
+  return edits
+    .map(({ range, newText }) => ({
+      from: lines.offsetAt(range.start),
+      to: lines.offsetAt(range.end),
+      newText,
+    }))
+    .sort((a, b) => b.from - a.from)
+    .reduce(
+      (text, { from, to, newText }) =>
+        text.slice(0, from) + newText + text.slice(to),
+      text
+    )
 }
 
 /** One replacement that turns a text into another. */

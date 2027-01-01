@@ -1,5 +1,5 @@
 /**
- * Completes and explains LaTeX and BibTeX, from the texts of a project, what
+ * Completes, explains and formats LaTeX and BibTeX, from the texts of a project, what
  * its engine knows, and lists of our own. It knows no editor and no engine.
  */
 import type { CommandInfo } from "@unitex/compiler-api"
@@ -13,7 +13,8 @@ import type {
 import { completeBibtex, explainBibtex } from "./bibtex.ts"
 import { completeLatex, lineContext, type Knowledge } from "./complete.ts"
 import { explainLatex } from "./explain.ts"
-import { ProjectIndex, type ProjectText } from "./project-index.ts"
+import { format } from "./format.ts"
+import { isTex, ProjectIndex, type ProjectText } from "./project-index.ts"
 import {
   askServer,
   explanationOf,
@@ -113,6 +114,12 @@ export function createLatexLanguage(project: LatexProject): LatexLanguage {
     return more && more !== "late" ? explanationOf(more) : null
   }
 
+  function* texts() {
+    for (const { path, text } of project.files()) {
+      if (isTex(path)) yield text() ?? ""
+    }
+  }
+
   return {
     services: [
       {
@@ -123,6 +130,7 @@ export function createLatexLanguage(project: LatexProject): LatexLanguage {
             completeLatex(at, knowledge, more)
           ),
         explain: (at) => explain("latex", at, explainLatex(at, knowledge)),
+        format: ({ text }) => format(text, [text, ...texts()]),
       },
       {
         language: "bibtex",
@@ -132,6 +140,7 @@ export function createLatexLanguage(project: LatexProject): LatexLanguage {
             completeBibtex(at, index, more)
           ),
         explain: (at) => explain("bibtex", at, explainBibtex(at)),
+        format: ({ text }) => format(text, []),
       },
     ],
     update: () => index.update(),
