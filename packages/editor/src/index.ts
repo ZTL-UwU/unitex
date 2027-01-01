@@ -13,6 +13,7 @@ import type {
   ProjectEditor,
 } from "./types.ts"
 
+export { canFormat } from "./languages.ts"
 export type * from "./services.ts"
 export { english, type EditorText } from "./text.ts"
 export type * from "./types.ts"

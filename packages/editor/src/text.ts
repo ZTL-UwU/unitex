@@ -5,6 +5,10 @@
  */
 export const english = {
   showInPreview: "Show in preview",
+  formatFile: "Format file",
+  hasMistakes: "Correct the errors in this file first, then format it",
+  notFormatted:
+    "The file could not be formatted. Reload the page to try again.",
   /** What people read when they try to type. */
   readOnly: {
     viewer: "You can only view this project",

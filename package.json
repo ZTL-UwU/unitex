@@ -103,6 +103,7 @@
       "shiki": "4.8.2",
       "spdx-expression-parse": "5.0.0",
       "tailwindcss": "4.3.5",
+      "tex-fmt": "0.5.8",
       "tinymist-web": "file:tooling/tinymist/tinymist-web-0.15.14-unitex.1.tgz",
       "tm-grammars": "1.34.1",
       "tw-animate-css": "1.5.0",

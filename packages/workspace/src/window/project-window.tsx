@@ -31,6 +31,7 @@ import {
   type System,
 } from "@unitex/app-ui"
 import type { Diagnostic } from "@unitex/compiler-api"
+import { canFormat } from "@unitex/editor"
 import { usePreviewValue } from "@unitex/preview"
 import type { FileId, ProjectId, ProjectStorage } from "@unitex/project-model"
 import { can } from "@unitex/server-api"
@@ -477,6 +478,10 @@ function OpenProject({
   }
   const active = open.files.find(({ id }) => id === open.activeId)
   const activeFile = active && project.file(active.id)
+  const canFormatActive =
+    activeFile?.kind === "text" &&
+    !active?.isDeleted &&
+    canFormat(activeFile.path)
   const { choice } = state
   const canDownloadPdf =
     hasPages && !pdf.isMaking && !state.problem && Boolean(choice?.chosen)
@@ -540,6 +545,12 @@ function OpenProject({
                 onNameVersion: isReadOnly ? undefined : () => naming.show(true),
                 onNewFile,
                 onAddFiles,
+                onFormatFile: isReadOnly
+                  ? undefined
+                  : canFormatActive
+                    ? files.format
+                    : null,
+                formatKeys: isMac ? "⇧⌥F" : "Shift+Alt+F",
                 onDownloadPdf: canDownloadPdf ? pdf.download : null,
                 onDownloadProject: () => void downloadProject(),
                 onSettings: showSettings,

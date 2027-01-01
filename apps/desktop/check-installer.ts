@@ -106,6 +106,7 @@ const text = extractFile(
 ).toString()
 for (const file of [
   "tooling/licenses/typst-crates.txt",
+  "tooling/licenses/tex-fmt-crates.txt",
   "packages/compiler-typst/fonts/LICENSES.txt",
   "packages/editor/THIRD_PARTY_NOTICES.txt",
   "packages/preview/fonts/LICENSES.txt",

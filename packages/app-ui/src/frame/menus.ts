@@ -9,6 +9,10 @@ export interface FileCommands {
   /** Without these two, the person may not change the project. */
   onNewFile?: () => void
   onAddFiles?: () => void
+  /** Null while there is no file open that can be formatted. */
+  onFormatFile?: (() => void) | null
+  /** The keys that do the same. */
+  formatKeys?: string
   /** Null while there is nothing to make it from. */
   onDownloadPdf: (() => void) | null
   onDownloadProject: () => void
@@ -91,12 +95,21 @@ export function useMenus({
       frame?.showFiles()
       onNewFile()
     })
+  const { onFormatFile } = file ?? {}
+  const formatFile =
+    onFormatFile &&
+    (() => {
+      // What changes should be in view.
+      frame?.filePicked()
+      onFormatFile()
+    })
   const files = file
     ? [
         [
           ...command(text.newFile, newFile),
           ...command(text.addFiles, file.onAddFiles),
         ],
+        command(text.formatFile, formatFile, file.formatKeys),
         [
           ...command(text.downloadPdf, file.onDownloadPdf),
           ...command(text.downloadProject, file.onDownloadProject),

@@ -49,6 +49,14 @@ export function languageOf(path: string): LanguageId {
   return byExtension.get(extension ?? "") ?? "plaintext"
 }
 
+/**
+ * Whether a file is one that the language services can format. In `.dtx` and
+ * `.ins` files, the code is in comments, where each space counts.
+ */
+export const canFormat = (path: string): boolean =>
+  ["latex", "bibtex", "typst"].includes(languageOf(path)) &&
+  !/\.(?:dtx|ins)$/i.test(path)
+
 const pairs = (...list: string[]) =>
   list.map((pair) => ({ open: pair[0]!, close: pair[1]! }))
 

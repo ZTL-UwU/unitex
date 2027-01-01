@@ -55,6 +55,7 @@ export const english = {
   main: "Main",
   newFile: "New file",
   addFiles: "Add files",
+  formatFile: "Format file",
   openFiles: "Open files",
   closeFile: (name: string) => `Close ${name}`,
   fileActions: (name: string) => `Actions for ${name}`,

@@ -780,6 +780,18 @@ A completion changes only the text at the caret, never another place, because so
 
 `packages/workspace/src/language-services.ts` connects both to a project. It loads them with the editor, reads LaTeX files ahead, and passes on the engine's commands. It starts Tinymist only when the project is Typst's and its first page is there, because nothing may delay that. If one of them fails to load, the editor goes on without it.
 
+### Formatting
+
+Shift+Alt+F, the editor's menu, its command palette and "Format file" in the File menu put the white space of the open file in order. Nothing is formatted by itself, and there are no settings. `LanguageService.format` takes a text and returns the whole new one.
+
+- **LaTeX and BibTeX:** [tex-fmt](https://github.com/WGUNDERWOOD/tex-fmt), 380 kB of WebAssembly (Brotli), in the page. It loads with the first use, and takes 20 ms for a text of 1 MB. It indents, and removes needless spaces and empty lines. Lines are not wrapped, because the editor does that, and a paragraph that is broken anew is a conflict for everyone who writes in it. The npm package is not by the author of tex-fmt. It is built from the release tag by a workflow on GitHub, which npm attests.
+- **Typst:** typstyle, which Tinymist contains. So formatting starts Tinymist if it does not run yet, also in a project that LaTeX builds. It formats no text that has a syntax error, and the editor says so.
+- **The LaTeX document stays the same.** `format.ts` in `packages/language-latex` takes the insides of `verbatim`, `lstlisting` and the like out of the text before, because tex-fmt changes tabs and empty lines there. It knows the environments for code that the project defines, for example with `\lstnewenvironment`. Afterwards it takes back each line break where there was no white space, because LaTeX would print it as a space, and refuses a result that differs in more than white space.
+- **Not formatted:** `.dtx` and `.ins` files, whose code is in comments.
+- **Editing together:** the editor changes only what differs, as one step to undo, so carets and what others type stay in place. If the text changes while the formatter works, it formats the new one, up to five times.
+
+Monaco's own command is not used. It gives up without a word when someone else types or the caret moves, and replaces texts of more than 100,000 characters as a whole.
+
 ### Tinymist
 
 `packages/language-typst` runs it in a worker of its own, 32 MB of WebAssembly. Its bindings take and return the messages of the Language Server Protocol, so only `worker-client.ts`, `tinymist-worker.ts` and `engine.ts` know about the browser.
@@ -820,7 +832,7 @@ A native one would also read the disk itself, and its released programs contain 
 - **When it ends:** with the project, the page or the app, with everything that it started. It has the same guard process as a build.
 - **Download:** `texlab-download.ts` has the version, and the size and checksum for each platform. It fetches the official release from GitHub over HTTPS, in a session of its own, and only when the page asks. The settings on this computer say what TexLab is, its licence, its size and where it comes from, next to the button. The download goes on when they are closed, and can be cancelled there. Nothing is written before the checksum is right. The program is at `texlab/<version>/` in the app's data folder.
 
-Its warnings, "Go to Definition" and formatting are not used. Only Linux was tried. The archives for the other platforms were downloaded and unpacked, but not started.
+Its warnings, "Go to Definition" and [formatting](#formatting) are not used. Only Linux was tried. The archives for the other platforms were downloaded and unpacked, but not started.
 
 ## Self-hosting
 
@@ -950,7 +962,7 @@ Our code is MIT. Five components have other terms.
 
 Some grammars in `tm-grammars` are GPL, among them gnuplot, which LaTeX embeds. We leave them out. The script that makes our grammar list refuses them.
 
-The About dialog shows the licence texts of everything in the build, from `third-party-notices.txt`. `tooling/notices.ts` writes that file from the packages that the build really contains, and fails if one has no licence text. The list of Rust crates in Typst's compiler and in Tinymist comes from cargo-about, through `tooling/licenses/typst-crates.ts`. Run it again when either is updated.
+The About dialog shows the licence texts of everything in the build, from `third-party-notices.txt`. `tooling/notices.ts` writes that file from the packages that the build really contains, and fails if one has no licence text. The list of Rust crates in Typst's compiler and in Tinymist comes from cargo-about, through `tooling/licenses/typst-crates.ts`. Run it again when either is updated. `tex-fmt-crates.ts` beside it does the same for tex-fmt.
 
 Rules for Texyon:
 
