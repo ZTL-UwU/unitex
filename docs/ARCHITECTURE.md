@@ -839,9 +839,9 @@ Our server fetches these files from fixed addresses. While developing the web ap
 | `/texlive-packages/texlive2026.ttb` | Texyon's file with all of TeX Live. The page has to ask for a part of it, with one `Range` of both ends, and gets it with status 206. |
 | `/api/v1/texlive/<hash>` | The files of TeX Live for realtime-tex, if the server has them. Vite takes them from the folder in `UNITEX_TEXLIVE_FOLDER`. See [SELF_HOSTING.md](SELF_HOSTING.md#optional-tex-live-files-for-lualatex). |
 
-Both check names, versions and ranges, pass on no redirects, and stop at 32 MiB. `/api/v1/texlive/` only passes on the files of a folder. Otherwise it redirects to the bucket or the web address, which the policy of the engine's worker then allows too. The link stays the same for three days, because the engines ask for the same files again and count on the browser's cache. They check each file's hash themselves. Vite's keep the files in `~/.cache/unitex`.
+Both check names, versions and ranges, pass on no redirects, and stop at 32 MiB. `/api/v1/texlive/` only passes on the files of a folder. Otherwise it redirects to the bucket or the web address, which the policy of the engine's worker then allows too. A web address is asked for again after an hour. The link into a bucket stays the same for three days, because the engines ask for the same files again and count on the browser's cache. They check each file's hash themselves. Vite's keep the files in `~/.cache/unitex`.
 
-Nobody needs to sign in for these files, because projects in the browser work without an account. The server limits each client instead, which is an IPv4 address or a /64 of IPv6:
+Nobody needs to sign in for these files, because projects in the browser work without an account. The server limits each client that it sends files to instead, which is an IPv4 address or a /64 of IPv6:
 
 | Limit | For each client | For all |
 |---|---|---|
@@ -876,7 +876,7 @@ The server reads these environment variables. It does not start if one is wrong,
 | `UNITEX_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | none | A sign-in provider. It has to allow `<UNITEX_URL>/api/v1/auth/callback/oidc`. If it is down, the server still runs and passwords still work. |
 | `UNITEX_GOOGLE_CLIENT_ID`, `_CLIENT_SECRET` | none | Set both to offer Google. Register `<UNITEX_URL>/api/v1/auth/callback/google` for both apps. |
 
-It updates its tables when it starts. It also stores, lists and deletes a small file, writes to the folder for packages, and stops if one of these fails.
+It updates its tables when it starts. It also stores, lists and deletes a small file, writes to the folder for packages, and stops if one of these fails. With buckets, it follows its own links and checks that browsers may, too. If only the host of TeX Live is down, it warns and goes on.
 
 Once a day it deletes uploaded files that no project has and that are over a day old, also those of deleted projects. An upload stores its file first. Then, in one short transaction with a lock on the hash, it checks that the file is still there and records it. If the clean-up was faster, it stores the file again. The clean-up checks and deletes under the same lock.
 
@@ -923,7 +923,7 @@ Project files come from other people, and TeX is a programming language.
 - **Nobody can appear as someone else.** The server puts the account's ID and name on each caret, and a connection can move only its own.
 - **A collaborator cannot break a project** by sending damaged edits, or by raising its schema version so that no app opens it. They can still delete its content, like every editor, or use up its limits, so that others have to continue in a copy. [Editing together](#editing-together) has the limits.
 - **People who only read a project** do not learn from its history who wrote something, when, or what no named version has. The server leaves that out, not the app. What remains is how long the missing text was, and the IDs of files that came and went.
-- **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is stored. Further ones get status 429. Eight files of 50 MiB at once brought the server from 80 MiB to about 700 MiB with a disk, and to 950 MiB with S3. With 512 MB of memory and as much swap, it stored them too.
+- **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is on the disk. Further ones get status 429. Eight files of 50 MiB at once brought the server from 80 MiB to about 700 MiB. With a bucket, none is in memory, and the limit is for files that the server looks for there.
 - **Commands are never synced.** Custom toolchains live only on the user's machine.
 - **No shell.** Commands are argument lists, and latexmk starts its tools without a shell. A version of latexmk where that does not work is refused.
 - **Nothing a collaborator adds is written outside the project folder,** through links or otherwise, and files that programs run by themselves are not written at all. See [Project folder on desktop](#project-folder-on-desktop).

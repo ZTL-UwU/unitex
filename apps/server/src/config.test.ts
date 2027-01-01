@@ -183,4 +183,11 @@ test("browsers have to be able to reach both buckets", () => {
       )
     }
   }
+  expect(
+    refusal({
+      ...good,
+      UNITEX_TEXLIVE_URL: "http://localhost:8000",
+      UNITEX_TEXLIVE_VERSION: "a".repeat(64),
+    })
+  ).toContain("UNITEX_TEXLIVE_URL has to start with https://")
 })

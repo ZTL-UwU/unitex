@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises"
+import { cp, readdir, readFile, writeFile } from "node:fs/promises"
 import {
   createServer,
   type IncomingMessage,
@@ -67,14 +67,23 @@ export const settingsOf = ({ url }: { url: string }) => ({
   UNITEX_S3_SECRET_ACCESS_KEY: "secret",
 })
 
-/** TeX Live's files of the tests, in another bucket at the same address. */
+/** Where TeX Live's files of the tests are. */
+const texliveFolders = [
+  "../../packages/compiler-rtex/test/texlive",
+  // What a new article needs besides.
+  "../app/article-fonts",
+].map((folder) => resolve(import.meta.dirname, folder))
+
+/** The same in one folder, as a server has them that serves them itself. */
+export async function makeTexliveFolder(folder: string) {
+  for (const part of texliveFolders) await cp(part, folder, { recursive: true })
+  await writeFile(join(folder, "version"), texliveVersion)
+  return { UNITEX_TEXLIVE_FOLDER: folder }
+}
+
+/** They are in another bucket at the same address. */
 export async function addTexlive({ url, files }: Bucket) {
-  const folders = [
-    "../../packages/compiler-rtex/test/texlive",
-    // What a new article needs besides.
-    "../app/article-fonts",
-  ].map((folder) => resolve(import.meta.dirname, folder))
-  for (const folder of folders) {
+  for (const folder of texliveFolders) {
     for (const name of await readdir(folder)) {
       files.set(`/texlive/${name}`, await readFile(join(folder, name)))
     }

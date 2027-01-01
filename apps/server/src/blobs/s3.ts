@@ -379,8 +379,10 @@ export function createSteadyLinks(options: S3BlobStoreOptions) {
   return {
     /** What all of them begin with. */
     base: urlOf(".").href.replace(/\.?\?.*$/, ""),
-    async to(hash: string) {
-      const since = Math.floor(Date.now() / STEADY_MS) * STEADY_MS
+    /** `isAgain` gives another link, which no browser has in its cache. */
+    async to(hash: string, isAgain = false) {
+      const now = Date.now()
+      const since = isAgain ? now : Math.floor(now / STEADY_MS) * STEADY_MS
       const signed = await client
         .sign(urlOf(hash).href, {
           aws: {
@@ -392,7 +394,7 @@ export function createSteadyLinks(options: S3BlobStoreOptions) {
           // Whatever went wrong could name the key.
           throw new Error("S3 link failed: request signing failed")
         })
-      const seconds = Math.ceil((since + STEADY_MS - Date.now()) / 1000)
+      const seconds = Math.ceil((since + STEADY_MS - now) / 1000)
       return { url: signed.url, seconds }
     },
   }

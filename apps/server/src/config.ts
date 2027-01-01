@@ -247,14 +247,15 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   const s3 = readBucket(set, "UNITEX_S3_", problems)
   const texliveBucket = readBucket(set, "UNITEX_TEXLIVE_S3_", problems)
 
-  for (const [name, bucket] of [
-    ["UNITEX_S3_ENDPOINT", s3],
-    ["UNITEX_TEXLIVE_S3_ENDPOINT", texliveBucket],
+  for (const [name, address] of [
+    ["UNITEX_S3_ENDPOINT", s3?.endpoint],
+    ["UNITEX_TEXLIVE_S3_ENDPOINT", texliveBucket?.endpoint],
+    ["UNITEX_TEXLIVE_URL", data?.UNITEX_TEXLIVE_URL],
   ] as const) {
     if (
       data?.UNITEX_URL.protocol === "https:" &&
-      bucket &&
-      new URL(bucket.endpoint).protocol === "http:"
+      address &&
+      new URL(address).protocol === "http:"
     ) {
       problems.push(
         `${name} has to start with https://, as UNITEX_URL does, or browsers refuse it`

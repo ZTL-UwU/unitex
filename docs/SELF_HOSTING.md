@@ -488,8 +488,10 @@ services:
 
 Give the bucket a CORS policy as
 [above](#files-straight-to-and-from-the-bucket), with `GET` only. It can stay
-private: the server hands out links that work for up to seven days. They change only every three
-days, so browsers keep the files between builds.
+private: the server hands out links that work for up to seven days. They change
+only every three days, so browsers keep the files between builds. If you change
+the key or the bucket, leave the old one working for three days, because
+browsers may still have its links.
 
 **Cloudflare R2:** the endpoint is `https://<account id>.r2.cloudflarestorage.com`
 and the region `auto`. [Create the keys](https://developers.cloudflare.com/r2/api/tokens/)

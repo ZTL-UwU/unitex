@@ -18,7 +18,11 @@ export function texliveLinks({ from }: NonNullable<Config["texliveSource"]>) {
   const base = `${from}/`
   return {
     base,
-    to: async (hash: string) => ({ url: base + hash, seconds: 31536000 }),
+    // Not longer, because the operator can move the files.
+    to: async (hash: string, isAgain = false) => ({
+      url: base + hash + (isAgain ? `?again=${Date.now()}` : ""),
+      seconds: 3600,
+    }),
   }
 }
 
@@ -34,8 +38,10 @@ export function createTexliveRoute(
 ): Handlers["getTexliveObject"] {
   if (texliveSource) {
     const links = texliveLinks(texliveSource)
-    return async ({ params: { hash } }) => {
-      const { url, seconds } = await links.to(hash)
+    return async ({ request, params: { hash } }) => {
+      // The engines add this if what they got before did not work.
+      const isAgain = new URL(request.url).searchParams.has("again")
+      const { url, seconds } = await links.to(hash, isAgain)
       return new Response(null, {
         status: 302,
         headers: {

@@ -129,6 +129,28 @@ describe("a bundle of TeX Live", () => {
     expect(load).toHaveBeenCalledWith("/files/abc", { cache: "reload" })
   })
 
+  test("is asked for past the cache if its old address fails", () => {
+    const asked: string[] = []
+    vi.stubGlobal(
+      "XMLHttpRequest",
+      class {
+        status = 200
+        response = bytes("good").buffer
+        open = (_: string, url: string) => void asked.push(url)
+        send() {
+          if (asked.length === 1) throw new Error("Blocked")
+        }
+      }
+    )
+    try {
+      expect(textOf(fetchFrom("/files/")("abc"))).toBe("good")
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(asked[0]).toBe("/files/abc")
+    expect(asked[1]).toMatch(/^\/files\/abc\?again=[\d.]+$/)
+  })
+
   test.each([
     "/w/project/main.tex",
     "/texmf-dist/../w/project/main.tex",

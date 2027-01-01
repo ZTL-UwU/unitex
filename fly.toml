@@ -4,7 +4,7 @@ primary_region = "sjc"
 # Long enough to store what people typed last.
 kill_signal = "SIGTERM"
 kill_timeout = 20
-# Several large uploads at once need more than the memory.
+# For a moment that needs more than the memory.
 swap_size_mb = 512
 
 [env]

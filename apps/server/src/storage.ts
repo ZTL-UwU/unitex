@@ -84,7 +84,7 @@ export async function checkTexlive({
       )
     }
     const { url } = await links.to(texliveSource.version)
-    return checkTexliveLink(url, origin)
+    return checkTexliveLink(url, texliveSource.version, origin)
   }
   if (!texliveFolder) return
   try {
@@ -99,27 +99,45 @@ export async function checkTexlive({
   }
 }
 
-/** Nobody could build LaTeX if the link of the first file did not work. */
-async function checkTexliveLink(link: string, origin: string) {
-  const problem = await fetch(link, {
-    headers: { origin },
-    signal: AbortSignal.timeout(10_000),
-  }).then(
-    async (response) => {
-      await response.body?.cancel()
-      if (!response.ok) return `it answered with status ${response.status}`
-      return isAllowed(response, origin)
-        ? null
-        : `its CORS policy has to allow GET from ${origin}`
-    },
-    () => "there was no answer"
-  )
-  if (problem) {
+/**
+ * Nobody could build LaTeX if browsers did not get the first file. Everything
+ * else works without, so a host that is only down does not stop the server.
+ */
+async function checkTexliveLink(link: string, version: string, origin: string) {
+  let problem = ""
+  for (let attempt = 1; attempt <= LINK_ATTEMPTS; attempt++) {
+    if (attempt > 1) await pause((attempt - 1) * 500)
+    try {
+      const response = await fetch(link, {
+        headers: { origin },
+        // The policy of the page does not allow browsers to go on elsewhere.
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
+      })
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      problem = `it answered with status ${response.status}`
+      if (response.status === 429 || response.status >= 500) continue
+      if (response.ok) {
+        if (!isAllowed(response, origin)) {
+          problem = `its CORS policy has to allow GET from ${origin}`
+        } else if ((await hashBytes(bytes)) !== version) {
+          problem = "what it has is not the file of UNITEX_TEXLIVE_VERSION"
+        } else return
+      }
+    } catch (error) {
+      problem = `there was no answer: ${reasonOf(error)}`
+      continue
+    }
     throw new ConfigError(
       `Cannot start:\n  Browsers can't get TeX Live's files from UNITEX_TEXLIVE_S3_ENDPOINT or UNITEX_TEXLIVE_URL: ${problem}`
     )
   }
+  console.warn(
+    `TeX Live's files can't be reached, so LaTeX may not build: ${problem}`
+  )
 }
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const isAllowed = ({ headers }: Response, origin: string) =>
   ["*", origin].includes(headers.get("access-control-allow-origin") ?? "")
@@ -144,7 +162,7 @@ async function tryOut(stores: FileStores, origin: string) {
       } catch (error) {
         // One bad answer is no reason to stay down.
         if (attempt === LINK_ATTEMPTS) throw error
-        await new Promise((resolve) => setTimeout(resolve, attempt * 500))
+        await pause(attempt * 500)
       }
     }
     for await (const file of stores.list()) if (file) break
