@@ -4,7 +4,6 @@ import { parseLatexLog } from "@unitex/compiler-node/latex-log"
 import type { Finished } from "./build.ts"
 import { folder, type Exceeded } from "./engine.ts"
 import { share } from "./limits.ts"
-import { pathInProject } from "./paths.ts"
 import * as text from "./text.ts"
 
 export const limit = 500
@@ -24,22 +23,15 @@ export const readAll = (
   log: string,
   files: Iterable<string>,
   home = ""
-): Diagnostic[] =>
-  parseLatexLog(fromRoot(log, home), { files, root: folder, maxPrintLine: 0 })
+): Diagnostic[] => [
+  ...parseLatexLog(log, { files, cwd: home, root: folder, maxPrintLine: 0 })
     .filter((item) => !isNoise(item))
-    .map(describe)
-
-/**
- * The log of a main file in a folder, without `../` where TeX names a file that
- * it reads. It has the other names as seen from the project's folder.
- */
-const fromRoot = (log: string, home: string) =>
-  home
-    ? log.replace(/(?<=^|\()(?:\.\.\/)+/gm, (up) => {
-        const place = pathInProject(up, home)
-        return place === null ? up : place && `${place}/`
-      })
-    : log
+    .map(describe),
+  // All that LaTeX says of an `\include` without its file.
+  ...Array.from(log.matchAll(/^No file .+\.tex\.$/gm), ([line]) =>
+    says("warning", line)
+  ),
+]
 
 export const distinct = (items: readonly Diagnostic[]): Diagnostic[] => [
   ...new Map(items.map((item) => [JSON.stringify(item), item])).values(),
@@ -84,7 +76,7 @@ export function diagnose(
 ): Diagnostic[] {
   const items = readLog(log, files, home)
   // Also if the project has a .bbl, because that can be old.
-  if (written.has(`${name}.bcf`))
+  if (written.has(`${home}${name}.bcf`))
     items.push(says("warning", text.needsBibliography("Biber")))
   const why = failure && limitMessage(failure.exceeded, timeoutMs)
   if (why) items.unshift(says("error", why))

@@ -112,7 +112,7 @@ export class TexSession {
       .slice(main.lastIndexOf("/") + 1)
       .replace(/(?<=.)\.[^.]*$/, "")
     this.#project = new ProjectFiles(
-      this.#name,
+      homeOf(main) + this.#name,
       tools.parts.bindings.source,
       files
     )
@@ -123,9 +123,7 @@ export class TexSession {
       read: (path) =>
         path.startsWith("/texmf-dist/")
           ? texlive.read(path)
-          : (this.#engine?.readFile(
-              path.startsWith("/") ? path : folder + path
-            ) ?? null),
+          : (this.#engine?.readFile(path) ?? null),
       search: (name) => texlive.search(name, "/texmf-dist/fonts/"),
       image: (path) => {
         if (!path.startsWith("/texmf-dist/"))
@@ -567,7 +565,7 @@ export class TexSession {
   #readLog(engine: Engine): string {
     const data = engine.isBroken
       ? null
-      : engine.readFile(`${folder}${this.#name}.log`)
+      : engine.readFile(`${folder}${engine.home}${this.#name}.log`)
     return data ? new TextDecoder().decode(data) : engine.output
   }
 

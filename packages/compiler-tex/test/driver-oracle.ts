@@ -34,6 +34,8 @@ export interface Clean {
   isSettled: boolean
   pages: PageEvent[]
   pdf: Uint8Array | null
+  /** The folder of the main file, from which the document names its images. */
+  home: string
   /** The project's files, by their path. */
   files: ReadonlyMap<string, Uint8Array>
 }
@@ -95,7 +97,7 @@ export async function runClean(
       }
     }
     const { files: written } = engine.written()
-    const log = engine.readFile(`${folder}${name}.log`)
+    const log = engine.readFile(`${folder}${engine.home}${name}.log`)
     const result = await references.update(
       {
         main,
@@ -120,11 +122,13 @@ export async function runClean(
     if (isSettled || runs === 8) {
       const errors = readLog(
         new TextDecoder().decode(log ?? undefined),
-        project.keys()
+        project.keys(),
+        engine.home
       )
         .filter((item) => item.severity === "error")
         .map((item) => item.message)
-      return { runs, isSettled, pages, pdf, errors, files: project }
+      const { home } = engine
+      return { runs, isSettled, pages, pdf, errors, home, files: project }
     }
   }
 }
@@ -204,7 +208,7 @@ export function differences(
       found.push(`destinations of page ${number}`)
     if (shown.parts[0] ? !isSame(shown.parts[0].list, bytes) : !shown.pdf)
       found.push(`page ${number}`)
-    if (shown.parts[0] && !hasImages(viewer, shown.parts[0], clean.files))
+    if (shown.parts[0] && !hasImages(viewer, shown.parts[0], clean))
       found.push(`images of page ${number}`)
   }
   const needsPdf = [...viewer.pages.values()].some(({ pdf }) => pdf)
@@ -216,7 +220,7 @@ export function differences(
 function hasImages(
   viewer: Viewer,
   { list, images }: Drawn["parts"][number],
-  files: Clean["files"]
+  { files, home }: Clean
 ) {
   const wanted = [...readDisplayList(list).images]
   return (
@@ -225,7 +229,7 @@ function hasImages(
       const image = images.find((image) => image.index === index)
       const data = image && viewer.images.get(image.id)?.data
       if (!data || image.page !== Math.max(page, 1)) return false
-      const { pathname } = new URL(file, `file://${folder}`)
+      const { pathname } = new URL(file, `file://${folder}${home}`)
       const path = decodeURIComponent(pathname)
       return (
         !path.startsWith(folder) ||

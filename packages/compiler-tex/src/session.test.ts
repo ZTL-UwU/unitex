@@ -436,3 +436,18 @@ Five.`,
   expect(last?.after).toBeGreaterThanOrEqual(3)
   expect(last?.kept).toBeGreaterThan(0)
 }, 30000)
+
+test("a file that Lua leaves open is read as a whole", async () => {
+  const read = "\\directlua{local f=io.open('s/x.tex') tex.print(f:read('*a'))}"
+  const main = (word: string) =>
+    article(`\\input{a}${read}\\newpage ${word}.\\newpage Last.`)
+  const bench = open({
+    "main.tex": main("One"),
+    "s/x.tex": "Read.",
+    "a.tex": "A.",
+  })
+  await follow(bench)
+  await follow(bench, { "main.tex": main("Two") })
+  await follow(bench, { "s/x.tex": "Again." })
+  await follow(bench, { "a.tex": "B." })
+}, 60_000)

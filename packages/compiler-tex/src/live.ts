@@ -255,7 +255,7 @@ export class LiveEdits {
       checkpointId: id ?? -1,
       page,
       record,
-      openStack: inputStackOf(engine.runner.inputState(id)!),
+      openStack: inputStackOf(engine.inputState(id)),
       lines: out.pageLines ?? new Map(),
       lua: engine.lua.boundary,
       printed: engine.output.length,

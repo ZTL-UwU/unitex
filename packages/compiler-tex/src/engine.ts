@@ -11,7 +11,7 @@ import {
 } from "./limits.ts"
 import { LuaFiles } from "./lua/files.ts"
 import { LuaPolicy, type LuaState } from "./lua/policy.ts"
-import { pathInProject, plainInside } from "./paths.ts"
+import { pathInProject } from "./paths.ts"
 import { PdfFile } from "./pdf-file.ts"
 import { CheckpointRunner, type StepOutcome } from "./runner.ts"
 import { mountTexlive, type MountFs } from "./texlive-fs.ts"
@@ -142,7 +142,7 @@ export class Engine {
   readonly #pdf: PdfFile
   readonly #texlive: Texlive
   readonly #startVersion: SourceVersion
-  /** The folder of the main file, with a slash at the end if it has one. */
+  /** The folder of the main file, where TeX runs. It ends with a slash, or is "". */
   readonly home: string
   /** The log and the PDF, which say nothing to the next run. */
   readonly #hidden: ReadonlySet<string>
@@ -168,12 +168,19 @@ export class Engine {
     project: ReadonlyMap<string, SourceVersion>
   ) {
     const { bindings, texlive, onTick } = parts
-    this.lua = new LuaPolicy(job.main)
-    this.#texlive = texlive
     this.home = homeOf(job.main)
+    const main = job.main.slice(this.home.length)
+    this.lua = new LuaPolicy(main)
+    this.#texlive = texlive
     const module = (this.#module = this.#create(parts, job))
     const { FS } = module
-    for (const path of ["/usr/bin", folder, own, "/home/user", "/tmp"])
+    for (const path of [
+      "/usr/bin",
+      folder + this.home,
+      own,
+      "/home/user",
+      "/tmp",
+    ])
       FS.mkdirTree(path)
     FS.writeFile("/usr/bin/luahbtex", new Uint8Array(1))
     for (const [name, data] of parts.lua) FS.writeFile(own + name, data)
@@ -186,11 +193,11 @@ export class Engine {
       this.lua
     )
     mountTexlive(FS, texlive, replacements, job.time)
-    this.#pdf = new PdfFile(FS, `${folder}${job.name}.pdf`, () =>
+    this.#pdf = new PdfFile(FS, `${folder}${this.home}${job.name}.pdf`, () =>
       this.#kill("storage")
     )
     this.#startVersion = bindings.source(
-      new TextEncoder().encode(startText(job.main))
+      new TextEncoder().encode(startText(main))
     )
     const sources = this.#withStart(project)
     for (const [path, { bytes }] of sources) {
@@ -203,10 +210,12 @@ export class Engine {
       )
     }
     this.#makeFolders(sources)
-    FS.chdir(folder)
+    FS.chdir(folder + this.home)
     this.#watchFiles()
 
-    this.#hidden = new Set(["pdf", "log"].map((end) => `${job.name}.${end}`))
+    this.#hidden = new Set(
+      ["pdf", "log"].map((end) => `${this.home}${job.name}.${end}`)
+    )
     this.runner = new CheckpointRunner(module, bindings, sources, {
       args: [
         "-no-shell-escape",
@@ -254,15 +263,23 @@ export class Engine {
 
   /**
    * TeX writes `parts/one.aux` for `parts/one.tex`, which it also finds in the
-   * folder of the main file. That needs a folder of this name in the project's.
+   * project's folder. That needs a folder of this name in that of the main file.
    */
   #makeFolders(sources: ReadonlyMap<string, unknown>) {
-    const home = folder + this.home
     if (!this.home) return
     for (const path of sources.keys()) {
       const end = path.lastIndexOf("/")
-      if (path.startsWith(home) && end > home.length)
-        this.#module.FS.mkdirTree(folder + path.slice(home.length, end))
+      if (path.startsWith(folder + this.home) || !path.startsWith(folder))
+        continue
+      try {
+        this.#module.FS.mkdirTree(
+          folder +
+            this.home +
+            path.slice(folder.length, Math.max(end, folder.length))
+        )
+      } catch {
+        // A file has this name.
+      }
     }
   }
 
@@ -321,12 +338,10 @@ export class Engine {
     // How the C library asks whether a file is there. The answer that it is not
     // also counts, or a new file would change nothing.
     FS.lookupPath = (path, ...rest) => {
-      const name = this.#nameOf(path)
-      // All others go through this one.
-      if (name && plainInside(insideOf(path)!) === null) path = folder + name
       try {
         return lookupPath.call(FS, path, ...rest)
       } catch (error) {
+        const name = this.#nameOf(path)
         if (name) {
           use(path, false)
           this.runner?.noteMissing(folder + name)
@@ -380,8 +395,10 @@ export class Engine {
 
   /** The path of a file in the project's folder, or null for one elsewhere. */
   #nameOf(path: string): string | null {
-    const inside = insideOf(path)
-    return inside === null ? null : pathInProject(inside, this.home) || null
+    if (typeof path !== "string") return null
+    if (!path.startsWith("/")) return pathInProject(path, this.home) || null
+    if (!path.startsWith(folder)) return null
+    return pathInProject(path.slice(folder.length), "") || null
   }
 
   #withStart(project: ReadonlyMap<string, SourceVersion>) {
@@ -496,6 +513,19 @@ export class Engine {
     }
   }
 
+  /**
+   * The open files of the last step, which saved a checkpoint or not. Throws a
+   * `NotLines` if Lua has left one open.
+   */
+  inputState(id: CheckpointId | undefined) {
+    try {
+      return this.runner.inputState(id)!
+    } catch (error) {
+      this.isBroken = true
+      throw this.#explain(error)
+    }
+  }
+
   #explain(error: unknown): Error {
     const path = this.#notLines
     const detail = String(error)
@@ -577,22 +607,14 @@ export class Engine {
   }
 }
 
-/** The path as seen from the project's folder, or null for one elsewhere. */
-function insideOf(path: string): string | null {
-  if (typeof path !== "string") return null
-  if (!path.startsWith("/")) return path
-  return path.startsWith(folder) ? path.slice(folder.length) : null
-}
-
 /** The folder of the main file, with a slash at the end if it has one. */
 export const homeOf = (main: string) => main.slice(0, main.lastIndexOf("/") + 1)
 
 /** A document can name its files as seen from the main file, or from the root. */
 function environmentOf(job: Job) {
-  const home = homeOf(job.main).slice(0, -1)
-  if (!home) return environment
+  if (!homeOf(job.main)) return environment
   // The empty place at the end stands for the ones that TeX Live has set.
-  const places = `${folder}${home}:`
+  const places = `.:${folder.slice(0, -1)}:`
   const names = ["TEXINPUTS", "LUAINPUTS", "OPENTYPEFONTS", "TTFONTS"]
   return {
     ...environment,

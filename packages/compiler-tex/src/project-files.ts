@@ -22,7 +22,7 @@ export const wholeFile = (bytes: Uint8Array): SourceVersion => ({
 
 /** The files that the user has, as the engine takes them. */
 export class ProjectFiles {
-  /** The document's name without its extension. */
+  /** The path of the main file without its extension. */
   readonly #name: string
   readonly #source: EngineBindings["source"]
   readonly #files = new Map<ProjectPath, FileContent>()
