@@ -75,7 +75,7 @@
       "@types/spdx-expression-parse": "4.0.0",
       "@types/ws": "8.18.2",
       "@unitex/rtex-engine": "https://github.com/ZTL-UwU/unitex/releases/download/rtex-engine-0.0.11-unitex.4/rtex-engine-0.0.11-unitex.4.tgz",
-      "@unitex/tex-engine": "https://github.com/ZTL-UwU/unitex/releases/download/tex-engine-0.4.0/tex-engine-0.4.0.tgz",
+      "@unitex/tex-engine": "https://github.com/ZTL-UwU/unitex/releases/download/tex-engine-0.5.0/tex-engine-0.5.0.tgz",
       "@vitejs/plugin-react": "6.4.0",
       "@vitest/browser-playwright": "5.1.2",
       "app-builder-lib": "26.18.0",
