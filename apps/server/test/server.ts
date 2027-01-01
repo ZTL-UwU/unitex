@@ -76,6 +76,7 @@ export const testConfig: Config = {
   webFolder: import.meta.dirname,
   dataFolder: "",
   s3: null,
+  directDownloads: false,
   packages: { folder: "", maxBytes: 0, sources: {} },
   signUp: "invitation",
   // So that each person can have an address, and with it rate limits.
@@ -141,12 +142,12 @@ export async function startServer(
   options: Partial<Config> = {},
   packages: Packages = async () => null,
   database = openTestDatabase(),
-  quietMs?: number
+  quietMs?: number,
+  blobs = new MemoryFileStore()
 ) {
   const { db, close } = await database
   const config = { ...testConfig, ...options }
   const auth = createAuth(db, config, SETUP_CODE)
-  const blobs = new MemoryFileStore()
   const sync = createSync({ config, db, auth, blobs, quietMs })
   const app = createApp({ config, db, auth, blobs, packages, sync })
   let http: Server | undefined

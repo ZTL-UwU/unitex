@@ -13,7 +13,15 @@ import { Hono } from "hono"
  * `/projects/…`, get its page too, but only when a browser opens them: a script
  * or a package that is missing has to fail, not to arrive as a page.
  */
-export function createWebApp(folder: string, origin: string): Hono {
+export function createWebApp(
+  folder: string,
+  origin: string,
+  /** Where else the page may get files from. */
+  filesOrigin?: string
+): Hono {
+  const ownPolicy = filesOrigin
+    ? pagePolicy.replace("connect-src 'self'", `$& ${filesOrigin}`)
+    : pagePolicy
   const policyOf = (path: string) =>
     isTypstWorker(path)
       ? typstWorkerPolicy
@@ -24,7 +32,7 @@ export function createWebApp(folder: string, origin: string): Hono {
           ])
         : isRtexWorker(path)
           ? rtexWorkerPolicy([`${origin}/assets/`, `${origin}/api/v1/texlive/`])
-          : pagePolicy
+          : ownPolicy
 
   const app = new Hono()
   app.use(async ({ req, header }, next) => {

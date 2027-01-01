@@ -24,10 +24,13 @@ export type Fetch = (
     method: string
     headers: Record<string, string>
     body?: string | Bytes
+    cache?: "no-store"
   }
 ) => Promise<{
   ok: boolean
   status: number
+  /** Whether it comes from where a redirect led. */
+  redirected?: boolean
   json(): Promise<unknown>
   arrayBuffer(): Promise<ArrayBuffer>
 }>
@@ -77,10 +80,37 @@ export interface ClientOptions {
   origin?: string
   /** Replaces the global one, for example to send a token. */
   fetch?: Fetch
+  /**
+   * Gets files from where the server keeps them, if it says where that is. Only
+   * for its own page, which has the policy for that, and follows redirects.
+   */
+  directFiles?: boolean
 }
 
 export function createClient(options: ClientOptions = {}): Client {
   const { origin = "", fetch: send = (...args) => fetch(...args) } = options
+  let directFiles = options.directFiles ?? false
+
+  /**
+   * The file, or why the server itself refuses it. Null if it did not arrive
+   * from elsewhere: a network can block that address, or the bucket this page.
+   */
+  const getDirectly = async (url: string) => {
+    try {
+      const response = await send(`${url}?direct=1`, {
+        method: "GET",
+        headers: {},
+        // Signing out promises that no copy stays in the browser.
+        cache: "no-store",
+      })
+      if (response.ok) {
+        return { bytes: new Uint8Array(await response.arrayBuffer()) }
+      }
+      return response.redirected ? null : { refusal: response }
+    } catch {
+      return null
+    }
+  }
 
   const call = async (
     route: Route,
@@ -89,20 +119,26 @@ export function createClient(options: ClientOptions = {}): Client {
     const path = route.path.replace(/:(\w+)/g, (_, name: string) =>
       encodeURIComponent(input.params![name]!)
     )
+    const url = origin + API_PREFIX + path
+    const isDirect = directFiles && route === routes.downloadFile
+    const direct = isDirect ? await getDirectly(url) : null
+    if (direct?.bytes) return direct.bytes
     const isBytes = route.body === BYTES
-    const response = await send(origin + API_PREFIX + path, {
-      method: route.method,
-      headers: route.body
-        ? {
-            "content-type": isBytes
-              ? "application/octet-stream"
-              : "application/json",
-          }
-        : {},
-      ...(route.body && {
-        body: isBytes ? (input.body as Bytes) : JSON.stringify(input.body),
-      }),
-    })
+    const response =
+      direct?.refusal ??
+      (await send(url, {
+        method: route.method,
+        headers: route.body
+          ? {
+              "content-type": isBytes
+                ? "application/octet-stream"
+                : "application/json",
+            }
+          : {},
+        ...(route.body && {
+          body: isBytes ? (input.body as Bytes) : JSON.stringify(input.body),
+        }),
+      }))
     if (!response.ok) {
       const answer = errorAnswerSchema.safeParse(
         await response.json().catch(() => null)
@@ -115,7 +151,10 @@ export function createClient(options: ClientOptions = {}): Client {
       throw new ApiError(response.status, code, message)
     }
     if (route.answer === BYTES) {
-      return new Uint8Array(await response.arrayBuffer())
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      // This way works and the other does not, so don't try that each time.
+      if (isDirect) directFiles = false
+      return bytes
     }
     return route.answer?.parse(await response.json())
   }

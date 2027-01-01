@@ -124,10 +124,11 @@ export interface ConnectionOptions {
  */
 export function connectToServer({
   origin = "",
-  fetch: send = (url, init) => fetch(url, init),
+  fetch: ownFetch,
   socket,
   isKnown = false,
 }: ConnectionOptions = {}): ServerConnection {
+  const send: Fetch = ownFetch ?? ((url, init) => fetch(url, init))
   const home = origin || location.origin
   const store = createStore<{ server: ServerState }>({
     server: { status: "checking", account: readAccount(home) },
@@ -141,6 +142,9 @@ export function connectToServer({
 
   const client = createClient({
     origin,
+    // The policy of a page with a `fetch` of its own, the desktop app's, knows
+    // no other address. And that app follows no redirects, for safety.
+    directFiles: !ownFetch,
     fetch: async (url, init) => {
       const response = await send(url, init)
       const state = getState()

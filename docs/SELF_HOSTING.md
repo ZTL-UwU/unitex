@@ -193,6 +193,8 @@ You need:
    UNITEX_S3_BUCKET=<bucket for uploaded files>
    UNITEX_S3_ACCESS_KEY_ID=<key that may read and write>
    UNITEX_S3_SECRET_ACCESS_KEY=<its secret>
+   # Needs a CORS policy, see "Downloads straight from the bucket".
+   UNITEX_S3_DIRECT_DOWNLOADS=on
    UNITEX_TEXLIVE_S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
    UNITEX_TEXLIVE_S3_REGION=auto
    UNITEX_TEXLIVE_S3_BUCKET=<bucket with TeX Live>
@@ -300,6 +302,8 @@ Optional S3 settings:
 - `UNITEX_S3_PREFIX`: key prefix inside the bucket (no leading slash).
 - `UNITEX_S3_ADDRESSING`: `path` (default, path-style URLs) or `host` (virtual-hosted-style URLs).
 
+- `UNITEX_S3_DIRECT_DOWNLOADS`: `on` lets browsers download files from the bucket (default `off`). See below.
+
 The access key needs these permissions on the bucket and its objects:
 
 - `s3:PutObject` (store uploads)
@@ -308,6 +312,18 @@ The access key needs these permissions on the bucket and its objects:
 - `s3:ListBucket` (list objects for clean-up and distinguish missing keys from a missing bucket)
 
 At startup, unitex writes, reads, lists, and deletes a small test object and refuses to start if any of these fail.
+
+### Downloads straight from the bucket
+
+Normally, every download passes through the server. With `UNITEX_S3_DIRECT_DOWNLOADS=on`, the web app gets files from the bucket, which saves the server CPU time and traffic. For that, `UNITEX_S3_ENDPOINT` has to be an `https://` address that browsers can reach, and the bucket needs a CORS policy. On Cloudflare R2 it is under **Settings > CORS policy**:
+
+```json
+[{ "AllowedOrigins": ["https://unitex.example"], "AllowedMethods": ["GET"] }]
+```
+
+If the policy is missing, the server says so in its log when it starts. The app then gets its files through the server, as it also does in a network that blocks the bucket.
+
+The server still decides who may have a file. It answers with a link to that one file, which works for 60 seconds for anyone who has it. Uploads and the desktop app always go through the server.
 
 Moving existing files between local disk and S3 is not automatic. On disk, files are sharded under `files/<first-2-hex-chars>/<sha256>`; in S3, objects are stored flat under `<prefix><sha256>`.
 

@@ -2,7 +2,11 @@ import { randomBytes } from "node:crypto"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { contentHashSchema, type BlobStore } from "@unitex/project-model"
+import {
+  contentHashSchema,
+  type BlobStore,
+  type ContentHash,
+} from "@unitex/project-model"
 import { eq, sql } from "drizzle-orm"
 
 import {
@@ -28,11 +32,16 @@ const FIRST_CLEAN_UP_MS = 10 * 60_000
 export async function openBlobStore({
   dataFolder,
   s3,
-}: Pick<Config, "dataFolder" | "s3">): Promise<FileStore> {
+  directDownloads,
+  origin,
+}: Pick<
+  Config,
+  "dataFolder" | "s3" | "directDownloads" | "origin"
+>): Promise<FileStore> {
   const folder = join(dataFolder, "files")
   try {
     const store = s3 ? createS3BlobStore(s3) : createDiskBlobStore(folder)
-    await tryOut(store)
+    await tryOut(store, directDownloads ? origin : null)
     return store
   } catch (error) {
     const place = s3
@@ -103,12 +112,33 @@ async function checkCache(folder: string, what: string, setting: string) {
 }
 
 /** Everything that the server needs, so also the rights to list and delete. */
-async function tryOut(store: BlobStore) {
+async function tryOut(store: FileStore, linksFor: string | null) {
   // Random, because deleting it must not delete a file of someone.
   const hash = await store.put(randomBytes(32))
   if (!(await store.get(hash))) throw new Error("What was written is not there")
+  if (linksFor) await tryLink(store, hash, linksFor)
   for await (const file of store.list()) if (file) break
   await store.delete(hash)
+}
+
+/** Only a warning, because the app then asks this server for its files. */
+async function tryLink(store: FileStore, hash: ContentHash, origin: string) {
+  const problem = await (async () => {
+    const response = await fetch(await store.links!.to(hash), {
+      headers: { origin },
+      signal: AbortSignal.timeout(10_000),
+    })
+    await response.body?.cancel()
+    if (!response.ok) return `it answered with status ${response.status}`
+    const allowed = response.headers.get("access-control-allow-origin")
+    if (allowed === "*" || allowed === origin) return null
+    return `its CORS policy has to allow GET from ${origin}`
+  })().catch(() => "there was no answer")
+  if (problem) {
+    console.warn(
+      `Browsers can't download from the bucket, so files go through this server: ${problem}`
+    )
+  }
 }
 
 function reasonOf(error: unknown): string {

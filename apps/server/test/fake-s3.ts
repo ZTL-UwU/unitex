@@ -17,6 +17,8 @@ export interface FakeS3Server {
   readonly buckets: Map<string, Map<string, FakeS3Object>>
   failNext: number[]
   denyAccess: boolean
+  /** The page that its CORS policy allows. */
+  corsOrigin?: string
   pageSize: number
   requestCount: number
   /** Optional raw override for the next request. */
@@ -48,6 +50,7 @@ export async function startFakeS3Server(
   const state = {
     failNext: [] as number[],
     denyAccess: false,
+    corsOrigin: undefined as string | undefined,
     pageSize: 2,
     requestCount: 0,
     nextHandler: undefined as FakeS3Server["nextHandler"],
@@ -81,6 +84,12 @@ export async function startFakeS3Server(
     },
     set denyAccess(value) {
       state.denyAccess = value
+    },
+    get corsOrigin() {
+      return state.corsOrigin
+    },
+    set corsOrigin(value) {
+      state.corsOrigin = value
     },
     get pageSize() {
       return state.pageSize
@@ -134,6 +143,7 @@ async function handleRequest(
   state: {
     failNext: number[]
     denyAccess: boolean
+    corsOrigin?: string
     pageSize: number
     requestCount: number
     nextHandler?: FakeS3Server["nextHandler"]
@@ -153,7 +163,12 @@ async function handleRequest(
     return
   }
 
-  const sigError = verifySigV4(req, body, state)
+  if (state.corsOrigin && req.headers.origin === state.corsOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", state.corsOrigin)
+  }
+  const sigError = req.url?.includes("X-Amz-Signature=")
+    ? verifyLink(req, state)
+    : verifySigV4(req, body, state)
   if (sigError) {
     sendXmlError(res, sigError.status, sigError.code, sigError.message)
     return
@@ -373,6 +388,48 @@ function verifySigV4(
   }
 
   return null
+}
+
+/** A link that carries its signature, for `GET` only. */
+function verifyLink(
+  req: IncomingMessage,
+  expected: { region: string; accessKeyId: string; secretAccessKey: string }
+): { status: number; code: string; message: string } | null {
+  const refuse = (code: string) => ({ status: 403, code, message: code })
+  const url = new URL(req.url!, "http://127.0.0.1")
+  const get = (name: string) => url.searchParams.get(name) ?? ""
+  const date = get("X-Amz-Date")
+  const at = Date.parse(
+    date.replace(/^(....)(..)(..T..)(..)(..Z)$/, "$1-$2-$3:$4:$5")
+  )
+  if (!(Date.now() < at + Number(get("X-Amz-Expires")) * 1000)) {
+    return refuse("AccessDenied")
+  }
+  const scope = `${date.slice(0, 8)}/${expected.region}/s3/aws4_request`
+  if (get("X-Amz-Credential") !== `${expected.accessKeyId}/${scope}`) {
+    return refuse("InvalidAccessKeyId")
+  }
+  const encode = (text: string) =>
+    encodeURIComponent(text).replace(/[!'()*]/g, (c) =>
+      `%${c.charCodeAt(0).toString(16)}`.toUpperCase()
+    )
+  const query = [...url.searchParams]
+    .filter(([name]) => name !== "X-Amz-Signature")
+    .map(([name, value]) => `${encode(name)}=${encode(value)}`)
+    .sort()
+    .join("&")
+  if (get("X-Amz-SignedHeaders") !== "host") return refuse("AccessDenied")
+  const canonical = `${req.method}\n${url.pathname}\n${query}\nhost:${req.headers.host}\n\nhost\nUNSIGNED-PAYLOAD`
+  const toSign = `AWS4-HMAC-SHA256\n${date}\n${scope}\n${sha256Hex(canonical)}`
+  const key = scope
+    .split("/")
+    .reduce<Buffer | string>(
+      (key, part) => hmac(key, part),
+      `AWS4${expected.secretAccessKey}`
+    )
+  return hmac(key, toSign).toString("hex") === get("X-Amz-Signature")
+    ? null
+    : refuse("SignatureDoesNotMatch")
 }
 
 function headerValue(req: IncomingMessage, name: string): string | undefined {

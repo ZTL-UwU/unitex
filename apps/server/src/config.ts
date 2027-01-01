@@ -67,6 +67,9 @@ const environment = z.object({
   UNITEX_DATA_FOLDER: z
     .string()
     .default(resolve(import.meta.dirname, "../data")),
+  UNITEX_S3_DIRECT_DOWNLOADS: z
+    .enum(["on", "off"], { error: "has to be on or off" })
+    .default("off"),
   UNITEX_TEXLIVE_URL: httpUrl
     .refine(
       (url) =>
@@ -125,7 +128,10 @@ function readBucket(
 ): S3BlobStoreOptions | null {
   const given = Object.fromEntries(
     Object.entries(set)
-      .filter(([name]) => name.startsWith(start))
+      .filter(
+        ([name]) =>
+          name.startsWith(start) && name !== "UNITEX_S3_DIRECT_DOWNLOADS"
+      )
       .map(([name, value]) => [name.slice(start.length), value])
   )
   if (Object.keys(given).length === 0) return null
@@ -182,6 +188,8 @@ export interface Config {
   dataFolder: string
   /** Where uploaded files go, or null for the data folder. */
   s3: S3BlobStoreOptions | null
+  /** Whether browsers get files from the bucket, and not through the server. */
+  directDownloads: boolean
   /** Read-only objects for the LuaLaTeX engine. */
   texliveFolder?: string
   texliveSource?: {
@@ -246,6 +254,22 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   const s3 = readBucket(set, "UNITEX_S3_", problems)
   const texliveBucket = readBucket(set, "UNITEX_TEXLIVE_S3_", problems)
 
+  const directDownloads = data?.UNITEX_S3_DIRECT_DOWNLOADS === "on"
+  if (directDownloads && !("UNITEX_S3_ENDPOINT" in set)) {
+    problems.push(
+      "UNITEX_S3_DIRECT_DOWNLOADS only works together with UNITEX_S3_ENDPOINT"
+    )
+  }
+  if (
+    directDownloads &&
+    data.UNITEX_URL.protocol === "https:" &&
+    s3?.endpoint.startsWith("http:")
+  ) {
+    problems.push(
+      "UNITEX_S3_DIRECT_DOWNLOADS needs a UNITEX_S3_ENDPOINT with https://, or browsers refuse it"
+    )
+  }
+
   const places = [
     "UNITEX_TEXLIVE_FOLDER",
     "UNITEX_TEXLIVE_URL",
@@ -276,6 +300,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     webFolder: resolve(data.UNITEX_WEB_FOLDER),
     dataFolder,
     s3,
+    directDownloads,
     ...(texliveFrom && {
       texliveSource: {
         from: texliveFrom,
