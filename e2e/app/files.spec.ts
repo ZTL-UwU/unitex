@@ -224,7 +224,6 @@ test("renames and moves an open file without losing its place", async ({
   await goTo(page, "= Introduction")
   await rename(page, "main.typ", "text/paper.typ")
   await expect(tab(page, "paper.typ")).toHaveAttribute("aria-selected", "true")
-  await expect(file(page, "paper.typ")).toContainText("Main")
   // Back in the text, the caret is where it was.
   await editor(page).locator("textarea, .native-edit-context").first().focus()
   await page.keyboard.type(" kept")
@@ -305,7 +304,6 @@ test("deletes the open file, the main file and a folder", async ({ page }) => {
   await expect(newName(page)).toBeFocused()
   await page.keyboard.type("paper.tex")
   await page.keyboard.press("Enter")
-  await expect(file(page, "paper.tex")).toContainText("Main")
   await isBuilt(page)
 })
 
@@ -319,7 +317,6 @@ test("builds from another main file", async ({ page }) => {
     file(page, "slides.tex").getByTitle("Actions for slides.tex"),
     "Set as main file"
   )
-  await expect(file(page, "slides.tex")).toContainText("Main")
   await expect(page.getByText("/ 3")).toBeVisible()
 
   // The other way to do it, together with the compiler.
@@ -517,7 +514,6 @@ test("moves files and folders by dragging them", async ({ page }) => {
   await file(page, "main.typ").dragTo(file(page, "one.typ"))
   await expect(file(page, "main.typ")).toHaveAttribute("title", "a/x/main.typ")
   await expect(file(page, "main.typ")).toBeFocused()
-  await expect(file(page, "main.typ")).toContainText("Main")
   await expect(tab(page, "main.typ")).toHaveAttribute("aria-selected", "true")
 
   // Not once more by a row of another window.

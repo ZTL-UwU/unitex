@@ -1,4 +1,3 @@
-import { Badge } from "@unitex/ui/components/badge"
 import { Button } from "@unitex/ui/components/button"
 import {
   ContextMenu,
@@ -306,14 +305,6 @@ export function FileTree({
                 people={people.filter(({ file }) => file?.id === row.id)}
               />
             )}
-            {row.kind === "file" && row.id === mainId && (
-              <Badge
-                variant="outline"
-                className="ml-auto bg-background text-muted-foreground dark:bg-transparent"
-              >
-                {text.main}
-              </Badge>
-            )}
             {actions && (
               // For the mouse and for touch. The keyboard has the menu key.
               <Button
@@ -322,10 +313,7 @@ export function FileTree({
                 tabIndex={-1}
                 aria-hidden
                 title={text.fileActions(row.name)}
-                className={cn(
-                  "-ml-1 shrink-0 text-muted-foreground opacity-0 group-hover/row:opacity-100 pointer-coarse:opacity-100",
-                  !(row.kind === "file" && row.id === mainId) && "ml-auto"
-                )}
+                className="ml-auto shrink-0 text-muted-foreground opacity-0 group-hover/row:opacity-100 pointer-coarse:opacity-100"
                 onClick={(event) => {
                   event.stopPropagation()
                   const { clientX, clientY } = event

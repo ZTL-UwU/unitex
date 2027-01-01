@@ -52,7 +52,6 @@ export const english = {
   system: "System",
 
   // Files
-  main: "Main",
   newFile: "New file",
   addFiles: "Add files",
   formatFile: "Format file",

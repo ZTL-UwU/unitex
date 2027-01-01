@@ -222,7 +222,7 @@ test("imports a folder, and says what it left out", async ({ page }) => {
   await report.getByRole("button", { name: "Close" }).click()
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("my-paper")
   await expect(file(page, "chapters")).toBeVisible()
-  await expect(file(page, "main.typ")).toContainText("Main")
+  await expect(file(page, "main.typ")).toBeVisible()
   await expect(page.getByText(".git")).toHaveCount(0)
   await rm(parent, { recursive: true })
 })
