@@ -213,7 +213,7 @@ test("a storage that fails is said clearly, and leaves no row", async () => {
 
   // And the next one works.
   await upload(project, "too much")
-  const gone = vi.spyOn(blobs, "get").mockRejectedValueOnce(new Error("down"))
+  const gone = vi.spyOn(blobs, "read").mockRejectedValueOnce(new Error("down"))
   await expect(
     ann.client.downloadFile({ params: { project, hash } })
   ).rejects.toMatchObject({ code: "storage-unavailable" })

@@ -6,12 +6,12 @@ import { AwsClient } from "aws4fetch"
 
 import {
   contentHashSchema,
-  type BlobStore,
   type Bytes,
   type ContentHash,
   type StoredBlob,
 } from "@unitex/project-model"
 
+import { streamOf, type FileStore } from "./file-store.ts"
 import { hashBytes } from "./hash.ts"
 
 export interface S3BlobStoreOptions {
@@ -39,7 +39,7 @@ const PART_BYTES = 256 * 1024
  * permissions: without `s3:ListBucket`, Amazon S3 answers 403 instead of 404
  * for a file that is not there.
  */
-export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
+export function createS3BlobStore(options: S3BlobStoreOptions): FileStore {
   const { baseUrl, bucket, prefix, forcePathStyle } = validateOptions(options)
 
   const client = createClient(options)
@@ -126,6 +126,30 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
     }
   }
 
+  /** Asks for a file. Null if there is none. */
+  async function startGet(hash: ContentHash) {
+    const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash))
+
+    const { response, timer } = await send("get", "GET", url)
+    if (response.status === 404) {
+      const text = await readTextWithIdleTimeout("get", response, timer)
+      const code = extractXmlTag(text, "Code")
+      if (code === "NoSuchKey") return null
+      if (code === "NoSuchBucket") {
+        throw new Error("S3 get failed (404: NoSuchBucket)")
+      }
+      // Some S3-compatible servers omit the XML body on 404. Verify the
+      // bucket exists so a wrong bucket is never reported as a missing file.
+      await assertBucketExists("get")
+      return null
+    }
+    if (!response.ok) {
+      throw await s3ResponseError("get", response, timer)
+    }
+
+    return { response, timer }
+  }
+
   return {
     async put(content: Uint8Array): Promise<ContentHash> {
       // Not copied, because it can be large and come eight times at once. So
@@ -152,30 +176,37 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
 
     async get(rawHash: ContentHash): Promise<Bytes | null> {
       const hash = contentHashSchema.parse(rawHash)
-      const url = buildUrl(baseUrl, bucket, forcePathStyle, objectKey(hash))
-
-      const { response, timer } = await send("get", "GET", url)
-      if (response.status === 404) {
-        const text = await readTextWithIdleTimeout("get", response, timer)
-        const code = extractXmlTag(text, "Code")
-        if (code === "NoSuchKey") return null
-        if (code === "NoSuchBucket") {
-          throw new Error("S3 get failed (404: NoSuchBucket)")
-        }
-        // Some S3-compatible servers omit the XML body on 404. Verify the
-        // bucket exists so a wrong bucket is never reported as a missing file.
-        await assertBucketExists("get")
-        return null
-      }
-      if (!response.ok) {
-        throw await s3ResponseError("get", response, timer)
-      }
-
+      const started = await startGet(hash)
+      if (!started) return null
+      const { response, timer } = started
       const bytes = await readBytesWithIdleTimeout("get", response, timer)
       if ((await hashBytes(bytes)) !== hash) {
         throw new Error(`Stored file ${hash} is damaged`)
       }
       return bytes
+    },
+
+    async read(rawHash: ContentHash): Promise<ReadableStream<Bytes> | null> {
+      const started = await startGet(contentHashSchema.parse(rawHash))
+      if (!started) return null
+      const { response, timer } = started
+      // Only S3 has to hurry. How fast the parts are taken is not its fault.
+      timer.clear()
+      const reader = response.body?.getReader()
+      return streamOf(
+        async () => {
+          timer.reset(IDLE_TIMEOUT_MS)
+          try {
+            const { done, value } = (await reader?.read()) ?? { done: true }
+            return done ? null : (value as Bytes)
+          } catch (error) {
+            throw wrapTransferError("get", error, timer.timedOut())
+          } finally {
+            timer.clear()
+          }
+        },
+        () => reader?.cancel().catch(() => {})
+      )
     },
 
     async has(rawHash: ContentHash): Promise<boolean> {

@@ -3,7 +3,6 @@ import type { Server } from "node:http"
 import type { AddressInfo } from "node:net"
 
 import { serve } from "@hono/node-server"
-import type { BlobStore } from "@unitex/project-model"
 
 import {
   checkProvider,
@@ -12,6 +11,7 @@ import {
   hasAccounts,
 } from "./accounts.ts"
 import { createApp } from "./app.ts"
+import type { FileStore } from "./blobs/index.ts"
 import { ConfigError, readConfig, type Config } from "./config.ts"
 import { openDatabase, type Database } from "./database.ts"
 import { limitLog } from "./package-routes.ts"
@@ -50,7 +50,7 @@ async function start() {
 
 async function startServer(
   config: Config,
-  blobs: BlobStore,
+  blobs: FileStore,
   db: Database,
   close: () => Promise<void>
 ) {

@@ -10,6 +10,7 @@ import {
   createS3BlobStore,
   createS3Reader,
   deleteUnusedBlobs,
+  type FileStore,
 } from "./blobs/index.ts"
 import { ConfigError, type Config } from "./config.ts"
 import { logError, patiently, type Database } from "./database.ts"
@@ -27,7 +28,7 @@ const FIRST_CLEAN_UP_MS = 10 * 60_000
 export async function openBlobStore({
   dataFolder,
   s3,
-}: Pick<Config, "dataFolder" | "s3">): Promise<BlobStore> {
+}: Pick<Config, "dataFolder" | "s3">): Promise<FileStore> {
   const folder = join(dataFolder, "files")
   try {
     const store = s3 ? createS3BlobStore(s3) : createDiskBlobStore(folder)

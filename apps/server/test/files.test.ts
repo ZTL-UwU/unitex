@@ -68,6 +68,56 @@ test("a file can never run as a page of ours", async () => {
   expect(headers.get("cache-control")).toBe("no-store")
 })
 
+test("a download says its size, and a damaged file never arrives", async () => {
+  const params = await newProject(ann)
+  const content = new TextEncoder().encode("a figure that will be damaged")
+  const hash = await hashContent(content)
+  await ann.client.uploadFile({ params: { ...params, hash }, body: content })
+  const path = `/api/v1/projects/${params.project}/files/${hash}`
+  const whole = await ann.fetch(path)
+  expect(whole.headers.get("content-length")).toBe(String(content.length))
+  expect(new Uint8Array(await whole.arrayBuffer())).toEqual(content)
+
+  const log = vi.spyOn(console, "error").mockImplementation(() => {})
+  server.blobs.stored.get(hash)!.bytes[0]! ^= 1
+  const damaged = await ann.fetch(path)
+  await expect(damaged.arrayBuffer()).rejects.toThrow()
+  expect(log).toHaveBeenCalledTimes(1)
+  log.mockRestore()
+})
+
+test("a download is read only as it is taken, and ends with its reader", async () => {
+  const params = await newProject(ann)
+  await ann.client.uploadFile({ params: { ...params, hash }, body: secret })
+  const path = `/api/v1/projects/${params.project}/files/${hash}`
+  let parts = 0
+  const cancelled = vi.fn()
+  const read = vi.spyOn(server.blobs, "read").mockImplementation(
+    async () =>
+      new ReadableStream(
+        {
+          pull(controller) {
+            parts++
+            controller.enqueue(new Uint8Array(1))
+          },
+          cancel: cancelled,
+        },
+        { highWaterMark: 0 }
+      )
+  )
+  const reader = (await ann.fetch(path)).body!.getReader()
+  await reader.read()
+  // The first part only goes out once there is a second.
+  expect(parts).toBeLessThanOrEqual(3)
+  await reader.cancel()
+  await vi.waitFor(() => expect(cancelled).toHaveBeenCalledTimes(1))
+
+  const { body } = await ann.fetch(path, { method: "HEAD" })
+  expect(body).toBeNull()
+  expect(cancelled).toHaveBeenCalledTimes(2)
+  read.mockRestore()
+})
+
 /** Sends a body bit by bit, without saying how long it is. */
 const stream = (chunks: Iterator<Uint8Array>, done?: () => Promise<unknown>) =>
   new ReadableStream<Uint8Array>({

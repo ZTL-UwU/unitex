@@ -8,6 +8,7 @@ import { and, eq, inArray } from "drizzle-orm"
 
 import type { Handlers } from "./api.ts"
 import { hashBytes } from "./blobs/hash.ts"
+import { checkedParts, type FileStore } from "./blobs/index.ts"
 import {
   isMissingReference,
   logError,
@@ -15,6 +16,7 @@ import {
   type Database,
 } from "./database.ts"
 import { noProject, RequestError } from "./http.ts"
+import { sendInParts } from "./package-routes.ts"
 import { requireAccess } from "./projects.ts"
 import { projectFile } from "./schema.ts"
 import { lockForUpload } from "./storage.ts"
@@ -27,6 +29,9 @@ const RETRY_AFTER = 5
 
 /** The clean-up can only take a file away once, unless something is wrong. */
 const STORE_ATTEMPTS = 3
+
+/** 50 MiB at 240 kbit/s, as long as an upload may take. */
+const DOWNLOAD_TIMEOUTS = { stallMs: 60_000, totalMs: 30 * 60_000 }
 
 /** Counts uploads. Returns what ends one, or throws if there are too many. */
 export function createUploadLimit() {
@@ -113,7 +118,7 @@ async function storeFile(
  * The files of projects. `BlobStore` keeps each content once for the whole
  * server, and the table `project_file` says which project may read it.
  */
-export function createFileRoutes(db: Database, blobs: BlobStore) {
+export function createFileRoutes(db: Database, blobs: FileStore) {
   const startUpload = createUploadLimit()
 
   return {
@@ -158,20 +163,39 @@ export function createFileRoutes(db: Database, blobs: BlobStore) {
       }
     },
 
-    async downloadFile({ params: { project, hash } }) {
+    async downloadFile({ request, outgoing, params: { project, hash } }) {
       const missing = () =>
         new RequestError("not-found", "The project has no such file")
-      if (!(await hasFile(db, project, hash))) throw missing()
-      const bytes = await blobs.get(hash).catch(storageFailed)
-      if (!bytes) {
+      const [row] = await db
+        .select({ size: projectFile.size })
+        .from(projectFile)
+        .where(
+          and(eq(projectFile.projectId, project), eq(projectFile.hash, hash))
+        )
+      if (!row) throw missing()
+      const stored = await blobs.read(hash).catch(storageFailed)
+      if (!stored) {
         console.error(`File ${hash} is missing from storage`)
         throw missing()
       }
-      return new Response(bytes, {
+      let body: ReadableStream<Uint8Array> | null = null
+      // The framework would leave the body of an answer to HEAD open.
+      if (request.method === "HEAD") await stored.cancel()
+      else {
+        body = sendInParts(checkedParts(stored, { hash, size: row.size }), {
+          timeouts: DOWNLOAD_TIMEOUTS,
+          end: () => {},
+          // The status is sent already, so all it can do is break off.
+          onError: (error) => logError("A download broke off", error),
+          disconnect: outgoing && (() => outgoing.destroy()),
+        })
+      }
+      return new Response(body, {
         headers: {
           // Someone else chose the content. Nothing here says what it is, and
           // `app.ts` tells browsers not to guess, so it is never a page.
           "content-type": "application/octet-stream",
+          "content-length": String(row.size),
           "content-disposition": "attachment",
         },
       })

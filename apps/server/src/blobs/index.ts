@@ -4,6 +4,7 @@ export {
   type DeleteUnusedBlobsOptions,
 } from "./clean-up.ts"
 export { createDiskBlobStore } from "./disk.ts"
+export { checkedParts, type FileStore } from "./file-store.ts"
 export {
   createS3BlobStore,
   createS3Reader,
