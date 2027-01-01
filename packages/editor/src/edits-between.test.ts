@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 
-import { editsBetween, type OffsetEdit } from "./edits-between.ts"
+import { editsBetween, offsetAfter, type OffsetEdit } from "./edits-between.ts"
 
 function apply(text: string, edits: OffsetEdit[]): string {
   let result = ""
@@ -54,4 +54,17 @@ test("is quick enough for a book", () => {
   const start = performance.now()
   expect(apply(before, editsBetween(before, after)).length).toBe(after.length)
   expect(performance.now() - start).toBeLessThan(2000)
+})
+
+test("knows where a caret is afterwards", () => {
+  const before = "{\na b  \n\n\n}"
+  const after = "{\n  a b\n\n}"
+  const edits = editsBetween(before, after)
+  const moved = (at: number) => offsetAfter(edits, at)
+  // Before a word, behind it, in the spaces that go, and at the end.
+  expect(moved(before.indexOf("a"))).toBe(after.indexOf("a"))
+  expect(moved(before.indexOf("b") + 1)).toBe(after.indexOf("b") + 1)
+  expect(moved(before.indexOf("b") + 2)).toBe(after.indexOf("b") + 1)
+  expect(moved(before.length)).toBe(after.length)
+  expect(moved(0)).toBe(0)
 })

@@ -1,6 +1,7 @@
 import { projectPath } from "@unitex/project-model"
 import { expect, test } from "vitest"
 
+import { createTypstLanguage } from "../src/index.ts"
 import { localServer, open, type Opened } from "./harness.ts"
 
 const never = new AbortController().signal
@@ -38,7 +39,6 @@ test("starts when it is needed, also if LaTeX builds the project", async () => {
   opened.language.dispose()
   const { project } = opened
   project.setTarget({ language: "latex", engine: "pdflatex", texlive: "2026" })
-  const { createTypstLanguage } = await import("../src/index.ts")
   const language = createTypstLanguage({
     project,
     blobs: { get: async () => null } as never,
@@ -54,4 +54,27 @@ test("says so if there is no Tinymist", async () => {
   const opened = await open({ "main.typ": "" })
   opened.language.dispose()
   await expect(format(opened, "a")).rejects.toThrow("not there")
+})
+
+test("tries again when asked, after it was given up", async () => {
+  const { project } = await open({ "main.typ": "" })
+  let isOffline = true
+  let starts = 0
+  const start = localServer()
+  const language = createTypstLanguage({
+    project,
+    blobs: { get: async () => null } as never,
+    startServer: async (host) => {
+      starts++
+      if (isOffline) throw new Error("Offline")
+      return start(host)
+    },
+  })
+  const opened = { language } as Opened
+  await expect(format(opened, "#f( 1 )\n")).rejects.toThrow("not there")
+  expect(starts).toBe(2)
+  isOffline = false
+  expect(await format(opened, "#f( 1 )\n")).toBe("#f(1)\n")
+  expect(starts).toBe(3)
+  language.dispose()
 })

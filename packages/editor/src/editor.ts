@@ -2,7 +2,7 @@ import type { Diagnostic } from "@unitex/compiler-api"
 import type { FileId, ProjectPath } from "@unitex/project-model"
 
 import type { GrammarName } from "./grammars.ts"
-import { editsBetween } from "./edits-between.ts"
+import { editsBetween, offsetAfter } from "./edits-between.ts"
 import { canFormat, languageOf, languageRules } from "./languages.ts"
 import { createModel, monaco, setLanguage } from "./monaco.ts"
 import { baseOptions, createElement } from "./options.ts"
@@ -198,6 +198,32 @@ export function createEditor(
       ?.showMessage(message, position)
   }
 
+  let isComposing = false
+  editor.onDidCompositionStart(() => (isComposing = true))
+  // `editor.inComposition` is wrong after some of these.
+  const compositionEnds = [
+    editor.onDidCompositionEnd,
+    editor.onDidBlurEditorText,
+    editor.onDidChangeModel,
+    editor.onDidDispose,
+  ]
+  for (const on of compositionEnds) on(() => (isComposing = false))
+
+  /** An input method replaces the wrong characters if its line changes. */
+  async function compositionEnd() {
+    while (isComposing) {
+      await new Promise<void>((resolve) => {
+        const waiting = compositionEnds.map((on) =>
+          on(() => {
+            for (const listener of waiting) listener.dispose()
+            // The text of the input method may still come.
+            setTimeout(resolve)
+          })
+        )
+      })
+    }
+  }
+
   /** What is being formatted. */
   let formatted: File | null = null
   const closed = new AbortController()
@@ -219,6 +245,7 @@ export function createEditor(
           { path: file.path, text: before },
           closed.signal
         )
+        await compositionEnd()
         if (!isThere()) return
         // Someone else typed in the meantime, or the one who waits.
         if (model.getVersionId() !== version) continue
@@ -245,6 +272,17 @@ export function createEditor(
       return editor.getTopForPosition(lineNumber, column)
     }
     const offset = height() - editor.getScrollTop()
+    // Monaco joins very many edits into one, in which it cannot follow a caret.
+    const selections = editor.getSelections()!.map((selection) => {
+      const { lineNumber, column } = selection.getPosition()
+      const start = {
+        lineNumber: selection.selectionStartLineNumber,
+        column: selection.selectionStartColumn,
+      }
+      return [start, { lineNumber, column }].map((position) =>
+        offsetAfter(edits, model.getOffsetAt(position))
+      )
+    })
     editor.pushUndoStop()
     editor.executeEdits(
       "unitex.format",
@@ -254,9 +292,14 @@ export function createEditor(
           model.getPositionAt(to)
         ),
         text,
-        // A caret before a word goes along when the word is indented.
-        forceMoveMarkers: true,
-      }))
+      })),
+      () =>
+        selections.map(([start, caret]) =>
+          monaco.Selection.fromPositions(
+            model.getPositionAt(start!),
+            model.getPositionAt(caret!)
+          )
+        )
     )
     editor.pushUndoStop()
     editor.setScrollTop(height() - offset)

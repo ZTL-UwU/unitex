@@ -97,6 +97,56 @@ test.describe("LaTeX", () => {
       .toBe(formattedLatex.replace("First words.", "First words. More."))
   })
 
+  test("keeps the caret in its place among very many changes", async ({
+    page,
+  }) => {
+    // Monaco makes one edit of more than a thousand.
+    const items = Array.from({ length: 1500 }, (_, i) => `\\item Word ${i}.\n`)
+    const text = latex.replace("\\item First words.\n", items.join(""))
+    await open(page, { "main.tex": text })
+    await goTo(page, "Word 700.")
+    await page.keyboard.press("Shift+Alt+f")
+    const formatted = text.replaceAll("\\item", "  \\item")
+    await expect.poll(() => stored(page, "main.tex")).toBe(formatted)
+    await expect(lines(page)).toContainText("Word 700.")
+    await page.keyboard.type(" More.")
+    expect(await stored(page, "main.tex")).toBe(
+      formatted.replace("Word 700.", "Word 700. More.")
+    )
+  })
+
+  test("waits for an input method", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "Only Chromium can act as one")
+    let letLoad = () => {}
+    const mayLoad = new Promise<void>((resolve) => (letLoad = resolve))
+    await page.route(/tex_fmt.*\.wasm/, async (route) => {
+      await mayLoad
+      await route.continue()
+    })
+    await open(page, { "main.tex": latex })
+    await goTo(page, "First words.")
+    const asked = page.waitForRequest(/tex_fmt.*\.wasm/)
+    await page.keyboard.press("Shift+Alt+f")
+    await asked
+    const inputMethod = await page.context().newCDPSession(page)
+    await inputMethod.send("Input.imeSetComposition", {
+      text: "ni",
+      selectionStart: 2,
+      selectionEnd: 2,
+    })
+    await expect(lines(page)).toContainText("First words.ni")
+    const loaded = page.waitForResponse(/tex_fmt.*\.wasm/)
+    letLoad()
+    await (await loaded).finished()
+    // Nothing tells that it waits, and formatting takes far less.
+    await page.waitForTimeout(500)
+    expect(await lines(page).innerText()).not.toMatch(/\s{2}\\item/)
+    await inputMethod.send("Input.insertText", { text: "你" })
+    await expect
+      .poll(() => stored(page, "main.tex"))
+      .toBe(formattedLatex.replace("First words.", "First words.你"))
+  })
+
   test.describe("without the formatter", () => {
     test.use({ allowedErrors: [/net::ERR_FAILED/] })
     test("says so, and tries again when asked", async ({ page }) => {

@@ -79,12 +79,50 @@ test("knows the environments for code that the project defines", async () => {
   const files = {
     "setup.sty": `\\lstnewenvironment{shell}[1][]{}{}
 \\newminted{rust}{} \\newminted[own]{go}{}
-\\newtcblisting[auto counter]{box}{} \\DefineVerbatimEnvironment{out}{Verbatim}{}`,
+\\newtcblisting[auto counter]{box}{} \\DefineVerbatimEnvironment{out}{Verbatim}{}
+\\newtcblisting[title={[x]}]{nested}{} \\RenewTCBListing{renewed}{}{}
+\\CustomVerbatimEnvironment{custom}{Verbatim}{}
+\\newenvironment{wrapped}[1][a]{\\small\\verbatim}{\\endverbatim}
+\\NewDocumentEnvironment{document}{O{}}{\\VerbatimEnvironment}{}
+\\newenvironment{normal}{\\begin{center}}{\\end{center}}`,
   }
-  for (const name of ["shell", "rustcode", "own", "box", "out"]) {
+  for (const name of [
+    "shell",
+    "rustcode",
+    "rustcode*",
+    "own",
+    "box",
+    "out",
+    "nested",
+    "renewed",
+    "custom",
+    "wrapped",
+    "document",
+  ]) {
     const text = `\\begin{${name}}\n\ta\n\n\n\n      b\n\\end{${name}}\n`
     expect(await format(text, "main.tex", files)).toBe(text)
   }
+  expect(
+    await format("\\begin{normal}\na\n\\end{normal}\n", "main.tex", files)
+  ).toBe("\\begin{normal}\n  a\n\\end{normal}\n")
+})
+
+test.each([
+  "\\begin{verbatim}\n\ta\n\tb\\end{verbatim}\n",
+  "\\begin{verbatim}\tx\n\n\n  y\n\t\\end{verbatim}\n",
+  "\\verb|x| \\verb*+%+ \\begin{lstlisting}\n\ta\n\n\n  b\n\\end{lstlisting}\n",
+  "\\begin {verbatim}\n\ta\n\n\n  b\n\\end{verbatim}\n",
+  "a \\begin{code}\tx\\end{code} b \\begin{code}\ty\\end{code}\n",
+])("keeps every space of the code in %j", async (text) => {
+  expect(await format(text)).toBe(text)
+})
+
+test("is quick with a line that a program wrote", async () => {
+  const line = `${"\\begin{a}x\\end{a} ".repeat(20_000)}\\verb|a|`
+  const started = performance.now()
+  expect(await format(`{\n${line}\nb\n}\n`)).toBe(`{\n${line}\n  b\n}\n`)
+  // Both runs of it. It took minutes.
+  expect(performance.now() - started).toBeLessThan(5000)
 })
 
 test("is not misled by text about LaTeX", async () => {

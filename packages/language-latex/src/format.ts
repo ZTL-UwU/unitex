@@ -1,4 +1,4 @@
-import { isVerbatim } from "./scan-tex.ts"
+import { codeEnvironments } from "./code-environments.ts"
 import { loadTexFmt, type TexFmt } from "./tex-fmt.ts"
 
 let loading: Promise<TexFmt> | null = null
@@ -20,70 +20,79 @@ export async function format(
 ): Promise<string> {
   if (!/\S/.test(text)) return text
   const main = await (loading ??= load())
-  const own = new Set([...definitions].flatMap(codeEnvironments))
-  const isCode = (name: string) =>
-    isVerbatim(name) || keepsSpaces.test(name) || own.has(name)
-  const { rest, names, putBack } = setAside(text, isCode)
-  const { output } = main(
-    hideSpaces(rest),
-    // Long lines stay, because the editor wraps them, and a paragraph that is
-    // broken anew is a change of everybody's lines.
-    `wrap = false\ntabsize = 2\nverbatims = ${JSON.stringify(names)}`
-  )
+  const { rest, putBack } = setAside(text, codeEnvironments(definitions))
+  // Long lines stay, because the editor wraps them, and a paragraph that is
+  // broken anew is a change of everybody's lines.
+  const { output } = main(hideSpaces(rest), "wrap = false\ntabsize = 2")
   return keepMeaning(text, putBack(showSpaces(output)))
 }
 
-/** Beside those of `isVerbatim`: LaTeX reads these, but every space counts. */
-const keepsSpaces =
-  /^(?:alltt|tcblisting|tcboutputlisting|python|py[a-z]+|sage[a-z]+|code|spec|gnuplot|dot2tex)\*?$/
-
-const definition =
-  /\\(lstnewenvironment|newtcblisting|(?:New|Declare)TCBListing|DefineVerbatimEnvironment|newminted)\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}/g
-
-/** The names of environments for code that this text defines. */
-const codeEnvironments = (text: string): string[] =>
-  Array.from(text.matchAll(definition), ([, command, option, name]) =>
-    command === "newminted" ? (option ?? `${name}code`) : name!
-  )
-
 /**
- * Takes the insides of environments for code out of the text. tex-fmt leaves
- * their indents alone, but not their tabs and empty lines.
+ * Puts a word in the place of each environment for code, because tex-fmt
+ * changes tabs and empty lines there, and does not know all of them. It does
+ * the same with lines that would take tex-fmt too long.
  */
 function setAside(text: string, isCode: (name: string) => boolean) {
   const kept: string[] = []
-  const names = new Set<string>()
   let mark = "unitex-code-"
   while (text.includes(mark)) mark += "-"
+  const keep = (part: string) => `${mark}${kept.push(part) - 1}-`
+
   let rest = ""
   let done = 0
-  const begin = /\\begin\{([^{}\n]+)\}/g
+  const begin = /\\begin[ \t]*\{([^{}\n]+)\}/g
   for (let match; (match = begin.exec(text));) {
     const name = match[1]!
+    if (!isCode(name)) continue
     const lineStart = text.lastIndexOf("\n", match.index) + 1
-    // A comment, or a text about LaTeX.
-    const isHidden = /(?:^|[^\\])(?:\\\\)*%|\\verb/.test(
-      text.slice(lineStart, match.index)
-    )
-    if (isHidden || !isCode(name)) continue
-    const end = text.indexOf(`\\end{${name}}`, begin.lastIndex)
+    const before = text.slice(Math.max(lineStart, done), match.index)
+    const hidden = hiddenBehind(before)
+    if (hidden === "comment") {
+      const lineEnd = text.indexOf("\n", match.index)
+      if (lineEnd < 0) break
+      begin.lastIndex = lineEnd
+    }
+    if (hidden) continue
+    const close = `\\end{${name}}`
+    const end = text.indexOf(close, begin.lastIndex)
     if (end < 0) continue
-    names.add(name)
-    const from = text.indexOf("\n", begin.lastIndex) + 1
-    const to = text.lastIndexOf("\n", end) + 1
-    begin.lastIndex = end
-    if (from === 0 || from >= to) continue
-    rest += `${text.slice(done, from)}${mark}${kept.length}\n`
-    kept.push(text.slice(from, to))
-    done = to
+    // With its indent, which tex-fmt does not change either.
+    const isFirst = done <= lineStart && !/\S/.test(before)
+    const from = isFirst ? lineStart : match.index
+    rest += text.slice(done, from)
+    done = begin.lastIndex = end + close.length
+    rest += keep(text.slice(from, done))
   }
-  const places = new RegExp(`^[ \\t]*${mark}(\\d+)\\n`, "gm")
-  return {
-    rest: rest + text.slice(done),
-    names: [...names],
-    putBack: (text: string) =>
-      text.replace(places, (_, index: string) => kept[Number(index)]!),
+  rest += text.slice(done)
+  rest = rest.replace(/.{1000,}/g, (line) => (isSlow(line) ? keep(line) : line))
+
+  const places = new RegExp(`(?:^[ \\t]*)?${mark}(\\d+)-`, "gm")
+  const putBack = (text: string): string =>
+    // A slow line can have code in it.
+    text.replace(places, (_, index: string) => putBack(kept[Number(index)]!))
+  return { rest, putBack }
+}
+
+/** Whether LaTeX does not see what follows on the line: in a text about it. */
+function hiddenBehind(line: string): "comment" | "verb" | null {
+  const parts =
+    /\\(?:[vV]erb|lstinline)(?![a-zA-Z])\*?([^\s{[]).*?(\1|$)|\\(?:.|$)|%/g
+  for (const [part, delimiter, end] of line.matchAll(parts)) {
+    if (part === "%") return "comment"
+    if (part === "\\" || (delimiter && !end)) return "verb"
   }
+  return null
+}
+
+/**
+ * tex-fmt splits lines at these, and each time reads all of the line again.
+ * Only programs write such lines: 3 kB with nothing else, for example.
+ */
+function isSlow(line: string): boolean {
+  const splits = line.match(
+    /\\(?:begin|end|item|(?:sub)*(?:section|paragraph)|chapter|part)/g
+  )
+  return (splits?.length ?? 0) * line.length > 1_000_000
 }
 
 /**

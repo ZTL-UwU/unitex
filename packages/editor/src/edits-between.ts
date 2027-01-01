@@ -69,6 +69,18 @@ export function editsBetween(before: string, after: string): OffsetEdit[] {
   return edits
 }
 
+/** Where something at this offset is after the edits. */
+export function offsetAfter(edits: readonly OffsetEdit[], at: number): number {
+  let moved = at
+  for (const { from, to, text } of edits) {
+    // A caret before a word goes along when the word is indented.
+    if (to <= at) moved += text.length - (to - from)
+    else if (from < at) return moved + Math.min(0, text.length - (at - from))
+    else break
+  }
+  return moved
+}
+
 /** Where both go on in the same way, such as behind a comma that was added. */
 function nextSame(
   before: string,

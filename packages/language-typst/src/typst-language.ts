@@ -113,6 +113,7 @@ class Language {
   #session: Promise<Session | null> = Promise.resolve(null)
   #current: Session | null = null
   #restarts = 1
+  #isGivenUp = false
   #memory = new MemoryWatch()
   readonly #stopFollowing: () => void
   #idleTimer: ReturnType<typeof setTimeout> | undefined
@@ -194,6 +195,7 @@ class Language {
   /** Also in a project that LaTeX builds. It only needs the one file. */
   async format(file: FileText, signal: AbortSignal): Promise<string | null> {
     this.start()
+    this.#tryAgain()
     const result = await this.#request<LspTextEdit[] | null>(
       "formatting",
       file,
@@ -300,10 +302,19 @@ class Language {
       : Promise.resolve(null)
   }
 
+  /** Someone asked for it, and perhaps the connection is back. */
+  #tryAgain() {
+    if (!this.#isGivenUp || this.#isDisposed) return
+    this.#isGivenUp = false
+    this.#restarts = 1
+    this.#session = this.#open()
+  }
+
   /** The editor goes on without it if this happens again. */
   #mayRestart(reason: unknown): boolean {
     if (this.#isDisposed) return false
     const goesOn = this.#restarts-- > 0
+    this.#isGivenUp = !goesOn
     const next = goesOn ? "It starts again." : "There is no completion now."
     console.warn(`Tinymist failed. ${next}`, reason)
     return goesOn
