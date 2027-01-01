@@ -70,6 +70,8 @@ export function checkedParts(
         isChecked = true
         return ready
       }
+      // It would push out the last part before the check.
+      if (value.byteLength === 0) continue
       held = value
       length += value.byteLength
       if (length > size) throw damaged()

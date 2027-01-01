@@ -128,6 +128,7 @@ describe("checkedParts", () => {
     ["changed", [part(1, 2), part(3, 5)]],
     ["too short", [part(1, 2), part(3)]],
     ["too long", [part(1, 2), part(3, 4), part(5)]],
+    ["changed, with an empty end", [part(1, 2, 3, 5), part()]],
     ["empty", []],
   ])("never lets a file through that is %s", async (_, parts) => {
     const hash = await hashContent(part(1, 2, 3, 4))
