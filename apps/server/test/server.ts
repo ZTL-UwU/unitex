@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net"
 
 import { PGlite } from "@electric-sql/pglite"
 import { serve } from "@hono/node-server"
-import type { BlobStore, ProjectId } from "@unitex/project-model"
+import type { ContentHash, ProjectId } from "@unitex/project-model"
 import { MemoryBlobStore } from "@unitex/project-model/memory"
 import { createClient, type Client, type Role } from "@unitex/server-api"
 import { drizzle } from "drizzle-orm/pglite"
@@ -14,6 +14,7 @@ import { Client as PgClient } from "pg"
 
 import { createAuth } from "../src/accounts.ts"
 import { createApp } from "../src/app.ts"
+import type { FileStore } from "../src/blobs/index.ts"
 import type { Config } from "../src/config.ts"
 import {
   migrationsFolder,
@@ -83,6 +84,13 @@ export const testConfig: Config = {
   google: null,
 }
 
+export class MemoryFileStore extends MemoryBlobStore implements FileStore {
+  async read(hash: ContentHash) {
+    const blob = this.stored.get(hash)
+    return blob ? new Blob([blob.bytes]).stream() : null
+  }
+}
+
 export const PASSWORD = "correct horse battery"
 export const SETUP_CODE = "the code from the log"
 
@@ -138,7 +146,7 @@ export async function startServer(
   const { db, close } = await database
   const config = { ...testConfig, ...options }
   const auth = createAuth(db, config, SETUP_CODE)
-  const blobs: BlobStore = new MemoryBlobStore()
+  const blobs = new MemoryFileStore()
   const sync = createSync({ config, db, auth, blobs, quietMs })
   const app = createApp({ config, db, auth, blobs, packages, sync })
   let http: Server | undefined

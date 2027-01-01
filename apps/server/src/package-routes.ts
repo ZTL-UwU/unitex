@@ -187,15 +187,18 @@ function createGate(maxWaiting: number) {
  * Passes on a body in small parts, and closes the connection if the browser
  * takes none for too long. The body is always read to its end or cancelled.
  */
-function sendInParts(
+export function sendInParts(
   body: ReadableStream<Uint8Array>,
   {
     timeouts,
     end,
+    onError,
     disconnect,
   }: {
     timeouts: PackageTimeouts
     end: () => void
+    /** If the body breaks off, not if the browser does. */
+    onError?: (error: unknown) => void
     /** Tests without a connection have none. */
     disconnect: (() => void) | undefined
   }
@@ -238,6 +241,7 @@ function sendInParts(
         } catch (error) {
           if (isOver) return
           finish()
+          onError?.(error)
           // A cut answer must not look complete. The library that sends it
           // would do the same, but log each one, and visitors can cause many.
           if (disconnect) disconnect()

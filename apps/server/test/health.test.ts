@@ -1,4 +1,3 @@
-import { MemoryBlobStore } from "@unitex/project-model/memory"
 import {
   afterAll,
   afterEach,
@@ -13,11 +12,16 @@ import { createAuth } from "../src/accounts.ts"
 import { createApp } from "../src/app.ts"
 import type { Database } from "../src/database.ts"
 import { createSync } from "../src/sync/sync.ts"
-import { openTestDatabase, SETUP_CODE, testConfig } from "./server.ts"
+import {
+  MemoryFileStore,
+  openTestDatabase,
+  SETUP_CODE,
+  testConfig,
+} from "./server.ts"
 
 function appOn(db: Database, healthTimeoutMs?: number) {
   const auth = createAuth(db, testConfig, SETUP_CODE)
-  const parts = { config: testConfig, db, auth, blobs: new MemoryBlobStore() }
+  const parts = { config: testConfig, db, auth, blobs: new MemoryFileStore() }
   return createApp({
     ...parts,
     packages: async () => null,

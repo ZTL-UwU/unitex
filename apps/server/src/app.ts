@@ -1,7 +1,6 @@
 import {
   API_RANGE,
   VERSION_ROUTE,
-  type BlobStore,
   type ServerVersion,
 } from "@unitex/project-model"
 import { callbackPath, signInProviderSchema } from "@unitex/server-api"
@@ -13,6 +12,7 @@ import packageJson from "../package.json" with { type: "json" }
 import { createAccountRoutes } from "./account-routes.ts"
 import { sessionOf, type Auth } from "./accounts.ts"
 import { createApi, type Guard } from "./api.ts"
+import type { FileStore } from "./blobs/index.ts"
 import type { Config } from "./config.ts"
 import { logError, type Database } from "./database.ts"
 import { createFileRoutes } from "./files.ts"
@@ -32,7 +32,7 @@ export interface Parts {
   config: Config
   db: Database
   auth: Auth
-  blobs: BlobStore
+  blobs: FileStore
   sync: Sync
   packages: Packages
   healthTimeoutMs?: number
