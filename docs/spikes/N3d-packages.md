@@ -199,3 +199,18 @@ times in the structure test, kept two pages in the paper and stopped
 three times in the parameter test. Listings retained five Chinese and
 four Japanese pages. The vertical class, ruby and the two directional
 boxes did not stop. No differences were reported.
+
+The three [book sequences](N3b-live-edits.md#checks) reproduced the
+[N3c decisions](N3c-cjk.md#three-book-replay) at every one of the
+1,665 updates, with the same cancellation deadlines.
+
+| Book | N3b stops | N3c stops | N3d stops | Pages checked on idle |
+| --- | ---: | ---: | ---: | ---: |
+| FPGA | 450 | 450 | 450 | 2,384 |
+| HoTT | 496 | 496 | 496 | 5,170 |
+| Thesis | 509 | 507 | 507 | 1,768 |
+
+All 9,322 pages matched. The thesis still misses two stops relative
+to N3b. At formula edits 510 and 519 (zero-based), the next update
+cancelled the run after 375 and 374 ms while key 333314 was still
+live. The first previews took 71 and 70 ms respectively.
