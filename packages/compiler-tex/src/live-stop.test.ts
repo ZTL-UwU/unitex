@@ -87,6 +87,33 @@ describe("OnlineStopIndex", () => {
     expect(next.pages[2]).toBe(last)
   })
 
+  test("temporary bindings pass the incoming value on to later pages and close", () => {
+    const key = "scratch"
+    const row = (flags: number, lo = 1) => ({ key, flags, lo, hi: 0 })
+    const first = makePage(1, [row(6)])
+    const changed = makePage(1, [row(6, 2)])
+    for (const flags of [0, 4]) {
+      const temporary = makePage(2, [row(flags)])
+      const through = [first, temporary, makePage(3, [])]
+      const decide = (later: number, closing: string[] = []) => {
+        const index = new OnlineStopIndex(
+          [...through, makePage(4, later ? [row(later)] : [])],
+          [],
+          { ...exit, tail: { ...tail, close: { keys: closing, risks: 0 } } },
+          project
+        )
+        return index
+          .beginRun(0, project, policy)
+          .observePage(1, changed.page, changed.record, [], true)
+      }
+      expect(decide(0).stop).toBe(true)
+      expect(decide(1).blocker).toBe("key scratch")
+      expect(decide(0, [key]).blocker).toBe("key scratch")
+      expect(decide(3).blocker).toBe("key scratch")
+      expect(decide(2, [key]).stop).toBe(true)
+    }
+  })
+
   test("allows stop when differing name is never read later, blocks when live or flag 8", () => {
     const oldPages = [
       makePage(1, [{ key: "dormant", flags: 6, lo: 1, hi: 0 }]),
