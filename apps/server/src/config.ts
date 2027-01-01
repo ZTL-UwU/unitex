@@ -263,7 +263,8 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   if (
     directDownloads &&
     data.UNITEX_URL.protocol === "https:" &&
-    s3?.endpoint.startsWith("http:")
+    s3 &&
+    new URL(s3.endpoint).protocol === "http:"
   ) {
     problems.push(
       "UNITEX_S3_DIRECT_DOWNLOADS needs a UNITEX_S3_ENDPOINT with https://, or browsers refuse it"

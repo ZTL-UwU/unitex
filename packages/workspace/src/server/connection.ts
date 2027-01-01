@@ -10,6 +10,7 @@ import {
 } from "@unitex/server-api"
 
 import { createStore, type Store } from "../store.ts"
+import { createDirectFiles } from "./direct-files.ts"
 import type { SocketClass } from "./sync-socket.ts"
 
 export type SignInOptions = AnswerOf<Routes["getSignInOptions"]>
@@ -140,19 +141,29 @@ export function connectToServer({
     store.set({ server })
   }
 
+  const noticeEnd = (status: number | undefined) => {
+    const state = getState()
+    // The session has ended, or was ended from another device.
+    if (status === 401 && state.status === "ready" && state.account)
+      void refresh()
+  }
+  const getDirectly = createDirectFiles()
   const client = createClient({
     origin,
-    // The policy of a page with a `fetch` of its own, the desktop app's, knows
-    // no other address. And that app follows no redirects, for safety.
-    directFiles: !ownFetch,
     fetch: async (url, init) => {
       const response = await send(url, init)
-      const state = getState()
-      // The session has ended, or was ended from another device.
-      if (response.status === 401 && state.status === "ready" && state.account)
-        void refresh()
+      noticeEnd(response.status)
       return response
     },
+    // The policy of a page with a `fetch` of its own, the desktop app's, knows
+    // no other address. And that app follows no redirects, for safety.
+    ...(!ownFetch && {
+      getFile: async (url, hash) => {
+        const response = await getDirectly(url, hash)
+        noticeEnd(response?.status)
+        return response
+      },
+    }),
   })
 
   /** Whether there is a server, or null if there is one that we understand. */

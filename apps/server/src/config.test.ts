@@ -184,9 +184,11 @@ test("direct downloads need a bucket that browsers can reach", () => {
     s3: { endpoint: "https://s3.test" },
   })
   expect(refusal(on)).toContain("only works together with UNITEX_S3_ENDPOINT")
-  expect(
-    refusal({ ...on, ...bucket, UNITEX_S3_ENDPOINT: "http://minio:9000" })
-  ).toContain("with https://")
+  for (const endpoint of ["http://minio:9000", "HTTP://minio:9000"]) {
+    expect(
+      refusal({ ...on, ...bucket, UNITEX_S3_ENDPOINT: endpoint })
+    ).toContain("with https://")
+  }
   expect(
     readConfig({ ...good, UNITEX_S3_DIRECT_DOWNLOADS: "off" }).s3
   ).toBeNull()
