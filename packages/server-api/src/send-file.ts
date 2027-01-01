@@ -12,11 +12,14 @@ export async function sendFile(
   { params, body }: Parameters<Client["uploadFile"]>[0],
   put: (link: string, body: Bytes) => Promise<unknown>
 ): Promise<void> {
-  const { link } = await client.beginUpload({
+  const answer = await client.beginUpload({
     params,
     body: { size: body.byteLength },
   })
-  if (link === null) return client.uploadFile({ params, body })
-  await put(link, body)
+  if (answer.to !== "link") {
+    if (answer.to === "server") await client.uploadFile({ params, body })
+    return
+  }
+  await put(answer.link, body)
   await client.finishUpload({ params })
 }

@@ -10,6 +10,7 @@ import type { AddressInfo } from "node:net"
 export interface FakeS3Object {
   bytes: Uint8Array
   lastModified: Date
+  contentType?: string
 }
 
 export interface FakeS3Server {
@@ -229,7 +230,11 @@ async function handleRequest(
   switch (req.method) {
     case "PUT": {
       const bytes = new Uint8Array(body)
-      bucket.set(key, { bytes, lastModified: new Date() })
+      bucket.set(key, {
+        bytes,
+        lastModified: new Date(),
+        contentType: req.headers["content-type"],
+      })
       const etag = `"${md5Hex(bytes)}"`
       res.writeHead(200, { ETag: etag }).end()
       return
@@ -240,8 +245,13 @@ async function handleRequest(
         sendXmlError(res, 404, "NoSuchKey", "The specified key does not exist")
         return
       }
+      const disposition = url.searchParams.get("response-content-disposition")
+      if (disposition) res.setHeader("Content-Disposition", disposition)
       res.writeHead(200, {
-        "Content-Type": "application/octet-stream",
+        "Content-Type":
+          url.searchParams.get("response-content-type") ??
+          object.contentType ??
+          "application/octet-stream",
         "Content-Length": String(object.bytes.byteLength),
         ETag: `"${md5Hex(object.bytes)}"`,
       })

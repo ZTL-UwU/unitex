@@ -263,9 +263,13 @@ function storeIn(
   async function sign(
     method: "GET" | "PUT",
     rawHash: ContentHash,
-    headers: Record<string, string> = {}
+    {
+      headers,
+      query,
+    }: { headers?: Record<string, string>; query?: Record<string, string> }
   ): Promise<string> {
     const url = urlOf(contentHashSchema.parse(rawHash), {
+      ...query,
       "X-Amz-Expires": String(LINK_SECONDS),
     })
     try {
@@ -346,9 +350,17 @@ function storeIn(
     },
 
     links: {
-      toRead: (hash) => sign("GET", hash),
+      toRead: (hash) =>
+        sign("GET", hash, {
+          query: {
+            // Whoever sent the file could say that it is a page, and the link
+            // would show it.
+            "response-content-type": "application/octet-stream",
+            "response-content-disposition": "attachment",
+          },
+        }),
       toWrite: (hash, size) =>
-        sign("PUT", hash, { "content-length": String(size) }),
+        sign("PUT", hash, { headers: { "content-length": String(size) } }),
       sizeOf,
     },
 

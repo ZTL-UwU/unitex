@@ -1,4 +1,8 @@
-import { hashContent, type ProjectId } from "@unitex/project-model"
+import {
+  hashContent,
+  type ContentHash,
+  type ProjectId,
+} from "@unitex/project-model"
 import { sendFile } from "@unitex/server-api"
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest"
 
@@ -63,7 +67,13 @@ async function uploaded() {
   await sendFile(ann.client, { params, body: content }, put)
   return { params, path: `/api/v1/projects/${project}/files/${hash}` }
 }
-const missing = async (hash: Awaited<ReturnType<typeof hashContent>>) =>
+type Params = { project: ProjectId; hash: ContentHash }
+async function linkFor({ client }: Person, params: Params, size: number) {
+  const answer = await client.beginUpload({ params, body: { size } })
+  if (answer.to !== "link") throw new Error(answer.to)
+  return answer.link
+}
+const missing = async (hash: ContentHash) =>
   (
     await ann.client.findMissingFiles({
       params: { project },
@@ -113,20 +123,20 @@ test("a link is for one file, one thing and one minute", async () => {
 test("an upload has the size that was announced, and counts once it is there", async () => {
   const hash = await hashContent(content)
   const params = { project, hash }
-  const { link } = await ann.client.beginUpload({ params, body: { size: 3 } })
-  await expect(put(link!, content)).rejects.toThrow("403")
+  const link = await linkFor(ann, params, 3)
+  await expect(put(link, content)).rejects.toThrow("403")
   await expect(ann.client.finishUpload({ params })).rejects.toMatchObject({
-    code: "not-found",
+    code: "storage-unavailable",
   })
   expect(await missing(hash)).toBe(true)
   await expect(
     ann.client.beginUpload({ params, body: { size: 51 * 1024 * 1024 } })
-  ).rejects.toMatchObject({ code: "invalid-request" })
+  ).rejects.toMatchObject({ code: "too-large" })
   await expect(
     ann.client.uploadFile({ params, body: content })
   ).rejects.toMatchObject({ code: "invalid-request" })
 
-  await put(link!, content.slice(0, 3))
+  await put(link, content.slice(0, 3))
   // On its way, so nobody gets it yet, and the clean-up does not wait for it.
   expect(await missing(hash)).toBe(true)
   await ann.client.finishUpload({ params })
@@ -137,16 +147,70 @@ test("wrong content in one project never reaches another", async () => {
   const { id } = await eve.client.createProject({ body: { name: "Trap" } })
   const wrong = new TextEncoder().encode("a fake!!")
   const hash = await hashContent(content)
-  const { link } = await eve.client.beginUpload({
-    params: { project: id, hash },
-    body: { size: wrong.length },
-  })
-  await put(link!, wrong)
+  const link = await linkFor(eve, { project: id, hash }, wrong.length)
+  await put(link, wrong)
   await eve.client.finishUpload({ params: { project: id, hash } })
 
   const { path } = await uploaded()
   const file = await fetch((await ann.fetch(path)).headers.get("location")!)
   expect(new Uint8Array(await file.arrayBuffer())).toEqual(content)
+})
+
+test("a file that the project has cannot be replaced", async () => {
+  const { params } = await uploaded()
+  const answer = await ann.client.beginUpload({ params, body: { size: 8 } })
+  expect(answer).toEqual({ to: "stored" })
+  // So sending it again sends nothing.
+  const send = vi.fn()
+  await sendFile(ann.client, { params, body: content }, send)
+  expect(send).not.toHaveBeenCalled()
+})
+
+test("a link never shows a file as a page", async () => {
+  const page = new TextEncoder().encode("<script>alert(1)</script>")
+  const params = { project, hash: await hashContent(page) }
+  const link = await linkFor(ann, params, page.length)
+  const headers = { "content-type": "text/html" }
+  await fetch(link, { method: "PUT", body: page, headers })
+  await ann.client.finishUpload({ params })
+  const answer = await ann.fetch(
+    `/api/v1/projects/${project}/files/${params.hash}`
+  )
+  const file = await fetch(answer.headers.get("location")!)
+  expect(file.headers.get("content-type")).toBe("application/octet-stream")
+  expect(file.headers.get("content-disposition")).toBe("attachment")
+})
+
+test("an empty file arrives too", async () => {
+  const body = new Uint8Array()
+  const params = { project, hash: await hashContent(body) }
+  await sendFile(ann.client, { params, body }, put)
+  expect(await missing(params.hash)).toBe(false)
+})
+
+test("a project deleted during an upload is gone, and no mistake", async () => {
+  const params = { project, hash: await hashContent(content) }
+  const sending = sendFile(
+    ann.client,
+    { params, body: content },
+    async (link, body) => {
+      await put(link, body)
+      await ann.client.deleteProject({ params: { project } })
+    }
+  )
+  await expect(sending).rejects.toMatchObject({ code: "not-found" })
+})
+
+test("a file that the clean-up took during its upload can be sent again", async () => {
+  const params = { project, hash: await hashContent(content) }
+  await expect(
+    sendFile(ann.client, { params, body: content }, async (link, body) => {
+      await put(link, body)
+      await cleanUp(server.db, server.stores, Date.now() + 60_000)
+    })
+  ).rejects.toMatchObject({ code: "storage-unavailable" })
+  await uploaded()
+  expect(await missing(params.hash)).toBe(false)
 })
 
 test("nobody else gets a link", async () => {
@@ -188,6 +252,9 @@ test("does not start if browsers can't use the bucket", async () => {
   await expect(openFileStores(config())).rejects.toThrow(
     `CORS policy has to allow GET and PUT from ${testConfig.origin}`
   )
-  s3.corsOrigin = testConfig.origin
-  await openFileStores(config())
+  // It tries again, so a moment without an answer does not keep it down.
+  const opening = openFileStores(config())
+  setTimeout(() => (s3.corsOrigin = testConfig.origin), 200)
+  await opening
+  expect([...stored().keys()].join()).not.toContain("00000000-0000")
 })

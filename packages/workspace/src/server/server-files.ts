@@ -61,12 +61,16 @@ const MAX_WAIT_MS = 30_000
 /** Whoever runs the server may have raised a limit meanwhile. */
 const FINAL_WAIT_MS = 5 * 60_000
 
+/** Something else than its hash says. */
+class DamagedFile extends Error {}
+
 /** Refused for what it is, so the same again only helps after a change. */
 const isFinal = (error: unknown) =>
-  error instanceof ApiError &&
-  error.status >= 400 &&
-  error.status < 500 &&
-  ![408, 429].includes(error.status)
+  error instanceof DamagedFile ||
+  (error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    ![408, 429].includes(error.status))
 
 /**
  * The binary files of one project on a server. The document only has their
@@ -145,7 +149,8 @@ export function createServerFiles(options: {
     const done = (async () => {
       try {
         const bytes = await client.downloadFile({ params: { ...params, hash } })
-        if ((await hashContent(bytes)) !== hash) throw new Error("Damaged")
+        if ((await hashContent(bytes)) !== hash)
+          throw new DamagedFile("Damaged")
         await local.put(bytes).catch((error: unknown) => {
           console.warn("A file could not be stored here:", error)
           held.set(hash, bytes)

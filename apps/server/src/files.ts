@@ -53,6 +53,8 @@ export function createUploadLimit() {
   }
 }
 
+const tooLarge = () => new RequestError("too-large", "The file is too large")
+
 /** Asks for the other way than the one that `beginUpload` says. */
 const noLinks = () =>
   new RequestError("invalid-request", "Ask first how to send a file")
@@ -122,27 +124,39 @@ export function createFileRoutes(
     },
 
     async beginUpload({ params: { project, hash }, body: { size } }) {
-      const link = await linksOf(project)
-        ?.toWrite(hash, size)
-        .catch(storageFailed)
-      return { link: link ?? null }
+      if (size > MAX_FILE_BYTES) throw tooLarge()
+      const links = linksOf(project)
+      if (!links) return { to: "server" }
+      // Nobody may replace a file that others rely on, and nobody checks what
+      // arrives. Old versions need it too.
+      const isStored = await db.$count(
+        projectFile,
+        and(eq(projectFile.projectId, project), eq(projectFile.hash, hash))
+      )
+      if (isStored) return { to: "stored" }
+      const link = await links.toWrite(hash, size).catch(storageFailed)
+      return { to: "link", link }
     },
 
-    async finishUpload({ params: { project, hash } }) {
+    async finishUpload({ params: { project, hash }, account }) {
       const links = linksOf(project)
       if (!links) throw noLinks()
+      // Each holds a connection to the database while the bucket answers.
+      const end = startUpload(account.id)
       await db
         .transaction(async (tx) => {
           // The clean-up must not delete it before it has a row.
           await lockForUpload(tx, hash).catch(storageFailed)
           const size = await links.sizeOf(hash).catch(storageFailed)
           if (size === null) {
-            throw new RequestError("not-found", "The file has not arrived")
+            // Also if the clean-up was faster. Sending it again helps.
+            throw new RequestError(
+              "storage-unavailable",
+              "The file has not arrived"
+            )
           }
           // The link only takes what was announced, if the bucket checks that.
-          if (size > MAX_FILE_BYTES) {
-            throw new RequestError("too-large", "The file is too large")
-          }
+          if (size > MAX_FILE_BYTES) throw tooLarge()
           await tx
             .insert(projectFile)
             .values({ projectId: project, hash, size })
@@ -151,6 +165,7 @@ export function createFileRoutes(
         .catch((error: unknown) => {
           throw isMissingReference(error) ? noProject() : error
         })
+        .finally(end)
     },
 
     async uploadFile({ params: { project, hash }, account, readBytes }) {

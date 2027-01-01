@@ -370,7 +370,7 @@ test("sends a file to where a trusted server wants it", async () => {
     return servers.call({ server, method: "PUT", path, body })
   }
   answers = {
-    [`${a}${path}/begin`]: { link },
+    [`${a}${path}/begin`]: { to: "link", link },
     [`${a}${path}/finish`]: "",
     "https://files.example": "",
   }
@@ -389,7 +389,7 @@ test("sends a file to where a trusted server wants it", async () => {
   expect(sent).toHaveLength(2)
 
   // One that wants it itself.
-  answers = { [`${a}${path}/begin`]: { link: null }, [`${a}${path}`]: "" }
+  answers = { [`${a}${path}/begin`]: { to: "server" }, [`${a}${path}`]: "" }
   expect(await send()).toMatchObject({ status: 204 })
   expect(sentTo()[1]).toBe(`PUT ${a}${path} with cookies`)
 })

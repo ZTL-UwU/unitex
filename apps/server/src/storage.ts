@@ -116,15 +116,30 @@ async function checkCache(folder: string, what: string, setting: string) {
 /** No project has this ID, so nobody loses a file. */
 const nobodys = projectIdSchema.parse("00000000-0000-4000-8000-000000000000")
 
+const LINK_ATTEMPTS = 3
+
 /** Everything that the server needs, so also the rights to list and delete. */
 async function tryOut(stores: FileStores, linksFor: string | null) {
   const store = stores.of(nobodys)
   const bytes = new Uint8Array(randomBytes(32))
   const hash = await store.put(bytes)
-  if (!(await store.get(hash))) throw new Error("What was written is not there")
-  if (linksFor) await tryLinks(store, bytes, linksFor)
-  for await (const file of stores.list()) if (file) break
-  await store.delete(hash)
+  try {
+    if (!(await store.get(hash)))
+      throw new Error("What was written is not there")
+    for (let attempt = 1; linksFor; attempt++) {
+      try {
+        await tryLinks(store, bytes, linksFor)
+        break
+      } catch (error) {
+        // One bad answer is no reason to stay down.
+        if (attempt === LINK_ATTEMPTS) throw error
+        await new Promise((resolve) => setTimeout(resolve, attempt * 500))
+      }
+    }
+    for await (const file of stores.list()) if (file) break
+  } finally {
+    await store.delete(hash)
+  }
 }
 
 /** Without working links nobody could open or add a file, so this rejects. */
@@ -145,6 +160,12 @@ async function tryLinks(store: FileStore, bytes: Bytes, origin: string) {
     ["*", origin].includes(headers.get("access-control-allow-origin") ?? "")
 
   const link = await toWrite(hash, bytes.length)
+  const longer = new Uint8Array([...bytes, 0])
+  if ((await ask("PUT", link, { body: longer })).ok) {
+    console.warn(
+      "The bucket takes more bytes than a link allows, so a member of a project can fill it. Files of more than 50 MiB are still not added."
+    )
+  }
   const put = await ask("PUT", link, { body: bytes })
   if (!put.ok) throw new Error(`a link to upload got status ${put.status}`)
   const got = await ask("GET", await toRead(hash))

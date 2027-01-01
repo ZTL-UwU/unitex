@@ -493,17 +493,22 @@ export const routes = {
     answer: z.object({ missing: z.array(contentHashSchema) }),
   },
   /**
-   * How to send a file, see `sendFile`. Null if it goes to `uploadFile`.
-   * Otherwise it goes to this address with `PUT`, which begins within a minute
-   * and has just this size. Then comes `finishUpload`.
+   * How to send a file, see `sendFile`.
+   * - `stored`: not at all, because the project has it.
+   * - `server`: with `uploadFile`.
+   * - `link`: to this address with `PUT`, which begins within a minute and has
+   *   just this size. Then comes `finishUpload`.
    */
   beginUpload: {
     method: "POST",
     path: "/projects/:project/files/:hash/begin",
     access: { project: "edit" },
     params: inFile,
-    body: z.object({ size: z.int().nonnegative().max(MAX_FILE_BYTES) }),
-    answer: z.object({ link: z.url().nullable() }),
+    body: z.object({ size: z.int().nonnegative() }),
+    answer: z.discriminatedUnion("to", [
+      z.object({ to: z.enum(["stored", "server"]) }),
+      z.object({ to: z.literal("link"), link: z.url() }),
+    ]),
   },
   /** The file is where the link led to, so the project has it from now on. */
   finishUpload: {
@@ -512,7 +517,7 @@ export const routes = {
     access: { project: "edit" },
     params: inFile,
   },
-  /** Up to `MAX_FILE_BYTES`. Refused if `beginUpload` answers with a link. */
+  /** Up to `MAX_FILE_BYTES`. Refused if `beginUpload` does not say `server`. */
   uploadFile: {
     method: "PUT",
     path: "/projects/:project/files/:hash",
