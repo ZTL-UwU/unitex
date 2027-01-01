@@ -249,7 +249,7 @@ A document of the extreme size does not fit well into this memory, whatever its 
 - **When to connect** is decided in `link.ts`. After a loss, the client waits for a random time of up to 5 seconds, then longer each time, up to 30, so that not everyone returns in the same second. Being online again, waking up and coming back to the window make it try at once. If the browser says that it is offline, the client asks the server at once, and gives the connection up if nothing answers. A server on the same computer still does. The server pings every 10 seconds. After 25 seconds without anything from it, the client gives the connection up and starts a new one. It waits longer for the first content, which can be one large message.
 - **Short losses go unmentioned.** For 6 seconds, the top bar shows neither "Reconnecting" nor that the others are gone, because the first new attempt starts within 5. Without a network it says so after 2. The time counts from when all was well, so a connection that comes and goes shows too. Carets go at once, because they would be wrong. `watchPeople` in `people.ts` makes one person of all windows of an account.
 - **Before each connection** the client asks who is signed in. Only the account of the copy may send its edits.
-- **Files** are uploaded and downloaded by hash. All windows together upload two at a time. Until a file has arrived, the preview says that it is missing. It builds again when the file is there. With `UNITEX_S3_DIRECT`, no file passes through the server. A download is redirected to a signed link into the bucket, whose origin the page's policy then allows. For an upload, the app first says how large the file is and gets a link for just that many bytes. Then it says that the file is there, and the server asks the bucket for its size. The desktop app does the same in its main process, see [Servers of the desktop app](#servers-of-the-desktop-app).
+- **Files** are uploaded and downloaded by hash. All windows together upload two at a time. Until a file has arrived, the preview says that it is missing. It builds again when the file is there. If the files are in a bucket, none passes through the server. A download is redirected to a signed link into the bucket, whose origin the page's policy then allows. For an upload, the app first says how large the file is and gets a link for just that many bytes. Then it says that the file is there, and the server asks the bucket for its size. The desktop app does the same in its main process, see [Servers of the desktop app](#servers-of-the-desktop-app).
 - **Nobody checks the hash of such an upload** except whoever downloads it, because few buckets can. So each project has a folder of its own in the storage. Two projects with the same file store it twice, and wrong content harms only the project whose editor sent it.
 - **People who only read** get an editor that takes no input. What the editor repairs by itself stays in their window. If someone loses the right to edit, what they had not sent stays in their copy. The app offers to download it, and sends it if they may edit again.
 - **Losing access** or the project deletes the copy. If it has unsent changes, it stays until the person has downloaded or deleted them.
@@ -839,9 +839,9 @@ Our server fetches these files from fixed addresses. While developing the web ap
 | `/texlive-packages/texlive2026.ttb` | Texyon's file with all of TeX Live. The page has to ask for a part of it, with one `Range` of both ends, and gets it with status 206. |
 | `/api/v1/texlive/<hash>` | The files of TeX Live for realtime-tex, if the server has them. Vite takes them from the folder in `UNITEX_TEXLIVE_FOLDER`. See [SELF_HOSTING.md](SELF_HOSTING.md#optional-tex-live-files-for-lualatex). |
 
-Both check names, versions and ranges, pass on no redirects, and stop at 32 MiB. Vite's keep the files in `~/.cache/unitex`.
+Both check names, versions and ranges, pass on no redirects, and stop at 32 MiB. `/api/v1/texlive/` only passes on the files of a folder. Otherwise it redirects to the bucket or the web address, which the policy of the engine's worker then allows too. A web address is asked for again after an hour. The link into a bucket stays the same for three days, because the engines ask for the same files again and count on the browser's cache. They check each file's hash themselves. Vite's keep the files in `~/.cache/unitex`.
 
-Nobody needs to sign in for these files, because projects in the browser work without an account. The server limits each client instead, which is an IPv4 address or a /64 of IPv6:
+Nobody needs to sign in for these files, because projects in the browser work without an account. The server limits each client that it sends files to instead, which is an IPv4 address or a /64 of IPv6:
 
 | Limit | For each client | For all |
 |---|---|---|
@@ -865,10 +865,9 @@ The server reads these environment variables. It does not start if one is wrong,
 | `UNITEX_HOST`, `UNITEX_PORT` | `127.0.0.1`, `3000` | Where it listens. A container needs `0.0.0.0`. |
 | `UNITEX_WEB_FOLDER` | `apps/web/dist` | The build of the web app |
 | `UNITEX_DATA_FOLDER` | `apps/server/data` | Uploaded files in `files/` and packages in `packages/`. The server has to be able to write here. |
-| `UNITEX_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY` | none | Keeps uploaded files in S3 instead. All four or none. The key needs the rights to read, write and delete objects and to list the bucket. |
+| `UNITEX_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY` | none | Keeps uploaded files in S3 instead. All four or none. The key needs the rights to read, write and delete objects and to list the bucket. The apps exchange files with it themselves, so it needs a [CORS policy](SELF_HOSTING.md#files-straight-to-and-from-the-bucket). |
 | `UNITEX_S3_REGION`, `UNITEX_S3_PREFIX` | `us-east-1`, none | The prefix is a folder in the bucket. |
 | `UNITEX_S3_ADDRESSING` | `path` | `host` puts the bucket's name into the host name. |
-| `UNITEX_S3_DIRECT` | `off` | `on` lets the apps exchange files with the bucket, with links that work for a minute. The server then passes on none, and only starts if the bucket has the CORS policy for it. |
 | `UNITEX_PACKAGES_FOLDER` | `packages/` in the data folder | Can be deleted at any time, and needs no backup. |
 | `UNITEX_PACKAGES_MAX_GB` | `4` | What was used longest ago is deleted first. All of TeX Live is 1.9 GB. |
 | `UNITEX_TYPST_REGISTRY`, `UNITEX_TEXYON_PACKAGES` | `https://packages.typst.org/preview`, `https://bundles.texyon.org` | Mirrors of the packages. HTTPS except on localhost. |
@@ -877,7 +876,7 @@ The server reads these environment variables. It does not start if one is wrong,
 | `UNITEX_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | none | A sign-in provider. It has to allow `<UNITEX_URL>/api/v1/auth/callback/oidc`. If it is down, the server still runs and passwords still work. |
 | `UNITEX_GOOGLE_CLIENT_ID`, `_CLIENT_SECRET` | none | Set both to offer Google. Register `<UNITEX_URL>/api/v1/auth/callback/google` for both apps. |
 
-It updates its tables when it starts. It also stores, lists and deletes a small file, writes to the folder for packages, and stops if one of these fails.
+It updates its tables when it starts. It also stores, lists and deletes a small file, writes to the folder for packages, and stops if one of these fails. With buckets, it follows its own links and checks that browsers may, too. If only the host of TeX Live is down, it warns and goes on.
 
 Once a day it deletes uploaded files that no project has and that are over a day old, also those of deleted projects. An upload stores its file first. Then, in one short transaction with a lock on the hash, it checks that the file is still there and records it. If the clean-up was faster, it stores the file again. The clean-up checks and deletes under the same lock.
 
@@ -924,7 +923,7 @@ Project files come from other people, and TeX is a programming language.
 - **Nobody can appear as someone else.** The server puts the account's ID and name on each caret, and a connection can move only its own.
 - **A collaborator cannot break a project** by sending damaged edits, or by raising its schema version so that no app opens it. They can still delete its content, like every editor, or use up its limits, so that others have to continue in a copy. [Editing together](#editing-together) has the limits.
 - **People who only read a project** do not learn from its history who wrote something, when, or what no named version has. The server leaves that out, not the app. What remains is how long the missing text was, and the IDs of files that came and went.
-- **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is stored. Further ones get status 429. Eight files of 50 MiB at once brought the server from 80 MiB to about 700 MiB with a disk, and to 950 MiB with S3. With 512 MB of memory and as much swap, it stored them too.
+- **Uploads are limited** to 50 MiB, 30 minutes, 2 at once for each account and 8 for the server, because each is in memory until it is on the disk. Further ones get status 429. Eight files of 50 MiB at once brought the server from 80 MiB to about 700 MiB. With a bucket, none is in memory, and the limit is for files that the server looks for there.
 - **Commands are never synced.** Custom toolchains live only on the user's machine.
 - **No shell.** Commands are argument lists, and latexmk starts its tools without a shell. A version of latexmk where that does not work is refused.
 - **Nothing a collaborator adds is written outside the project folder,** through links or otherwise, and files that programs run by themselves are not written at all. See [Project folder on desktop](#project-folder-on-desktop).

@@ -1,7 +1,4 @@
-import { once } from "node:events"
 import { mkdtemp, rm } from "node:fs/promises"
-import { createServer, type ServerResponse } from "node:http"
-import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -13,37 +10,19 @@ import {
   type ContentHash,
 } from "@unitex/project-model"
 
-import { startFakeS3Server } from "../../test/fake-s3.ts"
 import { createDiskBlobStore } from "./disk.ts"
-import { checkedParts, type FileStore } from "./file-store.ts"
-import { createS3BlobStore } from "./s3.ts"
+import { checkedParts } from "./file-store.ts"
 
-const s3At = (endpoint: string) =>
-  createS3BlobStore({
-    endpoint,
-    region: "us-east-1",
-    bucket: "test-bucket",
-    accessKeyId: "FAKE-TEST-ACCESS-KEY",
-    secretAccessKey: "FAKE-TEST-SECRET-KEY-DO-NOT-LEAK",
-  })
-
-const stores: Record<string, () => Promise<FileStore>> = {
-  async disk() {
-    const folder = await mkdtemp(join(tmpdir(), "unitex-files-"))
-    onTestFinished(() => rm(folder, { recursive: true }))
-    return createDiskBlobStore(folder)
-  },
-  async S3() {
-    const server = await startFakeS3Server()
-    onTestFinished(() => server.close())
-    return s3At(server.url)
-  },
+async function open() {
+  const folder = await mkdtemp(join(tmpdir(), "unitex-files-"))
+  onTestFinished(() => rm(folder, { recursive: true }))
+  return createDiskBlobStore(folder)
 }
 
 const bytesOf = async (parts: ReadableStream<Bytes>) =>
   new Uint8Array(await new Response(parts).arrayBuffer())
 
-describe.each(Object.entries(stores))("reading from %s", (_, open) => {
+describe("reading from disk", () => {
   test.each([0, 1, 1_000_000])("gives all %d bytes", async (size) => {
     const store = await open()
     const content = new Uint8Array(size).map((_, i) => i * 7)
@@ -64,43 +43,6 @@ describe.each(Object.entries(stores))("reading from %s", (_, open) => {
     await reader.cancel()
     expect((await reader.read()).done).toBe(true)
   })
-})
-
-test("S3 sends only as fast as the file is taken, and stops with the reader", async () => {
-  const total = 200
-  let sent = 0
-  const server = createServer((_, response: ServerResponse) => {
-    response.writeHead(200)
-    const more = () => {
-      while (sent < total) {
-        sent++
-        if (!response.write(new Uint8Array(1024 * 1024))) {
-          return void response.once("drain", more)
-        }
-      }
-      response.end()
-    }
-    more()
-  }).listen(0, "127.0.0.1")
-  onTestFinished(() => void server.close())
-  await once(server, "listening")
-  const arrived = once(server, "request")
-  const store = s3At(
-    `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  )
-  const reader = (await store.read("a".repeat(64) as ContentHash))!.getReader()
-  const [, response] = (await arrived) as [unknown, ServerResponse]
-  const closed = once(response, "close")
-  await reader.read()
-  // Until the system's buffers are full.
-  let before = -1
-  while (before !== sent) {
-    before = sent
-    await new Promise((resolve) => setTimeout(resolve, 200))
-  }
-  expect(sent).toBeLessThan(total / 2)
-  await reader.cancel()
-  await closed
 })
 
 describe("checkedParts", () => {

@@ -203,9 +203,11 @@ export const fetchFrom =
         .then((response) => response.arrayBuffer())
         .catch(() => {})
     }
-    // An address that no cache knows. The server ignores what is after the "?".
-    const address = url + hash + (isAgain ? `?again=${Math.random()}` : "")
     for (let attempt = 0; ; attempt++) {
+      // No cache knows the second address. What the first one redirects to may
+      // be gone by now.
+      const address =
+        url + hash + (isAgain || attempt ? `?again=${Math.random()}` : "")
       const request = new XMLHttpRequest()
       request.open("GET", address, false)
       request.responseType = "arraybuffer"

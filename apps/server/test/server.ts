@@ -14,7 +14,7 @@ import { Client as PgClient } from "pg"
 
 import { createAuth } from "../src/accounts.ts"
 import { createApp } from "../src/app.ts"
-import type { FileStore, FileStores } from "../src/blobs/index.ts"
+import type { DiskFileStore, FileStores } from "../src/blobs/index.ts"
 import type { Config } from "../src/config.ts"
 import {
   migrationsFolder,
@@ -76,7 +76,6 @@ export const testConfig: Config = {
   webFolder: import.meta.dirname,
   dataFolder: "",
   s3: null,
-  isDirect: false,
   packages: { folder: "", maxBytes: 0, sources: {} },
   signUp: "invitation",
   // So that each person can have an address, and with it rate limits.
@@ -85,7 +84,7 @@ export const testConfig: Config = {
   google: null,
 }
 
-export class MemoryFileStore extends MemoryBlobStore implements FileStore {
+export class MemoryFileStore extends MemoryBlobStore implements DiskFileStore {
   async read(hash: ContentHash) {
     const blob = this.stored.get(hash)
     return blob ? new Blob([blob.bytes]).stream() : null

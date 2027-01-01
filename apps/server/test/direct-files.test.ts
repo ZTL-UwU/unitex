@@ -23,7 +23,8 @@ let eve: Person
 let project: ProjectId
 const content = new TextEncoder().encode("a figure")
 const settings = () => ({
-  UNITEX_URL: testConfig.origin,
+  // With https://, it would refuse this bucket.
+  UNITEX_URL: "http://127.0.0.1",
   UNITEX_SECRET: "0123456789abcdef0123456789abcdef",
   DATABASE_URL: "postgres://localhost/unitex",
   UNITEX_S3_ENDPOINT: s3.url.replace("127.0.0.1", "localhost"),
@@ -32,19 +33,16 @@ const settings = () => ({
   UNITEX_S3_ACCESS_KEY_ID: s3.accessKeyId,
   UNITEX_S3_SECRET_ACCESS_KEY: s3.secretAccessKey,
 })
-const config = () => ({ ...readConfig(settings()), isDirect: true })
+const config = () => ({
+  ...readConfig(settings()),
+  origin: testConfig.origin,
+})
 
 beforeAll(async () => {
   s3 = await startFakeS3Server(["papers"])
   s3.corsOrigin = testConfig.origin
   const stores = await openFileStores(config())
-  server = await startServer(
-    { isDirect: true },
-    undefined,
-    undefined,
-    undefined,
-    stores
-  )
+  server = await startServer(undefined, undefined, undefined, undefined, stores)
   ann = await server.person("ann")
   eve = await server.person("eve")
 })

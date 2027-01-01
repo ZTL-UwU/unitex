@@ -4,15 +4,14 @@ primary_region = "sjc"
 # Long enough to store what people typed last.
 kill_signal = "SIGTERM"
 kill_timeout = 20
-# Several large uploads at once need more than the memory.
+# For a moment that needs more than the memory.
 swap_size_mb = 512
 
 [env]
 # Fly's proxy adds the client's address and then its own.
 UNITEX_TRUSTED_PROXIES = "2"
-# The disk is empty after each start. Both fit into its 8 GB.
+# The disk is empty after each start, and has 8 GB.
 UNITEX_PACKAGES_MAX_GB = "2"
-UNITEX_TEXLIVE_CACHE_MB = "2048"
 
 [http_service]
 internal_port = 3000

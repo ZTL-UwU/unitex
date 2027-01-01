@@ -18,6 +18,8 @@ const ENGINE_LIST = "/.unitex-engine-files"
 const PAGE = "/index.html"
 /** In our page, and not in that of a network that wants a sign-in first. */
 const MARK = 'name="application-name" content="unitex"'
+/** What the server's settings change, although the name stays: their policy. */
+const WORKER = /^\/assets\/(?:[\w-]+-)?worker-[\w-]+\.js$/
 /** A connection that says nothing for this long counts as none. */
 const PATIENCE_MS = 4000
 const FILES_AT_ONCE = 6
@@ -92,7 +94,9 @@ async function fill(cache) {
   async function load(path) {
     if (await cache.match(path)) return
     // The version before mostly has the same files.
-    const response = (await caches.match(path)) ?? (await fetch(path))
+    const response = WORKER.test(path)
+      ? await fetch(path, { cache: "no-cache" })
+      : ((await caches.match(path)) ?? (await fetch(path)))
     if (!isAsset(response, path)) throw new Error(`${path} is something else`)
     await cache.put(path, response)
   }
@@ -143,11 +147,16 @@ function isAsset(response, path) {
 
 async function asset(event) {
   const { request } = event
+  const { pathname } = new URL(request.url)
+  const isWorker = WORKER.test(pathname)
   // Also in those of other versions: a window can be older or newer than this.
   const known = await caches.match(request)
-  if (known) return known
-  const response = await fetch(request)
-  if (isAsset(response, new URL(request.url).pathname)) {
+  if (known && !isWorker) return known
+  const response = isWorker
+    ? await newest(fetch(request, { cache: "no-cache" }), known)
+    : await fetch(request)
+  if (response === known) return known
+  if (isAsset(response, pathname)) {
     const copy = response.clone()
     // There may be no space for it. Then it needs a connection.
     event.waitUntil(
@@ -158,6 +167,14 @@ async function asset(event) {
     )
   }
   return response
+}
+
+/** What the server answers in time, or else `known` if there is one. */
+async function newest(loading, known) {
+  if (!known) return loading
+  const late = new Promise((resolve) => setTimeout(resolve, PATIENCE_MS, null))
+  const response = await Promise.race([loading.catch(() => null), late])
+  return response?.status === 200 ? response : known
 }
 
 /** The newest page if the server answers, or else the one from last time. */

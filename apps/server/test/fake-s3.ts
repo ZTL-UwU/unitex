@@ -477,14 +477,12 @@ function handleListObjectsV2(
 ): void {
   const prefix = url.searchParams.get("prefix") ?? ""
   const token = url.searchParams.get("continuation-token")
-  const matchingKeys = Array.from(bucket.keys())
-    .filter((key) => key.startsWith(prefix))
+  // After a key and not a number, so that deleting one meanwhile skips none.
+  const remainingKeys = Array.from(bucket.keys())
+    .filter((key) => key.startsWith(prefix) && (!token || key > token))
     .sort()
-
-  const startIndex = token ? Number.parseInt(token, 10) : 0
-  const slice = matchingKeys.slice(startIndex, startIndex + pageSize)
-  const nextIndex = startIndex + slice.length
-  const isTruncated = nextIndex < matchingKeys.length
+  const slice = remainingKeys.slice(0, pageSize)
+  const isTruncated = slice.length < remainingKeys.length
 
   const contents = slice
     .map((key) => {
@@ -500,7 +498,7 @@ function handleListObjectsV2(
     .join("")
 
   const nextTokenXml = isTruncated
-    ? `<NextContinuationToken>${nextIndex}</NextContinuationToken>`
+    ? `<NextContinuationToken>${escapeXml(slice.at(-1)!)}</NextContinuationToken>`
     : ""
 
   const xml =

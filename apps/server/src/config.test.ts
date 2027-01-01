@@ -116,11 +116,6 @@ test("a TeX Live mirror requires a pinned version and a clean HTTPS base", () =>
       "UNITEX_TEXLIVE_URL"
     )
   }
-  for (const size of ["63", "100001", "much"]) {
-    expect(refusal({ ...remote, UNITEX_TEXLIVE_CACHE_MB: size })).toContain(
-      "UNITEX_TEXLIVE_CACHE_MB"
-    )
-  }
   for (const version of ["a", "A".repeat(64), "../version"]) {
     expect(refusal({ ...remote, UNITEX_TEXLIVE_VERSION: version })).toContain(
       "UNITEX_TEXLIVE_VERSION"
@@ -170,24 +165,29 @@ test("TeX Live's files can lie in a bucket other than the uploads", () => {
   expect(spaced).not.toContain("hidden")
 })
 
-test("direct downloads need a bucket that browsers can reach", () => {
-  const on = { ...good, UNITEX_S3_DIRECT: "on" }
+test("browsers have to be able to reach both buckets", () => {
   const bucket = {
-    UNITEX_S3_ENDPOINT: "https://s3.test",
-    UNITEX_S3_BUCKET: "papers",
-    UNITEX_S3_ACCESS_KEY_ID: "key",
-    UNITEX_S3_SECRET_ACCESS_KEY: "s3-secret",
+    ENDPOINT: "https://s3.test",
+    BUCKET: "papers",
+    ACCESS_KEY_ID: "key",
+    SECRET_ACCESS_KEY: "s3-secret",
   }
-  expect(readConfig({ ...good, ...bucket }).isDirect).toBe(false)
-  expect(readConfig({ ...on, ...bucket })).toMatchObject({
-    isDirect: true,
-    s3: { endpoint: "https://s3.test" },
-  })
-  expect(refusal(on)).toContain("only works together with UNITEX_S3_ENDPOINT")
-  for (const endpoint of ["http://minio:9000", "HTTP://minio:9000"]) {
-    expect(
-      refusal({ ...on, ...bucket, UNITEX_S3_ENDPOINT: endpoint })
-    ).toContain("with https://")
+  for (const start of ["UNITEX_S3_", "UNITEX_TEXLIVE_S3_"]) {
+    const named = Object.fromEntries(
+      Object.entries(bucket).map(([name, value]) => [start + name, value])
+    )
+    const set = { ...good, ...named }
+    for (const endpoint of ["http://minio:9000", "HTTP://minio:9000"]) {
+      expect(refusal({ ...set, [`${start}ENDPOINT`]: endpoint })).toContain(
+        `${start}ENDPOINT has to start with https://`
+      )
+    }
   }
-  expect(readConfig({ ...good, UNITEX_S3_DIRECT: "off" }).s3).toBeNull()
+  expect(
+    refusal({
+      ...good,
+      UNITEX_TEXLIVE_URL: "http://localhost:8000",
+      UNITEX_TEXLIVE_VERSION: "a".repeat(64),
+    })
+  ).toContain("UNITEX_TEXLIVE_URL has to start with https://")
 })

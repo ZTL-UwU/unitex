@@ -3,13 +3,28 @@ import { open } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { Handlers } from "./api.ts"
+import { createSteadyLinks, FOR_EVER } from "./blobs/index.ts"
 import type { Config } from "./config.ts"
 import { errorResponse } from "./http.ts"
 import { createPackageSender } from "./package-routes.ts"
 import { MAX_BYTES } from "./packages/download.ts"
-import { createTexliveMirror } from "./packages/texlive.ts"
 
-export const TEXLIVE_CACHE = "public, max-age=31536000, immutable"
+/**
+ * Where the apps get TeX Live's files: where all of them are, and where each one
+ * is, with the seconds for which that stays so.
+ */
+export function texliveLinks({ from }: NonNullable<Config["texliveSource"]>) {
+  if (typeof from !== "string") return createSteadyLinks(from)
+  const base = `${from}/`
+  return {
+    base,
+    // Not longer, because the operator can move the files.
+    to: async (hash: string, isAgain = false) => ({
+      url: base + hash + (isAgain ? `?again=${Date.now()}` : ""),
+      seconds: 3600,
+    }),
+  }
+}
 
 /**
  * realtime-tex asks for up to 7 files at once. So this is enough for a class
@@ -21,20 +36,29 @@ export function createTexliveRoute(
   { texliveFolder: folder, texliveSource }: Config,
   addressOf: (request: Request) => string
 ): Handlers["getTexliveObject"] {
-  const mirror = texliveSource && createTexliveMirror(texliveSource)
+  if (texliveSource) {
+    const links = texliveLinks(texliveSource)
+    return async ({ request, params: { hash } }) => {
+      // The engines add this if what they got before did not work.
+      const isAgain = new URL(request.url).searchParams.has("again")
+      const { url, seconds } = await links.to(hash, isAgain)
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: url,
+          // The engines ask again for each file, and count on the browser.
+          "cache-control": `public, max-age=${seconds}`,
+        },
+      })
+    }
+  }
   const send = createPackageSender(addressOf, undefined, MAX_WAITING)
   return async ({ request, outgoing, params: { hash } }) => {
-    if (!folder && !mirror)
-      return errorResponse("not-found", "TeX Live is not installed")
+    if (!folder) return errorResponse("not-found", "TeX Live is not installed")
     return send(request, outgoing, async () => {
-      if (mirror) {
-        const result = await mirror(hash)
-        if (result instanceof Response) return result
-        return objectResponse(result.body, result.size)
-      }
       // Only the checked SHA-256 reaches the disk. Never follow a link.
       const file = await open(
-        join(folder!, hash),
+        join(folder, hash),
         constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
       ).catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT" || error.code === "ELOOP") return null
@@ -49,29 +73,18 @@ export function createTexliveRoute(
           await file.close()
           return missing()
         }
-        return objectResponse(
-          file.readableWebStream({
-            autoClose: true,
-          }) as ReadableStream<Uint8Array>,
-          stat.size
-        )
+        const body = file.readableWebStream({ autoClose: true })
+        return new Response(body as ReadableStream<Uint8Array>, {
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-length": String(stat.size),
+            "cache-control": FOR_EVER,
+          },
+        })
       } catch (error) {
         await file.close()
         throw error
       }
     })
   }
-}
-
-function objectResponse(
-  body: ReadableStream<Uint8Array> | Uint8Array<ArrayBuffer>,
-  size: number
-) {
-  return new Response(body, {
-    headers: {
-      "content-type": "application/octet-stream",
-      "content-length": String(size),
-      "cache-control": TEXLIVE_CACHE,
-    },
-  })
 }

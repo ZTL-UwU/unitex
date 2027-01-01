@@ -63,6 +63,24 @@ test("each script gets the policy that it needs, and no other", async () => {
   expect(rtex).toContain("script-src 'wasm-unsafe-eval';")
 })
 
+test("browsers ask again for workers, whose policy can change", async () => {
+  const path = "/assets/rtex-worker-Ab1.js"
+  const first = await open(path)
+  expect(first.headers.get("cache-control")).toBe("no-cache")
+  const etag = first.headers.get("etag")!
+  const ask = (tag: string) =>
+    fetch(origin + path, { headers: { "if-none-match": tag } })
+  const same = await ask(etag)
+  expect([same.status, await same.text()]).toEqual([304, ""])
+  expect(same.headers.get("content-security-policy")).toBe(await policyOf(path))
+  expect((await ask('W/"other"')).status).toBe(200)
+
+  const script = await open("/assets/index-Ab1.js")
+  expect(script.headers.get("cache-control")).toContain("immutable")
+  const gone = await open("/assets/rtex-worker-Ab2.js")
+  expect([gone.status, gone.headers.get("etag")]).toEqual([404, null])
+})
+
 test("addresses in the app get its page, and missing files do not", async () => {
   const deep = await open("/projects/1?file=main.tex")
   expect([deep.status, await deep.text()]).toEqual([

@@ -57,8 +57,11 @@ test("files go where the settings say, and a mistake names its setting", async (
   )
 
   const s3 = await startFakeS3Server(["papers"])
+  s3.corsOrigin = "http://127.0.0.1:3000"
   try {
     const settings = {
+      // Browsers only refuse an http:// bucket if the app has https://.
+      UNITEX_URL: s3.corsOrigin,
       UNITEX_DATA_FOLDER: file,
       UNITEX_S3_ENDPOINT: s3.url,
       UNITEX_S3_BUCKET: "papers",

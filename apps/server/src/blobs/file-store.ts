@@ -25,16 +25,22 @@ export interface StoredFile extends StoredBlob {
   project: ProjectId
 }
 
-/** The files of one project. */
-export interface FileStore extends BlobStore {
+/** The files of one project. Either this server reads them, or the apps do. */
+export type FileStore = DiskFileStore | LinkedFileStore
+
+export interface DiskFileStore extends BlobStore {
   /**
    * The content in parts, read only as fast as it is taken. Nothing has checked
    * it yet, unlike with `get`, so pass it through `checkedParts`. Read it to
    * its end or cancel it.
    */
   read(hash: ContentHash): Promise<ReadableStream<Bytes> | null>
-  /** If the apps can reach the store without this server. */
-  links?: {
+  links?: undefined
+}
+
+/** One that the apps reach without this server. */
+export interface LinkedFileStore extends BlobStore {
+  links: {
     /** Lets whoever has it read this one file, for a minute. */
     toRead(hash: ContentHash): Promise<string>
     /**

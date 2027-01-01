@@ -22,7 +22,7 @@ import { createPackageRoutes, type Packages } from "./package-routes.ts"
 import { createProjectRoutes } from "./project-routes.ts"
 import { requireMembership } from "./projects.ts"
 import type { Sync } from "./sync/sync.ts"
-import { createTexliveRoute, TEXLIVE_CACHE } from "./texlive.ts"
+import { createTexliveRoute, texliveLinks } from "./texlive.ts"
 import { createWebApp } from "./web-app.ts"
 
 /** How long a health check waits for Postgres before answering 503. */
@@ -123,9 +123,10 @@ export function createApp(parts: Parts): Hono {
       parts.sync.accessMayHaveChanged()
     }
     const { headers } = context.res
+    // Only TeX Live's files are for everyone.
     if (
-      context.res.status !== 200 ||
-      headers.get("cache-control") !== TEXLIVE_CACHE
+      context.res.status >= 400 ||
+      !headers.get("cache-control")?.startsWith("public")
     ) {
       headers.set("cache-control", "no-store")
     }
@@ -161,7 +162,7 @@ export function createApp(parts: Parts): Hono {
         getTexliveObject: createTexliveRoute(config, addressOf),
         ...accounts.handlers,
         ...createProjectRoutes(db, sync, guard.accountOf),
-        ...createFileRoutes(db, stores, config.isDirect),
+        ...createFileRoutes(db, stores),
         ...createHistoryRoutes(db, sync),
       },
       guard
@@ -175,7 +176,8 @@ export function createApp(parts: Parts): Hono {
     createWebApp(
       config.webFolder,
       config.origin,
-      config.isDirect ? stores.linksOrigin : undefined
+      stores.linksOrigin,
+      config.texliveSource && texliveLinks(config.texliveSource).base
     )
   )
 

@@ -1,4 +1,4 @@
-import { type ContentHash, type ProjectId } from "@unitex/project-model"
+import type { ContentHash } from "@unitex/project-model"
 import { MAX_FILE_BYTES } from "@unitex/server-api"
 import { and, eq, inArray } from "drizzle-orm"
 
@@ -56,7 +56,7 @@ export function createUploadLimit() {
 const tooLarge = () => new RequestError("too-large", "The file is too large")
 
 /** Asks for the other way than the one that `beginUpload` says. */
-const noLinks = () =>
+const otherWay = () =>
   new RequestError("invalid-request", "Ask first how to send a file")
 
 /** A full disk, say, or an S3 that is down. The server goes on without. */
@@ -98,15 +98,8 @@ async function storeFile(
  * The files of projects. Only those in the table `project_file` are there for
  * anyone. Others may still be on their way.
  */
-export function createFileRoutes(
-  db: Database,
-  stores: FileStores,
-  isDirect: boolean
-) {
+export function createFileRoutes(db: Database, stores: FileStores) {
   const startUpload = createUploadLimit()
-  /** Null if files go through this server. */
-  const linksOf = (project: ProjectId) =>
-    isDirect ? stores.of(project).links! : null
 
   return {
     async findMissingFiles({ params: { project }, body: { hashes } }) {
@@ -125,7 +118,7 @@ export function createFileRoutes(
 
     async beginUpload({ params: { project, hash }, body: { size } }) {
       if (size > MAX_FILE_BYTES) throw tooLarge()
-      const links = linksOf(project)
+      const { links } = stores.of(project)
       if (!links) return { to: "server" }
       // Nobody may replace a file that others rely on, and nobody checks what
       // arrives. Old versions need it too.
@@ -139,8 +132,8 @@ export function createFileRoutes(
     },
 
     async finishUpload({ params: { project, hash }, account }) {
-      const links = linksOf(project)
-      if (!links) throw noLinks()
+      const { links } = stores.of(project)
+      if (!links) throw otherWay()
       // Each holds a connection to the database while the bucket answers.
       const end = startUpload(account.id)
       await db
@@ -169,7 +162,8 @@ export function createFileRoutes(
     },
 
     async uploadFile({ params: { project, hash }, account, readBytes }) {
-      if (isDirect) throw noLinks()
+      const store = stores.of(project)
+      if (store.links) throw otherWay()
       const endUpload = startUpload(account.id)
       try {
         const bytes = await readBytes(MAX_FILE_BYTES)
@@ -183,7 +177,7 @@ export function createFileRoutes(
         await requireAccess(db, project, account.id, "edit")
         // Stored again even if some project has it. That tells the clean-up of
         // unused files that it is in use, and does not tell the sender anything.
-        await storeFile(db, stores.of(project), { bytes, hash }, (tx) =>
+        await storeFile(db, store, { bytes, hash }, (tx) =>
           tx
             .insert(projectFile)
             .values({ projectId: project, hash, size: bytes.length })
@@ -206,11 +200,12 @@ export function createFileRoutes(
           and(eq(projectFile.projectId, project), eq(projectFile.hash, hash))
         )
       if (!row) throw missing()
-      const location = await linksOf(project)?.toRead(hash).catch(storageFailed)
-      if (location) {
+      const store = stores.of(project)
+      if (store.links) {
+        const location = await store.links.toRead(hash).catch(storageFailed)
         return new Response(null, { status: 302, headers: { location } })
       }
-      const stored = await stores.of(project).read(hash).catch(storageFailed)
+      const stored = await store.read(hash).catch(storageFailed)
       if (!stored) {
         console.error(`File ${hash} is missing from storage`)
         throw missing()

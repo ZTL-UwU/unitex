@@ -249,3 +249,31 @@ test.each(["rtex", "texyon"])(
       )
   }
 )
+
+test("a worker comes from the server each time, because its policy can change", async () => {
+  const worker = "/assets/rtex-worker-1.js"
+  const caches = fakeCaches()
+  const network = { fetch: serve(ourPage) }
+  const old = run(workerOf(ourPage, [script, worker]), caches, network)
+  await old.install()
+  await old.activate()
+  expect(await old.get(worker)).toBe(`of ${worker}`)
+
+  const changed: Fetch = (path) =>
+    path === worker ? answer(path, "changed") : serve(ourPage)(path)
+  network.fetch = changed
+  expect(await old.get(worker)).toBe("changed")
+  // The one from last time if the server has none.
+  network.fetch = () => new Response("Down", { status: 502 })
+  expect(await old.get(worker)).toBe("changed")
+
+  // A new version does not take over the one of the version before.
+  const newPage = ourPage.replace("</head>", "<!-- new --></head>")
+  network.fetch = (path) =>
+    path === worker ? answer(path, "newer") : serve(newPage)(path)
+  const next = run(workerOf(newPage, [script, worker]), caches, network)
+  await next.install()
+  await next.activate()
+  network.fetch = () => new Response("Down", { status: 502 })
+  expect(await next.get(worker)).toBe("newer")
+})

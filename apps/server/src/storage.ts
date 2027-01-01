@@ -11,16 +11,16 @@ import { and, eq, sql } from "drizzle-orm"
 
 import {
   createDiskStores,
-  createS3Reader,
   createS3Stores,
   deleteUnusedBlobs,
-  type FileStore,
   type FileStores,
+  type LinkedFileStore,
 } from "./blobs/index.ts"
 import { hashBytes } from "./blobs/hash.ts"
 import { ConfigError, type Config } from "./config.ts"
 import { logError, patiently, type Database } from "./database.ts"
 import { projectFile } from "./schema.ts"
+import { texliveLinks } from "./texlive.ts"
 import { deleteUnfinished } from "./uploads.ts"
 
 const HOUR_MS = 60 * 60_000
@@ -34,16 +34,12 @@ const FIRST_CLEAN_UP_MS = 10 * 60_000
 export async function openFileStores({
   dataFolder,
   s3,
-  isDirect,
   origin,
-}: Pick<
-  Config,
-  "dataFolder" | "s3" | "isDirect" | "origin"
->): Promise<FileStores> {
+}: Pick<Config, "dataFolder" | "s3" | "origin">): Promise<FileStores> {
   const folder = join(dataFolder, "files")
   try {
     const stores = s3 ? createS3Stores(s3) : createDiskStores(folder)
-    await tryOut(stores, isDirect ? origin : null)
+    await tryOut(stores, origin)
     return stores
   } catch (error) {
     const place = s3
@@ -59,33 +55,36 @@ export async function openFileStores({
  * Rejects if packages can't be kept. The proxy itself goes on without its
  * cache, so nobody would notice how slow each build is.
  */
-export const checkPackagesFolder = (folder: string) =>
-  checkCache(
-    folder,
-    "Packages",
-    "UNITEX_PACKAGES_FOLDER or in UNITEX_DATA_FOLDER"
-  )
+export async function checkPackagesFolder(folder: string) {
+  const file = join(folder, `${randomBytes(8).toString("hex")}.tmp`)
+  try {
+    await mkdir(folder, { recursive: true })
+    await writeFile(file, "")
+    await rm(file)
+  } catch (error) {
+    throw new ConfigError(
+      `Cannot start:\n  Packages can't be kept in ${folder}, which is UNITEX_PACKAGES_FOLDER or in UNITEX_DATA_FOLDER: ${reasonOf(error)}`
+    )
+  }
+}
 
-/** Rejects if TeX Live's files can't be read, or not be kept. */
+/** Rejects if TeX Live's files can't be read, by us or by browsers. */
 export async function checkTexlive({
   texliveFolder,
   texliveSource,
-}: Pick<Config, "texliveFolder" | "texliveSource">) {
+  origin,
+}: Pick<Config, "texliveFolder" | "texliveSource" | "origin">) {
   if (texliveSource) {
+    let links: ReturnType<typeof texliveLinks>
     try {
-      // Refuses an address that cannot be made from the settings.
-      if (typeof texliveSource.from !== "string")
-        createS3Reader(texliveSource.from)
+      links = texliveLinks(texliveSource)
     } catch (error) {
       throw new ConfigError(
         `Cannot start:\n  UNITEX_TEXLIVE_S3_ENDPOINT, _BUCKET and _ADDRESSING don't fit together: ${reasonOf(error)}`
       )
     }
-    await checkCache(
-      texliveSource.cacheFolder,
-      "TeX Live's files",
-      "in UNITEX_DATA_FOLDER"
-    )
+    const { url } = await links.to(texliveSource.version)
+    return checkTexliveLink(url, texliveSource.version, origin)
   }
   if (!texliveFolder) return
   try {
@@ -100,18 +99,48 @@ export async function checkTexlive({
   }
 }
 
-async function checkCache(folder: string, what: string, setting: string) {
-  const file = join(folder, `${randomBytes(8).toString("hex")}.tmp`)
-  try {
-    await mkdir(folder, { recursive: true })
-    await writeFile(file, "")
-    await rm(file)
-  } catch (error) {
+/**
+ * Nobody could build LaTeX if browsers did not get the first file. Everything
+ * else works without, so a host that is only down does not stop the server.
+ */
+async function checkTexliveLink(link: string, version: string, origin: string) {
+  let problem = ""
+  for (let attempt = 1; attempt <= LINK_ATTEMPTS; attempt++) {
+    if (attempt > 1) await pause((attempt - 1) * 500)
+    try {
+      const response = await fetch(link, {
+        headers: { origin },
+        // The policy of the page does not allow browsers to go on elsewhere.
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
+      })
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      problem = `it answered with status ${response.status}`
+      if (response.status === 429 || response.status >= 500) continue
+      if (response.ok) {
+        if (!isAllowed(response, origin)) {
+          problem = `its CORS policy has to allow GET from ${origin}`
+        } else if ((await hashBytes(bytes)) !== version) {
+          problem = "what it has is not the file of UNITEX_TEXLIVE_VERSION"
+        } else return
+      }
+    } catch (error) {
+      problem = `there was no answer: ${reasonOf(error)}`
+      continue
+    }
     throw new ConfigError(
-      `Cannot start:\n  ${what} can't be kept in ${folder}, which is ${setting}: ${reasonOf(error)}`
+      `Cannot start:\n  Browsers can't get TeX Live's files from UNITEX_TEXLIVE_S3_ENDPOINT or UNITEX_TEXLIVE_URL: ${problem}`
     )
   }
+  console.warn(
+    `TeX Live's files can't be reached, so LaTeX may not build: ${problem}`
+  )
 }
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+const isAllowed = ({ headers }: Response, origin: string) =>
+  ["*", origin].includes(headers.get("access-control-allow-origin") ?? "")
 
 /** No project has this ID, so nobody loses a file. */
 const nobodys = projectIdSchema.parse("00000000-0000-4000-8000-000000000000")
@@ -119,21 +148,21 @@ const nobodys = projectIdSchema.parse("00000000-0000-4000-8000-000000000000")
 const LINK_ATTEMPTS = 3
 
 /** Everything that the server needs, so also the rights to list and delete. */
-async function tryOut(stores: FileStores, linksFor: string | null) {
+async function tryOut(stores: FileStores, origin: string) {
   const store = stores.of(nobodys)
   const bytes = new Uint8Array(randomBytes(32))
   const hash = await store.put(bytes)
   try {
     if (!(await store.get(hash)))
       throw new Error("What was written is not there")
-    for (let attempt = 1; linksFor; attempt++) {
+    for (let attempt = 1; store.links; attempt++) {
       try {
-        await tryLinks(store, bytes, linksFor)
+        await tryLinks(store.links, bytes, origin)
         break
       } catch (error) {
         // One bad answer is no reason to stay down.
         if (attempt === LINK_ATTEMPTS) throw error
-        await new Promise((resolve) => setTimeout(resolve, attempt * 500))
+        await pause(attempt * 500)
       }
     }
     for await (const file of stores.list()) if (file) break
@@ -143,8 +172,11 @@ async function tryOut(stores: FileStores, linksFor: string | null) {
 }
 
 /** Without working links nobody could open or add a file, so this rejects. */
-async function tryLinks(store: FileStore, bytes: Bytes, origin: string) {
-  const { toRead, toWrite } = store.links!
+async function tryLinks(
+  { toRead, toWrite }: LinkedFileStore["links"],
+  bytes: Bytes,
+  origin: string
+) {
   const hash = await hashBytes(bytes)
   const ask = async (method: string, link: string, init: RequestInit = {}) => {
     const response = await fetch(link, {
@@ -156,9 +188,6 @@ async function tryLinks(store: FileStore, bytes: Bytes, origin: string) {
     await response.body?.cancel()
     return response
   }
-  const isAllowed = ({ headers }: Response) =>
-    ["*", origin].includes(headers.get("access-control-allow-origin") ?? "")
-
   const link = await toWrite(hash, bytes.length)
   const longer = new Uint8Array([...bytes, 0])
   if ((await ask("PUT", link, { body: longer })).ok) {
@@ -175,10 +204,12 @@ async function tryLinks(store: FileStore, bytes: Bytes, origin: string) {
     headers: { "access-control-request-method": "PUT" },
   })
   const methods = before.headers.get("access-control-allow-methods") ?? ""
-  if (!isAllowed(got) || !isAllowed(before) || !/\bPUT\b|\*/.test(methods)) {
-    throw new Error(
-      `with UNITEX_S3_DIRECT, its CORS policy has to allow GET and PUT from ${origin}`
-    )
+  if (
+    !isAllowed(got, origin) ||
+    !isAllowed(before, origin) ||
+    !/\bPUT\b|\*/.test(methods)
+  ) {
+    throw new Error(`its CORS policy has to allow GET and PUT from ${origin}`)
   }
 }
 

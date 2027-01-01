@@ -6,12 +6,15 @@ export {
 export { createDiskStores } from "./disk.ts"
 export {
   checkedParts,
+  type DiskFileStore,
   type FileStore,
   type FileStores,
+  type LinkedFileStore,
   type StoredFile,
 } from "./file-store.ts"
 export {
   createS3Stores,
-  createS3Reader,
+  createSteadyLinks,
+  FOR_EVER,
   type S3BlobStoreOptions,
 } from "./s3.ts"

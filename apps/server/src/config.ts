@@ -67,9 +67,6 @@ const environment = z.object({
   UNITEX_DATA_FOLDER: z
     .string()
     .default(resolve(import.meta.dirname, "../data")),
-  UNITEX_S3_DIRECT: z
-    .enum(["on", "off"], { error: "has to be on or off" })
-    .default("off"),
   UNITEX_TEXLIVE_URL: httpUrl
     .refine(
       (url) =>
@@ -85,7 +82,6 @@ const environment = z.object({
     .string()
     .regex(/^[0-9a-f]{64}$/)
     .optional(),
-  UNITEX_TEXLIVE_CACHE_MB: number(64, 100000).default(2048),
   UNITEX_TEXLIVE_FOLDER: z.string().optional(),
   UNITEX_PACKAGES_FOLDER: z.string().optional(),
   UNITEX_PACKAGES_MAX_GB: number(1, 10_000).default(4),
@@ -128,7 +124,7 @@ function readBucket(
 ): S3BlobStoreOptions | null {
   const given = Object.fromEntries(
     Object.entries(set)
-      .filter(([name]) => name.startsWith(start) && name !== "UNITEX_S3_DIRECT")
+      .filter(([name]) => name.startsWith(start))
       .map(([name, value]) => [name.slice(start.length), value])
   )
   if (Object.keys(given).length === 0) return null
@@ -183,18 +179,18 @@ export interface Config {
   webFolder: string
   /** What has to survive an update, besides the database. */
   dataFolder: string
-  /** Where uploaded files go, or null for the data folder. */
+  /**
+   * Where uploaded files go, or null for the data folder. The apps exchange
+   * files with a bucket themselves, and none with us.
+   */
   s3: S3BlobStoreOptions | null
-  /** Whether the apps exchange files with the bucket, and none with us. */
-  isDirect: boolean
   /** Read-only objects for the LuaLaTeX engine. */
   texliveFolder?: string
+  /** Or where the apps get these from themselves. */
   texliveSource?: {
     /** A folder on the web, or a bucket. */
     from: string | S3BlobStoreOptions
     version: string
-    cacheFolder: string
-    maxBytes: number
   }
   /** The packages that browsers need. They can be fetched again. */
   packages: {
@@ -251,21 +247,20 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   const s3 = readBucket(set, "UNITEX_S3_", problems)
   const texliveBucket = readBucket(set, "UNITEX_TEXLIVE_S3_", problems)
 
-  const isDirect = data?.UNITEX_S3_DIRECT === "on"
-  if (isDirect && !("UNITEX_S3_ENDPOINT" in set)) {
-    problems.push(
-      "UNITEX_S3_DIRECT only works together with UNITEX_S3_ENDPOINT"
-    )
-  }
-  if (
-    isDirect &&
-    data.UNITEX_URL.protocol === "https:" &&
-    s3 &&
-    new URL(s3.endpoint).protocol === "http:"
-  ) {
-    problems.push(
-      "UNITEX_S3_DIRECT needs a UNITEX_S3_ENDPOINT with https://, or browsers refuse it"
-    )
+  for (const [name, address] of [
+    ["UNITEX_S3_ENDPOINT", s3?.endpoint],
+    ["UNITEX_TEXLIVE_S3_ENDPOINT", texliveBucket?.endpoint],
+    ["UNITEX_TEXLIVE_URL", data?.UNITEX_TEXLIVE_URL],
+  ] as const) {
+    if (
+      data?.UNITEX_URL.protocol === "https:" &&
+      address &&
+      new URL(address).protocol === "http:"
+    ) {
+      problems.push(
+        `${name} has to start with https://, as UNITEX_URL does, or browsers refuse it`
+      )
+    }
   }
 
   const places = [
@@ -298,13 +293,10 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     webFolder: resolve(data.UNITEX_WEB_FOLDER),
     dataFolder,
     s3,
-    isDirect,
     ...(texliveFrom && {
       texliveSource: {
         from: texliveFrom,
         version: data.UNITEX_TEXLIVE_VERSION!,
-        cacheFolder: join(dataFolder, "texlive-cache"),
-        maxBytes: data.UNITEX_TEXLIVE_CACHE_MB * 1000000,
       },
     }),
     ...(data.UNITEX_TEXLIVE_FOLDER && {
