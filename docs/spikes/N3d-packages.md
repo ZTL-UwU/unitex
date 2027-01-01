@@ -1,14 +1,41 @@
 # N3d. Early stops with LaTeX packages
 
-The driver stopped on 902 of 1,000 structural edits and all 200 edits
-in two 21-page papers. Every retained page matched a clean run. German
-Babel, microtype, unicode-math and the reviewed Polyglossia configurations
-can now stop. Babel's French callback, bidirectional processing, minted
-and arbitrary user Lua still require a full run. Engine 0.4.0 sufficed.
+Babel can now stop in French, German and multilingual documents with
+Latin, Greek or Cyrillic text. Polyglossia can also stop in French,
+German, Czech, Polish and Portuguese. The Arabic and Hebrew cases,
+minted's shell probe and arbitrary user Lua still require a full run.
+The driver uses engine 0.4.0.
 
-## Which cases stopped
+## Wider review
 
-Change one word on the first of four pages. Of 43 cases, 31 stopped
+Locale initialization now accepts a literal name and a repeated slot
+number. The Polyglossia loader must install the language it requests.
+Font queries take a restricted font identifier, language tag and script.
+The driver still compares setup in order. The new font cases needed
+an exact location order, the Libertinus kerning definition and the
+source and dump of a formatter for unused font lookups. ACM also reads
+the output PDF size and emits font metadata. Draft output cannot supply
+a stable PDF size and the metadata commands are outside this review.
+
+Two observers read state inside pinned modules. As for CJK, each
+override lasts one synchronous parser load. See the [review
+notes](../../packages/compiler-tex/src/lua/README.md#languages-and-fonts)
+for the write sites and the fields overwritten before node copies.
+
+| State | Writer | Reader and comparison |
+| --- | --- | --- |
+| French spacing | Glue parser and kerning callback | Compare parsed glue and character choices, attribute IDs, penalty and the three cached space parameters per font |
+| LuaVlna initials and skip attribute | Initial detector and module setup | Compare the partial initial and attribute number. Keep literal settings for single letters, compounds and hyphens in order |
+| Turkish input conversion | Callback installation and removal | Keep both commands in order. The converter reads one line at a time |
+| Latin punctuation | Module initialization and activation | Fixed rules, ordered calls and the same attribute comparison as French Polyglossia |
+
+In separate 19-page drafts, publication took 0.76 ms in 3,434 ms
+for the French paper (0.022%) and 2.18 ms in 1,521 ms for Czech
+prose with initials, short words and units (0.143%).
+
+## First review
+
+These results precede the wider review above. Change one word on the first of four pages. Of 43 cases, 31 stopped
 and retained 90 pages in total. Every stop matched clean output before
 the idle check. The counts include the recoverable error below. Two
 cache checks and the Arabic font check were run separately.
@@ -19,7 +46,7 @@ cache checks and the Arabic font check were run separately.
 | Babel german, ngerman, spanish, russian and greek | Yes | Pinned locale and script setup. These single-language probes use Latin text |
 | Babel English and ngerman | Yes | German shorthand, inline English and a language change |
 | Babel provide=* | Yes | English and German. Replacing german with ngerman produced an ini error, preserved on reuse |
-| Babel french | No | Refuse the locale before installing the unobserved spacing callback |
+| Babel french | No | Now stops with the observer described above |
 | Babel Arabic with and without bidi=basic | No | Unreviewed locale or Arabic setup. The bidi example used Amiri |
 | Babel, microtype, csquotes, biblatex, hyperref and cleveref | Yes | article, scrartcl and scrreprt each kept two pages. No Biber run required |
 | Polyglossia german, ngerman, spanish, french and German with English | Yes | Language IDs compared. French uses the default punctuation options |
@@ -81,7 +108,7 @@ ran. Keep shell dispatch and arbitrary user Lua outside the review.
 | Ligatures by font identifier | noligatures | keepligature during shaping. Keep all assignments in order |
 | Expansion, protrusion and letterspaced fonts | TeX assignments and font loader | Line breaking and shaping. Engine font comparison. Queries return to TeX immediately |
 | Babel locale properties, script blocks, helpers and nohyphenation | Expanded setup | Locale mapping and line breaking. Keep exact setup in order. The basic cases install no mapping callback |
-| French spacing, attributes, cached font parameters and node templates | frenchb initialization, glue setters and kerning | Punctuation callback. Token meanings and the cache are absent from the command text. Leave refused |
+| French spacing, attributes, cached font parameters and node templates | frenchb initialization, glue setters and kerning | Punctuation callback. Compare parsed settings, cached parameters and attribute IDs. The template fields that vary are overwritten before copying |
 | Bidi maps and directions | Arabic setup and bidi modules | Shaping and math callbacks. Leave refused pending review |
 | Polyglossia aliases and loaded language objects | Pinned language data and newloader using count 19 and allocated IDs | Subsequent newloader calls. Compare actual IDs by name. The engine compares patterns and exceptions |
 | Polyglossia punctuation IDs, space tables and attribute | Activation and deactivation | Pre-shaping filter. Ordered options determine the tables, TeX holds the selected attribute |
@@ -135,6 +162,19 @@ independent clean run from the first line with the observers removed.
 Reuse the clean result only for byte-identical inputs within a case.
 The ten package rows used 131 distinct inputs. Check the settled viewer
 after every edit too, including full runs. There were no differences.
+
+### Why the driver still waits
+
+`OnlineStopIndex.isLiveAfter` already looks at the first later page
+that uses each key. A write without an incoming read kills the old value.
+But [record flag 1](../../tooling/tex-engine/README.md#recording) also
+covers saving a local definition for restoration. The driver cannot
+distinguish that save from expanding the macro. An engine refinement
+would track the saved value through restoration, marking an incoming
+read only if the old definition can affect an operation, escape in a
+boundary save stack or reach a later read. It must account for nested
+groups and global overwrites. Ignoring a scratch name would also ignore
+real reads by documents and packages. No names were exempted.
 
 ## Paper edits
 

@@ -137,7 +137,7 @@ reuse only, including for documents that still need another tool.
 | unicode-math with `latinmodern-math.otf` | Refused | Refused | N3d admits the math script probe. |
 | microtype | Refused | Refused | N3d reviews the module, queries and ligature settings. |
 | babel with ngerman | Refused | Refused | N3d admits this setup. |
-| babel with french | Refused | Refused | The French spacing callback remains outside N3d. |
+| babel with french | Refused | Refused | N3d compares French spacing and cached font parameters. |
 | polyglossia with German | Refused | Refused | N3d compares the loaded language IDs. |
 | biblatex with Biber, a database and citation | Stop | Stop | Biber is separate. |
 | listings | Stop | Stop | |

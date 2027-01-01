@@ -231,7 +231,8 @@ the character ranges and observed parameter stack.
 [The package survey](../../../../docs/spikes/N3d-packages.md) lists the
 loads and the state that survives. In `packages.json`, `files` pins the
 modules, `direct` keeps setup in order, `queries` returns answers to TeX
-and `languages` lists the only admitted calls of the language loader.
+and `modules` pairs two exact loader commands with original sources.
+The parser must receive the separately pinned instrumented bytes.
 
 - Microtype tests dimensions, integers and string equality. No operand
   can contain a bracket, so it cannot close a Lua long string. The
@@ -241,24 +242,51 @@ and `languages` lists the only admitted calls of the language loader.
   `noligatures` in order because it appends to the table read by the
   letterspacing hook. Its two arguments fix both the key and the value.
 - The math script query accepts a generated TU family identifier, a
-  decimal size and the math script. The Greek and Cyrillic script,
-  language and feature probes are exact hashes. They return a boolean
-  or tokens and keep no result of their own.
+  decimal size and the math script. Script checks for Greek and Cyrillic remain
+  pinned. Language and small-cap probes admit a font identifier or
+  the scratch font, a three-letter tag or default, and one of Latin,
+  Greek or Cyrillic. They return a boolean or tokens. The font location
+  order and Libertinus kerning feature are exact ordered registrations.
+  Two lualibs hashes pin the source and dump of the unused-lookup
+  diagnostic at the existing formatter sites.
 - Babel's basic setup initializes functions, script data and locale
-  records. Keep each expanded assignment in order. The empty range
-  calls return immediately. No reviewed call enables locale mapping,
-  bidi processing or the French kerning callback. Ordinary language
+  records. Keep each expanded assignment in order. All three locale
+  writes must use the same decimal index. Only Latin, Cyrillic and Greek
+  script assignments match. Empty range calls return immediately.
+  Turkish input conversion adds and removes a line-local byte converter
+  through luatexbase. Both calls stay ordered. Ordinary language
   switches change TeX state. The engine compares patterns and exceptions.
 - Polyglossia loads pinned language data. The alias map is fixed, but
   the language IDs also depend on TeX's allocation counter. Read the
   public name-to-language map at every shipout and compare the IDs.
+  The global character definition must name the same language as the
+  loader. Latin uses the same punctuation infrastructure as French.
   The French punctuation module allocates an attribute, also compared
   by number. Its ordered calls select a fixed set of spacing rules and
   assign the attribute in TeX. The pre-shaping filter reads that
   attribute, the rules and the current font. It processes the current
-  list only. No package source needs replacing.
+  list only.
 - The host invalidates the last snapshot at each reviewed loader call
   and Polyglossia module load, including cache hits after restoring a
   checkpoint. A call after shipout therefore delays reuse until the
   next snapshot. The observer reuses the digest of the other tables
   while they are clean. A failed read disables reuse.
+
+Two synchronous loads use the same line insertion and one-load override
+as the CJK modules. The original files remain visible to the document.
+
+- French Babel reads three glue definitions from TeX. Invalidate on
+  entry to the glue parser and on insertion into the font cache.
+  Compare the resulting spacing table, language number, four attribute
+  numbers, penalty and each cached font's space, stretch and shrink.
+  Each copy of the glyph template gets its character, font and attributes
+  before copying. The penalty gets fresh attributes too. The euphonic
+  callback only changes penalties on the current list.
+- LuaVlna keeps a partial initial across visits to the pre-linebreak
+  filter. Observe both reset and append, and include the randomly
+  assigned skip attribute. Refuse a second initialization that would
+  reuse the module and replace that attribute. The reviewed single-letter,
+  compound and hyphen settings have literal numeric language IDs and
+  fixed arguments, so the language-name lookup is bypassed. Keep their
+  order. The hyphen callback reads these settings and edits the current
+  list. Case and alphabet caches depend only on Unicode data.
