@@ -8,15 +8,12 @@ import type { Config } from "./config.ts"
 import { errorResponse } from "./http.ts"
 import { createPackageSender } from "./package-routes.ts"
 import { MAX_BYTES } from "./packages/download.ts"
-import { createTexliveMirror } from "./packages/texlive.ts"
 
 /**
- * If the apps get TeX Live's files past this server: where they all are, and
- * where each one is, with the seconds for which that stays so.
+ * Where the apps get TeX Live's files: where all of them are, and where each one
+ * is, with the seconds for which that stays so.
  */
-export function texliveLinks(source: Config["texliveSource"]) {
-  if (!source?.isDirect) return null
-  const { from } = source
+export function texliveLinks({ from }: NonNullable<Config["texliveSource"]>) {
   if (typeof from !== "string") return createSteadyLinks(from)
   const base = `${from}/`
   return {
@@ -35,8 +32,8 @@ export function createTexliveRoute(
   { texliveFolder: folder, texliveSource }: Config,
   addressOf: (request: Request) => string
 ): Handlers["getTexliveObject"] {
-  const links = texliveLinks(texliveSource)
-  if (links) {
+  if (texliveSource) {
+    const links = texliveLinks(texliveSource)
     return async ({ params: { hash } }) => {
       const { url, seconds } = await links.to(hash)
       return new Response(null, {
@@ -49,20 +46,13 @@ export function createTexliveRoute(
       })
     }
   }
-  const mirror = texliveSource && createTexliveMirror(texliveSource)
   const send = createPackageSender(addressOf, undefined, MAX_WAITING)
   return async ({ request, outgoing, params: { hash } }) => {
-    if (!folder && !mirror)
-      return errorResponse("not-found", "TeX Live is not installed")
+    if (!folder) return errorResponse("not-found", "TeX Live is not installed")
     return send(request, outgoing, async () => {
-      if (mirror) {
-        const result = await mirror(hash)
-        if (result instanceof Response) return result
-        return objectResponse(result.body, result.size)
-      }
       // Only the checked SHA-256 reaches the disk. Never follow a link.
       const file = await open(
-        join(folder!, hash),
+        join(folder, hash),
         constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
       ).catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT" || error.code === "ELOOP") return null
@@ -77,29 +67,18 @@ export function createTexliveRoute(
           await file.close()
           return missing()
         }
-        return objectResponse(
-          file.readableWebStream({
-            autoClose: true,
-          }) as ReadableStream<Uint8Array>,
-          stat.size
-        )
+        const body = file.readableWebStream({ autoClose: true })
+        return new Response(body as ReadableStream<Uint8Array>, {
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-length": String(stat.size),
+            "cache-control": FOR_EVER,
+          },
+        })
       } catch (error) {
         await file.close()
         throw error
       }
     })
   }
-}
-
-function objectResponse(
-  body: ReadableStream<Uint8Array> | Uint8Array<ArrayBuffer>,
-  size: number
-) {
-  return new Response(body, {
-    headers: {
-      "content-type": "application/octet-stream",
-      "content-length": String(size),
-      "cache-control": FOR_EVER,
-    },
-  })
 }

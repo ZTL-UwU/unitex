@@ -162,7 +162,7 @@ export function createApp(parts: Parts): Hono {
         getTexliveObject: createTexliveRoute(config, addressOf),
         ...accounts.handlers,
         ...createProjectRoutes(db, sync, guard.accountOf),
-        ...createFileRoutes(db, stores, config.isDirect),
+        ...createFileRoutes(db, stores),
         ...createHistoryRoutes(db, sync),
       },
       guard
@@ -176,8 +176,8 @@ export function createApp(parts: Parts): Hono {
     createWebApp(
       config.webFolder,
       config.origin,
-      config.isDirect ? stores.linksOrigin : undefined,
-      texliveLinks(config.texliveSource)?.base
+      stores.linksOrigin,
+      config.texliveSource && texliveLinks(config.texliveSource).base
     )
   )
 

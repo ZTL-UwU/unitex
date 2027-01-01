@@ -1,7 +1,3 @@
-import http from "node:http"
-import https from "node:https"
-import { Readable } from "node:stream"
-
 import { AwsClient, AwsV4Signer } from "aws4fetch"
 
 import {
@@ -12,7 +8,7 @@ import {
   type StoredBlob,
 } from "@unitex/project-model"
 
-import { streamOf, type FileStore, type FileStores } from "./file-store.ts"
+import type { FileStores, LinkedFileStore } from "./file-store.ts"
 import { hashBytes } from "./hash.ts"
 
 export interface S3BlobStoreOptions {
@@ -30,12 +26,10 @@ const EMPTY_SHA256 =
 const MAX_RETRIES = 4
 const INITIAL_RETRY_MS = 50
 const IDLE_TIMEOUT_MS = 30_000
-const BYTES_PER_EXTRA_SECOND = 100_000
 /** For what is named after its content. */
 export const FOR_EVER = "public, max-age=31536000, immutable"
 /** The apps follow a link at once. Only the begin has to be in this time. */
 const LINK_SECONDS = 60
-const PART_BYTES = 256 * 1024
 
 /** Stores files under `<prefix><project>/<hash>`. */
 export function createS3Stores(options: S3BlobStoreOptions): FileStores {
@@ -54,8 +48,9 @@ export function createS3Stores(options: S3BlobStoreOptions): FileStores {
 }
 
 /** Stores files under `<prefix><hash>`. */
-export const createS3BlobStore = (options: S3BlobStoreOptions): FileStore =>
-  storeIn(openBucket(options), "")
+export const createS3BlobStore = (
+  options: S3BlobStoreOptions
+): LinkedFileStore => storeIn(openBucket(options), "")
 
 /**
  * An S3-compatible bucket, and in it only what begins with the prefix.
@@ -81,7 +76,7 @@ function openBucket(options: S3BlobStoreOptions) {
     operation: string,
     method: "GET" | "PUT" | "HEAD" | "DELETE",
     url: URL,
-    init?: { body?: Uint8Array; contentSha256?: string; contentType?: string }
+    init?: { body?: Bytes; contentSha256?: string; contentType?: string }
   ): Promise<{ response: Response; timer: IdleTimer }> {
     const headers: Record<string, string> = {
       "X-Amz-Content-Sha256": init?.contentSha256 ?? EMPTY_SHA256,
@@ -89,11 +84,6 @@ function openBucket(options: S3BlobStoreOptions) {
     if (init?.contentType) {
       headers["Content-Type"] = init.contentType
     }
-
-    const requestTimeoutMs = init?.body
-      ? IDLE_TIMEOUT_MS +
-        Math.ceil(init.body.byteLength / BYTES_PER_EXTRA_SECOND) * 1000
-      : IDLE_TIMEOUT_MS
 
     for (let attempt = 0; ; attempt++) {
       let signed: Request
@@ -107,12 +97,14 @@ function openBucket(options: S3BlobStoreOptions) {
         throw new Error(`S3 ${operation} failed: request signing failed`)
       }
 
-      const timer = createIdleTimer(requestTimeoutMs)
+      const timer = createIdleTimer(IDLE_TIMEOUT_MS)
       let response: Response
       try {
-        response = init?.body
-          ? await sendBytes(signed, init.body, timer.signal)
-          : await fetch(signed, { redirect: "manual", signal: timer.signal })
+        response = await fetch(signed, {
+          ...(init?.body && { body: init.body }),
+          redirect: "manual",
+          signal: timer.signal,
+        })
       } catch (error) {
         timer.clear()
         throw wrapTransferError(operation, error, timer.timedOut())
@@ -202,7 +194,7 @@ function openBucket(options: S3BlobStoreOptions) {
 function storeIn(
   bucket: ReturnType<typeof openBucket>,
   folder: string
-): FileStore {
+): LinkedFileStore {
   const { client, send } = bucket
   const urlOf = (hash: ContentHash, query?: Record<string, string>) =>
     bucket.urlOf(folder + hash, query)
@@ -294,8 +286,7 @@ function storeIn(
 
   return {
     async put(content: Uint8Array): Promise<ContentHash> {
-      // Not copied, because it can be large and come eight times at once. So
-      // the caller must not change it until this is done.
+      // Only the server's own test at the start sends anything from here.
       const bytes = content as Bytes
       const hash = await hashBytes(bytes)
       const url = urlOf(hash)
@@ -326,29 +317,6 @@ function storeIn(
         throw new Error(`Stored file ${hash} is damaged`)
       }
       return bytes
-    },
-
-    async read(rawHash: ContentHash): Promise<ReadableStream<Bytes> | null> {
-      const started = await startGet(contentHashSchema.parse(rawHash))
-      if (!started) return null
-      const { response, timer } = started
-      // Only S3 has to hurry. How fast the parts are taken is not its fault.
-      timer.clear()
-      const reader = response.body?.getReader()
-      return streamOf(
-        async () => {
-          timer.reset(IDLE_TIMEOUT_MS)
-          try {
-            const { done, value } = (await reader?.read()) ?? { done: true }
-            return done ? null : (value as Bytes)
-          } catch (error) {
-            throw wrapTransferError("get", error, timer.timedOut())
-          } finally {
-            timer.clear()
-          }
-        },
-        () => reader?.cancel().catch(() => {})
-      )
     },
 
     links: {
@@ -388,26 +356,6 @@ function storeIn(
     },
 
     list: () => bucket.list(parseName),
-  }
-}
-
-/**
- * Signs requests for single files, for whoever has limits of their own for the
- * download. The access key only needs to read objects.
- */
-export function createS3Reader(options: S3BlobStoreOptions) {
-  const { baseUrl, bucket, prefix, forcePathStyle } = validateOptions(options)
-  const client = createClient(options)
-  return async (hash: string): Promise<Request> => {
-    const url = buildUrl(baseUrl, bucket, forcePathStyle, prefix + hash)
-    try {
-      return await client.sign(url.href, {
-        headers: { "X-Amz-Content-Sha256": EMPTY_SHA256 },
-      })
-    } catch {
-      // Whatever went wrong could name the key.
-      throw new Error("S3 get failed: request signing failed")
-    }
   }
 }
 
@@ -458,52 +406,6 @@ const createClient = (options: S3BlobStoreOptions) =>
     service: "s3",
     retries: 0,
   })
-
-/**
- * What `fetch` does, but without its three copies of the body. Eight uploads of
- * 50 MiB at once would need 1.2 GB for these. In parts, because Bun always
- * copies what it is given, and Node does for HTTPS.
- */
-async function sendBytes(
-  { url, method, headers }: Request,
-  body: Uint8Array,
-  signal: AbortSignal
-): Promise<Response> {
-  const request = (url.startsWith("https:") ? https : http).request(url, {
-    method,
-    headers: {
-      ...Object.fromEntries(headers),
-      "content-length": body.byteLength,
-    },
-    signal,
-  })
-  const response = await new Promise<http.IncomingMessage>(
-    (resolve, reject) => {
-      // Stays, because the connection may also fail after the answer.
-      request.on("error", reject).on("response", resolve)
-      let sent = 0
-      const sendMore = () => {
-        while (sent < body.byteLength) {
-          const part = body.subarray(sent, (sent += PART_BYTES))
-          if (!request.write(part)) return void request.once("drain", sendMore)
-        }
-        request.end()
-      }
-      sendMore()
-    }
-  )
-  // An answer that refuses the file can come before all of it is sent.
-  response.once("end", () => {
-    if (!request.writableEnded) request.destroy()
-  })
-  const status = response.statusCode!
-  const hasBody = status !== 204 && status !== 304
-  if (!hasBody) response.resume()
-  return new Response(
-    hasBody ? (Readable.toWeb(response) as ReadableStream<Uint8Array>) : null,
-    { status, headers: response.headers as Record<string, string> }
-  )
-}
 
 function validateOptions(options: S3BlobStoreOptions): {
   baseUrl: URL

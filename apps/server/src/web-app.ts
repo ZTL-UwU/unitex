@@ -18,12 +18,16 @@ export function createWebApp(
   origin: string,
   /** Where else the page may get files from. */
   filesOrigin?: string,
-  /** Where the LaTeX engine may get TeX Live's files from, besides here. */
+  /** Where the LaTeX engine gets TeX Live's files from, if not here. */
   texliveBase?: string
 ): Hono {
-  const ownPolicy = filesOrigin
-    ? pagePolicy.replace("connect-src 'self'", `$& ${filesOrigin}`)
-    : pagePolicy
+  // The page loads files for the LaTeX engine ahead.
+  const others = new Set(
+    [filesOrigin, texliveBase && new URL(texliveBase).origin].filter(Boolean)
+  )
+  const ownPolicy = pagePolicy.replace("connect-src 'self'", (self) =>
+    [self, ...others].join(" ")
+  )
   const policyOf = (path: string) =>
     isTypstWorker(path)
       ? typstWorkerPolicy

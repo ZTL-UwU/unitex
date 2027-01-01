@@ -193,8 +193,6 @@ You need:
    UNITEX_S3_BUCKET=<bucket for uploaded files>
    UNITEX_S3_ACCESS_KEY_ID=<key that may read and write>
    UNITEX_S3_SECRET_ACCESS_KEY=<its secret>
-   # Needs a CORS policy, see "Files straight to and from the bucket".
-   UNITEX_S3_DIRECT=on
    UNITEX_TEXLIVE_S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
    UNITEX_TEXLIVE_S3_REGION=auto
    UNITEX_TEXLIVE_S3_BUCKET=<bucket with TeX Live>
@@ -301,7 +299,6 @@ Optional S3 settings:
 - `UNITEX_S3_REGION`: region name (default `us-east-1`).
 - `UNITEX_S3_PREFIX`: key prefix inside the bucket (no leading slash).
 - `UNITEX_S3_ADDRESSING`: `path` (default, path-style URLs) or `host` (virtual-hosted-style URLs).
-- `UNITEX_S3_DIRECT`: `on` lets the web and desktop apps exchange files with the bucket (default `off`). See below.
 
 The access key needs these permissions on the bucket and its objects:
 
@@ -314,7 +311,7 @@ At startup, unitex writes, reads, lists, and deletes a small test object and ref
 
 ### Files straight to and from the bucket
 
-Normally, every upload and download passes through the server. With `UNITEX_S3_DIRECT=on`, the web and desktop apps exchange files with the bucket, and the server only signs the links. That saves it memory, CPU time and traffic. `UNITEX_S3_ENDPOINT` then has to be an `https://` address that people's computers can reach, and the bucket needs a CORS policy. On Cloudflare R2 it is under **Settings > CORS policy**:
+The web and desktop apps exchange files with the bucket themselves, and the server only signs the links. That saves it memory, CPU time and traffic. So `UNITEX_S3_ENDPOINT` has to be an address that people's computers can reach, with `https://` if `UNITEX_URL` has it, and the bucket needs a CORS policy. On Cloudflare R2 it is under **Settings > CORS policy**:
 
 ```json
 [
@@ -327,7 +324,7 @@ Normally, every upload and download passes through the server. With `UNITEX_S3_D
 
 The origin is `UNITEX_URL`, without a slash at the end. The server tries all this when it starts, and stops with a message if something is missing. Someone in a network that blocks the bucket can edit, but gets and sends no files.
 
-TeX Live's files then also go straight from their [bucket or web address](#optional-tex-live-files-for-lualatex) to the browser. A bucket for them needs the same policy, with `GET` only.
+TeX Live's files also go straight from their [bucket or web address](#optional-tex-live-files-for-lualatex) to the browser. A bucket for them needs the same policy, with `GET` only.
 
 The server still decides who may have or send a file. Each link is for one file and works for 60 seconds, for anyone who has it. One for an upload takes only as many bytes as the app announced, at most 50 MiB. Links contain the ID of the access key, and never its secret.
 
@@ -438,15 +435,13 @@ same everywhere, so you can move them later by changing the settings.
 | Any bucket with the S3 interface, such as Cloudflare R2, Backblaze B2, Garage or MinIO. It can stay private | `UNITEX_TEXLIVE_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY` |
 | Any folder on the web that answers over HTTPS | `UNITEX_TEXLIVE_URL` |
 
-Browsers only talk to your server. With a bucket or a web address, the server
-fetches a file when somebody first needs it, checks its hash and keeps it under
-`texlive-cache` in its data folder. `UNITEX_TEXLIVE_CACHE_MB` limits that folder,
-2048 by default. The files used least recently go first.
+Your server only passes on the files of a folder. It sends browsers to a bucket
+or a web address, which has to allow `GET` from `UNITEX_URL` in its CORS policy.
+The server checks that when it starts. Browsers check the hash of each file.
 
 Run `docker compose up -d` after a change. After an engine change build again,
 add the new files to the old ones and change the version together with the engine.
-With a folder, open tabs go on with the old files. With a bucket or a web address,
-the server gives only the files of its version, so open tabs have to be reloaded.
+Open tabs go on with the old files.
 See [the bundle report](spikes/R5-texlive.md) for sizes, licences and checks.
 
 ### A folder on the server
@@ -491,10 +486,9 @@ services:
 [Files on S3](#files-on-s3). To copy into a folder of the bucket, write
 `tex:bucket/folder` and set the prefix to `folder`.
 
-With `UNITEX_S3_DIRECT=on`, browsers get these files from the bucket themselves.
-Then it needs a CORS policy that allows `GET` from `UNITEX_URL`, see
-[above](#files-straight-to-and-from-the-bucket). It can stay private: the server
-hands out links that work for up to seven days. They change only every three
+Give the bucket a CORS policy as
+[above](#files-straight-to-and-from-the-bucket), with `GET` only. It can stay
+private: the server hands out links that work for up to seven days. They change only every three
 days, so browsers keep the files between builds.
 
 **Cloudflare R2:** the endpoint is `https://<account id>.r2.cloudflarestorage.com`
@@ -512,8 +506,7 @@ Look at the prices for storage, requests and traffic first.
 
 Put the folder on any web server or behind a public bucket's own domain, by hand
 or with `upload.mjs`, whose second argument may be any destination of rclone.
-With `UNITEX_S3_DIRECT=on`, this address has to allow `GET` from `UNITEX_URL` in
-its CORS headers. Let it send `Cache-Control: public, max-age=31536000,
+It has to allow `GET` from `UNITEX_URL` in its CORS headers. Let it send `Cache-Control: public, max-age=31536000,
 immutable`, so that browsers ask for each file once.
 
 Then set `UNITEX_TEXLIVE_URL` to the HTTPS address of the folder and
@@ -525,7 +518,7 @@ script prints that hash and uploads only the objects named by hashes.
 Back up three things:
 
 1. **Postgres** (accounts, projects, permissions, and file records).
-2. **Uploaded files** in `/data/files` inside the `unitex_data` volume (or your S3 bucket if using S3). The caches in `/data/packages` and `/data/texlive-cache` need no backup.
+2. **Uploaded files** in `/data/files` inside the `unitex_data` volume (or your S3 bucket if using S3). The cache in `/data/packages` needs no backup.
 3. **`.env`**, which holds `POSTGRES_PASSWORD` and `UNITEX_SECRET` (losing `UNITEX_SECRET` signs every user out).
 
 **Order while the server is running:** dump Postgres first, then archive `files/`. Because unitex writes an uploaded file before inserting its row in Postgres, every file referenced in the database dump is already on disk; any extra file uploaded while archiving `files/` is harmless and removed by the daily clean-up once it is over 24 hours old.

@@ -27,9 +27,6 @@ export interface ByteRange {
   end: number
 }
 
-/** An address, or a request that is only signed when its turn comes. */
-export type Target = string | (() => Promise<Request>)
-
 export interface Download {
   data: Buffer<ArrayBuffer>
   /** What changes when the file does: the ETag, or else Last-Modified. */
@@ -64,16 +61,14 @@ export function createDownloader(timeouts: Timeouts) {
     else running -= 1
   }
 
-  async function fetchAll(target: Target, range?: ByteRange) {
+  async function fetchAll(url: string, range?: ByteRange) {
     const controller = new AbortController()
     const abortAfter = (ms: number, reason: string) =>
       setTimeout(() => controller.abort(new Error(reason)), ms)
     const totalTimer = abortAfter(timeouts.totalMs, "Took too long")
     let quietTimer = abortAfter(timeouts.startMs, "No answer")
     try {
-      const request = new Request(
-        typeof target === "string" ? target : await target()
-      )
+      const request = new Request(url)
       // Compressed on the way, the length would not be that of the file.
       request.headers.set("accept-encoding", "identity")
       if (range) {
@@ -126,12 +121,12 @@ export function createDownloader(timeouts: Timeouts) {
   }
 
   return async function download(
-    target: Target,
+    url: string,
     range?: ByteRange
   ): Promise<Download> {
     await takePlace()
     try {
-      return await fetchAll(target, range)
+      return await fetchAll(url, range)
     } finally {
       leavePlace()
     }

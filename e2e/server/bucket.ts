@@ -37,6 +37,8 @@ export async function openBucket() {
     if (isLinked && bucket.refusesLinks) return response.writeHead(403).end()
     if (isLinked) bucket.linked.push(`${request.method} ${pathname}`)
     response.setHeader("etag", '"x"')
+    const caching = searchParams.get("response-cache-control")
+    if (caching) response.setHeader("cache-control", caching)
     if (searchParams.has("list-type")) {
       return response.end(
         "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>"
@@ -63,17 +65,19 @@ export const settingsOf = ({ url }: { url: string }) => ({
   UNITEX_S3_BUCKET: "papers",
   UNITEX_S3_ACCESS_KEY_ID: "key",
   UNITEX_S3_SECRET_ACCESS_KEY: "secret",
-  UNITEX_S3_DIRECT: "on",
 })
 
 /** TeX Live's files of the tests, in another bucket at the same address. */
 export async function addTexlive({ url, files }: Bucket) {
-  const folder = resolve(
-    import.meta.dirname,
-    "../../packages/compiler-rtex/test/texlive"
-  )
-  for (const name of await readdir(folder)) {
-    files.set(`/texlive/${name}`, await readFile(join(folder, name)))
+  const folders = [
+    "../../packages/compiler-rtex/test/texlive",
+    // What a new article needs besides.
+    "../app/article-fonts",
+  ].map((folder) => resolve(import.meta.dirname, folder))
+  for (const folder of folders) {
+    for (const name of await readdir(folder)) {
+      files.set(`/texlive/${name}`, await readFile(join(folder, name)))
+    }
   }
   return {
     UNITEX_TEXLIVE_S3_ENDPOINT: url,

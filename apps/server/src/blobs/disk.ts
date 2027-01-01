@@ -19,7 +19,7 @@ import {
   type StoredBlob,
 } from "@unitex/project-model"
 
-import { streamOf, type FileStore, type FileStores } from "./file-store.ts"
+import { streamOf, type DiskFileStore, type FileStores } from "./file-store.ts"
 import { hashBytes } from "./hash.ts"
 
 const DIR_MODE = 0o700
@@ -53,7 +53,7 @@ const namesIn = (folder: string) =>
   })
 
 /** Stores files under `<folder>/<hash[0..2]>/<hash>` with crash-safe atomic writes. */
-export function createDiskBlobStore(folder: string): FileStore {
+export function createDiskBlobStore(folder: string): DiskFileStore {
   const root = path.resolve(folder)
   const syncedShards = new Set<string>()
   let rootReady = false

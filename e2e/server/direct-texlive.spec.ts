@@ -28,14 +28,21 @@ const test = base.extend({
 })
 
 test("the LaTeX engine gets TeX Live from the bucket, and keeps it", async ({
-  page,
+  browser,
+  baseURL,
 }) => {
   test.slow()
+  // `page` stops requests to other addresses, and without the browser's cache.
+  const page = await browser.newPage({ baseURL })
   await useEngines(page, "real")
   const passedOn: string[] = []
   page.context().on("response", (response) => {
     const { pathname } = new URL(response.url())
-    const isOurs = pathname.startsWith("/api/v1/texlive/")
+    // What comes from the browser's cache may have our address, but it has the
+    // bucket's headers.
+    const isOurs =
+      pathname.startsWith("/api/v1/texlive/") &&
+      !response.headers()["access-control-allow-origin"]
     if (isOurs && response.status() !== 302) passedOn.push(pathname)
   })
   await createProject(page, "Article", "LaTeX")
@@ -47,4 +54,5 @@ test("the LaTeX engine gets TeX Live from the bucket, and keeps it", async ({
   expect(files.length).toBeGreaterThan(10)
   // Once each for the browser, and the first once more for the server's check.
   expect(files.length).toBe(new Set(files).size + 1)
+  await page.close()
 })
