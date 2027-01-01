@@ -2178,7 +2178,7 @@
  
     LuaTeX is free software; you can redistribute it and/or modify it under
     the terms of the GNU General Public License as published by the Free
-@@ -379,6 +379,101 @@
+@@ -379,6 +379,93 @@
  #  define eqtb_size (scaled_base+biggest_reg)                           /* largest subscript of |eqtb| */
  
  extern memory_word *eqtb;
@@ -2263,14 +2263,6 @@
 +        record_read_hit(p, 0);
 +    return p;
 +}
-+/* Fetching a control sequence can forward a resource to its consumer.
-+   Reading its definition through another API observes the number. */
-+static inline int record_fetch(int p) {
-+    if (record_flags && (signed char) record_flags[p] <= 0)
-+        record_read_hit(p, 1);
-+    return p;
-+}
-+
 +/* Existence tests do not expand the definition or inspect its body. */
 +static inline int record_defined(int p) {
 +    if (record_flags && !(record_flags[p] & 3))
@@ -2280,7 +2272,7 @@
  
  extern halfword eqtb_top;                                               /* maximum of the |eqtb| */
  
-@@ -389,9 +484,9 @@
+@@ -389,9 +476,9 @@
  #  define eq_type_field(A) (A).hh.b0
  #  define equiv_field(A) (A).hh.rh
  
@@ -2293,7 +2285,7 @@
  
  #  define set_eq_level(A,B) eq_level((A)) = (B)
  #  define set_eq_type(A,B) eq_type((A)) = (B)
-@@ -455,8 +550,8 @@
+@@ -455,8 +542,8 @@
  
  extern void print_save_stack(void);
  
@@ -3452,7 +3444,7 @@
  
  LuaTeX is free software; you can redistribute it and/or modify it under the terms
  of the GNU General Public License as published by the Free Software Foundation;
-@@ -530,7 +530,19 @@
+@@ -530,7 +530,22 @@
 
  static boolean process_sup_mark(void);
 
@@ -3465,15 +3457,18 @@
 +   Frozen markers, including the noexpand prefix, are not destinations. */
 +static inline int fetch_cs(int p, int destination)
 +{
++    if (!record_flags || (signed char) record_flags[p] > 0)
++        return p;
 +    if (destination && scanner_status == normal && align_state != 0 &&
 +        ((p >= hash_base && p < frozen_control_sequence) || p > eqtb_size))
 +        return p;
-+    return record_fetch(p);
++    record_read_hit(p, 1);
++    return p;
 +}
 
  typedef enum {
      next_line_ok,
-@@ -1017,7 +1029,7 @@
+@@ -1017,7 +1032,7 @@
 
  */
 
@@ -3482,7 +3477,7 @@
  {
    SWITCH:
      if (iloc <= ilimit) {
-@@ -1082,7 +1094,7 @@
+@@ -1082,7 +1097,7 @@
              case new_line + escape_cmd:
              case skip_blanks + escape_cmd:
                  /*tex Scan a control sequence. */
@@ -3491,7 +3486,7 @@
                  if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                      check_outer_validity();
                  break;
-@@ -1091,8 +1103,8 @@
+@@ -1091,8 +1106,8 @@
              case skip_blanks + active_char_cmd:
                  /*tex Process an active-character.  */
                  cur_cs = active_to_cs(cur_chr, false);
@@ -3502,7 +3497,7 @@
                  istate = mid_line;
                  if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                      check_outer_validity();
-@@ -1147,8 +1159,8 @@
+@@ -1147,8 +1162,8 @@
                  /*tex Finish line, emit a \.{\\par}; */
                  iloc = ilimit + 1;
                  cur_cs = par_loc;
@@ -3513,7 +3508,7 @@
                  if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                      check_outer_validity();
                  break;
-@@ -1222,7 +1234,7 @@
+@@ -1222,7 +1237,7 @@
 
  */
 
@@ -3522,7 +3517,7 @@
  {
      int c = 0;
    SWITCH:
-@@ -1248,7 +1260,7 @@
+@@ -1248,7 +1263,7 @@
          } else if (c >= new_line) {
              switch (c-new_line) {
                  case escape_cmd:
@@ -3531,7 +3526,7 @@
                      if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                          check_outer_validity();
                      return true;
-@@ -1270,8 +1282,8 @@
+@@ -1270,8 +1285,8 @@
                      /*tex Finish line, emit a \.{\\par}. */
                      iloc = ilimit + 1;
                      cur_cs = par_loc;
@@ -3542,7 +3537,7 @@
                      if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                          check_outer_validity();
                      return true;
-@@ -1301,8 +1313,8 @@
+@@ -1301,8 +1316,8 @@
                      return true;
                  case active_char_cmd:
                      cur_cs = active_to_cs(cur_chr, false);
@@ -3553,7 +3548,7 @@
                      istate = mid_line;
                      if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                          check_outer_validity();
-@@ -1322,7 +1334,7 @@
+@@ -1322,7 +1337,7 @@
              switch (c-skip_blanks) {
                  case escape_cmd:
                      /*tex Scan a control sequence. */
@@ -3562,7 +3557,7 @@
                      if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                          check_outer_validity();
                      return true;
-@@ -1367,8 +1379,8 @@
+@@ -1367,8 +1382,8 @@
                      return true;
                  case active_char_cmd:
                      cur_cs = active_to_cs(cur_chr, false);
@@ -3573,7 +3568,7 @@
                      istate = mid_line;
                      if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                          check_outer_validity();
-@@ -1389,7 +1401,7 @@
+@@ -1389,7 +1404,7 @@
          } else if (c >= mid_line) {
              switch (c-mid_line) {
                  case escape_cmd:
@@ -3582,7 +3577,7 @@
                      if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                          check_outer_validity();
                      return true;
-@@ -1444,8 +1456,8 @@
+@@ -1444,8 +1459,8 @@
                      return true;
                  case active_char_cmd:
                      cur_cs = active_to_cs(cur_chr, false);
@@ -3593,7 +3588,7 @@
                      istate = mid_line;
                      if (! suppress_outer_error_par && cur_cmd >= outer_call_cmd)
                          check_outer_validity();
-@@ -1635,7 +1647,7 @@
+@@ -1635,7 +1650,7 @@
 
  static boolean check_expanded_code(int *kk);    /* below */
 
@@ -3602,7 +3597,7 @@
  {
      int retval = mid_line;
      if (iloc > ilimit) {
-@@ -1681,8 +1693,8 @@
+@@ -1681,8 +1696,8 @@
              break;
          }
      }
@@ -3613,7 +3608,7 @@
      return retval;
  }
  
-@@ -1976,7 +1988,7 @@
+@@ -1976,7 +1991,7 @@
 
  */
 
@@ -3622,7 +3617,7 @@
  {
      register halfword t = token_info(iloc);
      /*tex Move to next. */
-@@ -1984,7 +1996,7 @@
+@@ -1984,7 +1999,7 @@
      if (t >= cs_token_flag) {
          /*tex A control sequence token */
          cur_cs = t - cs_token_flag;
@@ -3631,7 +3626,7 @@
          if (cur_cmd >= outer_call_cmd) {
              if (cur_cmd == dont_expand_cmd) {
                  /*tex
-@@ -1998,7 +2010,7 @@
+@@ -1998,7 +2013,7 @@
                  */
                  cur_cs = token_info(iloc) - cs_token_flag;
                  iloc = null;
@@ -3640,7 +3635,7 @@
                  if (cur_cmd > max_command_cmd) {
                      cur_cmd = relax_cmd;
                      cur_chr = no_expand_flag;
-@@ -2008,7 +2020,7 @@
+@@ -2008,7 +2023,7 @@
                  check_outer_validity();
              }
          }
@@ -3649,12 +3644,12 @@
      } else {
          cur_cmd = token_cmd(t);
          cur_chr = token_chr(t);
-@@ -2038,20 +2050,20 @@
+@@ -2038,20 +2053,20 @@
 
  */
 
 -void get_next(void)
-+static void next_token(int destination)
++static inline void next_token(int destination)
  {
    RESTART:
      cur_cs = 0;
@@ -3673,7 +3668,7 @@
              /*tex Parameter needs to be expanded. */
              goto RESTART;
          }
-@@ -2061,6 +2073,13 @@
+@@ -2061,6 +2076,13 @@
          insert_vj_template();
          goto RESTART;
      }
@@ -3687,7 +3682,7 @@
  }
  
  /*tex
-@@ -2096,10 +2115,10 @@
+@@ -2096,10 +2118,10 @@
 
  */
 
@@ -3700,7 +3695,7 @@
      no_new_control_sequence = true;
      if (cur_cs == 0)
          cur_tok = token_val(cur_cmd, cur_chr);
-@@ -2107,6 +2126,16 @@
+@@ -2107,6 +2129,16 @@
          cur_tok = cs_token_flag + cur_cs;
  }
 
@@ -3717,7 +3712,7 @@
  /*tex This changes the string |s| to a token list. */
 
  halfword string_to_toks(const char *ss)
-@@ -2677,22 +2706,27 @@
+@@ -2677,22 +2709,27 @@
      /*tex color stack init str */
      char *str;
      if (scan_keyword("lastlink")) {
@@ -3745,7 +3740,7 @@
          scan_int();
          check_obj_type(static_pdf, obj_type_xform, cur_val);
          push_selector;
-@@ -2703,6 +2737,7 @@
+@@ -2703,6 +2740,7 @@
          /*tex No further action. */
          return 2;
      } else if (scan_keyword("fontname")) {
@@ -3753,7 +3748,7 @@
          scan_font_ident();
          if (cur_val == null_font)
              normal_error("pdf backend", "invalid font identifier when asking 'fontname'");
-@@ -2714,6 +2749,7 @@
+@@ -2714,6 +2752,7 @@
          print_int(obj_info(static_pdf, pdf_font_num(ff)));
          pop_selector;
      } else if (scan_keyword("fontobjnum")) {
@@ -3761,7 +3756,7 @@
          scan_font_ident();
          if (cur_val == null_font)
              normal_error("pdf backend", "invalid font identifier when asking 'objnum'");
-@@ -2733,6 +2769,7 @@
+@@ -2733,6 +2772,7 @@
          tprint("pt");
          pop_selector;
      } else if (scan_keyword("pageref")) {
@@ -3769,7 +3764,7 @@
          scan_int();
          if (cur_val <= 0)
              normal_error("pdf backend", "invalid page number when asking 'pageref'");
-@@ -3280,27 +3317,35 @@
+@@ -3280,27 +3320,35 @@
      if (get_o_mode() != OMODE_PDF) {
          return 0;
      } else if (scan_keyword("lastlink")) {

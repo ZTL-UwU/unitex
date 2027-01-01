@@ -99,16 +99,19 @@ static int record_active;
 void record_touch(int p, int f) {
   if (!record_active)
     return;
-  if (!(record_flags[p] & (3 | RESTORED)))
+  unsigned char flags = record_flags[p];
+  /* Once replaced, neither another read nor a write needs the old value.
+     Avoid dirtying the same slot again on every assignment. */
+  if (flags & 2)
+    return;
+  if (!(flags & (1 | RESTORED)))
     ids[used++] = p;
-  if (record_flags[p] & 2)
-    f &= 2;
-  if (record_flags[p] & RESTORED) {
-    record_flags[p] &= ~RESTORED;
+  if (flags & RESTORED) {
+    flags &= ~RESTORED;
     if (!line_taint[p] && !obj_taint[p])
-      record_flags[p] &= ~128;
+      flags &= ~128;
   }
-  record_flags[p] |= f;
+  record_flags[p] = flags | f;
 }
 
 static void add_aux_line_read(int level, int fd) {
@@ -2018,6 +2021,8 @@ void record_page(void) {
   /* A live save can escape to a later page. Keep it as an incoming
      read even if the current binding has already been replaced. */
   for (int i = 0; i < save_ptr; i++) {
+    if (save_origin[i] == earlier_page)
+      continue;
     if (save_origin[i] == incoming) {
       int p = save_value(save_type(i) == saved_eqtb ? i + 1 : i);
       flags[p] |= 1;
