@@ -492,7 +492,27 @@ export const routes = {
     }),
     answer: z.object({ missing: z.array(contentHashSchema) }),
   },
-  /** Up to `MAX_FILE_BYTES`. */
+  /**
+   * How to send a file, see `sendFile`. Null if it goes to `uploadFile`.
+   * Otherwise it goes to this address with `PUT`, which begins within a minute
+   * and has just this size. Then comes `finishUpload`.
+   */
+  beginUpload: {
+    method: "POST",
+    path: "/projects/:project/files/:hash/begin",
+    access: { project: "edit" },
+    params: inFile,
+    body: z.object({ size: z.int().nonnegative().max(MAX_FILE_BYTES) }),
+    answer: z.object({ link: z.url().nullable() }),
+  },
+  /** The file is where the link led to, so the project has it from now on. */
+  finishUpload: {
+    method: "POST",
+    path: "/projects/:project/files/:hash/finish",
+    access: { project: "edit" },
+    params: inFile,
+  },
+  /** Up to `MAX_FILE_BYTES`. Refused if `beginUpload` answers with a link. */
   uploadFile: {
     method: "PUT",
     path: "/projects/:project/files/:hash",
@@ -501,8 +521,9 @@ export const routes = {
     body: BYTES,
   },
   /**
-   * With `?direct=1`, it can answer with a redirect to a link that works for a
-   * minute and leads to where the server keeps its files.
+   * It can answer with a redirect to a link that works for a minute and leads
+   * to where the server keeps its files. Then nobody has checked the content, so
+   * compare its hash.
    */
   downloadFile: {
     method: "GET",

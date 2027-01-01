@@ -1,12 +1,26 @@
 import { describe, expect, test } from "vitest"
 
-import type { BlobStore, ContentHash, StoredBlob } from "@unitex/project-model"
+import type {
+  BlobStore,
+  ContentHash,
+  ProjectId,
+  StoredBlob,
+} from "@unitex/project-model"
 import { MemoryBlobStore } from "@unitex/project-model/memory"
 
 import { deleteUnusedBlobs } from "./clean-up.ts"
+import type { FileStore, FileStores, StoredFile } from "./file-store.ts"
 
+const project = crypto.randomUUID() as ProjectId
+/** All files are of one project. */
+const only = (store: BlobStore): FileStores => ({
+  of: () => store as FileStore,
+  async *list() {
+    for await (const file of store.list()) yield { ...file, project }
+  },
+})
 const passthrough = async (
-  _hash: ContentHash,
+  _file: StoredFile,
   work: (lock: string) => Promise<void>
 ) => {
   await work("lock")
@@ -31,14 +45,14 @@ describe("deleteUnusedBlobs", () => {
       await originalDelete(hash)
     }
 
-    const result = await deleteUnusedBlobs(store, {
+    const result = await deleteUnusedBlobs(only(store), {
       olderThan: cutoff,
-      async exclusively(hash, work) {
+      async exclusively({ hash }, work) {
         events.push(`lock:${hash}`)
         await work("lock")
         events.push(`unlock:${hash}`)
       },
-      async isUsed(hash, lock) {
+      async isUsed({ hash }, lock) {
         expect(lock).toBe("lock")
         events.push(`isUsed:${hash}`)
         return hash === oldUsed
@@ -66,7 +80,7 @@ describe("deleteUnusedBlobs", () => {
     const cutoff = 1_700_000_000_000
     store.stored.get(exact)!.storedAt = cutoff
 
-    const result = await deleteUnusedBlobs(store, {
+    const result = await deleteUnusedBlobs(only(store), {
       olderThan: cutoff,
       exclusively: passthrough,
       async isUsed() {
@@ -83,7 +97,7 @@ describe("deleteUnusedBlobs", () => {
       Number.NEGATIVE_INFINITY,
     ]) {
       await expect(
-        deleteUnusedBlobs(store, {
+        deleteUnusedBlobs(only(store), {
           olderThan: bad,
           exclusively: passthrough,
           async isUsed() {
@@ -120,10 +134,10 @@ describe("deleteUnusedBlobs", () => {
       },
     }
 
-    await deleteUnusedBlobs(store, {
+    await deleteUnusedBlobs(only(store), {
       olderThan: 1_000,
       exclusively: passthrough,
-      async isUsed(hash) {
+      async isUsed({ hash }) {
         order.push(`isUsed:${hash.slice(0, 1)}`)
         return false
       },
@@ -151,10 +165,10 @@ describe("deleteUnusedBlobs", () => {
     }
 
     await expect(
-      deleteUnusedBlobs(store, {
+      deleteUnusedBlobs(only(store), {
         olderThan: cutoff,
         exclusively: passthrough,
-        async isUsed(hash) {
+        async isUsed({ hash }) {
           if (hash === second) throw new Error("database unavailable")
           return false
         },

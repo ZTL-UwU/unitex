@@ -4,18 +4,20 @@ import { join } from "node:path"
 
 import {
   contentHashSchema,
-  type BlobStore,
-  type ContentHash,
+  projectIdSchema,
+  type Bytes,
 } from "@unitex/project-model"
-import { eq, sql } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
 
 import {
-  createDiskBlobStore,
-  createS3BlobStore,
+  createDiskStores,
   createS3Reader,
+  createS3Stores,
   deleteUnusedBlobs,
   type FileStore,
+  type FileStores,
 } from "./blobs/index.ts"
+import { hashBytes } from "./blobs/hash.ts"
 import { ConfigError, type Config } from "./config.ts"
 import { logError, patiently, type Database } from "./database.ts"
 import { projectFile } from "./schema.ts"
@@ -29,20 +31,20 @@ const CLEAN_UP_EVERY_MS = 24 * HOUR_MS
 const FIRST_CLEAN_UP_MS = 10 * 60_000
 
 /** Where uploaded files go. Rejects if it can't keep them. */
-export async function openBlobStore({
+export async function openFileStores({
   dataFolder,
   s3,
-  directDownloads,
+  isDirect,
   origin,
 }: Pick<
   Config,
-  "dataFolder" | "s3" | "directDownloads" | "origin"
->): Promise<FileStore> {
+  "dataFolder" | "s3" | "isDirect" | "origin"
+>): Promise<FileStores> {
   const folder = join(dataFolder, "files")
   try {
-    const store = s3 ? createS3BlobStore(s3) : createDiskBlobStore(folder)
-    await tryOut(store, directDownloads ? origin : null)
-    return store
+    const stores = s3 ? createS3Stores(s3) : createDiskStores(folder)
+    await tryOut(stores, isDirect ? origin : null)
+    return stores
   } catch (error) {
     const place = s3
       ? `the bucket of UNITEX_S3_ENDPOINT and UNITEX_S3_BUCKET`
@@ -111,32 +113,50 @@ async function checkCache(folder: string, what: string, setting: string) {
   }
 }
 
+/** No project has this ID, so nobody loses a file. */
+const nobodys = projectIdSchema.parse("00000000-0000-4000-8000-000000000000")
+
 /** Everything that the server needs, so also the rights to list and delete. */
-async function tryOut(store: FileStore, linksFor: string | null) {
-  // Random, because deleting it must not delete a file of someone.
-  const hash = await store.put(randomBytes(32))
+async function tryOut(stores: FileStores, linksFor: string | null) {
+  const store = stores.of(nobodys)
+  const bytes = new Uint8Array(randomBytes(32))
+  const hash = await store.put(bytes)
   if (!(await store.get(hash))) throw new Error("What was written is not there")
-  if (linksFor) await tryLink(store, hash, linksFor)
-  for await (const file of store.list()) if (file) break
+  if (linksFor) await tryLinks(store, bytes, linksFor)
+  for await (const file of stores.list()) if (file) break
   await store.delete(hash)
 }
 
-/** Only a warning, because the app then asks this server for its files. */
-async function tryLink(store: FileStore, hash: ContentHash, origin: string) {
-  const problem = await (async () => {
-    const response = await fetch(await store.links!.to(hash), {
-      headers: { origin },
+/** Without working links nobody could open or add a file, so this rejects. */
+async function tryLinks(store: FileStore, bytes: Bytes, origin: string) {
+  const { toRead, toWrite } = store.links!
+  const hash = await hashBytes(bytes)
+  const ask = async (method: string, link: string, init: RequestInit = {}) => {
+    const response = await fetch(link, {
+      method,
+      ...init,
+      headers: { origin, ...(init.headers as Record<string, string>) },
       signal: AbortSignal.timeout(10_000),
     })
     await response.body?.cancel()
-    if (!response.ok) return `it answered with status ${response.status}`
-    const allowed = response.headers.get("access-control-allow-origin")
-    if (allowed === "*" || allowed === origin) return null
-    return `its CORS policy has to allow GET from ${origin}`
-  })().catch(() => "there was no answer")
-  if (problem) {
-    console.warn(
-      `Browsers can't download from the bucket, so files go through this server: ${problem}`
+    return response
+  }
+  const isAllowed = ({ headers }: Response) =>
+    ["*", origin].includes(headers.get("access-control-allow-origin") ?? "")
+
+  const link = await toWrite(hash, bytes.length)
+  const put = await ask("PUT", link, { body: bytes })
+  if (!put.ok) throw new Error(`a link to upload got status ${put.status}`)
+  const got = await ask("GET", await toRead(hash))
+  if (!got.ok) throw new Error(`a link to download got status ${got.status}`)
+  // Browsers ask this before they send a file.
+  const before = await ask("OPTIONS", link, {
+    headers: { "access-control-request-method": "PUT" },
+  })
+  const methods = before.headers.get("access-control-allow-methods") ?? ""
+  if (!isAllowed(got) || !isAllowed(before) || !/\bPUT\b|\*/.test(methods)) {
+    throw new Error(
+      `with UNITEX_S3_DIRECT, its CORS policy has to allow GET and PUT from ${origin}`
     )
   }
 }
@@ -172,12 +192,12 @@ export async function lockForUpload(tx: Database, hash: string) {
  */
 export async function cleanUp(
   db: Database,
-  blobs: BlobStore,
+  stores: FileStores,
   olderThan = Date.now() - UNUSED_FOR_MS
 ) {
-  return deleteUnusedBlobs<Database>(blobs, {
+  return deleteUnusedBlobs<Database>(stores, {
     olderThan,
-    exclusively: (hash, work) =>
+    exclusively: ({ hash }, work) =>
       db.transaction(async (tx) => {
         const { rows } = (await tx.execute(
           sql`select pg_try_advisory_xact_lock(${lockNumber(hash)}) as locked`
@@ -185,11 +205,13 @@ export async function cleanUp(
         // If not, someone is uploading it at this moment.
         if (rows[0]!.locked) await work(tx)
       }, patiently),
-    async isUsed(hash, tx) {
+    async isUsed({ project, hash }, tx) {
       const rows = await tx
         .select({ hash: projectFile.hash })
         .from(projectFile)
-        .where(eq(projectFile.hash, hash))
+        .where(
+          and(eq(projectFile.projectId, project), eq(projectFile.hash, hash))
+        )
         .limit(1)
       return rows.length > 0
     },
@@ -197,13 +219,13 @@ export async function cleanUp(
 }
 
 /** Cleans up once a day. Returns what stops it. */
-export function startCleanUp(db: Database, blobs: BlobStore): () => void {
+export function startCleanUp(db: Database, stores: FileStores): () => void {
   const run = async () => {
     try {
       // First, so that nothing uses their files any more.
       const uploads = await deleteUnfinished(db, Date.now() - UNUSED_FOR_MS)
       if (uploads) console.log(`Deleted ${uploads} uploads that broke off`)
-      const { deleted } = await cleanUp(db, blobs)
+      const { deleted } = await cleanUp(db, stores)
       if (deleted) console.log(`Deleted ${deleted} files that no project uses`)
     } catch (error) {
       logError("Could not clean up unused files", error)

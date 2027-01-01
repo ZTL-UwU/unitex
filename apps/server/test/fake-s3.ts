@@ -165,6 +165,10 @@ async function handleRequest(
 
   if (state.corsOrigin && req.headers.origin === state.corsOrigin) {
     res.setHeader("Access-Control-Allow-Origin", state.corsOrigin)
+    if (req.method === "OPTIONS") {
+      res.setHeader("Access-Control-Allow-Methods", "GET, PUT")
+      return void res.writeHead(200).end()
+    }
   }
   const sigError = req.url?.includes("X-Amz-Signature=")
     ? verifyLink(req, state)
@@ -390,7 +394,7 @@ function verifySigV4(
   return null
 }
 
-/** A link that carries its signature, for `GET` only. */
+/** A link that carries its signature. */
 function verifyLink(
   req: IncomingMessage,
   expected: { region: string; accessKeyId: string; secretAccessKey: string }
@@ -418,8 +422,12 @@ function verifyLink(
     .map(([name, value]) => `${encode(name)}=${encode(value)}`)
     .sort()
     .join("&")
-  if (get("X-Amz-SignedHeaders") !== "host") return refuse("AccessDenied")
-  const canonical = `${req.method}\n${url.pathname}\n${query}\nhost:${req.headers.host}\n\nhost\nUNSIGNED-PAYLOAD`
+  const signed = get("X-Amz-SignedHeaders")
+  const headers = signed
+    .split(";")
+    .map((name) => `${name}:${headerValue(req, name) ?? ""}\n`)
+    .join("")
+  const canonical = `${req.method}\n${url.pathname}\n${query}\n${headers}\n${signed}\nUNSIGNED-PAYLOAD`
   const toSign = `AWS4-HMAC-SHA256\n${date}\n${scope}\n${sha256Hex(canonical)}`
   const key = scope
     .split("/")

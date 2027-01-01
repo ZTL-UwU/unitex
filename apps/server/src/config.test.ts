@@ -171,16 +171,16 @@ test("TeX Live's files can lie in a bucket other than the uploads", () => {
 })
 
 test("direct downloads need a bucket that browsers can reach", () => {
-  const on = { ...good, UNITEX_S3_DIRECT_DOWNLOADS: "on" }
+  const on = { ...good, UNITEX_S3_DIRECT: "on" }
   const bucket = {
     UNITEX_S3_ENDPOINT: "https://s3.test",
     UNITEX_S3_BUCKET: "papers",
     UNITEX_S3_ACCESS_KEY_ID: "key",
     UNITEX_S3_SECRET_ACCESS_KEY: "s3-secret",
   }
-  expect(readConfig({ ...good, ...bucket }).directDownloads).toBe(false)
+  expect(readConfig({ ...good, ...bucket }).isDirect).toBe(false)
   expect(readConfig({ ...on, ...bucket })).toMatchObject({
-    directDownloads: true,
+    isDirect: true,
     s3: { endpoint: "https://s3.test" },
   })
   expect(refusal(on)).toContain("only works together with UNITEX_S3_ENDPOINT")
@@ -189,7 +189,5 @@ test("direct downloads need a bucket that browsers can reach", () => {
       refusal({ ...on, ...bucket, UNITEX_S3_ENDPOINT: endpoint })
     ).toContain("with https://")
   }
-  expect(
-    readConfig({ ...good, UNITEX_S3_DIRECT_DOWNLOADS: "off" }).s3
-  ).toBeNull()
+  expect(readConfig({ ...good, UNITEX_S3_DIRECT: "off" }).s3).toBeNull()
 })

@@ -4,7 +4,6 @@ import { gunzipSync } from "node:zlib"
 import { PGlite } from "@electric-sql/pglite"
 import {
   hashContent,
-  type ContentHash,
   type ProjectId,
   type VersionId,
 } from "@unitex/project-model"
@@ -688,9 +687,10 @@ test("what someone wrote stays when their account is deleted", async () => {
 test("an old picture outlives the clean-up, and the history the project not", async () => {
   const content = new TextEncoder().encode("an old picture")
   const hash = await hashContent(content)
-  const lost = await server.blobs.put(new TextEncoder().encode("unused"))
   const { id } = await ann.client.createProject({ body: { name: "Paper" } })
   const params = { project: id }
+  const files = server.filesOf(id)
+  const lost = await files.put(new TextEncoder().encode("unused"))
   await ann.client.uploadFile({ params: { ...params, hash }, body: content })
   await ann.client.fillProject({
     params,
@@ -708,8 +708,8 @@ test("an old picture outlives the clean-up, and the history the project not", as
 
   const survives = async () => {
     expect(await server.sync.filesOf(id)).toEqual(new Set([hash]))
-    await cleanUp(server.db, server.blobs, Date.now() + 60_000)
-    expect(await server.blobs.has(lost as ContentHash)).toBe(false)
+    await cleanUp(server.db, server.stores, Date.now() + 60_000)
+    expect(await files.has(lost)).toBe(false)
     expect(
       await ann.client.downloadFile({ params: { ...params, hash } })
     ).toEqual(content)
@@ -740,8 +740,8 @@ test("an old picture outlives the clean-up, and the history the project not", as
     const left = await server.db.$count(table, eq(table.projectId, id))
     expect(left).toBe(0)
   }
-  await cleanUp(server.db, server.blobs, Date.now() + 60_000)
-  expect(await server.blobs.has(hash)).toBe(false)
+  await cleanUp(server.db, server.stores, Date.now() + 60_000)
+  expect(await files.has(hash)).toBe(false)
 })
 
 test("summary and parts belong together while editing and naming", async () => {

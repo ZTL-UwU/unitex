@@ -2,6 +2,7 @@ import {
   accountSchema,
   checkServer,
   createClient,
+  sendFile,
   type Account,
   type AnswerOf,
   type Client,
@@ -9,8 +10,9 @@ import {
   type Routes,
 } from "@unitex/server-api"
 
+import type { Bytes } from "@unitex/project-model"
+
 import { createStore, type Store } from "../store.ts"
-import { createDirectFiles } from "./direct-files.ts"
 import type { SocketClass } from "./sync-socket.ts"
 
 export type SignInOptions = AnswerOf<Routes["getSignInOptions"]>
@@ -119,6 +121,15 @@ export interface ConnectionOptions {
   isKnown?: boolean
 }
 
+/** `redirected` is missing if only the browser's own `fetch` can know it. */
+type Answer = Awaited<ReturnType<Fetch>> & { redirected?: boolean }
+
+async function putInStorage(link: string, body: Bytes): Promise<void> {
+  // No header, which the bucket's CORS policy would have to allow.
+  const { ok, status } = await fetch(link, { method: "PUT", body })
+  if (!ok) throw new NoAnswer(`The storage answered with ${status}`)
+}
+
 /**
  * Finds out whether a unitex server is behind this app, and who is signed in.
  * It looks again when someone comes back to the window.
@@ -129,7 +140,10 @@ export function connectToServer({
   socket,
   isKnown = false,
 }: ConnectionOptions = {}): ServerConnection {
-  const send: Fetch = ownFetch ?? ((url, init) => fetch(url, init))
+  const send: (...of: Parameters<Fetch>) => Promise<Answer> =
+    ownFetch ??
+    // Signing out promises that no copy of a file stays in the browser.
+    ((url, init) => fetch(url, { ...init, cache: "no-store" }))
   const home = origin || location.origin
   const store = createStore<{ server: ServerState }>({
     server: { status: "checking", account: readAccount(home) },
@@ -147,24 +161,26 @@ export function connectToServer({
     if (status === 401 && state.status === "ready" && state.account)
       void refresh()
   }
-  const getDirectly = createDirectFiles()
-  const client = createClient({
+  const plain = createClient({
     origin,
     fetch: async (url, init) => {
       const response = await send(url, init)
+      // The server allowed it, so it is the storage that refuses. That can pass.
+      if (response.redirected && !response.ok) {
+        throw new NoAnswer(`The storage answered with ${response.status}`)
+      }
       noticeEnd(response.status)
       return response
     },
-    // The policy of a page with a `fetch` of its own, the desktop app's, knows
-    // no other address. Its main process follows the link by itself.
-    ...(!ownFetch && {
-      getFile: async (url, hash) => {
-        const response = await getDirectly(url, hash)
-        noticeEnd(response?.status)
-        return response
-      },
-    }),
   })
+  const client: Client = {
+    ...plain,
+    // The desktop app's main process does this by itself, because its page can
+    // reach no other address.
+    ...(!ownFetch && {
+      uploadFile: (input) => sendFile(plain, input, putInStorage),
+    }),
+  }
 
   /** Whether there is a server, or null if there is one that we understand. */
   const findServer = async (): Promise<ServerState | null> => {

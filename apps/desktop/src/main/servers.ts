@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto"
 
-import { hashContent, type Bytes } from "@unitex/project-model"
+import type { Bytes } from "@unitex/project-model"
 import {
+  ApiError,
   checkServer,
   createClient,
   matchRoute,
   routes,
+  sendFile,
   type Client,
   type Fetch,
   type RouteName,
@@ -17,17 +19,18 @@ import { serverIdSchema, type ServerId } from "../project-key.ts"
 import type { AddedServer } from "../servers.ts"
 import { jsonFile } from "./json-file.ts"
 import { isLinkFrom, parseServerAddress } from "./server-address.ts"
-import { NoAnswer, type Ask, type NetAnswer } from "./server-answer.ts"
+import {
+  NoAnswer,
+  type Ask,
+  type NetAnswer,
+  type NetRequest,
+} from "./server-answer.ts"
 
 /** Each keeps a connection and a place in the list of projects. */
 const maxServers = 20
 const CHECK_MS = 15_000
 /** Removing a server does not wait longer for it to end the session. */
 const SIGN_OUT_MS = 5000
-/** Some networks don't refuse an address, but never answer. */
-const LINK_MS = 10_000
-/** How long a server sends its files itself after a link of it failed. */
-const LINK_PAUSE_MS = 10 * 60_000
 
 export interface ServersOptions {
   /** Keeps the list. The page cannot reach it. */
@@ -105,8 +108,6 @@ export function createServers(options: ServersOptions) {
   )
   /** How often someone signed in or out, by server. */
   const turns = new Map<ServerId, number>()
-  /** Until when links are of no use, by server. */
-  const linkPauses = new Map<ServerId, number>()
   /** The person agreed to it already, but it did not answer. */
   let agreed: string | null = null
   let isAdding = false
@@ -205,7 +206,6 @@ export function createServers(options: ServersOptions) {
   async function remove(server: ServerId): Promise<void> {
     const client = clientOf(server, AbortSignal.timeout(SIGN_OUT_MS))
     stored.set(list().filter(({ id }) => id !== server))
-    linkPauses.delete(server)
     // Without an answer, the session ends by itself on the server.
     await client
       .signOut()
@@ -214,37 +214,57 @@ export function createServers(options: ServersOptions) {
   }
 
   /**
-   * A server can keep its files elsewhere, and answer with a link to there. The
-   * person trusts it with that. The link gets no cookies, and leads no further.
-   * If the file does not arrive, the server has to send it.
+   * A server can keep its files elsewhere, and say where. The person trusts it
+   * with that. The address gets no cookies, and leads no further.
    */
+  async function askStorage(
+    server: ServerId,
+    link: string,
+    request: Omit<NetRequest, "url">
+  ): Promise<NetAnswer> {
+    const url = URL.parse(link)
+    if (!url || !isLinkFrom(originOf(server), url)) {
+      throw new NoAnswer("unreachable", "Not a link that we follow")
+    }
+    const answer = await ask(null, { ...request, url: url.href })
+    // The server allowed it, so this can pass. The page tries again.
+    if (answer.status >= 300) {
+      throw new NoAnswer("unreachable", `Storage said ${answer.status}`)
+    }
+    return answer
+  }
+
+  /** Nobody checks the hash here, because the page does. */
   async function download(server: ServerId, url: string): Promise<NetAnswer> {
-    const request = { method: "GET", url, isFile: true }
-    if (Date.now() < (linkPauses.get(server) ?? 0)) return ask(server, request)
-    const answer = await ask(server, {
-      ...request,
-      url: `${url}?direct=1`,
-      redirect: "answer",
-    })
-    if (answer.location === undefined) return answer
-    const link = URL.parse(answer.location)
-    if (link && isLinkFrom(url, link)) {
-      const file = await ask(null, {
-        ...request,
-        url: link.href,
-        answerMs: LINK_MS,
-      }).catch(() => null)
-      const hash = url.slice(url.lastIndexOf("/") + 1)
-      // Something on the way can change it. The server's copy may be fine.
-      if (file?.status === 200 && (await hashContent(file.body)) === hash) {
-        return file
-      }
+    const file = { method: "GET", isFile: true }
+    const answer = await ask(server, { ...file, url, redirect: "answer" })
+    return answer.location === undefined
+      ? answer
+      : askStorage(server, answer.location, file)
+  }
+
+  async function upload(
+    server: ServerId,
+    params: Record<string, string>,
+    body: string | Bytes | undefined
+  ): Promise<NetAnswer> {
+    if (!(body instanceof Uint8Array)) throw new Error("Only bytes")
+    try {
+      await sendFile(
+        clientOf(server),
+        {
+          params: params as Parameters<Client["uploadFile"]>[0]["params"],
+          body,
+        },
+        (link) => askStorage(server, link, { method: "PUT", body })
+      )
+      return { status: 204, body: new Uint8Array() }
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error
+      const { status, code, message } = error
+      const answer = JSON.stringify({ error: { code, message } })
+      return { status, body: new TextEncoder().encode(answer) }
     }
-    if (!list().some(({ id }) => id === server)) {
-      throw new NoAnswer("unreachable", "Removed meanwhile")
-    }
-    linkPauses.set(server, Date.now() + LINK_PAUSE_MS)
-    return ask(server, request)
   }
 
   async function call({
@@ -268,12 +288,14 @@ export function createServers(options: ServersOptions) {
       const { status, body: answer } =
         found?.name === "downloadFile"
           ? await download(server, url)
-          : await ask(server, {
-              method,
-              url,
-              ...(found?.route.body && { body: body ?? "" }),
-              ...(found?.name === "getHistoryParts" && { isHistory: true }),
-            })
+          : found?.name === "uploadFile"
+            ? await upload(server, found.params, body)
+            : await ask(server, {
+                method,
+                url,
+                ...(found?.route.body && { body: body ?? "" }),
+                ...(found?.name === "getHistoryParts" && { isHistory: true }),
+              })
       const name = found?.name
       if (status < 300) {
         // An answer from before someone signed in is about who was there before.

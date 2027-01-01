@@ -3,11 +3,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { hashContent, type ProjectId } from "@unitex/project-model"
-import { sql } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest"
 
 import { readConfig } from "../src/config.ts"
-import { cleanUp, openBlobStore } from "../src/storage.ts"
+import { cleanUp, openFileStores } from "../src/storage.ts"
+import { projectFile } from "../src/schema.ts"
 import { startFakeS3Server } from "./fake-s3.ts"
 import { startServer, type Person, type TestServer } from "./server.ts"
 
@@ -30,7 +31,7 @@ const required = {
   DATABASE_URL: "postgres://localhost/unitex",
 }
 const open = (settings: Record<string, string>) =>
-  openBlobStore(readConfig({ ...required, ...settings }))
+  openFileStores(readConfig({ ...required, ...settings }))
 const later = () => Date.now() + 60_000
 
 const newProject = async () =>
@@ -43,10 +44,11 @@ async function upload(project: ProjectId, text: string) {
 }
 
 test("files go where the settings say, and a mistake names its setting", async () => {
+  const project = crypto.randomUUID() as ProjectId
   const disk = await open({ UNITEX_DATA_FOLDER: join(folder, "data") })
-  const hash = await disk.put(new Uint8Array([1]))
+  const hash = await disk.of(project).put(new Uint8Array([1]))
   const again = await open({ UNITEX_DATA_FOLDER: join(folder, "data") })
-  expect(await again.has(hash)).toBe(true)
+  expect(await again.of(project).has(hash)).toBe(true)
 
   const file = join(folder, "file")
   await writeFile(file, "")
@@ -64,8 +66,10 @@ test("files go where the settings say, and a mistake names its setting", async (
       UNITEX_S3_ACCESS_KEY_ID: s3.accessKeyId,
       UNITEX_S3_SECRET_ACCESS_KEY: s3.secretAccessKey,
     }
-    await (await open(settings)).put(new Uint8Array([1]))
-    expect([...s3.buckets.get("papers")!.keys()]).toEqual([`unitex/${hash}`])
+    await (await open(settings)).of(project).put(new Uint8Array([1]))
+    expect([...s3.buckets.get("papers")!.keys()]).toEqual([
+      `unitex/${project}/${hash}`,
+    ])
 
     for (const [name, value] of [
       ["UNITEX_S3_BUCKET", "missing"],
@@ -82,29 +86,30 @@ test("files go where the settings say, and a mistake names its setting", async (
   }
 })
 
-test("the clean-up deletes the files of a deleted project that no other uses", async () => {
+test("the clean-up deletes the files of a deleted project, and no others", async () => {
   const [mine, other] = [await newProject(), await newProject()]
-  const onlyMine = await upload(mine, "only in one project")
-  const shared = await upload(mine, "in two projects")
+  const hash = await upload(mine, "in two projects")
   await upload(other, "in two projects")
+  const isThere = (project: ProjectId) => server.filesOf(project).has(hash)
 
   await ann.client.deleteProject({ params: { project: mine } })
   // Too young: it could belong to an upload that is not finished.
-  await cleanUp(server.db, server.blobs)
-  expect(await server.blobs.has(onlyMine)).toBe(true)
+  await cleanUp(server.db, server.stores)
+  expect(await isThere(mine)).toBe(true)
 
-  await cleanUp(server.db, server.blobs, later())
-  expect(await server.blobs.has(onlyMine)).toBe(false)
-  expect(await server.blobs.has(shared)).toBe(true)
+  await cleanUp(server.db, server.stores, later())
+  expect(await isThere(mine)).toBe(false)
+  expect(await isThere(other)).toBe(true)
 })
 
 test("a file that the clean-up deletes during its upload is stored again", async () => {
   const project = await newProject()
-  const { blobs, db } = server
+  const { stores, db } = server
+  const blobs = server.filesOf(project)
   const put = blobs.put.bind(blobs)
   const putting = vi.spyOn(blobs, "put").mockImplementationOnce(async (b) => {
     const stored = await put(b)
-    await cleanUp(db, blobs, later())
+    await cleanUp(db, stores, later())
     expect(await blobs.has(stored)).toBe(false)
     return stored
   })
@@ -116,55 +121,56 @@ test("a file that the clean-up deletes during its upload is stored again", async
 // PGlite has one connection, whose locks never exclude each other.
 describe.runIf(process.env["UNITEX_TEST_DATABASE_URL"])("with locks", () => {
   test("an upload and the clean-up never meet at one file", async () => {
-    const { blobs, db } = server
+    const { stores, db } = server
     const project = await newProject()
+    const blobs = server.filesOf(project)
     // The clean-up comes when the upload has seen the file, but has no row.
     const has = blobs.has.bind(blobs)
     const looking = vi.spyOn(blobs, "has").mockImplementationOnce(async (h) => {
       const isThere = await has(h)
-      await cleanUp(db, blobs, later())
+      await cleanUp(db, stores, later())
       return isThere
     })
     const hash = await upload(project, "raced for")
     looking.mockRestore()
     expect(await blobs.has(hash)).toBe(true)
-    await ann.client.deleteProject({ params: { project } })
 
     // The upload comes while the clean-up deletes, and has to wait for it.
-    const second = await newProject()
+    await db.delete(projectFile).where(eq(projectFile.projectId, project))
     let uploading: Promise<unknown> | undefined
     const remove = blobs.delete.bind(blobs)
     const deleting = vi
       .spyOn(blobs, "delete")
       .mockImplementationOnce(async (hash) => {
-        uploading = upload(second, "raced for")
+        uploading = upload(project, "raced for")
         await new Promise((resolve) => setTimeout(resolve, 200))
         await remove(hash)
       })
-    await cleanUp(db, blobs, later())
+    await cleanUp(db, stores, later())
     await uploading
     deleting.mockRestore()
     expect(await blobs.has(hash)).toBe(true)
   })
 
   test("two uploads of one file don't wait for each other", async () => {
-    const { blobs } = server
     const projects = [await newProject(), await newProject()]
     let both = () => {}
     const met = new Promise<void>((resolve) => (both = resolve))
     let count = 0
-    const looking = vi.spyOn(blobs, "has").mockImplementation(async () => {
-      if (++count === 2) both()
-      await met
-      return true
-    })
+    for (const project of projects) {
+      vi.spyOn(server.filesOf(project), "has").mockImplementation(async () => {
+        if (++count === 2) both()
+        await met
+        return true
+      })
+    }
     await Promise.all(projects.map((project) => upload(project, "two")))
-    looking.mockRestore()
   })
 
   test("an upload fails if its connection is lost, and the server goes on", async () => {
     const project = await newProject()
-    const { blobs, db } = server
+    const { stores, db } = server
+    const blobs = server.filesOf(project)
     const log = vi.spyOn(console, "error").mockImplementation(() => {})
     const looking = vi.spyOn(blobs, "has").mockImplementationOnce(async () => {
       await db.execute(sql`
@@ -172,7 +178,7 @@ describe.runIf(process.env["UNITEX_TEST_DATABASE_URL"])("with locks", () => {
         where locktype = 'advisory' and database =
           (select oid from pg_database where datname = current_database())`)
       await vi.waitFor(() => expect(log).toHaveBeenCalled())
-      await cleanUp(db, blobs, later())
+      await cleanUp(db, stores, later())
       return true
     })
     await expect(upload(project, "unlocked")).rejects.toMatchObject({
@@ -196,7 +202,7 @@ describe.runIf(process.env["UNITEX_TEST_DATABASE_URL"])("with locks", () => {
 
 test("a storage that fails is said clearly, and leaves no row", async () => {
   const project = await newProject()
-  const { blobs } = server
+  const blobs = server.filesOf(project)
   const log = vi.spyOn(console, "error").mockImplementation(() => {})
   const full = vi
     .spyOn(blobs, "put")

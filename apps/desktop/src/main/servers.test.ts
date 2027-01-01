@@ -4,16 +4,9 @@ import { join } from "node:path"
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
-import { hashContent } from "@unitex/project-model"
-
 import { requests } from "../messages.ts"
 import type { ServerId } from "../project-key.ts"
-import {
-  NoAnswer,
-  type Ask,
-  type NetAnswer,
-  type NetRequest,
-} from "./server-answer.ts"
+import { NoAnswer, type Ask, type NetRequest } from "./server-answer.ts"
 import { createServers } from "./servers.ts"
 
 const project = "0190b6a5-6d5c-7a3e-9b57-0d5a7c1e4f21"
@@ -23,8 +16,6 @@ const b = "https://b.example"
 let home: string
 /** What each address answers. An error is thrown. */
 let answers: Record<string, unknown>
-/** Comes before `answers`, for one exact address. */
-let plain: (url: string) => NetAnswer | null
 /** Everything that was sent, and with whose cookies. */
 let sent: { server: ServerId | null; request: NetRequest }[]
 const askToAdd = vi.fn<(origin: string) => Promise<boolean>>()
@@ -36,8 +27,6 @@ const onSignedOut =
 
 const ask: Ask = async (server, request) => {
   sent.push({ server, request })
-  const exact = plain(request.url)
-  if (exact) return exact
   const { origin, pathname } = new URL(request.url)
   const answer =
     (await answers[`${origin}${pathname}`]) ?? (await answers[origin])
@@ -71,7 +60,6 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {})
   home = mkdtempSync(join(tmpdir(), "unitex-servers-"))
   answers = { [a]: unitex(), [b]: unitex() }
-  plain = () => null
   sent = []
   askToAdd.mockReset().mockResolvedValue(true)
   storeCookies.mockReset().mockResolvedValue()
@@ -332,73 +320,76 @@ test("a damaged list names no server", () => {
   expect(create().isRead).toBe(false)
 })
 
+const link = "https://files.example/x?signed"
+/** With its method, and whether the server's cookies went along. */
+const sentTo = () =>
+  sent.map(
+    ({ server, request }) =>
+      `${request.method} ${request.url}${server ? " with cookies" : ""}`
+  )
+
 test("gets a file from where a trusted server keeps it", async () => {
   const servers = create()
   const server = await added(servers, a)
-  const hash = await hashContent(new TextEncoder().encode("file"))
-  const path = `/api/v1/projects/${project}/files/${hash}`
+  const path = `/api/v1/projects/${project}/files/${"a".repeat(64)}`
   const get = async () => {
     sent = []
     const answer = await servers.call({ server, method: "GET", path })
-    if ("problem" in answer) return answer
-    const from = sent.at(-1)!
-    return [new TextDecoder().decode(answer.body), from.request.url]
+    return "problem" in answer
+      ? answer.problem
+      : new TextDecoder().decode(answer.body)
   }
-  const link = "https://files.example/x?signed"
-
   // One that keeps its files itself.
   answers = { [a]: "file" }
-  expect(await get()).toEqual(["file", `${a}${path}?direct=1`])
+  expect(await get()).toBe("file")
+  expect(sentTo()).toEqual([`GET ${a}${path} with cookies`])
 
   answers = { [a]: new URL(link), "https://files.example": "file" }
-  expect(await get()).toEqual(["file", link])
-  // The cookies are for the server only, and nothing leads further.
-  expect(sent.map(({ server }) => server)).toEqual([server, null])
-  expect(sent[1]!.request.redirect).toBeUndefined()
-  expect(sent[1]!.request.answerMs).toBe(10_000)
+  expect(await get()).toBe("file")
+  expect(sentTo()).toEqual([`GET ${a}${path} with cookies`, `GET ${link}`])
+  // It leads no further, and nobody else may read it on the way.
+  answers["https://files.example"] = new URL(b)
+  expect(await get()).toBe("moved")
+  answers = { [a]: new URL("http://files.example/x") }
+  expect(await get()).toBe("unreachable")
+  expect(sent).toHaveLength(1)
 
   // Nothing else is followed.
+  answers = { [a]: new URL(link) }
   const session = { server, method: "GET", path: "/api/v1/session" }
   expect(await servers.call(session)).toEqual({ problem: "moved" })
 })
 
-test.each([
-  ["nobody answers", "https://files.example/x", undefined, 3],
-  ["it leads on", "https://files.example/x", new URL(b), 3],
-  ["it is another file", "https://files.example/x", "changed", 3],
-  ["others could read it", "http://files.example/x", "file", 2],
-  ["it is no website", "file:///etc/passwd", "file", 2],
-])("the server sends a file itself if %s", async (_, link, there, requests) => {
-  const servers = create()
-  const server = await added(servers, a)
-  const hash = await hashContent(new TextEncoder().encode("file"))
-  const path = `/api/v1/projects/${project}/files/${hash}`
-  const file = { status: 200, body: new TextEncoder().encode("file") }
-  answers = { [a]: new URL(link), [new URL(link).origin]: there }
-  plain = (url) => (url === a + path ? file : null)
-  sent = []
-  const get = () => servers.call({ server, method: "GET", path })
-  expect(await get()).toEqual(file)
-  expect(sent).toHaveLength(requests)
-  // It does not try again for a while.
-  expect(await get()).toEqual(file)
-  expect(sent).toHaveLength(requests + 1)
-})
-
-test("asks a server for nothing once it is removed", async () => {
+test("sends a file to where a trusted server wants it", async () => {
   const servers = create()
   const server = await added(servers, a)
   const path = `/api/v1/projects/${project}/files/${"a".repeat(64)}`
-  let giveUp = (_: Error) => {}
-  answers = {
-    [a]: new URL("https://files.example/x"),
-    "https://files.example": new Promise((resolve) => (giveUp = resolve)),
+  const body = new TextEncoder().encode("file")
+  const send = () => {
+    sent = []
+    return servers.call({ server, method: "PUT", path, body })
   }
-  const result = servers.call({ server, method: "GET", path })
-  await vi.waitFor(() => expect(sent.at(-1)!.server).toBeNull())
-  await servers.remove(server)
-  const before = sent.length
-  giveUp(new NoAnswer("unreachable", "Silence"))
-  expect(await result).toEqual({ problem: "unreachable" })
-  expect(sent).toHaveLength(before)
+  answers = {
+    [`${a}${path}/begin`]: { link },
+    [`${a}${path}/finish`]: "",
+    "https://files.example": "",
+  }
+  expect(await send()).toMatchObject({ status: 204 })
+  expect(sentTo()).toEqual([
+    `POST ${a}${path}/begin with cookies`,
+    `PUT ${link}`,
+    `POST ${a}${path}/finish with cookies`,
+  ])
+  expect(sent[0]!.request.body).toBe('{"size":4}')
+  expect(sent[1]!.request.body).toBe(body)
+
+  // It does not say that a file is there which did not arrive.
+  delete answers["https://files.example"]
+  expect(await send()).toEqual({ problem: "unreachable" })
+  expect(sent).toHaveLength(2)
+
+  // One that wants it itself.
+  answers = { [`${a}${path}/begin`]: { link: null }, [`${a}${path}`]: "" }
+  expect(await send()).toMatchObject({ status: 204 })
+  expect(sentTo()[1]).toBe(`PUT ${a}${path} with cookies`)
 })

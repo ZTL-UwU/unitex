@@ -229,7 +229,8 @@ describe("editing together", () => {
     const content = new TextEncoder().encode("a figure")
     const hash = await hashContent(content)
     const foreign = await hashContent(new TextEncoder().encode("secret"))
-    await server.blobs.put(new TextEncoder().encode("secret"))
+    const other = await newProject(ann, "")
+    await server.filesOf(other).put(new TextEncoder().encode("secret"))
     const id = await newProject(ann, "Hello world", [
       { path: "a.png", blob: { hash, size: content.length } },
       { path: "b.png", blob: { hash: foreign, size: 6 } },

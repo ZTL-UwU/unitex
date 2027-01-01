@@ -3,6 +3,8 @@ import { API_PREFIX, routes, type Route, type RouteName } from "./routes.ts"
 export interface MatchedRoute {
   name: RouteName
   route: Route
+  /** Checked. */
+  params: Record<string, string>
   /** Written anew from the checked parameters, with `API_PREFIX`. */
   path: string
 }
@@ -31,7 +33,7 @@ export function matchRoute(method: string, path: string): MatchedRoute | null {
   const written = route.path.replace(/:(\w+)/g, (_, name: string) =>
     encodeURIComponent(params[name]!)
   )
-  return { name, route, path: API_PREFIX + written }
+  return { name, route, params, path: API_PREFIX + written }
 }
 
 function paramsOf(
