@@ -43,6 +43,8 @@ export interface TexDriverOptions {
 /** Seconds for BibTeX or MakeIndex, and before that for its download. */
 const programLimit = 5
 const loadLimit = 20
+/** For whether the format is there by now. The other engines wait for it. */
+const formatLimit = 3
 
 /** Our own LuaTeX in a Web Worker, which needs the policy in policy.ts. */
 export function createTexDriver({
@@ -61,6 +63,10 @@ export function createTexDriver({
    * because most people use another engine and would wait for the answer.
    */
   let lacksFormat = false
+  const missingNow = async () => {
+    if (lacksFormat) lacksFormat = !(await hasFormat(format))
+    return lacksFormat ? [missingFormat] : missing()
+  }
   return {
     id: "tex",
     language: "latex",
@@ -70,7 +76,7 @@ export function createTexDriver({
       fingerprint: `${texliveVersion} ${formatHash}`,
       provides: [{ language: "latex", engine: "lualatex", texlive: "2026" }],
       incremental: true,
-      missing: lacksFormat ? [missingFormat] : await missing(),
+      missing: await missingNow(),
     }),
     async open({ requirement, files }, options) {
       if (requirement.language !== "latex") {
@@ -119,13 +125,29 @@ export function createTexDriver({
 async function hasFiles(url: string): Promise<boolean> {
   try {
     const response = await fetch(url)
-    // A server may answer with its own page if it has no such file.
-    const isPage = (await response.text()).trimStart().startsWith("<")
-    return response.status !== 404 && !isPage
+    const text = await response.text()
+    return response.status !== 404 && !isPage(text)
   } catch {
     return true
   }
 }
+
+/** Loads no more than the start of its 6 MB. */
+async function hasFormat(url: string): Promise<boolean> {
+  const signal = AbortSignal.timeout(formatLimit * 1000)
+  try {
+    const response = await fetch(url, { cache: "no-store", signal })
+    const reader = response.body!.getReader()
+    const { value } = await reader.read()
+    void reader.cancel()
+    return response.ok && !isPage(new TextDecoder().decode(value))
+  } catch {
+    return false
+  }
+}
+
+/** A server may answer with its own page if it has no such file. */
+const isPage = (text: string) => text.trimStart().startsWith("<")
 
 function ownUrl(url: string): string {
   const { protocol, host, href } = new URL(url, location.href)

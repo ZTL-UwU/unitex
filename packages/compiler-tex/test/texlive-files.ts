@@ -22,6 +22,8 @@ export const texliveFiles = (): Plugin => ({
       const location = decodeURIComponent(request.url!.split("?")[1]!)
       setTimeout(() => response.writeHead(307, { location }).end(), 5500)
     })
+    // A server in trouble.
+    middlewares.use("/broken", (_, response) => response.writeHead(503).end())
     // A server that has never heard of this engine.
     middlewares.use("/no-format", (request, response) => {
       const location = "/api/v1/texlive" + request.url!

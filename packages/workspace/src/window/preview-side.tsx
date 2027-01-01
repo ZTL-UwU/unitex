@@ -34,7 +34,7 @@ import type {
 } from "../compile-session.ts"
 import { useStore } from "../store.ts"
 import { busyStage, countOf } from "./build-state.ts"
-import { offerOption } from "./engine-options.ts"
+import { missingOf, offerOption } from "./engine-options.ts"
 
 interface Props {
   compile: CompileSession
@@ -212,11 +212,11 @@ function NoEngineHere({
     )
   }
   const [other] = choice.alternatives
-  const missing = choice.unavailable.flatMap(({ missing }) => missing)
-  if (choice.problem === "none" && missing.length > 0) {
+  const missing = missingOf(choice.unavailable)
+  if (choice.problem === "none" && missing.items.length > 0) {
     return (
       <SomethingMissing
-        items={missing}
+        {...missing}
         other={other && offerOption(other, engines)}
         onUseOther={onChooseEngine}
         onRetry={() => compile.build()}
@@ -255,7 +255,6 @@ function engineFailure(
   return failure.reason === "missing" ? (
     <SomethingMissing
       items={failure.missing}
-      // What such an engine reads comes from there.
       isOnServer={live.engine.place === "browser"}
       {...common}
     />

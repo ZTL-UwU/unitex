@@ -293,11 +293,7 @@ export function SomethingMissing({
     <Message
       layout={layout}
       icon={<PackageXIcon className="text-destructive!" />}
-      title={
-        isOnServer && kind === "toolchain"
-          ? text.engineLacks(items[0]!.name)
-          : text.missingTitle(items)
-      }
+      title={text.missingTitle(items, isOnServer)}
       detail={isOnServer ? undefined : text.missingFix[kind]}
       actions={
         <EngineActions

@@ -15,6 +15,8 @@ import {
   useEngines,
   waitForEditor,
 } from "./app.ts"
+import { openHistory, version } from "../history-paper.ts"
+import { nameVersion } from "../history.ts"
 import { fromMenu } from "../menus.ts"
 import { expect, test } from "./server.ts"
 
@@ -301,6 +303,29 @@ test("builds when asked, with the button and the keys", async ({ page }) => {
   await isBuilt(page)
   await page.getByRole("button", { name: "Build now" }).click()
   await isBuilt(page)
+})
+
+test("says in the same words why there is no PDF, and no older page", async ({
+  page,
+}) => {
+  await createProject(page, "Lacking", "LaTeX")
+  await waitForEditor(page)
+  await addLine(page, "\\item Another one", "% fake-missing: thing")
+  const message = page.getByText("thing is not on the server")
+  await expect(message).toHaveCount(1)
+  await fromMenu(page, "File", "Download PDF")
+  await expect(message).toHaveCount(2)
+  await nameVersion(page, "Lacking")
+  const title = page.getByText("thing is not on the server", { exact: true })
+  const ofEditor = (await title.elementHandle())!
+  await openHistory(page)
+  await version(page, "Lacking").click()
+  // The one of the history, and no longer the one of the preview.
+  await expect
+    .poll(() => ofEditor.evaluate((element) => element.isConnected))
+    .toBe(false)
+  await expect(title).toBeVisible()
+  await expect(page.getByText("Install it")).toHaveCount(0)
 })
 
 test.describe("offline", () => {

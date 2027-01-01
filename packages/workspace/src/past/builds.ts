@@ -1,4 +1,7 @@
-import type { EngineChoice } from "@unitex/compiler-api/choose-engine"
+import type {
+  EngineChoice,
+  EnginePlace,
+} from "@unitex/compiler-api/choose-engine"
 import type { Diagnostic, Preview } from "@unitex/compiler-api"
 import type {
   Scheduler,
@@ -33,7 +36,12 @@ export type NoPages =
   | { type: "project"; problem: "meta" | "target" | "main" }
   | { type: "no-engine"; choice: EngineChoice; language: "latex" | "typst" }
   /** `engine` is its name, for people. */
-  | { type: "failed"; failure: SchedulerFailure; engine: string }
+  | {
+      type: "failed"
+      failure: SchedulerFailure
+      engine: string
+      place: EnginePlace
+    }
   /** The document has errors that leave nothing to show. */
   | { type: "errors"; errors: readonly Diagnostic[] }
 
@@ -161,6 +169,7 @@ export function createPastBuilds({
     snapshot: ProjectSnapshot
     engine: unknown
     name: string
+    place: EnginePlace
   } | null = null
   /** The one that is being built. `isNow` was the present one at its start. */
   let current: {
@@ -320,6 +329,7 @@ export function createPastBuilds({
               type: "failed",
               failure: { failure, offers: [] },
               engine: loaded?.name ?? "",
+              place: loaded?.place ?? "browser",
             })
           )
         } finally {
@@ -380,8 +390,9 @@ export function createPastBuilds({
       })
     }
     if (!scheduler) throw new Error("Something else builds now")
-    const { name } = engine.info
-    loaded = { snapshot: state.snapshot, engine: engine.driver, name }
+    const { driver, place, info } = engine
+    const { name } = info
+    loaded = { snapshot: state.snapshot, engine: driver, name, place }
     if (signal.aborted) return null
 
     let built = await compile(scheduler, signal)
@@ -582,6 +593,7 @@ export function createPastBuilds({
               type: "failed",
               failure,
               engine: scheduler.getState().engine.info.name,
+              place: scheduler.getState().engine.place,
             }
           : { type: "errors", errors },
         lacking

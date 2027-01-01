@@ -141,9 +141,10 @@ test.describe("without its format on the server", () => {
     page,
   }) => {
     let asked = 0
+    let isThere = false
     await page.route(format, (route) => {
       asked++
-      return route.fulfill({ status: 404 })
+      return isThere ? route.continue() : route.fulfill({ status: 404 })
     })
     await openTwoPages(page)
     expect(asked).toBe(0)
@@ -151,6 +152,12 @@ test.describe("without its format on the server", () => {
     await choice(page).click()
     const message = page.getByText("Its LaTeX format is not on the server")
     await expect(message).toBeVisible({ timeout: 30_000 })
+    // The menu asks once more.
+    await expect(async () => {
+      const before = asked
+      await page.waitForTimeout(500)
+      expect(asked).toBe(before)
+    }).toPass()
     const before = asked
 
     // It does not try by itself.
@@ -174,5 +181,18 @@ test.describe("without its format on the server", () => {
     await isBuilt(page, { timeout: 60_000 })
     await expect(sheet(page, 1)).toContainText("And more")
     await expect(page.getByText("No problems")).toBeVisible()
+
+    // Someone uploads it. The next choice finds it, without a new visit.
+    isThere = true
+    await engine(page, "Engine").click()
+    await page.getByRole("menuitemradio", { name: "realtime-tex" }).click()
+    await expect(engine(page, "Engine realtime-tex")).toBeVisible()
+    await isBuilt(page, { timeout: 60_000 })
+    await engine(page, "Engine realtime-tex").click()
+    await choice(page).click()
+    await expect(engine(page, "Engine unitex TeX Exact")).toBeVisible()
+    await isBuilt(page, { timeout: 60_000 })
+    await expect(sheet(page, 1)).toContainText("And more")
+    expect(running(page)).toEqual(["tex"])
   })
 })

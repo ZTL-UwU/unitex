@@ -641,7 +641,45 @@ describe("the driver", () => {
       other.open(projectOf({ "main.tex": article("Text") }), options)
     ).rejects.toMatchObject({ data: { reason: "missing", missing: format } })
     expect(await other.probe()).toMatchObject({ missing: format })
+
+    // Someone uploads it, and it is not loaded whole to know that.
+    const cancel = vi.fn()
+    const answer = (start: string, status = 200) =>
+      new Response(
+        new ReadableStream({
+          start: (body) => body.enqueue(new TextEncoder().encode(start)),
+          cancel,
+        }),
+        { status }
+      )
+    const later = vi.spyOn(globalThis, "fetch")
+    later.mockResolvedValueOnce(answer("<!doctype html>"))
+    expect(await other.probe()).toMatchObject({ missing: format })
+    later.mockRejectedValueOnce(new TypeError("No connection"))
+    expect(await other.probe()).toMatchObject({ missing: format })
+    later.mockResolvedValueOnce(answer("W2TX"))
+    expect(await other.probe()).toMatchObject({ missing: [] })
+    expect(cancel).toHaveBeenCalledTimes(2)
+    later.mockClear()
+    expect(await other.probe()).toMatchObject({ missing: [] })
+    expect(later).not.toHaveBeenCalled()
+    later.mockRestore()
+
     expect(await createDriver().probe()).toMatchObject({ missing: [] })
+  })
+
+  test("a server in trouble does not lack the files", async () => {
+    const driver = createTexDriver({ texliveUrl: "/broken/" })
+    await expect(
+      driver.open(projectOf({ "main.tex": article("Text") }), {
+        shellEscape: false,
+        clean: true,
+        timeoutMs: 20_000,
+      })
+    ).rejects.toMatchObject({
+      data: { reason: "crash", detail: "The server answered with 503" },
+    })
+    expect(await driver.probe()).toMatchObject({ missing: [] })
   })
 
   test("closes while it opens", async () => {

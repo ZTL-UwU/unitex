@@ -33,6 +33,15 @@ export const offerOption = (
   }
 }
 
+/** For `SomethingMissing`. What an engine in the browser reads is on the server. */
+export function missingOf(unavailable: EngineChoice["unavailable"]) {
+  const lacking = unavailable.filter(({ missing }) => missing.length > 0)
+  return {
+    items: lacking.flatMap(({ missing }) => missing),
+    isOnServer: lacking.every(({ place }) => place === "browser"),
+  }
+}
+
 /** Those for the project's language, always in the same order. */
 export function engineOptions(
   engines: readonly AvailableEngine[],

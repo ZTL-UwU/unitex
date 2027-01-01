@@ -290,6 +290,36 @@ test("asks an engine again that lacks something once it is opened", async () => 
   expect(opened).toBe(3)
 })
 
+test("offers an engine that answers only when they are asked again", async () => {
+  const chosen = createFakeDriver({ id: "chosen" })
+  const missing = [{ kind: "toolchain" as const, name: "Its format" }]
+  const { probe } = chosen
+  let isKnown = false
+  chosen.probe = async () => ({
+    ...(await probe.call(chosen)),
+    missing: isKnown ? missing : [],
+  })
+  const late = createFakeDriver({ id: "late" })
+  const answer = late.probe
+  late.probe = async () => {
+    if (!isKnown) throw new Error("Not yet")
+    return answer.call(late)
+  }
+  chosen.open = async () => {
+    isKnown = true
+    throw new CompilerError({ reason: "missing", detail: "", missing })
+  }
+  open({ browser: chosen, local: late })
+  await vi.waitFor(() =>
+    expect(session.getState().choice).toMatchObject({
+      chosen: { driver: { id: "chosen" } },
+      alternatives: [{ driver: { id: "late" } }],
+      unavailable: [{ id: "chosen" }],
+    })
+  )
+  expect(callsOf(late, "open")).toHaveLength(0)
+})
+
 test.each(["rtex", "tex"])(
   "warns only when the LuaLaTeX preview by %s conflicts with the target or source",
   async (id) => {

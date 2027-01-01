@@ -354,9 +354,14 @@ export function createCompileSession({
     const { choice } = store.getState()
     // Otherwise a newer choice has asked too.
     if (!engine || choice?.chosen !== engine) return
-    const { unavailable } = chooseEngine({ requirement, slot: "live", engines })
+    const { alternatives, unavailable } = chooseEngine({
+      requirement,
+      slot: "live",
+      engines,
+      override: { id: engine.driver.id, place: engine.place },
+    })
     const finalChoice = chooseFinal(requirement, engines, engine)
-    set({ choice: { ...choice, unavailable }, finalChoice })
+    set({ choice: { ...choice, alternatives, unavailable }, finalChoice })
   }
 
   function chooseAgain() {

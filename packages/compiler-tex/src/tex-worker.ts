@@ -172,6 +172,8 @@ function describe(error: unknown): CompilerErrorData {
   if (error instanceof CompilerError) return error.data
   const detail = String((error as Error | undefined)?.stack ?? error)
   if (error instanceof TexliveError) {
+    // The app itself knows when there is no connection.
+    if (!error.isMissing) return { reason: "crash", detail: error.message }
     const missing = [{ kind: "toolchain" as const, name: "TeX Live" }]
     return { reason: "missing", detail: error.message, missing }
   }
