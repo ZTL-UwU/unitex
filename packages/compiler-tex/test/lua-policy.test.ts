@@ -292,3 +292,81 @@ it("restores the last parameter scope independently of the ordered loads", () =>
   expect(policy.boundary).toBe(here)
   expect(policy.trust({ ...local, binary: true })).toBe(false)
 })
+
+it("keeps font queries out of the history but records ligature changes", () => {
+  const policy = new LuaPolicy("main.tex")
+  for (const code of [
+    "microtype.if_str_eq([[TU/LatinModernRoman///]],[[////]])",
+    "microtype.if_int([[/backslash]])",
+    "microtype.if_dimen([[10.95]])",
+    "microtype.add_ls([[50]],[[]])",
+    'fontspec.check_ot_script("TU/latinmodern-math.otf(0)/m/n/10","math")',
+  ]) {
+    expect(policy.trust(chunk(code))).toBe(true)
+    expect(policy.state.digest).toBe("")
+    expect(new LuaPolicy("main.tex").trust(chunk(code + " f()"))).toBe(false)
+  }
+  const write = chunk("microtype.noligatures([[TU/lmr/m/n/10/50ls ]],[[102]])")
+  expect(policy.trust(write)).toBe(true)
+  const first = policy.state.digest
+  expect(first).not.toBe("")
+  expect(policy.trust(write)).toBe(true)
+  expect(policy.state.digest).not.toBe(first)
+  for (const code of [
+    "microtype.if_int([[1]]); f() --]])",
+    "microtype.if_str_eq([[x]],f() or [[y]])",
+    "microtype.add_ls([[50]],[[x]])",
+    'fontspec.check_ot_script("TU/a"..f().."(0)/m/n/10","math")',
+  ])
+    expect(new LuaPolicy("main.tex").trust(chunk(code))).toBe(false)
+})
+
+it("invalidates a published language map on a cached loader call", () => {
+  const policy = new LuaPolicy("main.tex")
+  const load = chunk(
+    "token.set_char('l@german',polyglossia.newloader'german','global')"
+  )
+  const before = { digest: "", tables: "a".repeat(64) }
+  for (let i = 0; i < 2; i++) {
+    policy.state = before
+    expect(policy.trust(load)).toBe(true)
+    expect(policy.boundary).toBeUndefined()
+  }
+})
+
+it("checks matching locale slots, language names and font operands", () => {
+  const setup =
+    " Babel.locale_props[5] = {} Babel.locale_props[5].name = 'dutch' Babel.locale_props[5].vars = {} "
+  const load = "token.set_char('l@czech',polyglossia.newloader'czech','global')"
+  const script = "Babel.locale_props[5].script = 'Latn'"
+  const probe =
+    'fontspec.check_ot_lang("TU/LibertinusSerif-Regular.otf(1)/m/n/7","UKR","cyrl")'
+  const policy = new LuaPolicy("main.tex")
+  for (const code of [setup, load, script]) {
+    const before = policy.state.digest
+    expect(policy.trust(chunk(code))).toBe(true)
+    expect(policy.state.digest).not.toBe(before)
+  }
+  const before = policy.state.digest
+  expect(policy.trust(chunk(probe))).toBe(true)
+  expect(
+    policy.trust(
+      chunk('fontspec.check_ot_feat("l_fontspec_font","smcp","dflt","cyrl")')
+    )
+  ).toBe(true)
+  expect(policy.state.digest).toBe(before)
+  for (const code of [
+    setup.replace("[5]", "[6]"),
+    setup.replace("dutch", "Arabic"),
+    setup.replace("dutch", "HEBREW"),
+    load.replaceAll("czech", "ArAbIc"),
+    setup.replace("dutch", "a' f() --"),
+    load.replace("czech", "italian"),
+    load.replaceAll("czech", "hebrew"),
+    script.replace("Latn", "Arab"),
+    probe.replace("UKR", 'A"..f().."B'),
+    probe.replace("_lang", "_feat"),
+    probe + " f()",
+  ])
+    expect(new LuaPolicy("main.tex").trust(chunk(code))).toBe(false)
+})

@@ -1,5 +1,7 @@
 import { fontTable } from "./font-table.ts"
 import { sha256 } from "../sha256.ts"
+import { fontQuery, languageSetup, setsLigature } from "./packages.ts"
+import packages from "./packages.json" with { type: "json" }
 import cjk from "./cjk.json" with { type: "json" }
 import review from "./review.json" with { type: "json" }
 
@@ -30,8 +32,22 @@ const encoder = new TextEncoder()
 const files: Readonly<Record<string, string>> = {
   ...review.files,
   ...cjk.files,
+  ...packages.files,
 }
-const fixed = new Set([...review.direct, ...review.plots, ...cjk.direct])
+const fixed = new Set([
+  ...review.direct,
+  ...review.plots,
+  ...cjk.direct,
+  ...packages.direct,
+  ...Object.values(packages.modules).map((m) => m.load),
+])
+// These loads can change the language IDs or punctuation attribute
+// after the shipout callback. Invalidate even on a cache hit.
+const languageWrites = new Set([
+  ...Object.entries(packages.files)
+    .filter(([path]) => path.includes("/polyglossia/"))
+    .map(([, hash]) => "file " + hash),
+])
 const loader = "@/texmf-dist/tex/luatex/luaotfload/"
 const libraries = "@/texmf-dist/tex/luatex/lualibs/"
 
@@ -131,11 +147,14 @@ function approved(c: LuaChunk, main: string, hash: () => string) {
         directions.has(code) ||
         listingQuery.test(code) ||
         stackFont.test(code) ||
-        familyLookup.test(code)
+        familyLookup.test(code) ||
+        fontQuery(code, hash)
       )
         return "observed"
       return (
         code === main ||
+        setsLigature(code) ||
+        languageSetup(code) ||
         point.test(code) ||
         plotTable.test(code) ||
         code === "luatexja.listings.insert_cb()" ||
@@ -153,6 +172,7 @@ function approved(c: LuaChunk, main: string, hash: () => string) {
  * construction. It is also where a package's own state check can join. */
 export interface LuaState {
   readonly digest: string
+  readonly vlna?: boolean
   readonly scope?: "global" | "local"
   /** Missing until shipout, or after a write later in the same command. */
   readonly tables?: string
@@ -225,10 +245,20 @@ export class LuaPolicy {
           this.#cache.set(key, id)
         }
       }
+      // Requiring LuaVlna twice would reuse the closure but assign a
+      // second random attribute without registering a fresh observer.
+      if (id === "direct " + packages.modules.luavlna.load) {
+        if (this.state.vlna) return this.#refuse(chunk)
+        this.state = { ...this.state, vlna: true }
+      }
       if (id)
         this.state = {
           ...this.state,
           digest: sha256(encoder.encode(this.state.digest + id)),
+          tables:
+            languageWrites.has(id) || key?.startsWith("token.set_char(")
+              ? undefined
+              : this.state.tables,
         }
       return true
     } catch {

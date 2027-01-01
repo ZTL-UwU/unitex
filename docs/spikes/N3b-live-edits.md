@@ -124,7 +124,7 @@ ran a regular expression and a `siunitx` quantity on every page, sending
 
 [The Lua cases](../../packages/compiler-tex/test/prove-lua.ts) use the full
 TeX Live bundle with `prove-driver.ts ENGINE TEXLIVE lua`. Each edits one
-word on the first of three pages. The last column gives the first barrier
+word on the first of three pages. The first two result columns describe N3b. [N3d](N3d-packages.md) revisits languages, fonts and shell probes. The last column gives the first barrier
 to reuse. More code may need review after it. A stop measures provisional
 reuse only, including for documents that still need another tool.
 
@@ -134,11 +134,11 @@ reuse only, including for documents that still need another tool.
 | fontspec with Libertinus Serif | Refused | Stop | |
 | fontspec with Fira Sans | Refused | Stop | |
 | fontspec with Source Serif Pro | Refused | Stop | |
-| unicode-math with `latinmodern-math.otf` | Refused | Refused | Review the math script check for the filename and its generated font identifier. |
-| microtype | Refused | Refused | Review the module loaded by `require` and its font changes. |
-| babel with ngerman | Refused | Refused | Review the Babel table and language setup. |
-| babel with french | Refused | Refused | Same Babel initialization. |
-| polyglossia with German | Refused | Refused | Review the Lua module and language state. |
+| unicode-math with `latinmodern-math.otf` | Refused | Refused | N3d admits the math script probe. |
+| microtype | Refused | Refused | N3d reviews the module, queries and ligature settings. |
+| babel with ngerman | Refused | Refused | N3d admits this setup. |
+| babel with french | Refused | Refused | N3d compares French spacing and cached font parameters. |
+| polyglossia with German | Refused | Refused | N3d compares the loaded language IDs. |
 | biblatex with Biber, a database and citation | Stop | Stop | Biber is separate. |
 | listings | Stop | Stop | |
 | minted | Refused | Refused | The shell availability probe is outside the policy. Shell execution remains disabled. |
@@ -146,7 +146,7 @@ reuse only, including for documents that still need another tool.
 | siunitx | Stop | Stop | |
 | beamer, default and Madrid | Refused | Refused | Navigation symbols emit PDF named actions. Both stop since engine 0.4.0, see [N3c-engine.md](N3c-engine.md). |
 | tcolorbox | Stop | Stop | |
-| luacode | Refused | Refused | Its callback reset helper and arbitrary user code require separate treatment. |
+| luacode | Refused | Refused | Loading the package alone passed in N3d. Arbitrary user Lua remains refused. |
 
 Beamer's `GoToPage`, `GoBack` and `Find` actions appear in
 `page.unsupported`. The recorded page risk mask here was 3, with no Lua

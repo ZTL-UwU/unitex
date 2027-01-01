@@ -180,15 +180,32 @@ package.loaded["unitex.unsupported"] = function()
   notify("invalid")
 end
 
+-- The language loader chooses IDs from both TeX and LuaTeX. Its
+-- public table is small. Read it on every shipout, including after a
+-- repeated loader call that returned an existing ID.
+local function languages()
+  local ids = {}
+  for name, object in pairs(polyglossia.newloader_loaded_languages) do
+    ids[name] = lang.id(object)
+  end
+  local t = {}
+  append(t, {ids, rawget(luatexbase.attributes, "polyglossia_punct")}, 0)
+  return hash(concat(t))
+end
+
+local base
 local function publish()
+  if not dirty and not polyglossia then return end
   if dirty then
     local list = {}
     for _, state in ipairs(states) do
       list[#list + 1] = state[1] .. ":" .. state[2]()
     end
-    notify((hash(concat(list)):gsub(".", hex)))
+    base = hash(concat(list))
     dirty = false
   end
+  local value = polyglossia and hash(base .. languages()) or base
+  notify((value:gsub(".", hex)))
 end
 
 local function install(named, indexed)

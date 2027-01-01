@@ -1,3 +1,4 @@
+import { languageModule } from "./modules.ts"
 import { nextModule } from "./cjk.ts"
 import { instrument, kernel } from "./kernel.ts"
 import type { LuaChunk, LuaPolicy } from "./policy.ts"
@@ -48,12 +49,15 @@ export class LuaFiles {
     if (chunk.name === "@" + kernel) this.restore(false)
     else this.clearModule()
     if (!this.#policy.trust(chunk)) return false
-    if (chunk.kind === "file") {
-      const next = nextModule(chunk.name, this.#read)
-      if (next) {
-        this.#files.set(next.file, next.bytes)
-        this.#pending = next.file
-      }
+    const next =
+      chunk.kind === "direct"
+        ? languageModule(chunk.bytes, this.#read)
+        : chunk.kind === "file"
+          ? nextModule(chunk.name, this.#read)
+          : undefined
+    if (next) {
+      this.#files.set(next.file, next.bytes)
+      this.#pending = next.file
     }
     return true
   }

@@ -34,18 +34,46 @@ const cases: Record<string, [preamble: string, first?: string, last?: string]> =
     plain: ["\\setbeamertemplate{navigation symbols}{}"],
     beamer: [""],
     madrid: ["\\usetheme{Madrid}"],
+
+    math: [
+      "\\usepackage{unicode-math}\\setmathfont{latinmodern-math.otf}",
+      "$x=1$",
+    ],
+    microtype: ["\\usepackage{microtype}"],
+    tracking: [
+      "\\usepackage[tracking=true]{microtype}",
+      "\\textls{Test}\\microtypesetup{protrusion=false}",
+    ],
+    languages: [
+      "\\usepackage[english,ngerman]{babel}\\usepackage{microtype,csquotes,hyperref,cleveref}",
+      '\\enquote{Gr"uße} \\foreignlanguage{english}{Sample}',
+      "\\selectlanguage{english}Result",
+    ],
+    versions: [
+      "\\usepackage{unicode-math}\\setmathfont{Latin Modern Math}\\setmathfont[version=bold]{Libertinus Math}",
+      "\\mathversion{bold}$x^2$",
+    ],
+    punctuation: [
+      "\\usepackage{polyglossia}\\setdefaultlanguage{french}",
+      "Bonjour !",
+      "Comment ça va ?",
+    ],
+    polyglossia: ["\\usepackage{polyglossia}\\setdefaultlanguage{german}"],
+    french: ["\\usepackage[french]{babel}", "« Oui ! »", "Pourquoi : oui ?"],
+    czech: [
+      "\\usepackage{polyglossia}\\setdefaultlanguage{czech}",
+      "Př. 5 km v lese a ve městě.",
+      "Ch. Novák",
+    ],
+    locales: [
+      "\\usepackage[english,italian,spanish,ngerman]{babel}\\babelprovide[import]{dutch}",
+      "\\foreignlanguage{dutch}{Een woord}",
+    ],
+    ngerman: ["\\usepackage[ngerman]{babel}"],
   }
 const refused: typeof cases = {
-  math: [
-    "\\usepackage{unicode-math}\\setmathfont{latinmodern-math.otf}",
-    "$x=1$",
-  ],
-  microtype: ["\\usepackage{microtype}"],
-  ngerman: ["\\usepackage[ngerman]{babel}"],
-  french: ["\\usepackage[french]{babel}"],
-  polyglossia: ["\\usepackage{polyglossia}\\setdefaultlanguage{german}"],
   minted: ["\\usepackage{minted}"],
-  luacode: ["\\usepackage{luacode}"],
+  luacode: ["\\usepackage{luacode}", "\\directlua{example=42}"],
 }
 
 export async function proveLua(tools: Tools, names: string[]) {
@@ -70,7 +98,10 @@ ${body}
     const bench = new Bench(tools, files, "main.tex")
     try {
       await bench.compile()
-      const edited = main.replace("Page 1.", "Edited.")
+      const edited =
+        name === "french"
+          ? main.replace("Oui", "Non")
+          : main.replace("Page 1.", "Edited.")
       bench.change({ "main.tex": edited })
       await bench.compile()
       const stats = bench.session.stats
@@ -83,6 +114,28 @@ ${body}
           [],
           name
         )
+        if (name === "french") {
+          for (const change of [
+            edited.replace("Page 1.", "Page 1.\\NoAutoSpacing"),
+            edited.replace(
+              "{babel}",
+              "{babel}\\frenchsetup{ThinColonSpace=true}"
+            ),
+            edited.replace("{babel}", "{babel}\\FBsetspaces{colon}{.3}{0}{0}"),
+          ]) {
+            for (const text of [change, edited]) {
+              const before = stats.stops
+              bench.change({ "main.tex": text })
+              await bench.compile()
+              assert.equal(stats.stops, before, change)
+              assert.equal(stats.differences, 0)
+              assert.deepEqual(
+                differences(bench.viewer, await bench.clean()),
+                []
+              )
+            }
+          }
+        }
         if (name === "late" || name === "feature") {
           const changed =
             name === "late"
