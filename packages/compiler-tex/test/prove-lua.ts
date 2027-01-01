@@ -98,7 +98,10 @@ ${body}
     const bench = new Bench(tools, files, "main.tex")
     try {
       await bench.compile()
-      const edited = main.replace("Page 1.", "Edited.")
+      const edited =
+        name === "french"
+          ? main.replace("Oui", "Non")
+          : main.replace("Page 1.", "Edited.")
       bench.change({ "main.tex": edited })
       await bench.compile()
       const stats = bench.session.stats
@@ -113,7 +116,7 @@ ${body}
         )
         if (name === "french") {
           for (const change of [
-            edited.replace("Edited.", "Edited.\\NoAutoSpacing"),
+            edited.replace("Page 1.", "Page 1.\\NoAutoSpacing"),
             edited.replace(
               "{babel}",
               "{babel}\\frenchsetup{ThinColonSpace=true}"
