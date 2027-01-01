@@ -213,18 +213,18 @@ it("accepts constant LuaTeX-ja caches only from the reviewed writer", () => {
     ).toBe(false)
 })
 
-it("tracks Japanese family lookups and the assigned math font number", () => {
+it("leaves family lookups and math font writes to the table observers", () => {
   const font = "luatexja.stack.set_stack_font(luatexja.stack_table_index."
   const lookup = "luatexja.jfont.search_kfam()"
   const digest = (code: string) => {
     const policy = new LuaPolicy("main.tex")
     return policy.trust(chunk(code)) && policy.state.digest
   }
-  expect(digest(lookup)).toBeTruthy()
+  expect(digest(lookup)).toBe("")
   for (const size of ["MJT", "MJS", "MJSS"]) {
     const set = font + size + ", (4), "
-    expect(digest(set + "32)")).toBeTruthy()
-    expect(digest(set + "33)")).not.toBe(digest(set + "32)"))
+    expect(digest(set + "32)")).toBe("")
+    expect(digest(set + "33)")).toBe("")
     for (const arg of ["f()", "1+2", "123456", "4) f("])
       expect(digest(set + arg + ")")).toBe(false)
   }
@@ -232,18 +232,26 @@ it("tracks Japanese family lookups and the assigned math font number", () => {
   expect(digest(lookup + " f()")).toBe(false)
 })
 
-it("compares the full sequence of box, listing and plot commands", () => {
+it("keeps setup and callbacks ordered while TeX and observed tables cover repeated commands", () => {
   const policy = new LuaPolicy("main.tex")
   for (const code of [
     "luatexja.direction.lastbox_hook()",
-    "tex.globaldefs=0",
-    'fontspec.check_ot_script("l_fontspec_font","hani")',
+    "luatexja.direction.set_list_direction(4, 'yoko')",
+    "luatexja.direction.set_list_direction(3, 'tate')",
+    "luatexja.ext_get_parameter_binary('chartorange', (27880))",
     "luatexja.stack.set_stack_font(luatexja.stack_table_index.MJT, (10), 54)",
+    "tex.globaldefs=0",
+  ]) {
+    expect(policy.trust(chunk(code))).toBe(true)
+    expect(policy.state.digest).toBe("")
+    expect(new LuaPolicy("main.tex").trust(chunk(code + " f()"))).toBe(false)
+  }
+  for (const code of [
+    'fontspec.check_ot_script("l_fontspec_font","hani")',
     "pgfplots.LOAD_TIME_CATCODETABLE = 20",
     "pgfplots.LOAD_TIME_CATCODETABLE = 17",
     "luatexja.listings.insert_cb()",
     "luatexja.listings.insert_cb()",
-    "luatexja.ext_get_parameter_binary('chartorange', (27880))",
     "luatexja.listings.remove_cb()",
   ]) {
     const before = policy.state.digest
@@ -260,4 +268,26 @@ it("compares the full sequence of box, listing and plot commands", () => {
     "luatexja.ext_get_parameter_binary('jacharrange', (f()))",
   ])
     expect(new LuaPolicy("main.tex").trust(chunk(code))).toBe(false)
+})
+
+it("restores the last parameter scope independently of the ordered loads", () => {
+  const policy = new LuaPolicy("main.tex")
+  const global = chunk("luatexja.isglobal='global'")
+  const local = chunk("luatexja.isglobal=''")
+  policy.state = { digest: "", tables: "a".repeat(64) }
+  const initial = policy.boundary
+  expect(policy.trust(local)).toBe(true)
+  const saved = policy.state
+  const here = policy.boundary
+  expect(here).not.toBe(initial)
+  expect(policy.trust(global)).toBe(true)
+  const there = policy.boundary
+  expect(there).not.toBe(here)
+  expect(policy.trust(local)).toBe(true)
+  expect(policy.boundary).toBe(here)
+  expect(policy.trust(global)).toBe(true)
+  expect(policy.boundary).toBe(there)
+  policy.state = saved
+  expect(policy.boundary).toBe(here)
+  expect(policy.trust({ ...local, binary: true })).toBe(false)
 })

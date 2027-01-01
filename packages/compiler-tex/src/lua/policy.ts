@@ -101,6 +101,12 @@ const familyLookup =
 const listingQuery =
   /^luatexja\.ext_get_parameter_binary\('(?:chartorange|jacharrange|postbreakpenalty|prebreakpenalty)', \(\d{1,7}\)\)$/
 const plotTable = /^pgfplots\.LOAD_TIME_CATCODETABLE = \d{1,3}$/
+const directions = new Set([
+  "luatexja.direction.set_list_direction(4, 'yoko')",
+  "luatexja.direction.set_list_direction(1, 'dtou')",
+  "luatexja.direction.set_list_direction(3, 'tate')",
+  "luatexja.direction.set_list_direction(11, 'utod')",
+])
 const point =
   /^pgfplots\.texSurveyPoint\("[-0-9.Ye+\]]*","[-0-9.Ye+\]]*","",""\)$/
 
@@ -117,18 +123,23 @@ function approved(c: LuaChunk, main: string, hash: () => string) {
     case "direct": {
       if (c.binary || c.bytes.length > 65536) return false
       const code = utf8.decode(c.bytes)
-      if (conversions.test(code)) return "pure"
+      // These commands leave only TeX state or observed Lua tables.
+      if (
+        conversions.test(code) ||
+        code === "tex.globaldefs=0" ||
+        code === "luatexja.direction.lastbox_hook()" ||
+        directions.has(code) ||
+        listingQuery.test(code) ||
+        stackFont.test(code) ||
+        familyLookup.test(code)
+      )
+        return "observed"
       return (
         code === main ||
         point.test(code) ||
         plotTable.test(code) ||
-        code === "tex.globaldefs=0" ||
-        code === "luatexja.direction.lastbox_hook()" ||
         code === "luatexja.listings.insert_cb()" ||
         code === "luatexja.listings.remove_cb()" ||
-        listingQuery.test(code) ||
-        stackFont.test(code) ||
-        familyLookup.test(code) ||
         (modified.test(code) && !code.includes("..")) ||
         fixed.has(hash())
       )
@@ -142,6 +153,7 @@ function approved(c: LuaChunk, main: string, hash: () => string) {
  * construction. It is also where a package's own state check can join. */
 export interface LuaState {
   readonly digest: string
+  readonly scope?: "global" | "local"
   /** Missing until shipout, or after a write later in the same command. */
   readonly tables?: string
   readonly refused?: Refusal
@@ -153,6 +165,12 @@ export class LuaPolicy {
   constructor(main: string) {
     this.#main =
       "tex.sprint(-2,string.char(" + encoder.encode(main).join(",") + "))"
+  }
+  /** The ordered history, observed tables and last assignment all travel
+   * with the checkpoint. An absent assignment differs from an empty one. */
+  get boundary() {
+    const { digest, tables, scope } = this.state
+    return tables && digest + tables + (scope ?? "")
   }
   trust = (chunk: LuaChunk): boolean => {
     if (this.state.refused) return false
@@ -179,9 +197,19 @@ export class LuaPolicy {
         return true
       }
       const key =
-        kind === "direct" && bytes.length <= 1024
+        kind === "direct" && !chunk.binary && bytes.length <= 1024
           ? utf8.decode(bytes)
           : undefined
+      // These are the only reviewed writers of luatexja.isglobal. Handle
+      // assignments even on cache hits and after restoring an older scope.
+      if (
+        key === "luatexja.isglobal='global'" ||
+        key === "luatexja.isglobal=''"
+      ) {
+        const scope = key === "luatexja.isglobal=''" ? "local" : "global"
+        if (scope !== this.state.scope) this.state = { ...this.state, scope }
+        return true
+      }
       let id = key === undefined ? undefined : this.#cache.get(key)
       if (id === undefined) {
         let digest: string | undefined
@@ -189,7 +217,7 @@ export class LuaPolicy {
         const ok = approved(chunk, this.#main, hash)
         if (!ok) return this.#refuse(chunk)
         id =
-          ok === "pure"
+          ok === "observed"
             ? ""
             : kind + " " + (typeof ok === "string" ? ok : hash())
         if (key !== undefined) {
