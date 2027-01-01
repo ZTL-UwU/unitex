@@ -71,6 +71,7 @@ test("lists the licences of what it contains", async ({ page }) => {
   // The licences of the engines ask for the source, exactly as used.
   for (const address of [
     /^https:\/\/github\.com\/ZTL-UwU\/unitex\/releases\/tag\/rtex-engine-\S+$/,
+    /^https:\/\/github\.com\/ZTL-UwU\/unitex\/releases\/tag\/tex-engine-\S+$/,
     /^https:\/\/github\.com\/texyon-org\/texyon\/tree\/[0-9a-f]{40}$/,
   ]) {
     const link = notices.getByRole("link", { name: address })
