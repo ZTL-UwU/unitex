@@ -1,0 +1,226 @@
+# N3e. Stopping before pages of prose
+
+Adding or removing bold text, a list, centering or a heading in an
+English article now leaves the later prose alone. With engine 0.5.0
+the driver stopped on **18 of 20 edits**, up from 10. Both footnote
+edits still reached the end. Chinese also stopped 18 times. German
+stopped 16 times, including both changes to bold text but neither
+change to the heading.
+
+Across 1,700 structure edits, 1,488 stopped, up from 1,252. All
+2,832 retained pages matched clean output.
+
+The driver in the repository still uses 0.4.0. All new numbers below
+use the local engine and its matching format.
+
+## What TeX needed
+
+The [N3d control](N3d-packages.md#additional-edits) uses five pages.
+Page one already contains the ten variants. Insert one on page two,
+remove it, then try the next. Pages three to five contain prose.
+For Chinese use `ctexart` with Chinese text. For German use `article`
+with Babel and `ngerman`.
+
+On 0.4.0 these were **all** the keys blocking the English control
+after pages three and four. Both directions gave the same results.
+The table shows the first later use after page three and what happened
+when the driver went one page further.
+
+| Edit | Key | Later use in 0.4.0 | What touched it |
+| --- | --- | --- | --- |
+| Bold, list, center, heading, footnote | `reserved@a` | Page 5, flags 7 | At the outermost level, `\@checkend` defines it to be `document` and compares the new value |
+| Bold, heading | `reserved@b` | Pages 4 and 5, flags 3, also at close | `\@startcolumn` locally lets it equal `\@deferlist`, expands that list and leaves the group |
+| Footnote | `0x80000006`, `0x80000007` | Flags 15 on page 2, no later row | The superscript in `\@makefnmark` sets up maths at footnote size. Both tables are always compared |
+
+There was no save for `reserved@a`. The scanner had already marked
+the old meaning as read when fetching the destination. The old
+`record_lhs_depth` check came after setting bit 1. It controlled
+dependencies on line and object numbers. Changing only the save
+could therefore recover none of the ten missed stops. Separating
+the destination as well accounted for eight.
+
+| Prose control | Stops | Retained pages | Only remaining blockers |
+| --- | ---: | ---: | --- |
+| English, 0.4.0 | 10 | 26 | As above |
+| English | 18 | 42 | Maths tables |
+| Chinese | 18 | 44 | Maths tables |
+| German | 16 | 40 | Maths tables, and closing reads for the heading |
+
+For the German heading, closing code reads `reserved@c` on insertion
+and both `reserved@c` and `reserved@d` on removal. Tracing Babel's
+auxiliary input showed a skipped conditional in the lookahead code
+and a local reassignment of the same value. Both still count.
+
+## The rule
+
+Follow the binding that was in force when the page started. Only
+fetching a redefinable destination in normal scanning away from an
+alignment delimiter can skip a read of the old meaning. The scanner
+passes this choice down one fetch. A nested scanner or Lua callback
+gets its usual reads. A right-hand side like `\let\a\a` or
+`\edef\a{\a x}` still observes the old value.
+
+A local save now carries the origin of the binding as well as its
+dependencies on lines and objects. Only the first assignment at
+that level needs the save. A read of the temporary value needs
+nothing from the previous definition. On restoration, resume tracking
+reads of the original binding. TeX discards a save superseded by a
+global assignment. If a save of an incoming binding survives shipout,
+charge it as a read. Compare saved values and the decision to restore
+or discard them at the boundary. Even a global definition with the same
+value as the local one can change that decision.
+
+The dangerous case is a page that neither needs nor replaces the
+incoming binding. After `{\def\a{B}\a}` the next page can still expand
+the original `\a`. Leave bits 1 and 2 clear. The driver already skips
+that row when looking for the first use, even if bit 4 installs a
+digest. It continues through later pages and closing reads. No change
+to the index or the page format was needed. The [engine contract](../../tooling/tex-engine/README.md#which-binding-a-page-needs)
+lists the conservative cases and the state kept in a checkpoint.
+
+## Structure edits
+
+Capture the full preview as soon as the driver keeps pages, before
+idle work. Compare page lists, links, destinations and unfollowed
+actions with an independent clean run from the first line, with the
+observers removed. As in N3d, reuse that reference only for identical
+source bytes in the same case. Check the settled viewer on every edit
+as well. Each control used 11 clean inputs.
+
+The [two N3d sets](N3d-packages.md#adding-and-removing-structure)
+repeat each sequence to 100 edits. The first ten rows have maths
+and bold text later. The last seven are the [additional cases](N3d-packages.md#additional-edits)
+with a much plainer suffix.
+
+| Case | 0.4.0 stops | 0.5.0 stops | Pages checked |
+| --- | ---: | ---: | ---: |
+| Microtype | 94 | 94 | 132 |
+| Microtype with tracking | 100 | 100 | 200 |
+| Babel English and German | 80 | 88 | 168 |
+| Babel provide=* | 80 | 88 | 168 |
+| Polyglossia German and English | 88 | 88 | 168 |
+| Polyglossia French | 80 | 80 | 110 |
+| Polyglossia Spanish | 80 | 80 | 110 |
+| Unicode maths by filename | 100 | 100 | 142 |
+| Libertinus italic range | 100 | 100 | 142 |
+| Libertinus bold version | 100 | 100 | 142 |
+| Babel French | 50 | 90 | 220 |
+| Babel Turkish | 50 | 80 | 200 |
+| Polyglossia Czech | 50 | 70 | 160 |
+| Polyglossia Polish | 50 | 70 | 150 |
+| Polyglossia Ukrainian | 50 | 70 | 170 |
+| Microtype with newpx | 50 | 90 | 220 |
+| STIX Two Math | 50 | 100 | 230 |
+| **Total** | **1,252** | **1,488** | **2,832** |
+
+All retained pages and settled previews matched, using 207 distinct
+clean inputs counted per case. Separately, the twelve insertions and
+removals with lists, maths and bold text later in `article`, `ctexart`
+and `ltjsarticle` stopped 24 times each and matched 44 retained pages
+each. These 72 edits are outside the 1,700.
+
+### What still waits
+
+As a diagnostic only, suppress the remaining token fetches inside
+`record_lhs_depth` in a separate build. Repeat each missed insertion and
+removal where only names blocked at a candidate boundary. This gained
+one insertion in the German control, none in English or Chinese where
+only the maths tables blocked, and one heading insertion each in Babel
+French and Turkish. With five repetitions per case those two gains
+would amount to 10 of 1,700 edits. No other sampled pair gained a stop.
+Even an unexpanded token can be outer or act as a delimiter. In skipped
+text a name let to a conditional, `\else`, `\or` or `\fi` can change
+which text is executed. These reads stay in the release build.
+
+The maths tables alone blocked both footnote edits in all three prose
+controls, and 50 edits across Babel Turkish, Polyglossia Czech, Polish
+and Ukrainian, and microtype with newpx. The tables contain the family
+fonts and parameters for maths. The superscript in the footnote mark
+can change them even if no later text contains a formula. A separate
+change could track reads of the relevant family, style and parameter,
+including implicit uses while building and converting maths lists.
+It would also have to track local restoration, font setup and Lua
+access. Until all readers are covered, keep comparing the whole tables.
+
+## Bindings and checkpoints
+
+[bindings.mjs](../../tooling/tex-engine/test/bindings.mjs) generated 2,048
+programs. Each uses a separate stack of binding identities as its oracle.
+The eleven choices vary the initial definition, reads, repeated assignments,
+global and local writes in nested groups, and page breaks around the two
+restorations. At a wait in the inner group, save the checkpoint, close
+both groups and write another global definition. Undo only the marked
+blocks and resume. Bits 1 and 2 matched the model on every page. The
+model charges an incoming save still open at shipout and the first
+update of an incoming binding at its own group level.
+
+Paired runs vary the entering definition and check for a blocker in
+both directions, including a token list whose expansion controls the
+width of a rule after intervening pages. The fixed cases also cover
+undefined names, arithmetic, aliases for conditionals and alignment
+delimiters, outer commands, tracing, error recovery and Lua access.
+The [driver test](../../packages/compiler-tex/src/live-stop.test.ts)
+checks delayed reads and closing code with and without an intervening
+permanent replacement.
+
+## Three books
+
+All 902 page lists, links, destinations, PDFs and auxiliary files
+matched 0.4.0. No page gained or lost a record row. No value digest
+changed. On every page the size of the rows and spellings was identical
+to 0.4.0, including the largest record. The following counts compare
+rows by key. The last column counts names no longer read at close.
+
+| Book | Pages | Rows | Changed flags | Changed boundaries | Fewer closing reads |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FPGA | 263 | 882,722 | 169,815 | 62 | 16 |
+| HoTT | 462 | 1,413,237 | 227,442 | 56 | 33 |
+| Thesis | 177 | 719,241 | 169,445 | 11 | 14 |
+
+The changed boundaries include the cancellation test on live saves.
+Flags lost bit 1, bit 2, or both, except for 20 rows that gained bit 1
+on input level two (`0x80030002`). Narrowing the destination exception
+also removed the blanket suppression of line dependencies during that
+scan. No closing reads were added.
+
+The FPGA replay initially found a difference at byte 1,306,112 on page
+217. Its 334,102,528-byte heap has 1,305,088 blocks. With the table
+starting at byte 1,024, that address is the first byte **past** the
+active marks. The instrumentation marks two or four blocks with one
+store. The bytes immediately beyond the active table were 1, 0, 0.
+The replay now clears those three reserved padding bytes along with
+the marks. The full-memory comparison and byte checks of the replayed
+output are unchanged.
+
+The full suite then matched all 334 restores per book. Of those 1,002
+restores, 120 in FPGA, 173 in HoTT and 197 in the thesis started from
+paragraph waits. Each book also matched at close.
+
+## Build and release
+
+Two clean runs of `build.sh` with TeX Live passed the engine tests and
+produced the same bytes in all five files.
+
+Move the package, source notice, lockfile and [driver pins](../../packages/compiler-tex/src/pinned.ts)
+together. Regenerate the format with ID `0x55580103` against the same
+TeX Live bundle and invalidate old checkpoints. The driver trials used
+the new Wasm, script and format and replaced two startup hashes in memory
+only. Update the corresponding entries in [the Lua review](../../packages/compiler-tex/src/lua/review.json)
+when moving the driver. Keep the checks exact.
+
+| File or startup entry | SHA-256 |
+| --- | --- |
+| `luatex.wasm` | `4f3488ca9bfc408856a6343f72b06d57db24e94687dbaa9b588be05335d867f4` |
+| `luatex.mjs` | `58d76446771c17a024ef3485dff02698a9b2fc32252f963b29053f0b6c39b305` |
+| `tex-engine-0.5.0.tgz` | `ef2f90445d1a0ad3be6387876f8220078c061eedf4ca486fc893b592f9d57b60` |
+| `lualatex.fmt` | `30d81ffc367e4cf43d520f7b69f727cc5c4afc888fe415837808ce27ebfa5eec` |
+| `register` | `eb9f6a680230146d09fc6249521cee720768fef3352ce8c4ccb795665990d962` |
+| `unicode` | `fffe2ffb6355d4b5718b89ddde45abe5c34bf0eb2400c5b3b2dff80c2d7f43b5` |
+| `tex-engine-0.5.0-source.tar` | `fef44cfac3a1f2d29c4cff9e5d17d19589bf5618e5343b8f34a0437e0cb78921` |
+
+The generated Unicode module changed order. Loading both registers
+and recursively comparing the integer array, the arguments passed to
+the Unicode stage table deserializer and the other data gave identical
+keys and 472,113 equal scalar fields, including 460,232 in the integer
+array. These are checks of the generated data. The driver continues to
+refuse unreviewed code.

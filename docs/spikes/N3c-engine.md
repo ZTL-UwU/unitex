@@ -9,10 +9,10 @@ After an edit on the first of four pages, all four may stop after page 1 or 2.
 The other horizontal classes of `ctex` and `luatexja` in the survey have risk 3
 too, and so have both packages in `article`.
 
-This is engine 0.4.0. The driver still uses an older one and has to
-[change little](#what-the-driver-has-to-change). The survey of the driver's part of
-N3c says why this was needed, and the [contract](../../tooling/tex-engine/README.md#recording)
-says what a host may rely on.
+These measurements use engine 0.4.0. The [driver](N3c-cjk.md) has since
+adopted it. [N3e](N3e-plain-text.md) tests the next engine on the same books.
+The [contract](../../tooling/tex-engine/README.md#recording) says what a host
+may rely on.
 
 | Checked | Result |
 | --- | --- |
@@ -193,10 +193,9 @@ The check of every node is part of this. The books load no patterns. I did not t
 
 ## What the driver has to change
 
-- Take the engine 0.4.0 with its format, and the hashes in `pinned.ts`.
+- The driver now pins engine 0.4.0 and its format together in `pinned.ts`.
 - `page.unfollowed` is optional. It does not have to be read. `cloneHostState` in
-  `store.ts` copies the fields of a page one by one. Until it copies this one too, a
-  page restored in its middle can miss some of these links.
+  `store.ts` now copies these links when saving a page in progress.
 - The preview could go to the next page for `/Named /N /NextPage`, or say that a
   link leads out of the document. That needs a place for it in the page format, which is
   not part of this.
