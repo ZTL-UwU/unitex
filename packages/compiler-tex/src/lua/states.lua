@@ -1,5 +1,5 @@
--- Only the pinned kernel startup code gets these observers. Keep the tables
--- local to that module. Its debug library cannot inspect closure upvalues.
+-- Pinned modules register readers of their own local state. The engine
+-- does not expose the debug library's closure inspection functions.
 local hash, concat = sha2.digest256, table.concat
 local hex = {}
 for i = 0, 255 do hex[string.char(i)] = string.format("%02x", i) end
@@ -67,6 +67,119 @@ local function objects(named, indexed)
 end
 
 local states = { { "l3intarray", integers } }
+-- The member order of a font family table can itself reach TeX. Walk
+-- tables in Lua's order, even when that may delay a stop. Lengths and
+-- tags distinguish keys, values, types, and levels.
+local function append(t, v, depth)
+  if depth > 8 then error("nested state") end
+  local kind = type(v)
+  if kind == "table" then
+    t[#t+1] = "{"
+    for k,x in next,v do
+      append(t,k,depth+1)
+      append(t,x,depth+1)
+    end
+    t[#t+1] = "}"
+  elseif kind == "string" then
+    t[#t+1] = #v .. ":" .. v
+  elseif kind == "number" then
+    t[#t+1] = string.format("%q",v) .. ";"
+  elseif kind == "boolean" then
+    t[#t+1] = v and "T" or "F"
+  else
+    error("opaque state")
+  end
+end
+
+-- The pinned core registers a separate writer of global_temp outside
+-- the direction module. The two reviewed registrations differ by one
+-- function slot. Install after registration, before the first snapshot.
+local function watchReset(invalidate)
+  local slot = token.create("ltj@reset@globaldefs@inner").mode
+  assert(slot == 37 or slot == 38)
+  local functions = lua.get_functions_table()
+  local reset = assert(functions[slot])
+  functions[slot] = function(...)
+    invalidate()
+    return reset(...)
+  end
+end
+
+local function observe(name, read)
+  local sum
+  local function invalidate()
+    sum = nil
+    changed()
+  end
+  local setup = name == "direction"
+  states[#states+1] = {name,function()
+    if setup then
+      watchReset(invalidate)
+      setup = false
+    end
+    if not sum then
+      local t = {}
+      append(t,read(),0)
+      sum = hash(concat(t))
+    end
+    return sum
+  end}
+  changed()
+  return invalidate
+end
+
+package.loaded["unitex.observe"] = observe
+
+-- The initial line-breaking dictionary is large. Each new group copies
+-- its parent, then typically changes only two glue entries. Remember the
+-- initial value by digest and compare every slot written since. All
+-- extant levels count, including levels still selected by a box marker.
+local function stack(name, levels)
+  local bases, slots
+  local invalidate = observe(name, function()
+    if not bases then
+      bases, slots = {}, {}
+      for i,row in pairs(levels) do
+        local t = {}
+        append(t,row,0)
+        bases[i], slots[i] = hash(concat(t)), {}
+      end
+    end
+    local result = {}
+    for i,row in pairs(levels) do
+      local values = {}
+      -- Wrapped, so a removed value still differs from the initial one.
+      for k in pairs(slots[i]) do values[k] = { row[k] } end
+      result[i] = {assert(bases[i]),values}
+    end
+    return result
+  end)
+  local function record(i, key, global)
+    invalidate()
+    if not bases then return end
+    if not key then
+      local keys = {}
+      for k in pairs(slots[i-1]) do keys[k] = true end
+      bases[i], slots[i] = bases[i-1], keys
+    elseif global then
+      for level in pairs(levels) do slots[level][key] = true end
+    else
+      slots[i][key] = true
+    end
+  end
+  return function(...)
+    if not pcall(record, ...) then notify("invalid") end
+  end
+end
+package.loaded["unitex.stack"] = stack
+
+local unsupported = false
+package.loaded["unitex.unsupported"] = function()
+  if unsupported then return end
+  unsupported = true
+  notify("invalid")
+end
+
 local function publish()
   if dirty then
     local list = {}

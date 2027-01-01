@@ -187,3 +187,108 @@ it("rejects programs hidden in generated font data", () => {
       )
   }
 })
+
+it("accepts constant LuaTeX-ja caches only from the reviewed writer", () => {
+  const sample = tableChunk('return {a=0x1.9cac083126e98p-1,b="a\\\nb"}', true)
+  const writer = {
+    source: "@/texmf-dist/tex/luatex/luatexja/ltj-base.lua",
+    line: 278,
+    defined: 274,
+    file: true,
+    tail: false,
+  }
+  const callers = [sample.callers[0]!, writer]
+  const trust = (text: string) =>
+    new LuaPolicy("main.tex").trust({ ...chunk(text, "string"), callers })
+  expect(new LuaPolicy("main.tex").trust({ ...sample, callers })).toBe(true)
+  expect(trust("return {0x0p+0}")).toBe(true)
+  for (const value of ["0x1p-1+1", "0x1p2..f()", '"a\\\n"..f()', "0x1p-"])
+    expect(trust(`return {${value}}`)).toBe(false)
+  for (const change of [{ file: false }, { line: 311 }, { defined: 1 }])
+    expect(
+      new LuaPolicy("main.tex").trust({
+        ...sample,
+        callers: [callers[0]!, { ...writer, ...change }],
+      })
+    ).toBe(false)
+})
+
+it("leaves family lookups and math font writes to the table observers", () => {
+  const font = "luatexja.stack.set_stack_font(luatexja.stack_table_index."
+  const lookup = "luatexja.jfont.search_kfam()"
+  const digest = (code: string) => {
+    const policy = new LuaPolicy("main.tex")
+    return policy.trust(chunk(code)) && policy.state.digest
+  }
+  expect(digest(lookup)).toBe("")
+  for (const size of ["MJT", "MJS", "MJSS"]) {
+    const set = font + size + ", (4), "
+    expect(digest(set + "32)")).toBe("")
+    expect(digest(set + "33)")).toBe("")
+    for (const arg of ["f()", "1+2", "123456", "4) f("])
+      expect(digest(set + arg + ")")).toBe(false)
+  }
+  expect(digest(font + "MJT, (f()), 32)")).toBe(false)
+  expect(digest(lookup + " f()")).toBe(false)
+})
+
+it("keeps setup and callbacks ordered while TeX and observed tables cover repeated commands", () => {
+  const policy = new LuaPolicy("main.tex")
+  for (const code of [
+    "luatexja.direction.lastbox_hook()",
+    "luatexja.direction.set_list_direction(4, 'yoko')",
+    "luatexja.direction.set_list_direction(3, 'tate')",
+    "luatexja.ext_get_parameter_binary('chartorange', (27880))",
+    "luatexja.stack.set_stack_font(luatexja.stack_table_index.MJT, (10), 54)",
+    "tex.globaldefs=0",
+  ]) {
+    expect(policy.trust(chunk(code))).toBe(true)
+    expect(policy.state.digest).toBe("")
+    expect(new LuaPolicy("main.tex").trust(chunk(code + " f()"))).toBe(false)
+  }
+  for (const code of [
+    'fontspec.check_ot_script("l_fontspec_font","hani")',
+    "pgfplots.LOAD_TIME_CATCODETABLE = 20",
+    "pgfplots.LOAD_TIME_CATCODETABLE = 17",
+    "luatexja.listings.insert_cb()",
+    "luatexja.listings.insert_cb()",
+    "luatexja.listings.remove_cb()",
+    "luatexja.charrange.add_char_range(128,879, 1)",
+  ]) {
+    const before = policy.state.digest
+    expect(policy.trust(chunk(code))).toBe(true)
+    expect(policy.state.digest).not.toBe(before)
+    expect(new LuaPolicy("main.tex").trust(chunk(code + " f()"))).toBe(false)
+  }
+  for (const code of [
+    "luatexja.direction.lastbox_hook(1)",
+    "tex.globaldefs=1",
+    "luatexja.stack.set_stack_font(luatexja.stack_table_index.MJT, (1+1), 54)",
+    "pgfplots.LOAD_TIME_CATCODETABLE = f()",
+    "luatexja.ext_get_parameter_binary('unknown', (4))",
+    "luatexja.ext_get_parameter_binary('jacharrange', (f()))",
+  ])
+    expect(new LuaPolicy("main.tex").trust(chunk(code))).toBe(false)
+})
+
+it("restores the last parameter scope independently of the ordered loads", () => {
+  const policy = new LuaPolicy("main.tex")
+  const global = chunk("luatexja.isglobal='global'")
+  const local = chunk("luatexja.isglobal=''")
+  policy.state = { digest: "", tables: "a".repeat(64) }
+  const initial = policy.boundary
+  expect(policy.trust(local)).toBe(true)
+  const saved = policy.state
+  const here = policy.boundary
+  expect(here).not.toBe(initial)
+  expect(policy.trust(global)).toBe(true)
+  const there = policy.boundary
+  expect(there).not.toBe(here)
+  expect(policy.trust(local)).toBe(true)
+  expect(policy.boundary).toBe(here)
+  expect(policy.trust(global)).toBe(true)
+  expect(policy.boundary).toBe(there)
+  policy.state = saved
+  expect(policy.boundary).toBe(here)
+  expect(policy.trust({ ...local, binary: true })).toBe(false)
+})

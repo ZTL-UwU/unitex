@@ -2,7 +2,8 @@
 
 The driver in `packages/compiler-tex` can now stop on a changed page, keep
 later pages and check them after a pause. It was built with
-`@unitex/tex-engine` 0.2.0, and uses 0.3.0 since [N5](N5-drawings.md#the-driver).
+`@unitex/tex-engine` 0.2.0. The driver moved to 0.3.0 for
+[N5](N5-drawings.md#the-driver) and 0.4.0 for [N3c](N3c-engine.md).
 In the three-book replay, 1,455 of 1,665 updates stopped early.
 Only 53 stops had time for the idle check. Their 9,322 pages matched.
 We also sampled 72 stops for comparison with clean runs before idle and
@@ -81,9 +82,10 @@ The list has 76 file entries. A name alone never suffices.
 A refusal records kind, name and the beginning of the chunk internally.
 It rules out reuse until a restore before the refusal. The document still
 runs. The engine separately blocks Lua PDF inclusion. User programs and
-unknown generated data go to the end, as do CJK documents. For ctex and
-luatexja a future review needs to compare the Lua parameter tables at
-the boundary. A digest of loads alone cannot establish that.
+unknown generated data go to the end. At the time of this run that
+included CJK documents. [N3c](N3c-cjk.md) adds comparisons of the package
+tables and uses [engine 0.4.0](N3c-engine.md), which also records the
+named link actions that blocked beamer below.
 
 ### Mutable Lua state
 

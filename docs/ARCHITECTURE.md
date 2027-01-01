@@ -440,7 +440,7 @@ The scheduler, `@unitex/compiler-api/scheduler`, sees to this and is what the sc
 
 An export is of the text at the moment its work starts. Edits made meanwhile wait until it is ready, so it is never late, and other people's typing cannot hold it up.
 
-The [driver for our own TeX engine](spikes/N3b-live-edits.md) is still outside the app. It prepares the cursor paragraph and sends the changed page in view as soon as it can draw it, also with [images and drawings](spikes/N5-drawings.md#the-driver). A matching page boundary can let it keep later pages provisionally. Unreviewed Lua, changed values needed later or a changed file read back at close can prevent a stop. The driver continues after a pause, checks the kept pages and runs the reference tools and any further passes before reporting completion. Export goes through PDF close on a separate run.
+The [driver for our own TeX engine](spikes/N3b-live-edits.md) is still outside the app. It prepares the cursor paragraph and sends the changed page in view as soon as it can draw it, also with [images and drawings](spikes/N5-drawings.md#the-driver). A matching page boundary can let it keep later pages provisionally. For [horizontal Chinese and Japanese documents](spikes/N3c-cjk.md), the driver also compares the Lua parameter stack and font state. Unreviewed Lua, changed values needed later or a changed file read back at close can prevent a stop. The driver continues after a pause, checks the kept pages and runs the reference tools and any further passes before reporting completion. Export goes through PDF close on a separate run.
 
 ### Caching
 

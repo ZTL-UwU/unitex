@@ -110,8 +110,8 @@ function samePage(a: PageEvent, b: PageEvent) {
   return (
     a.bytes?.length === b.bytes?.length &&
     !a.bytes?.some((v, i) => v !== b.bytes![i]) &&
-    JSON.stringify([a.links, a.destinations]) ===
-      JSON.stringify([b.links, b.destinations]) &&
+    JSON.stringify([a.links, a.destinations, a.unfollowed]) ===
+      JSON.stringify([b.links, b.destinations, b.unfollowed]) &&
     sameWrites(a.writes, b.writes)
   )
 }
@@ -257,9 +257,7 @@ export class LiveEdits {
       record,
       openStack: inputStackOf(engine.runner.inputState(id)!),
       lines: out.pageLines ?? new Map(),
-      lua:
-        engine.lua.state.tables &&
-        engine.lua.state.digest + engine.lua.state.tables,
+      lua: engine.lua.boundary,
       printed: engine.output.length,
     }
     this.#prefix.push(entry)
