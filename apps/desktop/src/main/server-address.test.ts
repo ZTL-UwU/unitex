@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 
-import { parseServerAddress } from "./server-address.ts"
+import { isLinkFrom, parseServerAddress } from "./server-address.ts"
 
 test.each([
   ["papers.example", "https://papers.example"],
@@ -44,4 +44,17 @@ test.each([
   "http://127.0.0.2",
 ])("%j could be read on its way", (text) => {
   expect(parseServerAddress(text)).toEqual({ problem: "insecure" })
+})
+
+test.each([
+  ["https://papers.example", "https://files.example/a?b", true],
+  ["https://papers.example", "https://192.168.1.5/a", true],
+  ["https://papers.example", "http://files.example/a", false],
+  ["https://papers.example", "http://localhost:9000/a", false],
+  ["http://localhost:3000", "http://127.0.0.1:9000/a", true],
+  ["http://localhost:3000", "https://files.example/a", true],
+  ["http://localhost:3000", "http://files.example/a", false],
+  ["http://localhost:3000", "file:///etc/passwd", false],
+])("%s may send the app to %s: %s", (origin, link, may) => {
+  expect(isLinkFrom(origin, new URL(link))).toBe(may)
 })
