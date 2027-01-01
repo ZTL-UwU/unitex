@@ -9,20 +9,14 @@ import {
   ContextMenuTrigger,
 } from "@unitex/ui/components/context-menu"
 import { cn } from "@unitex/ui/lib/utils"
-import {
-  ChevronRightIcon,
-  EllipsisIcon,
-  FileBracesIcon,
-  FileIcon,
-  FileTextIcon,
-  ImageIcon,
-} from "lucide-react"
+import { ChevronRightIcon, EllipsisIcon } from "lucide-react"
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 
 import { useFrame } from "../frame/frame-context.ts"
 import { moveRowFocus } from "../roving-focus.ts"
 import { useText } from "../text.ts"
 import { baseName, FileName } from "./file-name.tsx"
+import { KindIcon } from "./kind-icon.tsx"
 import { NameInput, type Naming } from "./name-input.tsx"
 import { PeopleDots } from "../people/people-dots.tsx"
 import type { Person } from "../people/collaborators.tsx"
@@ -35,28 +29,6 @@ import {
   treeRows,
 } from "./tree-rows.ts"
 import { useTreeDrop } from "./use-tree-drop.ts"
-
-/** Each kind has its own shape, and a quiet tint that finds it faster. */
-const kinds = [
-  [/\.(tex|typ)$/i, FileTextIcon, "text-kind-document"],
-  [
-    /\.(png|jpe?g|gif|svg|webp|avif|bmp|pdf|eps)$/i,
-    ImageIcon,
-    "text-kind-image",
-  ],
-  [/\.(bib|csv|tsv|json|ya?ml|toml|xml)$/i, FileBracesIcon, "text-kind-data"],
-  [/\.(sty|cls|bst|bbx|cbx|txt|md)$/i, FileTextIcon, "text-muted-foreground"],
-] as const
-
-/** For a file with this name. */
-export function KindIcon({ name }: { name: string }) {
-  const [, Icon, color] = kinds.find(([pattern]) => pattern.test(name)) ?? [
-    null,
-    FileIcon,
-    "text-muted-foreground",
-  ]
-  return <Icon className={cn("size-4 shrink-0", color)} />
-}
 
 function FolderIcon({ expanded }: { expanded: boolean }) {
   return (

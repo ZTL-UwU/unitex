@@ -36,7 +36,7 @@ import {
 } from "react"
 
 import { baseName } from "../files/file-name.tsx"
-import { KindIcon } from "../files/file-tree.tsx"
+import { KindIcon } from "../files/kind-icon.tsx"
 import { IconButton } from "../icon-button.tsx"
 import { aboutCard } from "./about-card.ts"
 import { Authors } from "./authors.tsx"
