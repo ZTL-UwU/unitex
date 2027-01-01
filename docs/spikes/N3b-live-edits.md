@@ -418,10 +418,10 @@ twenty with 130 ms.
 
 | Place, time between letters | Normal window, before | After | Private window, before | After |
 | --- | ---: | ---: | ---: | ---: |
-| First paragraph, 900 ms | 297 / 297 | 62 / 95 | 657 / 724 | 61 / 75 |
-| First paragraph, 130 ms | 337 / 472 | 80 / 100 | 1,158 / 1,496 | 78 / 89 |
-| List item, 900 ms | 300 / 400 | 54 / 54 | 568 / 636 | 48 / 49 |
-| List item, 130 ms | 397 / 527 | 65 / 72 | 727 / 1,097 | 63 / 73 |
+| First paragraph, 900 ms | 297 / 297 | 61 / 78 | 657 / 724 | 67 / 85 |
+| First paragraph, 130 ms | 337 / 472 | 80 / 90 | 1,158 / 1,496 | 79 / 88 |
+| List item, 900 ms | 300 / 400 | 45 / 47 | 568 / 636 | 53 / 55 |
+| List item, 130 ms | 397 / 527 | 64 / 73 | 727 / 1,097 | 64 / 71 |
 
 With other work on the computer, one run in a private window took 147 / 238 in
 the first row. If a page takes longer than the time between two letters, the
