@@ -24,8 +24,12 @@ afterAll(() => {
   Date.now = now
 })
 
-export function open(files: Record<string, Content>, main = "main.tex") {
-  const bench = new Bench(tools, new Map(Object.entries(files)), main)
+export function open(
+  files: Record<string, Content>,
+  main = "main.tex",
+  space: { isSlow?: boolean } = {}
+) {
+  const bench = new Bench(tools, new Map(Object.entries(files)), main, space)
   benches.push(bench)
   return bench
 }

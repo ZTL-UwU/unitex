@@ -46,6 +46,8 @@ import type { SourceVersion } from "./types.ts"
 /** How long the engine works in ms before the worker reads its messages. */
 const slice = 20
 const commandFiles = 400
+/** Time in ms for the next letter to come before work that cannot be stopped. */
+export const typing = { atStop: 150, atEnd: 300 }
 
 const isFont = (path: string) => /\.(?:otf|ttf|ttc|pfb|enc|map)$/i.test(path)
 /** The run found a mistake in an auxiliary file, which it wrote itself. */
@@ -74,6 +76,8 @@ interface Work {
   startedAt: number
   emit(event: CompileEvent): void
   show: Publication | null
+  /** It has waited for the next letter before the end of the document. */
+  hasWaited: boolean
 }
 
 class Cancelled extends Error {}
@@ -156,7 +160,21 @@ export class TexSession {
     }
   }
 
-  async prepareAt({ path, line }: SourceLocation) {
+  prepareAt = ({ path, line }: SourceLocation) =>
+    this.#prepare(folder + path, line)
+
+  /** Goes back before the next letter comes, unless somebody asks for more. */
+  async #returnToCursor() {
+    const { place } = this.#live
+    const token = this.#preparation
+    await this.#tools.turn()
+    if (!place || this.#preparation !== token) return
+    // The document would run to its end without coming to any other place.
+    if (this.#live.pageOf(place.path, place.line))
+      await this.#prepare(place.path, place.line)
+  }
+
+  async #prepare(path: string, line: number) {
     const engine = this.#engine
     const { last, isCurrent } = this.#build
     if (
@@ -169,10 +187,10 @@ export class TexSession {
     )
       return
     const token = ++this.#preparation
-    this.#live.moveTo(engine, folder + path, line)
+    this.#live.moveTo(engine, path, line)
     await prepareParagraph(
       engine,
-      folder + path,
+      path,
       line,
       last.isDraft,
       this.#tools.turn,
@@ -198,6 +216,7 @@ export class TexSession {
       startedAt: awake(),
       emit,
       show: new Publication(this.#pages, request, emit, () => this.#turn()),
+      hasWaited: isRepeated,
     }
     emit({ type: "progress", stage: "running" })
     try {
@@ -208,6 +227,7 @@ export class TexSession {
       this.#sentLog = log
       emit({ type: "diagnostics", items })
       emit({ type: "done", revision, ok: !items.some(isError) })
+      void this.#returnToCursor()
     } catch (error) {
       if (!(error instanceof Cancelled)) throw error
       emit({ type: "cancelled", revision })
@@ -233,6 +253,7 @@ export class TexSession {
       startedAt: awake(),
       emit: () => {},
       show: null,
+      hasWaited: true,
     }
     // The checkpoints stay for the next edit, and need the PDF they were made with.
     const putBack = this.#engine?.takeNewPdf()
@@ -507,6 +528,7 @@ export class TexSession {
           save: isShown,
           savePage: savesPage(pages + 1, isFirst, this.#live.focus),
         })
+        const { result } = outcome
         for (const page of outcome.pages) {
           pages = page.number
           if (isShown) this.#pages.add(page, outcome.pageLines ?? new Map())
@@ -525,7 +547,16 @@ export class TexSession {
         if (kept) {
           this.#jumps = null
           work.emit({ type: "diagnostics", items: kept })
-          await this.#pause(work)
+          await this.#pause(work, typing.atStop)
+        }
+        // After the last page, LuaTeX needs a tenth of a second in one go. That is
+        // too long for a letter to wait.
+        const isNearEnd = pages > 0 && result.reasons.includes("explicit")
+        if (isNearEnd && !work.hasWaited) {
+          work.hasWaited = true
+          // The letter itself may only be in the PDF, which comes at the end.
+          if (!(await this.#pages.waitsForPdf(work.show!.view)))
+            await this.#pause(work, typing.atEnd)
         }
         await this.#turn()
       }
@@ -578,12 +609,12 @@ export class TexSession {
     return data ? new TextDecoder().decode(data) : engine.output
   }
 
-  // Wait with the engine still at the join. Cancellation wakes it immediately.
-  async #pause(work: Work) {
+  // Wait with the engine where it is. Cancellation wakes it immediately.
+  async #pause(work: Work, ms: number) {
     await work.show!.flush(false)
     await this.#turn()
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 150)
+      const timer = setTimeout(resolve, ms)
       this.#wake = () => {
         clearTimeout(timer)
         resolve()

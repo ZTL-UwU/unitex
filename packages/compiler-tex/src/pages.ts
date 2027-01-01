@@ -114,6 +114,14 @@ export class Pages {
   get needsPdf() {
     return this.#pages.some(({ look }) => look?.isDrawn === false)
   }
+  /** Whether the viewer is at a page that only the PDF can show. */
+  async waitsForPdf({ first, last }: PageRange) {
+    for (let i = Math.max(first, 0); i <= last && i < this.count; i++) {
+      await this.#look(i)
+      if (!this.#pages[i]!.look!.isDrawn) return true
+    }
+    return false
+  }
   get count() {
     return this.#pages.length
   }

@@ -250,6 +250,7 @@ export class CheckpointStore {
       diskBytes: this.images.diskBytes,
       liveDiskBytes: this.images.liveDiskBytes,
       imageBytes: this.images.dataBytes,
+      recentBytes: this.images.recentBytes,
       indexBytes: this.images.indexBytes,
       fileSnapshotBytes: this.fs.retainedBytes,
       hostStateBytes: this.hostBytes + this.sourceBytes,

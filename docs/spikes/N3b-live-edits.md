@@ -49,7 +49,9 @@ can be refused. The app did not load this driver then.
    console that cannot account for every error prevents a stop. Kept
    warnings take their files from the complete console. Both
    the location and the line quoted in a warning follow inserted lines.
-6. After 150 ms without cancellation, the same engine continues. Each page
+6. After 150 ms without cancellation, the same engine continues. It waits
+   once more after the last page: see
+   [short documents](#typing-in-short-documents). Each page
    is compared with the kept list, links, destinations and writes. The
    ordinary publication path replaces any different page. Page count and
    closing writes are checked too. The internal statistics count differences,
@@ -375,6 +377,63 @@ in HoTT. The article paragraph used another visit. The section was an
 additional edit after the 100 updates for the article and HoTT. The
 navigation columns show the first source lookup and preparation separately.
 Moving far enough to need replay can make preparation slower than typing.
+
+### Typing in short documents
+
+A short document has no page to stop at, so each letter sets it from the
+paragraph of the cursor to the end. In the one page of a new project that
+took half a second. Five things were behind it, and none needed the engine.
+
+- **luaotfload made its font caches again.** The bundle has them for Latin
+  Modern, but luaotfload compares the date of the font in them with that of
+  the file. The driver gave each file the time of the session. All files of
+  TeX Live now have the date for which the bundle was made. A font without a
+  cache there is still parsed once per run, and again for each letter if it is
+  first used after the cursor.
+- **The list of Type 1 fonts was read again.** It has 5 MB, and LuaTeX reads
+  it at the first page with mathematics. It now reads it before the text, so
+  the checkpoint there has it. This differs from LuaTeX outside of unitex for
+  `\pdfextension mapfile` and `\pdfextension mapline` without a sign, if they
+  come in the text, in `\AtBeginDocument` or in `begindocument/end`. There
+  they replace the whole list, and here they only add to it. An entry that the
+  list has already wins: "entry for 'cmr10' already exists, duplicates
+  ignored". Used directly in the preamble, they replace the list as before.
+  `+` and `=` in the text also work as before.
+- **Checkpoints went to the file and back.** A letter used it more than a
+  thousand times. That takes 2 ms in a normal window and over 100 ms in a
+  private one, such as those of our tests. There the packets
+  used last now stay in memory, up to 64 MB, and only older ones go into the
+  file. A normal window keeps using the file: copies in memory made a
+  letter in a document of 55 pages take 8 ms more.
+- **The end of the document cannot be stopped.** After the last page, LuaTeX
+  writes its auxiliary files and embeds the fonts, even in a draft. A letter
+  that came then had to wait. The driver waits 300 ms for it before that,
+  unless a page in view can only be shown from the PDF.
+- **The way back to the cursor** waited for the next letter. The driver now
+  goes back as soon as it is done.
+
+Unpacked files of TeX Live now have 64 MB instead of 24, and large fonts are
+among them. So a session can take 40 MB more memory than before, and 104 MB
+more in a private window.
+
+Time from the key to the letter on the page, in the built app with headless
+Chromium, median / maximum in ms. Ten letters with 900 ms between them, or
+twenty with 130 ms.
+
+| Place, time between letters | Normal window, before | After | Private window, before | After |
+| --- | ---: | ---: | ---: | ---: |
+| First paragraph, 900 ms | 297 / 297 | 61 / 78 | 657 / 724 | 67 / 85 |
+| First paragraph, 130 ms | 337 / 472 | 80 / 90 | 1,158 / 1,496 | 79 / 88 |
+| List item, 900 ms | 300 / 400 | 45 / 47 | 568 / 636 | 53 / 55 |
+| List item, 130 ms | 397 / 527 | 64 / 73 | 727 / 1,097 | 64 / 71 |
+
+With other work on the computer, one run in a private window took 147 / 238 in
+the first row. If a page takes longer than the time between two letters, the
+next one cancels it, and the page falls behind until there is a pause.
+
+After the last page, about 125 ms remain in which nothing can stop LuaTeX. Some
+80 ms of them embed fonts in a PDF that a draft never shows. Only a change of
+the engine can leave that out.
 
 ### Memory
 

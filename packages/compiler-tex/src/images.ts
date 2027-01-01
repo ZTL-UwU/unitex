@@ -30,6 +30,13 @@ export type Image = readonly (Region | undefined)[]
 export class Images {
   private readonly file: StoreOptions["file"]
   private readonly fileLimit: number
+  /**
+   * Packets in memory although there is a file, the last used at the end. They
+   * are not in it yet, or are needed again and again.
+   */
+  private readonly recent = new Set<Packet>()
+  private readonly recentLimit: number
+  recentBytes = 0
   private readonly holes = new Map<number, number[]>()
   private writable = true
   private readonly codec = createCodec()
@@ -45,6 +52,7 @@ export class Images {
   private readonly runs = new Uint32Array(REGION * 2)
   private readonly queued: number[] = []
   indexBytes = 0
+  /** In memory, without the recent ones, which have a limit of their own. */
   dataBytes = 0
   compressedCount = 0
   rawCount = 0
@@ -52,6 +60,7 @@ export class Images {
   constructor(options: StoreOptions) {
     this.file = options.file
     this.fileLimit = options.maxFileBytes ?? 2304 * 1048576
+    this.recentLimit = options.recentBytes ?? 0
 
     this.skipStart = options.flagStartBlock ?? 4
     this.skipEnd = options.flagEndBlock ?? 65552
@@ -104,14 +113,40 @@ export class Images {
     const raw = this.plain.subarray(0, length)
     const n = this.codec.encode(length)
     const bytes = n < 0 || n >= length ? raw : this.compressed.subarray(0, n)
-    if (!this.spill(packet, bytes)) {
-      packet.data = bytes.slice()
-      this.dataBytes += bytes.length
-    }
-    if (bytes.length === length) this.rawCount++
-    else this.compressedCount++
+    const isRecent = this.recentLimit > 0 && !!this.file
+    // Without memory for the copy, this throws before the packet has a length.
+    if (isRecent || !this.spill(packet, bytes)) packet.data = bytes.slice()
     packet.stored = bytes.length
     packet.length = length
+    if (bytes.length === length) this.rawCount++
+    else this.compressedCount++
+    if (isRecent) this.keep(packet)
+    else if (packet.data) this.dataBytes += bytes.length
+  }
+
+  /**
+   * While someone types, a page is set again and again: the same packets come
+   * back, and the new ones soon go. In private windows each use of the file
+   * takes 0.1 ms, which adds up to more than the page itself. A quick file is
+   * better than these copies, so there the limit is 0.
+   */
+  private keep(packet: Packet) {
+    this.recent.add(packet)
+    this.recentBytes += packet.stored!
+    for (const old of this.recent) {
+      if (this.recentBytes <= this.recentLimit) return
+      this.forget(old)
+      if (old.offset !== undefined || this.spill(old, old.data!))
+        old.data = undefined
+      // Without room in the file it stays in memory for good.
+      else this.dataBytes += old.stored!
+    }
+  }
+
+  private forget(packet: Packet) {
+    if (!this.recent.delete(packet)) return false
+    this.recentBytes -= packet.stored!
+    return true
   }
 
   private freeExtent(offset: number, span: number) {
@@ -124,11 +159,12 @@ export class Images {
     const packet = this.slots[id]!
     if (--packet.refs) return
     if (packet.length) {
+      const isRecent = this.forget(packet)
       if (packet.offset !== undefined) {
         const span = Math.ceil(packet.stored! / 1024) * 1024
         this.freeExtent(packet.offset, span)
         this.liveDiskBytes -= span
-      } else this.dataBytes -= packet.data!.length
+      } else if (!isRecent) this.dataBytes -= packet.data!.length
       if (packet.stored === packet.length) this.rawCount--
       else this.compressedCount--
     }
@@ -320,7 +356,15 @@ export class Images {
         this.writable = false
         throw error
       }
-    }
+      if (this.recentLimit) {
+        try {
+          packet.data = data.slice()
+          this.keep(packet)
+        } catch {
+          // No memory for a copy. The file still has it.
+        }
+      }
+    } else if (this.recent.delete(packet)) this.recent.add(packet)
     if (data.length === packet.length) return data
 
     if (packet.data) this.compressed.set(data)

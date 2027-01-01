@@ -376,6 +376,8 @@ export interface StoreOptions {
   }
   /** Limit the scratch file extent (default 2,304 MiB). Later slots use compressed memory within budgetBytes. */
   readonly maxFileBytes?: number
+  /** Memory for the newest packets before they go into the file, besides budgetBytes (default 0). */
+  readonly recentBytes?: number
   /** Bounds of the write flag reservation, in blocks. */
   readonly flagStartBlock?: number
   readonly flagEndBlock?: number
@@ -391,6 +393,8 @@ export interface StoreStats {
   readonly diskBytes: number
   readonly liveDiskBytes: number
   readonly imageBytes: number
+  /** Images that are in memory for a while, apart from totalBytes. */
+  readonly recentBytes: number
   readonly indexBytes: number
   readonly fileSnapshotBytes: number
   readonly hostStateBytes: number

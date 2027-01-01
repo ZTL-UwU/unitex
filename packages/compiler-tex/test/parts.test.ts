@@ -85,6 +85,18 @@ describe("a bundle of TeX Live", () => {
     expect(asked).toHaveLength(1)
   })
 
+  test("has a font ready that each letter needs again", () => {
+    const font = "/texmf-dist/fonts/a.otf"
+    const { objects, version, pack } = bundleOf([[font, "x".repeat(200_000)]])
+    const fetchObject = vi.fn((hash: string) => objects.get(hash)!)
+    const texlive = new Texlive(version, fetchObject)
+    // Whoever gets it may change it.
+    texlive.read(font)!.fill(0)
+    expect(textOf(texlive.read(font))).toBe("x".repeat(200_000))
+    const asked = fetchObject.mock.calls.filter(([hash]) => hash === pack)
+    expect(asked).toHaveLength(1)
+  })
+
   test("is refused if a file was changed on the way", () => {
     const { objects, pack, open } = bundleOf([["/texmf-dist/a", "text"]])
     objects.set(pack, bytes("evil"))

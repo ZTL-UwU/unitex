@@ -29,6 +29,11 @@ interface LazyNode extends EmscriptenNode {
 
 const root = "/texmf-dist"
 const caches = "/var/lib/texmf"
+/**
+ * When the files were changed, as luaotfload's caches in the bundle say: `epoch`
+ * in tooling/texlive/engine.mjs. With another date, each font is parsed again.
+ */
+const date = new Date(1_772_323_200_000)
 const errors = { noEntry: 44, invalid: 28 }
 
 /**
@@ -38,10 +43,8 @@ const errors = { noEntry: 44, invalid: 28 }
 export function mountTexlive(
   fs: MountFs,
   texlive: Texlive,
-  replaced: ReadonlyMap<string, Uint8Array>,
-  time: number
+  replaced: ReadonlyMap<string, Uint8Array>
 ) {
-  const date = new Date(time)
   const sizeOf = (path: string): number | null => {
     const own = replaced.get(path)
     if (own) return own.length
