@@ -134,8 +134,6 @@ const failureSpan = 30_000
 const maxFailures = 3
 /** A click that moves further than this is a drag. In CSS pixels. */
 const clickRadius = 4
-/** Long enough for the second click of a double click, which selects a word. */
-const doubleClickTime = 300
 
 interface Wanted {
   key: string
@@ -934,11 +932,9 @@ class Viewer implements PreviewController {
   private listenToClicks(): void {
     const { scroller } = this
     let start = { x: 0, y: 0, hadSelection: false }
-    let waiting: ReturnType<typeof setTimeout> | undefined
     const hasSelection = () => getSelection()?.isCollapsed === false
 
     scroller.addEventListener("pointerdown", (event) => {
-      clearTimeout(waiting)
       start = {
         x: event.clientX,
         y: event.clientY,
@@ -995,12 +991,9 @@ class Viewer implements PreviewController {
       if (!location) return
       const mark = onMarkClick && markAt(this.marks, location)
       if (mark) return onMarkClick(mark)
-      if (!onPageClick) return
-      if (this.source?.hasText) {
-        waiting = setTimeout(() => {
-          if (!hasSelection()) onPageClick(location)
-        }, doubleClickTime)
-      } else onPageClick(location)
+      // At once, and not after the time for a double click. Its first click is a
+      // jump too, and its second one selects a word.
+      onPageClick?.(location)
     })
   }
 

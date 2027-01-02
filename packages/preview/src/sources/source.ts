@@ -13,8 +13,6 @@ export interface Source {
   readonly incomplete: boolean
   /** Can draw a part of a page, for zooms at which a whole one is too large. */
   readonly drawsParts: boolean
-  /** Its pages have text to select. */
-  readonly hasText: boolean
   /** How many pages to draw at a time. */
   readonly parallel: number
 

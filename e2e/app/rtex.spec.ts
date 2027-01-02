@@ -51,6 +51,42 @@ const pixels = (page: Page, number = 1) =>
     element instanceof HTMLCanvasElement ? element.toDataURL() : ""
   )
 
+/**
+ * Keeps the questions for a place in the source from the engine. The result asks
+ * them, waits for the answers, and says how many there were.
+ */
+async function holdJumps(page: Page) {
+  const held = await page.evaluateHandle(() => {
+    const { postMessage } = Worker.prototype
+    const held: (() => Promise<void>)[] = []
+    Worker.prototype.postMessage = function (
+      this: Worker,
+      message: { type?: string; id?: number },
+      options?: unknown
+    ) {
+      const send = () =>
+        postMessage.call(this, message, options as StructuredSerializeOptions)
+      if (message.type !== "pageToSource") return send()
+      held.push(
+        () =>
+          new Promise((resolve) => {
+            this.addEventListener("message", ({ data }) => {
+              // After those who wait for it.
+              if (data.id === message.id) setTimeout(resolve)
+            })
+            send()
+          })
+      )
+    }
+    return held
+  })
+  return () =>
+    held.evaluate(async (held) => {
+      await Promise.all(held.map((ask) => ask()))
+      return held.length
+    })
+}
+
 test("builds the new article with LuaLaTeX without changing settings", async ({
   page,
 }) => {
@@ -118,6 +154,18 @@ test("types, finds an error, jumps and exports with the new engine", async ({
     const scale = box.width / 612
     await page.mouse.click(box.x + 160 * scale, box.y + 128 * scale)
     await expect(editor(page).locator(".unitex-jump")).toBeVisible()
+    // The editor takes the focus between the two clicks, or the jump comes too
+    // late. The word is selected both ways.
+    const selected = () => page.evaluate(() => String(getSelection()).trim())
+    await page.mouse.dblclick(box.x + 160 * scale, box.y + 128 * scale)
+    await expect.poll(selected).toMatch(/^\w+$/)
+    await page.mouse.click(box.x + 160 * scale, box.y + 400 * scale)
+    expect(await selected()).toBe("")
+    const answer = await holdJumps(page)
+    await page.mouse.dblclick(box.x + 160 * scale, box.y + 128 * scale)
+    expect(await selected()).toMatch(/^\w+$/)
+    expect(await answer()).toBe(1)
+    expect(await selected()).toMatch(/^\w+$/)
   })
 
   await test.step("keeps a PDF", async () => {

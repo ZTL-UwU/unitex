@@ -73,7 +73,6 @@ const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve))
 export class DrawnSource extends PagesSource {
   readonly kind = "drawn-pages"
   override readonly drawsParts = true
-  override readonly hasText = true
   // Drawing happens in the page's own thread.
   readonly parallel = 1
 

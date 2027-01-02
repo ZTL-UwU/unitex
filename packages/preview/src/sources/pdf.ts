@@ -26,7 +26,6 @@ export class PdfSource implements Source {
   readonly complete = true
   readonly incomplete = false
   readonly drawsParts = true
-  readonly hasText = true
   readonly parallel = 2
   pages: readonly SourcePage[] = []
 

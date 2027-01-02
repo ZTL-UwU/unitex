@@ -30,7 +30,6 @@ export class TypstSource implements Source {
   readonly complete = true
   readonly incomplete = false
   readonly drawsParts = true
-  readonly hasText = false
   readonly parallel = 1
   pages: readonly SourcePage[] = []
 
