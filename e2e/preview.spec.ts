@@ -465,7 +465,7 @@ for (const [kind, start, selection] of [
     "neap tide the efficiency",
   ],
 ] as const) {
-  test(`text of ${kind} can be selected, which is not a jump`, async ({
+  test(`text of ${kind} can be selected by dragging and with a double click`, async ({
     openPreview,
   }) => {
     const preview = await openPreview(kind)

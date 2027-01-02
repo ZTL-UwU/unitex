@@ -136,11 +136,15 @@ export async function openWorkbench(
     const isVisible = () =>
       (files.getState().editor?.element.clientWidth ?? 0) > 0
     if (!isVisible()) return
-    const source = await compile.sourceOf(location)
-    // The focus would take away what was selected on the page meanwhile, such as
-    // the word of a double click.
-    if (getSelection()?.isCollapsed === false) return
-    if (source && isVisible()) files.jumpTo(source)
+    // A jump takes the focus. Too late, that would end what someone began since,
+    // such as a selection on the page. A later click jumps by itself.
+    let isLate = false
+    const onPress = () => (isLate = true)
+    addEventListener("pointerdown", onPress, true)
+    const source = await compile
+      .sourceOf(location)
+      .finally(() => removeEventListener("pointerdown", onPress, true))
+    if (source && !isLate && isVisible()) files.jumpTo(source)
   }
 
   /** The editor marks what the last build reported. */
