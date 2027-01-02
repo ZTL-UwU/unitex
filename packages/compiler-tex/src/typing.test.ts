@@ -15,9 +15,17 @@ const fontCaches = tex`\directlua{
   end
 }`
 
-test("takes the fonts of TeX Live from its cache", async () => {
-  const text = (word: string) =>
-    article(tex`${word} \textbf{bold} \textit{italic} ${fontCaches}`)
+const footnote = tex`\footnote{A note with \textit{italic}.}`
+const heading = tex`\section*{Heading}`
+const small = tex`{\small Small} {\scriptsize smaller} {\tiny smallest}`
+
+test.each([
+  ["text", tex`\textbf{bold} \textit{italic}`, "lmroman10-bold"],
+  ["a footnote", footnote, "lmroman8-regular"],
+  ["a bold heading", heading, "lmroman12-bold"],
+  ["small text", small, "lmroman5-regular"],
+])("takes the fonts of %s from TeX Live's cache", async (_, body, font) => {
+  const text = (word: string) => article(tex`${word} ${body} ${fontCaches}`)
   const bench = open({ "main.tex": text("One") })
   const logs: string[] = []
   const { take } = bench.viewer
@@ -31,11 +39,24 @@ test("takes the fonts of TeX Live from its cache", async () => {
   expect(bench.viewer.errors).toEqual([])
   expect(logs).not.toHaveLength(0)
   for (const log of logs) {
-    expect(log).toContain("CACHE lmroman10-bold.luc")
+    expect(log).toContain(`CACHE ${font}.luc`)
     expect(log).not.toContain("REBUILT")
     // Read before the text, although no Type 1 font is used.
     expect(log).toContain("/pdftex.map}")
   }
+})
+
+test("a run with these fonts stops early", async () => {
+  const text = (word: string) =>
+    article(
+      tex`${heading} ${word} ${small} ${footnote}\newpage
+Second.\newpage ${heading} Third. ${footnote}`
+    )
+  const bench = open({ "main.tex": text("One") })
+  await bench.compile()
+  await follow(bench, { "main.tex": text("Two") })
+  expect(bench.session.stats.stops).toBe(1)
+  expect(bench.session.stats.differences).toBe(0)
 })
 
 test("is like a clean run after edits that change the fonts", async () => {

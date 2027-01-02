@@ -434,7 +434,7 @@ The first folder contains `host.mjs` and `host.wasm`. After `bun install`, it is
 `packages/compiler-rtex/node_modules/@unitex/rtex-engine`. The second must be new.
 Its file `version` has to say the same as `texliveVersion` in
 `packages/compiler-rtex/src/pinned.ts`, because the app asks for exactly that one.
-Allow 2 GB on the server for about 22,400 objects.
+Allow 2 GB on the server for about 22,500 objects.
 Keep its `version` file with the engine.
 
 ### The format of unitex TeX

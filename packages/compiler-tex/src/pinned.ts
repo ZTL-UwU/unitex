@@ -15,4 +15,4 @@ export const formatHash =
   "30d81ffc367e4cf43d520f7b69f727cc5c4afc888fe415837808ce27ebfa5eec"
 /** The hash of the manifest of the TeX Live files. */
 export const texliveVersion =
-  "77fda76f861349c08c08e4b0f3874f6eb277adf9525fe95321f26cd925ba8b2d"
+  "4d623e84902caa0087d549a54b2584ac737f63ec1b3c4ebbc71ff3205e16a744"

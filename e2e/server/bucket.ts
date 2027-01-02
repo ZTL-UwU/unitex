@@ -100,4 +100,4 @@ export async function addTexlive({ url, files }: Bucket) {
 type Bucket = Awaited<ReturnType<typeof openBucket>>
 /** The manifest of these files. */
 const texliveVersion =
-  "77fda76f861349c08c08e4b0f3874f6eb277adf9525fe95321f26cd925ba8b2d"
+  "4d623e84902caa0087d549a54b2584ac737f63ec1b3c4ebbc71ff3205e16a744"
