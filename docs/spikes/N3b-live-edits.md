@@ -385,11 +385,12 @@ A short document has no page to stop at, so each letter sets it from the
 paragraph of the cursor to the end. In the one page of a new project that
 took half a second. Five things were behind it, and none needed the engine.
 
-- **luaotfload made its font caches again.** The bundle has them for some sizes of
-  Latin Modern, but luaotfload compares the date of the font in them with that of
-  the file. The driver gave each file the time of the session. All files of
-  TeX Live now have the date for which the bundle was made. Other fonts without a cache can still be parsed again
-  for each letter if first used after the cursor.
+- **luaotfload made its font caches again.** The bundle has caches for
+  some sizes of Latin Modern. But luaotfload compares the date in the
+  cache with that of the font file. The driver gave each file the time of
+  the session. All files of TeX Live now have the date for which the bundle
+  was made. A font without a cache can still be parsed again for each
+  letter if first used after the cursor.
 - **The list of Type 1 fonts was read again.** It has 5 MB, and LuaTeX reads
   it at the first page with mathematics. It now reads it before the text, so
   the checkpoint there has it. This differs from LuaTeX outside of unitex for
@@ -420,7 +421,7 @@ Time from the key to the letter on the page, in the built app with headless
 Chromium, median / maximum in ms. Ten letters with 900 ms between them, or
 twenty with 130 ms.
 
-| Place, time between letters | Normal window, before | After | Private window, before | After |
+| Place, gap | Normal before | After | Private before | After |
 | --- | ---: | ---: | ---: | ---: |
 | First paragraph, 900 ms | 297 / 297 | 61 / 78 | 657 / 724 | 67 / 85 |
 | First paragraph, 130 ms | 337 / 472 | 80 / 90 | 1,158 / 1,496 | 79 / 88 |
@@ -437,22 +438,25 @@ the engine can leave that out.
 
 ### Typing in books
 
-The first letter in the preface of the 263-page FPGA book reached the worker
-in 8 ms. Cutting the old timeline took 33 ms. On line 13, LuaTeX spent
-about 70 ms reading Latin Modern Roman at 8 points and making its cache.
-The preview left at 173 ms and the canvas changed at 197 ms. The bundle
-has caches for 9, 10 and 12 points. Before the project runs, the driver
-now asks the font loader for the 8-point data too. This costs one load
-even if the book never uses that size. It defines no new TeX font.
+In the 263-page FPGA book, a letter could interrupt the worker far from
+the cursor. It had already shown the changed page and gone on to check the
+rest. In a private window, one chapter edit needed 1,739 reads and 238
+writes before the preview. File calls took 308 ms. The next letter needed
+13 reads and 2 ms.
 
-After a stop, the worker used to spend most of the time between letters
-checking later pages. In a private window, returning to the chapter took
-1,739 reads and 238 writes before the preview, 308 ms in file calls alone.
-The next letter needed 13 reads and 2 ms. The worker now waits up to a
-second before checking a long suffix. An edit still wakes it immediately.
-Where the browser keeps the file in memory, the worker leaves it empty and uses
-its 256 MiB allowance directly. Together with the usual 224 MiB this gives
-480 MiB for checkpoints, with no separate 64 MiB cache.
+Where the browser keeps the file in memory, the worker now leaves it
+empty. Its 256 MiB allowance goes to the worker for a total of 480 MiB
+for checkpoints. The separate 64 MiB cache is gone. If more than 24 pages
+remain after a stop and the view needs no PDF, the worker waits a second
+for another letter. An edit wakes it immediately. An export or the signal
+that the build is done can come up to 850 ms later.
+
+The preface still has to load Latin Modern Roman at 8 points after each
+edit. In one trace the worker got the compile at 8 ms. On line 13 LuaTeX
+spent about 70 ms parsing the font and making its cache. The preview left
+at 173 ms and the canvas changed at 197 ms. The bundle has caches for 9,
+10 and 12 points, but none for 8. Loading the font before the project
+would make every document depend on that file, even offline.
 
 Time from the key to the next change of a visible canvas in the built app,
 in ms. Each cell gives the upper median and maximum over three runs in
@@ -461,58 +465,46 @@ At 130 ms a change can cover several letters.
 
 | Place, gap | Normal before | After | Private before | After |
 | --- | ---: | ---: | ---: | ---: |
-| Preface, 900 ms | 203 / 224 | 112 / 137 | 355 / 542 | 98 / 117 |
-| Preface, 130 ms | 120 / 256 | 49 / 173 | 133 / 1,151 | 71 / 150 |
-| Chapter, 900 ms | 122 / 170 | 88 / 188 | 113 / 621 | 82 / 147 |
-| Chapter, 130 ms | 91 / 143 | 92 / 177 | 94 / 739 | 88 / 171 |
+| Preface, 900 ms | 203 / 224 | 187 / 211 | 355 / 542 | 176 / 193 |
+| Preface, 130 ms | 120 / 256 | 109 / 282 | 133 / 1,151 | 94 / 292 |
+| Chapter, 900 ms | 122 / 170 | 91 / 213 | 113 / 621 | 91 / 154 |
+| Chapter, 130 ms | 91 / 143 | 93 / 172 | 94 / 739 | 88 / 127 |
 
-The private window met 120 / 250 in every run. The normal window still
-missed 90 / 150. In one repeated preface edit the worker got the compile
-at 20 ms, sent the page at 83 ms and the canvas changed at 105 ms.
-Moving between chapters can still require a distant checkpoint.
+Both chapter rows met the private target of 120 / 250 ms. The preface
+missed it. No row met the normal target of 90 / 150 ms. Three of the
+four normal maxima rose.
 
-Opening the book took 52–54 s before and 51–53 s after in a normal window,
-60–63 s and 55–58 s in a private one. The peak across Chromium processes
-fell from 1,875 to 1,840 MiB and from 2,693 to 2,424 MiB respectively.
-The private app still exceeded 2 GiB. The four new-project medians in
-the order above for short documents were 60, 64, 44 and 64 ms before,
-and 60, 64, 45 and 64 ms after.
+Opening the book took 52–54 s before and 52–53 s after in a normal window,
+60–63 s and 53–56 s in a private one. Peak memory across Chromium processes
+(PSS plus swap PSS, sampled every 400 ms) fell from 1,875 to 1,831 MiB
+and from 2,693 to 2,606 MiB respectively. The private app still exceeded
+2 GiB. In the order of the short document table, the new project took
+59 / 77, 79 / 107, 50 / 51 and 64 / 84 ms in one run after the change.
 
-With the in-memory store, 449 FPGA edits, 494 HoTT edits and 482 thesis
-edits stopped out of 555 each. The idle checks found no differences on
-9,321 pages. As in [the book replay](#checks), a fresh engine started
-from the same auxiliary files at 24 sampled stops per book. The page
-lists, links and destinations matched on all 22,320 pages.
+The number of checkpoints left after opening the book varies. We saw 10
+in a private Chromium window and only 2 in Node with the same 480 MiB
+limit. An edit far from a checkpoint can therefore be slow. In the
+first 12 edits of the FPGA replay, 10 stopped. All 292 pages checked on
+idle matched. Clean runs from line one with the same auxiliary files at
+the first, sixth and last stop matched all 789 page lists, links and
+destinations.
 
 ### Memory
 
-Earlier measurements of all of Chromium's processes together, from opening the document
-through its 100 updates. A normal window can keep checkpoints on disk, and a
-private one had less room there.
+Earlier measurements of all Chromium processes together, from opening the
+document through 100 updates. A normal window could keep checkpoints on
+disk, and a private one had less room there.
 
-| Document | Normal window, MiB | Private window, MiB | Private, first response, median / p95 ms |
+| Document | Normal MiB | Private MiB | Private first reply, median / p95 ms |
 | --- | ---: | ---: | ---: |
 | Article | 762 | 1,050 | 593 / 640 |
 | FPGA | 1,336 | 1,850 | 261 / 1,608 |
 | HoTT | 1,506 | 1,826 | 229 / 1,094 |
 | Thesis | 1,527 | 1,901 | 159 / 1,724 |
 
-Those runs stayed below 2 GB. The private windows of the three books ran after a last
-fix that releases old checkpoints also after a cancelled update. The others ran
-before it.
-
-For the book change we also called the built driver directly in Chromium,
-through the first 100 edits of each sequence. These peaks include the test
-page, the project and all browser processes (PSS plus swap PSS, sampled
-every 400 ms). They exceed the 2 GiB goal in private windows even on the
-old driver. Times are to the first preview in a private window, excluding
-edits cancelled before any preview. Each cell is from one run.
-
-| Book | Normal MiB, after | Private MiB, before / after | Private median / p95 ms, before | After |
-| --- | ---: | ---: | ---: | ---: |
-| FPGA | 1,526 | 2,107 / 2,000 | 115 / 904 | 95 / 255 |
-| HoTT | 1,588 | 2,090 / 2,121 | 77 / 448 | 82 / 136 |
-| Thesis | 1,849 | 2,213 / 2,158 | 440 / 681 | 155 / 274 |
+Those runs stayed below 2 GB. The private windows of the three books ran
+after a fix that releases old checkpoints also after a cancelled update.
+The others ran before it.
 
 ## What remains
 
