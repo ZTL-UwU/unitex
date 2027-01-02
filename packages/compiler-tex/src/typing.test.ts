@@ -202,3 +202,26 @@ test("a letter interrupts the wait before checking a long suffix", async () => {
   await follow(bench, { "main.tex": text("Abc") })
   expect(bench.session.stats.checked).toBeGreaterThan(24)
 })
+
+test("a long suffix gets the short wait when the view needs the PDF", async () => {
+  const text = (word: string) =>
+    article(
+      tex`Typed ${word}.\pdfextension literal page{0 Tr}` +
+        "\n\n" +
+        "\\newpage Another page.\n".repeat(28)
+    )
+  const bench = open({ "main.tex": text("A") })
+  await bench.compile()
+  const timer = vi.spyOn(globalThis, "setTimeout")
+  bench.change({ "main.tex": text("Ab") })
+  await bench.session.compile(
+    { revision: 100, viewport: { first: 0, last: 0 } },
+    () => false,
+    (event) => bench.viewer.take(event)
+  )
+  expect(bench.session.stats.checked).toBeGreaterThan(24)
+  const waits = timer.mock.calls.map(([, ms]) => ms)
+  expect(waits).toContain(typing.atStop)
+  expect(waits).not.toContain(typing.inBook)
+  expect(differences(bench.viewer, await bench.clean())).toEqual([])
+})
