@@ -93,10 +93,10 @@ const plain = document("{article}")
 const slides = document("{beamer}", "", frame)
 const drawing = document("{article}", String.raw`\usepackage{tikz}`)
 
-/** For each name: the document with it, and the one to compare it with. */
+/** For each name: documents with it, each with the one to compare it with. */
 const probes = new Map()
 const probe = (name, source, without = plain) =>
-  probes.set(name, [source, without])
+  probes.set(name, [...(probes.get(name) ?? []), [source, without]])
 
 // What the driver finds in the text itself. The rest are names of files.
 const empty = document("{article}", "", "Text")
@@ -118,11 +118,27 @@ for (const [name, body] of [
 ]) {
   probe(name, document("{article}", "", "Text " + body), empty)
 }
+/** Also with a single line. The longer one hides what a heading needs as well. */
+function probeBoth(name, type, preamble, body, line = "Text") {
+  probe(name, document(type, preamble, body))
+  probe(name, document(type, preamble, line), empty)
+}
+// The regular face that Chinese text has. Headings also need the bold one.
+const chinese = "中文"
 for (const size of [11, 12])
-  probe(`size${size}.clo`, document(`[${size}pt]{article}`))
+  probeBoth(`size${size}.clo`, `[${size}pt]{article}`, "", text)
 for (const name of classes) {
-  const body = /beamer/.test(name) ? frame : "Text $x_i+\\alpha^2=\\sum y$"
-  probe(`${name}.cls`, document(`{${name}}`, "", body))
+  const line = name.startsWith("ctex") ? chinese : "Text"
+  if (/beamer/.test(name))
+    probe(`${name}.cls`, document(`{${name}}`, "", frame.replace("One", line)))
+  else
+    probeBoth(
+      `${name}.cls`,
+      `{${name}}`,
+      "",
+      line + " $x_i+\\alpha^2=\\sum y$",
+      line
+    )
 }
 const before = {
   babel: "[english]{babel}",
@@ -130,11 +146,11 @@ const before = {
   fontenc: "[T1]{fontenc}",
   inputenc: "[utf8]{inputenc}",
 }
-for (const name of packages)
-  probe(
-    `${name}.sty`,
-    document("{article}", `\\usepackage${before[name] ?? `{${name}}`}`)
-  )
+for (const name of packages) {
+  const line = name === "ctex" ? chinese : "Text"
+  const preamble = `\\usepackage${before[name] ?? `{${name}}`}`
+  probeBoth(`${name}.sty`, "{article}", preamble, line + text, line)
+}
 for (const name of languages)
   probe(
     `${name}.ldf`,
@@ -199,7 +215,7 @@ if (isMainThread) {
     "compiler-tex": empty,
   }
   const sources = [
-    ...new Set([...Object.values(starts), ...[...probes.values()].flat()]),
+    ...new Set([...Object.values(starts), ...[...probes.values()].flat(2)]),
   ]
   const results = new Map()
   let next = 0
@@ -223,8 +239,10 @@ if (isMainThread) {
     })
   )
 
-  for (const [name, [source]] of probes) {
-    const { problem } = results.get(source)
+  for (const [name, pairs] of probes) {
+    const problem = pairs
+      .map(([source]) => results.get(source).problem)
+      .find(Boolean)
     if (!problem) continue
     console.warn("Left out:", name, problem)
     probes.delete(name)
@@ -242,9 +260,13 @@ if (isMainThread) {
     const objects = [...always]
     const numbers = new Map(objects.map((hash, i) => [hash, i]))
     const names = {}
-    for (const [name, [source, without]] of probes) {
-      const known = new Set([...always, format, ...results.get(without).hashes])
-      const more = results.get(source).hashes.filter((hash) => !known.has(hash))
+    for (const [name, pairs] of probes) {
+      const known = new Set([...always, format])
+      const found = pairs.flatMap(([source, without]) => {
+        const others = new Set(results.get(without).hashes)
+        return results.get(source).hashes.filter((hash) => !others.has(hash))
+      })
+      const more = [...new Set(found)].filter((hash) => !known.has(hash))
       if (more.length === 0) continue
       names[name] = more
         .map((hash) => {
