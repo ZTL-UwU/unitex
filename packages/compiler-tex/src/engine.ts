@@ -64,7 +64,8 @@ export interface EngineParts {
   /** Our Lua files and those of the engine, by name. */
   lua: ReadonlyMap<string, Uint8Array>
   texlive: Texlive
-  /** `memory` is for the checkpoints that find no room in the file. */
+  /** With slow storage all checkpoints stay in memory. Otherwise only
+   * what does not fit in the file stays there. */
   scratch: {
     file: StoreOptions["file"]
     room: number
