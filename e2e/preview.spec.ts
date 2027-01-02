@@ -199,13 +199,12 @@ test("a click on a page reports the place", async ({ openPreview }) => {
   expect(Math.abs(click!.x - 100)).toBeLessThan(1 / scale)
   expect(Math.abs(click!.y - 700)).toBeLessThan(1 / scale)
 
-  // Neither a drag nor a double click is a jump, nor is one beside a page.
+  // A drag is no jump, and neither is a click beside a page.
   await page.mouse.move(left, top)
   await page.mouse.down()
   await page.mouse.move(left + 60, top + 20)
   await page.mouse.up()
   await page.mouse.click(x - 8, top)
-  await page.waitForTimeout(400)
   expect(await clicks()).toHaveLength(1)
 })
 
@@ -485,10 +484,12 @@ for (const [kind, start, selection] of [
     // This click only takes the selection away.
     await page.mouse.click(x, y + 150)
     expect(await selected()).toBe("")
+    const clicks = () => page.evaluate(() => samplePreview.clicks.length)
+    expect(await clicks()).toBe(0)
+    // The first click jumps at once. The second one selects the word.
     await page.mouse.dblclick(x + 10, y + height / 2)
     expect((await selected()).trim()).toBe(start.split(" ")[0])
-    await page.waitForTimeout(400)
-    expect(await page.evaluate(() => samplePreview.clicks)).toEqual([])
+    expect(await clicks()).toBe(1)
   })
 }
 

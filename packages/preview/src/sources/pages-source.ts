@@ -25,7 +25,6 @@ export type Known = NonNullable<PageList["pages"][number]>
 export abstract class PagesSource implements Source {
   abstract readonly kind: PagesPreview["kind"]
   readonly drawsParts: boolean = false
-  readonly hasText: boolean = false
   abstract readonly parallel: number
   pages: readonly SourcePage[] = []
 

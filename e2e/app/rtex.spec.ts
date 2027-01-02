@@ -118,6 +118,11 @@ test("types, finds an error, jumps and exports with the new engine", async ({
     const scale = box.width / 612
     await page.mouse.click(box.x + 160 * scale, box.y + 128 * scale)
     await expect(editor(page).locator(".unitex-jump")).toBeVisible()
+    // A double click jumps too, and its word stays selected.
+    await page.mouse.dblclick(box.x + 160 * scale, box.y + 128 * scale)
+    await expect
+      .poll(() => page.evaluate(() => String(getSelection()).trim()))
+      .toMatch(/^\w+$/)
   })
 
   await test.step("keeps a PDF", async () => {
