@@ -47,7 +47,7 @@ import type { SourceVersion } from "./types.ts"
 const slice = 20
 const commandFiles = 400
 /** Time in ms for the next letter to come before work that cannot be stopped. */
-export const typing = { atStop: 150, atEnd: 300 }
+export const typing = { atStop: 150, inBook: 1000, atEnd: 300 }
 
 const isFont = (path: string) => /\.(?:otf|ttf|ttc|pfb|enc|map)$/i.test(path)
 /** The run found a mistake in an auxiliary file, which it wrote itself. */
@@ -547,7 +547,12 @@ export class TexSession {
         if (kept) {
           this.#jumps = null
           work.emit({ type: "diagnostics", items: kept })
-          await this.#pause(work, typing.atStop)
+          // Checking a long suffix can undo the benefit of the stop: the
+          // next letter has to restore everything those pages changed.
+          // Give the writer a second, unless the view needs the final PDF.
+          const long = this.#pages.count - pages > 24
+          const wait = long && !(await this.#pages.waitsForPdf(work.show!.view))
+          await this.#pause(work, wait ? typing.inBook : typing.atStop)
         }
         // After the last page, LuaTeX needs a tenth of a second in one go. That is
         // too long for a letter to wait.

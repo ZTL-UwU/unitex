@@ -49,8 +49,9 @@ can be refused. The app did not load this driver then.
    console that cannot account for every error prevents a stop. Kept
    warnings take their files from the complete console. Both
    the location and the line quoted in a warning follow inserted lines.
-6. After 150 ms without cancellation, the same engine continues. It waits
-   once more after the last page: see
+6. After 150 ms without cancellation, the same engine continues. It gives
+   the next letter a second if more than 24 pages remain and the view
+   needs no PDF. It waits once more after the last page. See
    [short documents](#typing-in-short-documents). Each page
    is compared with the kept list, links, destinations and writes. The
    ordinary publication path replaces any different page. Page count and
@@ -384,12 +385,12 @@ A short document has no page to stop at, so each letter sets it from the
 paragraph of the cursor to the end. In the one page of a new project that
 took half a second. Five things were behind it, and none needed the engine.
 
-- **luaotfload made its font caches again.** The bundle has them for Latin
-  Modern, but luaotfload compares the date of the font in them with that of
-  the file. The driver gave each file the time of the session. All files of
-  TeX Live now have the date for which the bundle was made. A font without a
-  cache there is still parsed once per run, and again for each letter if it is
-  first used after the cursor.
+- **luaotfload made its font caches again.** The bundle has caches for
+  some sizes of Latin Modern. But luaotfload compares the date in the
+  cache with that of the font file. The driver gave each file the time of
+  the session. All files of TeX Live now have the date for which the bundle
+  was made. A font without a cache can still be parsed again for each
+  letter if first used after the cursor.
 - **The list of Type 1 fonts was read again.** It has 5 MB, and LuaTeX reads
   it at the first page with mathematics. It now reads it before the text, so
   the checkpoint there has it. This differs from LuaTeX outside of unitex for
@@ -401,9 +402,9 @@ took half a second. Five things were behind it, and none needed the engine.
   `+` and `=` in the text also work as before.
 - **Checkpoints went to the file and back.** A letter used it more than a
   thousand times. That takes 2 ms in a normal window and over 100 ms in a
-  private one, such as those of our tests. There the packets
-  used last now stay in memory, up to 64 MB, and only older ones go into the
-  file. A normal window keeps using the file: copies in memory made a
+  private one, such as those of our tests. The first fix kept the most recent
+  64 MB in memory there. [Books](#typing-in-books) led us to keep the rest
+  there too. A normal window keeps using the file: copies in memory made a
   letter in a document of 55 pages take 8 ms more.
 - **The end of the document cannot be stopped.** After the last page, LuaTeX
   writes its auxiliary files and embeds the fonts, even in a draft. A letter
@@ -413,14 +414,14 @@ took half a second. Five things were behind it, and none needed the engine.
   goes back as soon as it is done.
 
 Unpacked files of TeX Live now have 64 MB instead of 24, and large fonts are
-among them. So a session can take 40 MB more memory than before, and 104 MB
-more in a private window.
+among them. At the time this added up to 40 MB in a normal window and 104 MB
+in a private one.
 
 Time from the key to the letter on the page, in the built app with headless
 Chromium, median / maximum in ms. Ten letters with 900 ms between them, or
 twenty with 130 ms.
 
-| Place, time between letters | Normal window, before | After | Private window, before | After |
+| Place, gap | Normal before | After | Private before | After |
 | --- | ---: | ---: | ---: | ---: |
 | First paragraph, 900 ms | 297 / 297 | 61 / 78 | 657 / 724 | 67 / 85 |
 | First paragraph, 130 ms | 337 / 472 | 80 / 90 | 1,158 / 1,496 | 79 / 88 |
@@ -435,22 +436,75 @@ After the last page, about 125 ms remain in which nothing can stop LuaTeX. Some
 80 ms of them embed fonts in a PDF that a draft never shows. Only a change of
 the engine can leave that out.
 
+### Typing in books
+
+In the 263-page FPGA book, a letter could interrupt the worker far from
+the cursor. It had already shown the changed page and gone on to check the
+rest. In a private window, one chapter edit needed 1,739 reads and 238
+writes before the preview. File calls took 308 ms. The next letter needed
+13 reads and 2 ms.
+
+Where the browser keeps the file in memory, the worker now leaves it
+empty. Its 256 MiB allowance goes to the worker for a total of 480 MiB
+for checkpoints. The separate 64 MiB cache is gone. If more than 24 pages
+remain after a stop and the view needs no PDF, the worker waits a second
+for another letter. An edit wakes it immediately. An export or the signal
+that the build is done can come up to 850 ms later.
+
+The preface still has to load Latin Modern Roman at 8 points after each
+edit. In one trace the worker got the compile at 8 ms. On line 13 LuaTeX
+spent about 70 ms parsing the font and making its cache. The preview left
+at 173 ms and the canvas changed at 197 ms. The bundle has caches for 9,
+10 and 12 points, but none for 8. Loading the font before the project
+would make every document depend on that file, even offline.
+
+Time from the key to the next change of a visible canvas in the built app,
+in ms. Each cell gives the upper median and maximum over three runs in
+headless Chromium, with the same gaps and counts as for the short document.
+At 130 ms a change can cover several letters.
+
+| Place, gap | Normal before | After | Private before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Preface, 900 ms | 203 / 224 | 187 / 211 | 355 / 542 | 176 / 193 |
+| Preface, 130 ms | 120 / 256 | 109 / 282 | 133 / 1,151 | 94 / 292 |
+| Chapter, 900 ms | 122 / 170 | 91 / 213 | 113 / 621 | 91 / 154 |
+| Chapter, 130 ms | 91 / 143 | 93 / 172 | 94 / 739 | 88 / 127 |
+
+Both chapter rows met the private target of 120 / 250 ms. The preface
+missed it. No row met the normal target of 90 / 150 ms. Three of the
+four normal maxima rose.
+
+Opening the book took 52–54 s before and 52–53 s after in a normal window,
+60–63 s and 53–56 s in a private one. Peak memory across Chromium processes
+(PSS plus swap PSS, sampled every 400 ms) fell from 1,875 to 1,831 MiB
+and from 2,693 to 2,606 MiB respectively. The private app still exceeded
+2 GiB. In the order of the short document table, the new project took
+59 / 77, 79 / 107, 50 / 51 and 64 / 84 ms in one run after the change.
+
+The number of checkpoints left after opening the book varies. We saw 10
+in a private Chromium window and only 2 in Node with the same 480 MiB
+limit. An edit far from a checkpoint can therefore be slow. In the
+first 12 edits of the FPGA replay, 10 stopped. All 292 pages checked on
+idle matched. Clean runs from line one with the same auxiliary files at
+the first, sixth and last stop matched all 789 page lists, links and
+destinations.
+
 ### Memory
 
-The peak of all of Chromium's processes together, from opening the document
-through its 100 updates. A normal window can keep checkpoints on disk, and a
-private one has less room there.
+Earlier measurements of all Chromium processes together, from opening the
+document through 100 updates. A normal window could keep checkpoints on
+disk, and a private one had less room there.
 
-| Document | Normal window, MiB | Private window, MiB | Private, first response, median / p95 ms |
+| Document | Normal MiB | Private MiB | Private first reply, median / p95 ms |
 | --- | ---: | ---: | ---: |
 | Article | 762 | 1,050 | 593 / 640 |
 | FPGA | 1,336 | 1,850 | 261 / 1,608 |
 | HoTT | 1,506 | 1,826 | 229 / 1,094 |
 | Thesis | 1,527 | 1,901 | 159 / 1,724 |
 
-All stay below 2 GB. The private windows of the three books ran after a last
-fix that releases old checkpoints also after a cancelled update. The others ran
-before it.
+Those runs stayed below 2 GB. The private windows of the three books ran
+after a fix that releases old checkpoints also after a cancelled update.
+The others ran before it.
 
 ## What remains
 

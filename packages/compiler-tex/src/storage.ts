@@ -1,9 +1,6 @@
 // Per-worker scratch space. It is ours and MIT, and imports nothing, so that the
 // app can delete abandoned files without loading the engine.
 
-/** Checkpoints where the browser keeps such files in memory: see `isInMemory`. */
-const checkpointFileInMemory = 256 * 2 ** 20
-
 const folder = "unitex-tex-checkpoints"
 const lockName = (name: string) => folder + "/" + name
 
@@ -115,8 +112,9 @@ export async function openCheckpointFile(): Promise<{
   return new Promise((resolve) => {
     withCheckpointFile((file) => {
       const isSlow = !!file && isInMemory(file)
-      const most = isSlow ? checkpointFileInMemory : Infinity
-      resolve({ file, room: Math.min(room, most), isSlow })
+      // Keep the session's handle and lock until shutdown. Where the file
+      // itself lives in RAM, the worker uses its allowance directly.
+      resolve({ file, room: isSlow ? 0 : room, isSlow })
       return new Promise<never>(() => {})
     }).catch(() => resolve({ file: undefined, room: 0, isSlow: false }))
   })

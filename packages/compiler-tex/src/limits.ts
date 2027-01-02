@@ -15,8 +15,9 @@ export const outputLength = 4 * MB
 export const programOutput = 4 * MB
 /** Checkpoints in memory, with their lists and the versions of the files. */
 export const checkpointMemory = 224 * MB
-/** The checkpoints used last, where the browser's file system is slow. */
-export const recentMemory = 64 * MB
+/** Where the file itself would take 256 MB of memory, keep the packets
+ * here instead. There is no separate cache of recently used packets. */
+export const privateCheckpointMemory = checkpointMemory + 256 * MB
 /** Checkpoints in the browser's file system. */
 export const checkpointFile = 2304 * MB
 

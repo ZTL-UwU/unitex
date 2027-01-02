@@ -121,6 +121,19 @@ test("goes on without a file that cannot be used", async () => {
     room: 400,
     isSlow: false,
   })
+  let time = 0
+  const clock = vi
+    .spyOn(performance, "now")
+    .mockImplementation(() => (time += 4))
+  try {
+    expect(await openWith(() => works)).toEqual({
+      file: works,
+      room: 0,
+      isSlow: true,
+    })
+  } finally {
+    clock.mockRestore()
+  }
   expect(await openWith(() => ({ ...works, write: full }))).toEqual(none)
   expect(await openWith(() => ({ ...works, read: full }))).toEqual(none)
   // It fails also when it is closed.
