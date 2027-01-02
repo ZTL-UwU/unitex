@@ -50,6 +50,72 @@ database bytes. A final minimal article tells us which macro files to group at
 startup, 59 files in one request. Other files share a pack with neighbours in their folder up to 128 KiB.
 Larger files stand alone. Each pack uses gzip if it saves bytes.
 
+### Font caches
+
+luaotfload parses an OpenType font once and keeps the result as a `.luc` file.
+Since 1 January 2027 the bundle has such a cache for 119 fonts, before for eight
+of Latin Modern. Without one, a font is parsed again in each session. In unitex
+TeX it was even parsed again for each letter, if the document first uses it after
+the cursor, because going back to a checkpoint also removes the cache.
+
+| Fonts | Caches | New ones, as served | Time to parse them all |
+|---|---:|---:|---:|
+| Latin Modern, all sizes and styles | 72 | 2,614,296 | 3.9 s |
+| Latin Modern Math | 1 | 197,036 | 0.1 s |
+| TeX Gyre | 33 | 2,459,147 | 2.7 s |
+| TeX Gyre Math | 5 | 832,132 | 0.8 s |
+| Fandol, for `ctex` | 8 | 1,259,450 | 5.2 s |
+
+- **Each cache is an object of its own.** A document loads those of the fonts it
+  selects: 44 KB for a text font, and about 200 KB for one with maths or Chinese.
+- **A font with a cache is only loaded when a page shows a glyph of it,** also in
+  the preview, which draws the glyphs of the font. One that a package merely
+  selects costs just its cache. Before, it was always loaded, to be parsed.
+- **Names and file names find the same cache,** because luaotfload names it after
+  the file. So do node and base mode, the usual features, and fake bold and slanted
+  fonts. HarfBuzz mode writes caches of another kind, under a hash of the path,
+  and reads the font anyway. They are not in the bundle. Nor are the Haranoaji
+  fonts, which `luatexja` uses without `ctex`.
+- **Everything else is the same.** Apart from 111 new caches, only the manifest and
+  the index differ from the bundle before, `77fda76f…`. Two builds in separate
+  folders gave the same bytes. There are now 22,539 objects with 1,781,941,979
+  bytes, and the gzipped index has 5,380 bytes more.
+
+Before and after with unitex TeX in Node, medians of five runs each, in turn. The
+files come from a local disk, so this leaves out the line. A letter is typed in the
+first paragraph, which is before the footnotes, headings and maths.
+
+| Document | First page | PDF done | A letter | Objects | MB |
+|---|---:|---:|---:|---:|---:|
+| One line | 749 → 755 ms | 818 → 822 ms | 19 → 19 ms | 10 → 10 | 9.8 → 9.8 |
+| Text with one footnote | 998 → 775 ms | 1,311 → 875 ms | 234 → 47 ms | 16 → 18 | 10.1 → 10.2 |
+| Article with footnotes, headings and maths | 1,407 → 987 ms | 2,078 → 1,162 ms | 392 → 70 ms | 35 → 41 | 11.2 → 11.5 |
+| New project | 1,172 → 1,057 ms | 2,053 → 1,675 ms | 33 → 35 ms | 64 → 65 | 11.3 → 11.4 |
+| `unicode-math` | 1,745 → 1,507 ms | 2,580 → 2,094 ms | 33 → 23 ms | 31 → 31 | 10.7 → 10.9 |
+| TeX Gyre Pagella | 1,517 → 1,030 ms | 1,646 → 1,127 ms | 30 → 29 ms | 20 → 22 | 10.4 → 10.7 |
+| `ctexart` | 6,517 → 3,167 ms | 7,149 → 3,476 ms | 349 → 137 ms | 54 → 58 | 24.4 → 25.1 |
+
+Objects and MB are what the engine asks for, with the manifest, the index and its
+own format.
+
+A font costs 70 ms per letter only if the cursor is before its first use. So in the
+built app, in Chromium, the new project types as fast as before in both engines, a
+median of about 60 ms in unitex TeX and 30 ms in realtime-tex. The preface of the
+263-page FPGA book has a footnote, and the chapter on FIR filters did not wait for
+a font before either. One run each, medians of ten letters at 900 ms and twenty at
+130 ms, from the key to the change of the page:
+
+| FPGA book, unitex TeX | 900 ms apart | 130 ms apart |
+|---|---:|---:|
+| Preface | 179 → 103 ms | 99 → 43 ms |
+| Preface, private window | 174 → 104 ms | 118 → 60 ms |
+| Chapter on FIR filters | 93 → 85 ms | 86 → 89 ms |
+| Chapter on FIR filters, private window | 80 → 89 ms | 83 → 86 ms |
+
+Fifteen documents, with fonts by name and by file, both modes, HarfBuzz, maths,
+`ctex` and `luatexja`, gave the same PDF byte for byte with both bundles in
+realtime-tex's engine.
+
 ## Reading it in R6
 
 Use the hash in `version` as the bundle id. Keep it with the engine.

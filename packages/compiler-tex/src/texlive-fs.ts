@@ -142,11 +142,13 @@ function addLater(
   const { node_ops, stream_ops } = node
   const load = () => {
     if (node.node_ops === node_ops) return
-    Object.assign(node, { node_ops, stream_ops })
     // Someone may have written it since, as when a checkpoint came back.
-    if (node.usedBytes) return
-    node.contents = read()
-    node.usedBytes = size
+    if (!node.usedBytes) {
+      // If this fails, the next one who opens the file asks again.
+      node.contents = read()
+      node.usedBytes = size
+    }
+    Object.assign(node, { node_ops, stream_ops })
   }
   const after =
     (call: (...args: never[]) => unknown) =>

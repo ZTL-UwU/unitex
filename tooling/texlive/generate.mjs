@@ -30,12 +30,20 @@ const fmt = init.readFile("/doc/lualatex.fmt")
 writeFileSync("tree/web2c/lualatex.fmt", fmt)
 sizes.set(format, fmt.length)
 console.log("Format", fmt.length)
+// Fonts whose caches go along. luaotfload names a cache after the font's file,
+// whether a document asks for that or for the name of a family.
+const fonts = paths.filter((path) =>
+  /^fonts\/opentype\/public\/(lm|lm-math|tex-gyre|tex-gyre-math|fandol)\/.+\.otf$/.test(
+    path
+  )
+)
 const doc = String.raw`\documentclass{article}
 \usepackage{fontspec}
 \setmainfont{Latin Modern Roman}
 \begin{document}
 Test \textbf{bold} \emph{italic} \textsf{sans} \texttt{mono}
 {\large Larger} {\small Smaller}
+${fonts.map((path) => String.raw`\font\x="[${basename(path)}]"`).join("\n")}
 \end{document}`
 const fs = host.run(
   sizes,
@@ -46,49 +54,54 @@ const fs = host.run(
 const names =
   "/var/lib/texmf/luatex-cache/generic/names/luaotfload-names.lua.gz"
 writeFileSync("names.gz", fs.readFile(names))
-// Generated only from this release's Latin Modern files. The manifest pins
-// both the engine and the index of the source fonts and cache objects.
+// Generated only from this release's files. The manifest pins both the engine and
+// the index of the source fonts and cache objects.
 const folder = "/var/lib/texmf/luatex-cache/generic/fonts/otl"
 const caches = fs
   .readdir(folder)
-  .filter((name) => /^lm[\w-]+\.luc$/.test(name))
+  .filter((name) => name.endsWith(".luc"))
   .sort()
   .map((name) => folder + "/" + name)
-if (!caches.length) throw new Error("Expected Latin Modern font caches")
+const made = new Set(caches.map((path) => basename(path, ".luc")))
+const lacking = fonts
+  .map((path) => basename(path, ".otf").toLowerCase())
+  .filter((name) => !made.delete(name))
+if (lacking.length || made.size)
+  throw new Error(`No cache of ${lacking.join()}, or others: ${[...made]}`)
 for (const path of caches) {
   const data = fs.readFile(path)
   writeFileSync(basename(path), data)
   sizes.set(path, data.length)
 }
-console.log(
-  "Font caches",
-  caches.map((path) => basename(path))
-)
+console.log("Font caches", caches.length)
 writeFileSync(
   "generated.json",
   JSON.stringify({ engine: host.hash, names, caches })
 )
 sizes.set(names, statSync("names.gz").size)
-const common = new Set()
-const warm = host.run(
-  sizes,
-  (path) => {
-    if (caches.includes(path)) return readFileSync(basename(path))
-    if (path === names) return readFileSync("names.gz")
-    if (/^\/texmf-dist\/tex\//.test(path)) common.add(path)
-    return read(path)
-  },
-  [
-    [
-      "main.tex",
-      String.raw`\documentclass{article}\begin{document}Test\end{document}`,
-    ],
-  ],
-  ["-fmt=lualatex", "main.tex"]
+/** Runs a document with the caches, and gives the macro files that it reads. */
+function runWarm(source) {
+  const macros = new Set()
+  const warm = host.run(
+    sizes,
+    (path) => {
+      if (caches.includes(path)) return readFileSync(basename(path))
+      if (path === names) return readFileSync("names.gz")
+      if (/^\/texmf-dist\/tex\//.test(path)) macros.add(path)
+      return read(path)
+    },
+    [["main.tex", source]],
+    ["-fmt=lualatex", "main.tex"]
+  )
+  // Loading the cache neither reads the original OTF to parse it again nor
+  // produces the Lua source that accompanies a newly compiled cache.
+  const written = warm.readdir(folder).filter((name) => name.endsWith(".lua"))
+  if (written.length)
+    throw new Error("Rebuilt font caches: " + written.join(", "))
+  return macros
+}
+runWarm(doc)
+const common = runWarm(
+  String.raw`\documentclass{article}\begin{document}Test\end{document}`
 )
-// Loading the cache neither reads the original OTF to parse it again nor
-// produces the Lua source that accompanies a newly compiled cache.
-const written = warm.readdir(folder).filter((name) => name.endsWith(".lua"))
-if (written.length)
-  throw new Error("Rebuilt font caches: " + written.join(", "))
 writeFileSync("common.json", JSON.stringify([...common].sort()))

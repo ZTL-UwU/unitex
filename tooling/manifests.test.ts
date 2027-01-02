@@ -135,6 +135,34 @@ test.each(drivers)(
   }
 )
 
+test("compiler-tex knows the hash of each font cache in the bundle", () => {
+  const folder = "packages/compiler-tex/"
+  const load = (hash: string) =>
+    readFileSync(`${root}${folder}test/texlive/${hash}`)
+  const { texliveVersion } = JSON.parse(read(`${folder}src/ahead.json`)) as {
+    texliveVersion: string
+  }
+  const { index } = JSON.parse(load(texliveVersion).toString()) as {
+    index: string
+  }
+  const packs = JSON.parse(gunzipSync(load(index)).toString()) as [
+    string,
+    0 | 1,
+    [string, number][],
+  ][]
+  const isCache = (path: string) => path.endsWith(".luc")
+  const caches = packs.flatMap(([, , paths]) =>
+    paths.map(([path]) => `@${path}`).filter(isCache)
+  )
+  const review = JSON.parse(read(`${folder}src/lua/review.json`)) as {
+    files: Record<string, string>
+  }
+  // Without it, a document with this font never stops early.
+  expect(Object.keys(review.files).filter(isCache).sort()).toEqual(
+    caches.sort()
+  )
+})
+
 test("the container image installs the same packages and versions", () => {
   const dockerfile = read("Dockerfile")
   // Its installation is cached, so it copies each manifest on its own.

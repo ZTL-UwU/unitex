@@ -43,10 +43,11 @@ function pack(paths) {
   ])
 }
 
-// Group small neighbours, with a separate pack for common startup files.
+// Group small neighbours, with a separate pack for common startup files. A cache
+// of a font stays alone, because documents use only a few.
 const common = new Set(JSON.parse(readFileSync("common.json")))
 for (const [dir, paths] of Map.groupBy(sources.keys().toArray(), (path) =>
-  common.has(path) ? "startup" : dirname(path)
+  common.has(path) ? "startup" : caches.includes(path) ? path : dirname(path)
 )) {
   let batch = [],
     size = 0

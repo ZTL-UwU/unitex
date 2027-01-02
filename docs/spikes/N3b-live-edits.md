@@ -385,8 +385,8 @@ A short document has no page to stop at, so each letter sets it from the
 paragraph of the cursor to the end. In the one page of a new project that
 took half a second. Five things were behind it, and none needed the engine.
 
-- **luaotfload made its font caches again.** The bundle has caches for
-  some sizes of Latin Modern. But luaotfload compares the date in the
+- **luaotfload made its font caches again.** The bundle had caches for
+  some sizes of Latin Modern then. But luaotfload compares the date in the
   cache with that of the font file. The driver gave each file the time of
   the session. All files of TeX Live now have the date for which the bundle
   was made. A font without a cache can still be parsed again for each
@@ -451,12 +451,15 @@ remain after a stop and the view needs no PDF, the worker waits a second
 for another letter. An edit wakes it immediately. An export or the signal
 that the build is done can come up to 850 ms later.
 
-The preface still has to load Latin Modern Roman at 8 points after each
+The preface also had to load Latin Modern Roman at 8 points after each
 edit. In one trace the worker got the compile at 8 ms. On line 13 LuaTeX
 spent about 70 ms parsing the font and making its cache. The preview left
-at 173 ms and the canvas changed at 197 ms. The bundle has caches for 9,
+at 173 ms and the canvas changed at 197 ms. The bundle had caches for 9,
 10 and 12 points, but none for 8. Loading the font before the project
-would make every document depend on that file, even offline.
+would make every document depend on that file, even offline. So the bundle
+now has caches for [119 fonts](R5-texlive.md#font-caches). With them the
+preface takes 103 ms at 900 ms between letters, which the table below does
+not include.
 
 Time from the key to the next change of a visible canvas in the built app,
 in ms. Each cell gives the upper median and maximum over three runs in

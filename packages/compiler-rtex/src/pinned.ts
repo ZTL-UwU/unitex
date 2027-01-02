@@ -13,4 +13,4 @@ export const engineHash =
   "a2021d29df5560f7c21e26ba0517e2d0bb346f801bb782c896b0f7815d88b04c"
 /** The hash of the manifest of the TeX Live files, which are made for it. */
 export const texliveVersion =
-  "77fda76f861349c08c08e4b0f3874f6eb277adf9525fe95321f26cd925ba8b2d"
+  "4d623e84902caa0087d549a54b2584ac737f63ec1b3c4ebbc71ff3205e16a744"

@@ -1,10 +1,11 @@
 FILES OF TEX LIVE FOR LUALATEX
 
-A document that is built with realtime-tex loads files of TeX Live from the
-server. They are not part of unitex. The files of the packages below are
+A document that is built with realtime-tex or unitex TeX loads files of TeX Live
+from the server. They are not part of unitex. The files of the packages below are
 unchanged, from the release of 1 March 2026. Formats, font caches and other files
 that TeX makes from them come from the scripts in
 https://github.com/ZTL-UwU/unitex/tree/main/tooling/texlive
+The font caches keep the licences of their fonts.
 
 The complete packages, with their licence texts, copyright notices,
 documentation and sources, are in the original release:
@@ -17,7 +18,7 @@ The names of the licences are those of the TeX Catalogue, which explains them at
 https://ctan.org/license. "lppl" is the LaTeX Project Public License,
 https://www.latex-project.org/lppl/. Packages with several have parts under each.
 
-Bundle 77fda76f861349c08c08e4b0f3874f6eb277adf9525fe95321f26cd925ba8b2d
+Bundle 4d623e84902caa0087d549a54b2584ac737f63ec1b3c4ebbc71ff3205e16a744
 
 0bsd
   luakeyval lualineno
