@@ -477,9 +477,12 @@ Your server only passes on the files of a folder. It sends browsers to a bucket
 or a web address, which has to allow `GET` from `UNITEX_URL` in its CORS policy.
 The server checks that when it starts. Browsers check the hash of each file.
 
-Run `docker compose up -d` after a change. After an engine change build again,
-add the new files to the old ones and change the version together with the engine.
-Open tabs go on with the old files.
+Run `docker compose up -d` after a change. An update can need new files even if
+the engine stays the same. So if `texliveVersion` in
+`packages/compiler-rtex/src/pinned.ts` changes, build the files again or copy
+them, and add them to the old ones **before** you start the new app. A new folder
+from `build.sh` also needs [the format of unitex TeX](#the-format-of-unitex-tex).
+Change `version` or `UNITEX_TEXLIVE_VERSION` too. Open tabs go on with the old files.
 See [the bundle report](spikes/R5-texlive.md) for sizes, licences and checks.
 
 ### A folder on the server
@@ -539,7 +542,7 @@ as R2 API tokens with *Object Read & Write* and *Object Read only*.
 storage, one million writes and ten million reads. More is billed. Traffic
 costs nothing.
 
-**Other services** count differently. The upload writes about 22,400 files and
+**Other services** count differently. The upload writes about 22,500 files and
 1.8 GB, which is more than some free plans allow, and some charge for traffic.
 Look at the prices for storage, requests and traffic first.
 

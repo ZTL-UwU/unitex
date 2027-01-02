@@ -29,11 +29,12 @@ writeFileSync(
   resolve(import.meta.dirname, "../licenses/texlive.txt"),
   `FILES OF TEX LIVE FOR LUALATEX
 
-A document that is built with realtime-tex loads files of TeX Live from the
-server. They are not part of unitex. The files of the packages below are
+A document that is built with realtime-tex or unitex TeX loads files of TeX Live
+from the server. They are not part of unitex. The files of the packages below are
 unchanged, from the release of 1 March ${manifest.release.slice(0, 4)}. Formats, font caches and other files
 that TeX makes from them come from the scripts in
 https://github.com/ZTL-UwU/unitex/tree/main/tooling/texlive
+The font caches keep the licences of their fonts.
 
 The complete packages, with their licence texts, copyright notices,
 documentation and sources, are in the original release:
