@@ -35,11 +35,3 @@ local states = isInText and package.loaded["unitex.states"]
 if states then
   luatexbase.add_to_callback("pre_shipout_filter", states, "unitex.states")
 end
-
--- The bundle has caches for Latin Modern Roman at 9, 10 and 12 points.
--- Fill in the one for footnotes before reading the project. Loading the
--- font data does not select a font or allocate a TeX font number.
-if not isInText then
-  fonts.handlers.otf.load("/texmf-dist/fonts/opentype/public/lm/lmroman8-regular.otf")
-  os.remove("/var/lib/texmf/luatex-cache/generic/fonts/otl/lmroman8-regular.lua")
-end

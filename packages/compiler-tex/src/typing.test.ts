@@ -32,7 +32,6 @@ test("takes the fonts of TeX Live from its cache", async () => {
   expect(logs).not.toHaveLength(0)
   for (const log of logs) {
     expect(log).toContain("CACHE lmroman10-bold.luc")
-    expect(log).toContain("CACHE lmroman8-regular.luc")
     expect(log).not.toContain("REBUILT")
     // Read before the text, although no Type 1 font is used.
     expect(log).toContain("/pdftex.map}")
@@ -53,7 +52,6 @@ Then ${second}.`
   await follow(bench)
   for (const [first, second] of [
     ["a", tex`\textit{italic}`],
-    ["ab", tex`{\footnotesize Small.} \textit{italic}`],
     [tex`\textit{first}`, tex`\textit{italic}`],
     [tex`\textit{first} {\large Large}`, tex`\textit{italic}`],
     [tex`\textsc{caps} {\large large}`, tex`\textbf{bold}`],
