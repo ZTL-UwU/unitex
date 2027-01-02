@@ -21,7 +21,7 @@ import { expect, test } from "./server.ts"
 test.beforeEach(({ page }) => useEngines(page, "real"))
 
 const manifest =
-  "**/api/v1/texlive/77fda76f861349c08c08e4b0f3874f6eb277adf9525fe95321f26cd925ba8b2d"
+  "**/api/v1/texlive/4d623e84902caa0087d549a54b2584ac737f63ec1b3c4ebbc71ff3205e16a744"
 
 const engine = (page: Page, name: string) =>
   page.getByRole("banner").getByRole("button", { name })

@@ -136,7 +136,7 @@ Each program runs in a worker of its own. The page ends it five seconds after it
 - A paragraph that grows covers what follows it until the full run is done. An image in a paragraph that is being edited appears then too.
 - Every full run starts from the preamble, and a changed preamble starts the engine again.
 - `export` makes a clean run with all its repetitions, so it takes as long as the first full build.
-- The bundle has no caches for luaotfload, so the first use of a font in a session is slow.
+- The bundle has luaotfload's caches for [Latin Modern, TeX Gyre and Fandol](spikes/R5-texlive.md#font-caches). The first use of any other font in a session is slow.
 - The desktop app does not have the engine. It has no source of TeX Live files for it, and its pages load from another kind of address.
 
 **Measured** on 26 December 2026 with the documents of R2: a book about FPGAs, a thesis and the HoTT book. In each, 75 edits in three places, one every 120 ms. The computer was otherwise quiet and had all files of TeX Live at hand. The times end when the page has the new list. [Drawing it](#pages) comes on top.

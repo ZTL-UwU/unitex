@@ -5,6 +5,7 @@ import { differences } from "../test/driver-oracle.ts"
 import type { Bench } from "../test/node-session.ts"
 import { Engine } from "./engine.ts"
 import { typing } from "./session.ts"
+import { Texlive, TexliveError } from "./texlive.ts"
 
 const tex = String.raw
 /** What luaotfload has in its cache. It writes Lua beside what it makes itself. */
@@ -15,9 +16,17 @@ const fontCaches = tex`\directlua{
   end
 }`
 
-test("takes the fonts of TeX Live from its cache", async () => {
-  const text = (word: string) =>
-    article(tex`${word} \textbf{bold} \textit{italic} ${fontCaches}`)
+const footnote = tex`\footnote{A note with \textit{italic}.}`
+const heading = tex`\section*{Heading}`
+const small = tex`{\small Small} {\scriptsize smaller} {\tiny smallest}`
+
+test.each([
+  ["text", tex`\textbf{bold} \textit{italic}`, "lmroman10-bold"],
+  ["a footnote", footnote, "lmroman8-regular"],
+  ["a bold heading", heading, "lmroman12-bold"],
+  ["small text", small, "lmroman5-regular"],
+])("takes the fonts of %s from TeX Live's cache", async (_, body, font) => {
+  const text = (word: string) => article(tex`${word} ${body} ${fontCaches}`)
   const bench = open({ "main.tex": text("One") })
   const logs: string[] = []
   const { take } = bench.viewer
@@ -31,11 +40,51 @@ test("takes the fonts of TeX Live from its cache", async () => {
   expect(bench.viewer.errors).toEqual([])
   expect(logs).not.toHaveLength(0)
   for (const log of logs) {
-    expect(log).toContain("CACHE lmroman10-bold.luc")
+    expect(log).toContain(`CACHE ${font}.luc`)
     expect(log).not.toContain("REBUILT")
     // Read before the text, although no Type 1 font is used.
     expect(log).toContain("/pdftex.map}")
   }
+})
+
+test("a run with these fonts stops early", async () => {
+  const text = (word: string) =>
+    article(
+      tex`${heading} ${word} ${small} ${footnote}\newpage
+Second.\newpage ${heading} Third. ${footnote}`
+    )
+  const bench = open({ "main.tex": text("One") })
+  await bench.compile()
+  await follow(bench, { "main.tex": text("Two") })
+  expect(bench.session.stats.stops).toBe(1)
+  expect(bench.session.stats.differences).toBe(0)
+})
+
+test("runs stop early again after a font's cache could not be loaded", async () => {
+  const text = (word: string, note = "") =>
+    article(tex`${word}${note}\newpage Second.\newpage Third.`)
+  const bench = open({ "main.tex": text("One") })
+  await bench.compile()
+  const { read } = Texlive.prototype
+  let failures = 0
+  vi.spyOn(Texlive.prototype, "read").mockImplementation(function (
+    this: Texlive,
+    path
+  ) {
+    if (path.endsWith("/lmroman8-regular.luc") && !failures++)
+      throw new TexliveError("The server does not answer")
+    return read.call(this, path)
+  })
+  bench.change({ "main.tex": text("Two", footnote) })
+  await bench.compile()
+  expect(failures).toBe(1)
+  expect(bench.viewer.errors).not.toEqual([])
+  await follow(bench, { "main.tex": text("Three", footnote) })
+  const before = bench.session.stats.stops
+  for (const word of ["Four", "Five"])
+    await follow(bench, { "main.tex": text(word, footnote) })
+  expect(bench.session.stats.stops).toBe(before + 2)
+  expect(bench.session.stats.differences).toBe(0)
 })
 
 test("is like a clean run after edits that change the fonts", async () => {

@@ -25,7 +25,7 @@ export const env = {
 
 // Keep only directory listings and sizes until LuaHBTeX reads a file.
 // In particular, looking for a font must not download all the fonts.
-function mount(FS, sizes, read) {
+function mount(FS, sizes, read, onRead) {
   const dirs = new Map()
   for (const name of sizes.keys()) {
     for (let p = name; p !== "/"; p = posix.dirname(p)) {
@@ -68,6 +68,7 @@ function mount(FS, sizes, read) {
   }
   const streams = {
     read(stream, to, at, n, pos) {
+      onRead(stream.node.path)
       const bytes = (stream.bytes ??= read(stream.node.path))
       const part = bytes.subarray(pos, pos + n)
       to.set(part, at)
@@ -97,6 +98,15 @@ function mount(FS, sizes, read) {
     if (path.startsWith("/var/")) {
       FS.mkdirTree(posix.dirname(path))
       FS.writeFile(path, read(path))
+      const { node } = FS.lookupPath(path)
+      const ops = node.stream_ops
+      node.stream_ops = {
+        ...ops,
+        read(...args) {
+          onRead(path)
+          return ops.read(...args)
+        },
+      }
     }
 }
 
@@ -104,7 +114,8 @@ export async function engine(folder) {
   const create = (await import(pathToFileURL(join(folder, "host.mjs")))).default
   const bytes = readFileSync(join(folder, "host.wasm"))
   const module = new WebAssembly.Module(bytes)
-  function run(sizes, read, files, args) {
+  /** `onRead` gets the path of each file of the bundle that the engine reads. */
+  function run(sizes, read, files, args, onRead = () => {}) {
     let log = ""
     const print = (line) => {
       log += line + "\n"
@@ -125,7 +136,7 @@ export async function engine(folder) {
     for (const path of ["/usr/bin", "/doc", "/home/user", "/var/lib/texmf"])
       FS.mkdirTree(path)
     FS.writeFile("/usr/bin/luahbtex", new Uint8Array(1))
-    mount(FS, sizes, read)
+    mount(FS, sizes, read, onRead)
     FS.chdir("/doc")
     for (const [path, data] of files) {
       FS.mkdirTree(posix.dirname("/doc/" + path))

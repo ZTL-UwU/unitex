@@ -1,6 +1,8 @@
 // Writes which objects of a bundle a document needs, so that the driver can load
 // them before the engine asks. It runs a small document for each name below with
 // the real engine, and keeps what that reads and a document without it does not.
+// Both drivers for LuaLaTeX get a table. The format in the bundle is only for
+// realtime-tex.
 // Usage: node tooling/texlive/ahead.mjs BUNDLE_FOLDER ENGINE_FOLDER
 import { readFileSync, writeFileSync } from "node:fs"
 import { availableParallelism } from "node:os"
@@ -16,10 +18,8 @@ import { texliveVersion } from "../../packages/compiler-rtex/src/pinned.ts"
 import { engine, sha } from "./engine.mjs"
 import { bundle, lookup } from "./lookup.mjs"
 
-const output = resolve(
-  import.meta.dirname,
-  "../../packages/compiler-rtex/src/ahead.json"
-)
+const outputOf = (name) =>
+  resolve(import.meta.dirname, `../../packages/${name}/src/ahead.json`)
 const words = (text) => text.trim().split(/\s+/)
 
 const classes = words(`
@@ -93,10 +93,10 @@ const plain = document("{article}")
 const slides = document("{beamer}", "", frame)
 const drawing = document("{article}", String.raw`\usepackage{tikz}`)
 
-/** For each name: the document with it, and the one to compare it with. */
+/** For each name: documents with it, each with the one to compare it with. */
 const probes = new Map()
 const probe = (name, source, without = plain) =>
-  probes.set(name, [source, without])
+  probes.set(name, [...(probes.get(name) ?? []), [source, without]])
 
 // What the driver finds in the text itself. The rest are names of files.
 const empty = document("{article}", "", "Text")
@@ -118,11 +118,27 @@ for (const [name, body] of [
 ]) {
   probe(name, document("{article}", "", "Text " + body), empty)
 }
+/** Also with a single line. The longer one hides what a heading needs as well. */
+function probeBoth(name, type, preamble, body, line = "Text") {
+  probe(name, document(type, preamble, body))
+  probe(name, document(type, preamble, line), empty)
+}
+// The regular face that Chinese text has. Headings also need the bold one.
+const chinese = "中文"
 for (const size of [11, 12])
-  probe(`size${size}.clo`, document(`[${size}pt]{article}`))
+  probeBoth(`size${size}.clo`, `[${size}pt]{article}`, "", text)
 for (const name of classes) {
-  const body = /beamer/.test(name) ? frame : "Text $x_i+\\alpha^2=\\sum y$"
-  probe(`${name}.cls`, document(`{${name}}`, "", body))
+  const line = name.startsWith("ctex") ? chinese : "Text"
+  if (/beamer/.test(name))
+    probe(`${name}.cls`, document(`{${name}}`, "", frame.replace("One", line)))
+  else
+    probeBoth(
+      `${name}.cls`,
+      `{${name}}`,
+      "",
+      line + " $x_i+\\alpha^2=\\sum y$",
+      line
+    )
 }
 const before = {
   babel: "[english]{babel}",
@@ -130,11 +146,11 @@ const before = {
   fontenc: "[T1]{fontenc}",
   inputenc: "[utf8]{inputenc}",
 }
-for (const name of packages)
-  probe(
-    `${name}.sty`,
-    document("{article}", `\\usepackage${before[name] ?? `{${name}}`}`)
-  )
+for (const name of packages) {
+  const line = name === "ctex" ? chinese : "Text"
+  const preamble = `\\usepackage${before[name] ?? `{${name}}`}`
+  probeBoth(`${name}.sty`, "{article}", preamble, line + text, line)
+}
 for (const name of languages)
   probe(
     `${name}.ldf`,
@@ -174,38 +190,33 @@ async function reader({ folder, engineFolder }) {
   return (source) => {
     const paths = new Set()
     let problem = null
-    const note = (path) => {
-      paths.add(path)
-      return read(path)
-    }
     try {
       host.run(
         sizes,
-        note,
+        read,
         [["main.tex", source]],
-        ["-fmt=lualatex", "main.tex"]
+        ["-fmt=lualatex", "main.tex"],
+        (path) => paths.add(path)
       )
     } catch (error) {
       problem = /^! .*/m.exec(error.message)?.[0] ?? error.message
     }
-    // The harness reads all caches of fonts at the start. An engine that uses one
-    // also reads the font.
-    const names = new Set([...paths].map((path) => path.split("/").at(-1)))
-    const used = [...paths].filter(
-      (path) =>
-        !path.endsWith(".luc") ||
-        names.has(path.split("/").at(-1).replace(".luc", ".otf"))
-    )
-    const hashes = new Set(used.map((path) => entries.get(path).hash))
-    return { hashes: [...hashes], problem }
+    const hashes = new Set([...paths].map((path) => entries.get(path).hash))
+    const format = entries.get("/texmf-dist/web2c/lualatex.fmt").hash
+    return { hashes: [...hashes], format, problem }
   }
 }
 
 if (isMainThread) {
   const [folder, engineFolder] = process.argv.slice(2).map((p) => resolve(p))
   // Every document needs these. realtime-tex loads luatexbase.
-  const start = document("{article}", "\\usepackage{luatexbase}", "Text")
-  const sources = [...new Set([start, empty, ...[...probes.values()].flat()])]
+  const starts = {
+    "compiler-rtex": document("{article}", "\\usepackage{luatexbase}", "Text"),
+    "compiler-tex": empty,
+  }
+  const sources = [
+    ...new Set([...Object.values(starts), ...[...probes.values()].flat(2)]),
+  ]
   const results = new Map()
   let next = 0
   // Each needs some hundred MB.
@@ -228,43 +239,51 @@ if (isMainThread) {
     })
   )
 
-  const { index } = JSON.parse(readFileSync(join(folder, texliveVersion)))
-  const always = [
-    ...new Set([texliveVersion, index, ...results.get(start).hashes]),
-  ]
-  if (results.get(start).problem) throw new Error(results.get(start).problem)
-  const objects = [...always]
-  const numbers = new Map(objects.map((hash, i) => [hash, i]))
-  const names = {}
-  for (const [name, [source, without]] of probes) {
-    const { hashes, problem } = results.get(source)
-    if (problem) {
-      console.warn("Left out:", name, problem)
-      continue
-    }
-    const known = new Set([...always, ...results.get(without).hashes])
-    const more = hashes.filter((hash) => !known.has(hash))
-    if (more.length === 0) continue
-    names[name] = more
-      .map((hash) => {
-        if (!numbers.has(hash)) numbers.set(hash, objects.push(hash) - 1)
-        return numbers.get(hash)
+  for (const [name, pairs] of probes) {
+    const problem = pairs
+      .map(([source]) => results.get(source).problem)
+      .find(Boolean)
+    if (!problem) continue
+    console.warn("Left out:", name, problem)
+    probes.delete(name)
+  }
+  for (const [driver, start] of Object.entries(starts))
+    writeTable(driver, start)
+
+  function writeTable(driver, start) {
+    const { index } = JSON.parse(readFileSync(join(folder, texliveVersion)))
+    const { hashes, format, problem } = results.get(start)
+    if (problem) throw new Error(problem)
+    const always = [...new Set([texliveVersion, index, ...hashes])].filter(
+      (hash) => hash !== format || driver === "compiler-rtex"
+    )
+    const objects = [...always]
+    const numbers = new Map(objects.map((hash, i) => [hash, i]))
+    const names = {}
+    for (const [name, pairs] of probes) {
+      const known = new Set([...always, format])
+      const found = pairs.flatMap(([source, without]) => {
+        const others = new Set(results.get(without).hashes)
+        return results.get(source).hashes.filter((hash) => !others.has(hash))
       })
-      .join(" ")
+      const more = [...new Set(found)].filter((hash) => !known.has(hash))
+      if (more.length === 0) continue
+      names[name] = more
+        .map((hash) => {
+          if (!numbers.has(hash)) numbers.set(hash, objects.push(hash) - 1)
+          return numbers.get(hash)
+        })
+        .join(" ")
+    }
+    const table = { texliveVersion, always: always.length, names, objects }
+    writeFileSync(outputOf(driver), JSON.stringify(table, null, 2) + "\n")
+    const sizeOf = (hash) => readFileSync(join(folder, hash)).length
+    console.log(driver, {
+      names: Object.keys(names).length,
+      objects: objects.length,
+      alwaysBytes: always.reduce((sum, hash) => sum + sizeOf(hash), 0),
+    })
   }
-  const table = {
-    texliveVersion,
-    always: always.length,
-    names,
-    objects,
-  }
-  writeFileSync(output, JSON.stringify(table, null, 2) + "\n")
-  const sizeOf = (hash) => readFileSync(join(folder, hash)).length
-  console.log({
-    names: Object.keys(names).length,
-    objects: objects.length,
-    alwaysBytes: always.reduce((sum, hash) => sum + sizeOf(hash), 0),
-  })
 } else {
   const run = await reader(workerData)
   parentPort.on("message", (source) =>
